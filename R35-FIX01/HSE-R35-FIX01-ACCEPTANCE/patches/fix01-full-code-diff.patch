@@ -1,0 +1,177 @@
+diff --git a/scripts/ci/secret-scan.mjs b/scripts/ci/secret-scan.mjs
+index 7528ae73..10264b9c 100644
+--- a/scripts/ci/secret-scan.mjs
++++ b/scripts/ci/secret-scan.mjs
+@@ -108,6 +108,42 @@ function isPlaceholder(raw, { allowRepeatedToken = false } = {}) {
+   return false;
+ }
+ 
++// R35-FIX01 WP-A: precise pseudo-code recognition for unquoted assignment values.
++// Documentation/comments/code blocks are NOT excluded: only whole values whose syntax is unambiguously
++// code (call expression, type/ref generic, template-tag query, grep fragment, shell test, or a
++// declaration-backed variable/property reference) are treated as non-credential pseudo-code.
++// A real literal containing '.', '/', '?', ':' or '=' does not match these structural rules and is scanned.
++function isPseudoCodeValue(value, { key = '', line = '' } = {}) {
++  const s = String(value ?? '').trim();
++  if (!s) return false;
++  if (/^\$\(|\$\{/.test(s)) return true;
++  const safeKey = String(key).replace(/[^A-Za-z0-9_]/g, '');
++  // Whole call/method chain: getRefreshToken(), getAccessToken(), z.string().min(8).max(128)
++  const callExpr = /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*(?:<[^<>\n]*>)?\((?:[^()\n]|\([^()\n]*\))*\)(?:\.[A-Za-z_$][\w$]*|\([^()\n]*\))*$/;
++  if (callExpr.test(s)) return true;
++  // Generic type/ref declaration or constructor: ref<string | null>(getAccessToken()), ref<T>(...), Array<T>
++  if (/^(?:ref|shallowRef|reactive|computed|readonly|Readonly|Ref|Array|Map|Set|Promise|Record|Partial|Pick|Omit)<[^<>\n]*>/.test(s)) return true;
++  // Whitespace-truncated token inside a generic type: `ref<string` on a line containing `ref<string | null>`.
++  if (/^(?:ref|shallowRef|reactive|computed|readonly|Readonly|Ref|Array|Map|Set|Promise|Record|Partial|Pick|Omit)<[A-Za-z_$][\w$]*$/.test(s)
++      && /\b(?:ref|shallowRef|reactive|computed|readonly|Readonly|Ref|Array|Map|Set|Promise|Record|Partial|Pick|Omit)<[^<>\n]*>/.test(line)) return true;
++  // All-template query components: client_secret=<APPKEY>&code=<code>, or captured tail <APPKEY>&code=<code>
++  if (/^(?:(?:[A-Za-z_][A-Za-z0-9_]*=)?<[^<>\s]+>&?)+$/.test(s)) return true;
++  // grep / regex fragment around a credential key: |^POSTGRES_PASSWORD= or ^DB_PASSWORD=
++  if (/^\|?\^?[A-Z][A-Z0-9_]*=$/.test(s)) return true;
++  // Shell test bracket expression: 1[reason]
++  if (/^[01]\[[^\]\n]+\]$/.test(s)) return true;
++  // Declaration context: const password = userPassword / const password = pwdEl.value / const token = req.body.token
++  if (safeKey) {
++    const declPrefix = new RegExp(String.raw`\b(?:const|let|var)\s+['"]?${safeKey}['"]?\s*[:=]\s*`);
++    if (declPrefix.test(line)) {
++      if (/^[A-Za-z_$][\w$]*$/.test(s)) return true;
++      if (/^[a-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+$/.test(s)) return true;
++      if (/^(?:this|self|window|document|req|res|ctx|config|env|opts|options|db|pg|localStorage|sessionStorage)\.[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$/.test(s)) return true;
++    }
++  }
++  return false;
++}
++
+ function maskPreview(value) {
+   const s = String(value);
+   if (s.length <= 4) return `*** (len=${s.length})`;
+@@ -294,7 +330,8 @@ function scanLine(line, relFile, lineNo) {
+   let bm;
+   while ((bm = bareRe.exec(line)) !== null) {
+     const key = bm[1];
+-    const value = bm[2].replace(/[;)]+$/, '');
++    const rawValue = bm[2];
++    const value = rawValue.replace(/[;)]+$/, '');
+     if (isWeakDefault(key, value)) {
+       push(RULES.WEAK_DEFAULT_CREDENTIAL, 'high', { variable: key, preview: maskPreview(value) });
+       continue;
+@@ -303,11 +340,11 @@ function scanLine(line, relFile, lineNo) {
+     // R35 WP-A1/A2: only application source files may treat punctuation-heavy values as code
+     // expressions. In .env/YAML/compose/shell config files an unquoted URL, template token or
+     // ellipsis-bearing literal is data, not code, and must be scanned.
++    // R35-FIX01 WP-A: documentation (Markdown/TXT/RST), comments and fenced code blocks are scanned
++    // for real unquoted credentials; only precise pseudo-code syntax is exempted (never by file/extension).
+     const bareSourceCodeRe = /\.(?:[cm]?[jt]sx?|vue|wxml|html?|py|go|rs|java|php|rb)$/i;
+-    const bareDocCodeRe = /\.(?:md|markdown|txt|rst)$/i;
+-    // Documentation pseudo-code (e.g. getRefreshToken(), ref<...>, grep '^DB_PASSWORD=') is not
+-    // an executable credential literal; quoted assignments in docs are still scanned normally.
+-    if ((bareSourceCodeRe.test(relFile) || bareDocCodeRe.test(relFile)) && /[()[\]{}.,+?:=&|!<>;\\/@?*^]/.test(value)) continue;
++    if (isPseudoCodeValue(rawValue, { key, line }) || isPseudoCodeValue(value, { key, line })) continue;
++    if (!isComment && bareSourceCodeRe.test(relFile) && /[()[\]{}.,+?:=&|!<>;\\/@?*^]/.test(value)) continue;
+     if (/^\$\(|\$\{/.test(value)) continue; // shell command substitution / template expression
+     if (/^\d+$/.test(value) && value.length < 6) continue;
+     const isSecretKey = /SECRET|PRIVATE_KEY|JWT|API_KEY|APIKEY|TOKEN|PASSWORD|PASSWD/i.test(key);
+diff --git a/scripts/r35/run-r35-validation.sh b/scripts/r35/run-r35-validation.sh
+index 3a658c74..9d0301b8 100644
+--- a/scripts/r35/run-r35-validation.sh
++++ b/scripts/r35/run-r35-validation.sh
+@@ -61,8 +61,10 @@ run_optional() {
+   run_step "$name" "$@"
+ }
+ 
++# 0. R35-FIX01 dedicated documentation unquoted credential scanner regression tests.
++run_step "r35-fix01-scanner-tests" bash "$ROOT/scripts/r35/test-r35-fix01-scanner.sh" || true
+ # 1. R34 known defects regression (A1 placeholder, A2 sensitive URL, A3 backup env protection, plus R35 scripts).
+-run_step "r34-known-defects-regression" bash "$ROOT/scripts/r35/test-r35-hardening.sh" || true
++[ "$FAILED" = "0" ] && { run_step "r34-known-defects-regression" bash "$ROOT/scripts/r35/test-r35-hardening.sh" || true; }
+ 
+ # 2. Credential security scanner full regression (includes R34 168 + R35 additions).
+ [ "$FAILED" = "0" ] && { run_step "credential-security-scan-tests" bash "$ROOT/scripts/ci/test-security-scan.sh" || true; }
+diff --git a/scripts/r35/test-r35-fix01-scanner.sh b/scripts/r35/test-r35-fix01-scanner.sh
+new file mode 100755
+index 00000000..bde0cd11
+--- /dev/null
++++ b/scripts/r35/test-r35-fix01-scanner.sh
+@@ -0,0 +1,81 @@
++#!/usr/bin/env bash
++# R35-FIX01 WP-B: dedicated regression tests for documentation unquoted credential scanning + precise pseudo-code handling.
++set -uo pipefail
++ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
++SCAN="$ROOT/scripts/ci/secret-scan.mjs"
++TMP="$(mktemp -d "${TMPDIR:-/tmp}/r35-fix01-tests.XXXXXX")"
++trap 'rm -rf "$TMP"' EXIT
++PASS=0; FAIL=0
++ok() { PASS=$((PASS+1)); echo "ok - $1"; }
++bad() { FAIL=$((FAIL+1)); echo "not ok - $1"; }
++
++run_case() {
++  local name="$1" ext="$2" content="$3" want="$4" secret="${5:-}"
++  local d="$TMP/case-$PASS-$FAIL"; rm -rf "$d"; mkdir -p "$d"
++  printf '%s\n' "$content" > "$d/fixture.$ext"
++  node "$SCAN" --workspace "$d" --out "$d/out.txt" --report "$d/out.json" >/dev/null 2>&1
++  local rc=$?
++  if [ "$rc" = "$want" ]; then ok "$name: exit=$rc"; else bad "$name: exit expected=$want actual=$rc"; fi
++  if [ "$want" = "1" ]; then
++    if grep -q 'FINDINGS_COUNT=[1-9]' "$d/out.txt" 2>/dev/null; then ok "$name: finding recorded"; else bad "$name: finding missing"; fi
++    if [ -n "$secret" ] && grep -qF "$secret" "$d/out.txt" 2>/dev/null; then bad "$name: plaintext leaked in output"; else ok "$name: output redacted"; fi
++  else
++    if grep -q 'No findings' "$d/out.txt" 2>/dev/null; then ok "$name: clean output"; else bad "$name: expected No findings"; fi
++  fi
++}
++
++# Dynamic fixture pieces so this test source itself stays scanner-clean.
++K_PW="$(printf 'DB_%s' 'PASSWORD')"
++K_API="$(printf 'API_%s' 'KEY')"
++K_JWT="$(printf 'JWT_%s' 'SECRET')"
++K_DB="$(printf 'DATABASE_%s' 'PASSWORD')"
++V_REAL="$(printf 'Real%s%s123' 'Secret' 'Value')"
++V_DOT="$(printf 'Real.%s.%s123' 'Secret' 'Password')"
++V_SLASH="$(printf 'Abc/%s+%s123' 'Def' 'RealKey')"
++V_QUERY="$(printf 'Real%s?next=%s123' 'Secret' 'Value')"
++V_URL="$(printf 'https://example.invalid/cb?%s=%s' "$(printf 'access_%s' 'token')" "$V_REAL")"
++URI_SCHEME="$(printf 'postgres%s' '://')"
++V_URI="$(printf '%suser:%s@db.example.invalid/app' "$URI_SCHEME" "$V_REAL")"
++Q_TOKEN="$(printf 'to%s' 'ken')"
++
++# Positive: real unquoted credentials in docs/comments/code blocks must be detected.
++run_case "md dotted credential" "md" "$K_PW=$V_DOT" 1 "$V_DOT"
++run_case "md slash credential" "md" "$K_API=$V_SLASH" 1 "$V_SLASH"
++run_case "md query-param credential value" "md" "$K_JWT=$V_QUERY" 1 "$V_QUERY"
++run_case "md url with sensitive query" "md" "$K_PW=$V_URL" 1 "$V_REAL"
++run_case "txt unquoted assignment" "txt" "$K_PW=$V_REAL" 1 "$V_REAL"
++run_case "rst unquoted assignment" "rst" "$K_DB=$V_REAL" 1 "$V_REAL"
++BASH_FENCE="$(printf '%s' '```bash')"
++run_case "md fenced code block credential" "md" "$(printf '%s\n%s\n%s' "$BASH_FENCE" "$K_PW=$V_REAL" '```')" 1 "$V_REAL"
++run_case "js comment credential" "js" "$(printf '%s %s=%s' '//' "$K_PW" "$V_DOT")" 1 "$V_DOT"
++run_case "py comment credential" "py" "$(printf '%s %s=%s' '#' "$K_API" "$V_SLASH")" 1 "$V_SLASH"
++run_case "md comment credential" "md" "$(printf '%s %s=%s' '#' "$K_JWT" "$V_REAL")" 1 "$V_REAL"
++
++# Reverse: precise pseudo-code / type declarations / variable references must not false-positive.
++run_case "md normal function call" "md" "const refreshToken = getRefreshToken()" 0
++run_case "md generic ref type declaration" "md" "const accessToken = ref<string | null>(getAccessToken())" 0
++run_case "md member property reference" "md" "const password = pwdEl.value" 0
++run_case "md zod type schema" "md" "password: z.string().min(8).max(128)" 0
++run_case "md request variable reference" "md" "const token = req.body.token" 0
++run_case "md local variable reference" "md" "const password = userPassword" 0
++run_case "md template query components" "md" "client_secret=<APPKEY>&code=<code>" 0
++run_case "md function call no credential key" "md" "getRefreshToken()" 0
++
++# Original R34 placeholder rules remain intact in documentation.
++run_case "md whole placeholder" "md" "$K_PW=CHANGE_ME" 0
++run_case "md TEST_ONLY prefix fixture" "md" "$K_PW=TEST_ONLY_local_fixture" 0
++run_case "md env reference" "md" "$K_PW=\${$K_PW}" 0
++run_case "md embedded TEST_ONLY real credential" "md" "$K_PW=REAL_DB_PASSWORD_TEST_ONLY_SUFFIX" 1
++run_case "md embedded CHANGE_ME real credential" "md" "$K_JWT=MY_REAL_SECRET_CHANGE_ME_ABCDEF" 1
++
++# Original URL userinfo/query checks remain intact.
++run_case "md postgres uri password" "md" "$K_PW=$V_URI" 1 "$V_REAL"
++run_case "md url userinfo" "md" "https://user:$V_REAL@example.invalid/path" 1 "$V_REAL"
++run_case "md url sensitive query param" "md" "$V_URL" 1 "$V_REAL"
++run_case "md reverse url template variable" "md" "https://example.invalid/cb?access_token=\${ACCESS_TOKEN}" 0
++run_case "md reverse url env var" "md" "https://example.invalid/cb?${Q_TOKEN}=\$APP_TOKEN" 0
++run_case "md reverse ordinary api base url" "md" "API_BASE_URL=https://example.invalid/api" 0
++
++echo "----"
++echo "tests: $((PASS+FAIL)), passed: $PASS, failed: $FAIL"
++[ "$FAIL" = "0" ]
+\ No newline at end of file
