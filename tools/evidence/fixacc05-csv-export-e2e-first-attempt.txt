@@ -1,0 +1,15 @@
+PASS | 静态核对：导出路由现有角色限制未改动 | router.get('/ledger/personnel-summary/export', requireRole('admin', 'hse_manager'), controller.exportPersonnelSummary)
+PASS | 静态核对：/api 全局认证中间件存在 | app.use('/api', authMiddleware)
+PASS | 静态核对：controller 传递 req.user | exportPersonnelSummary(req.query.month, req.user)
+PASS | 静态核对：service 调用统一组织范围 | resolveDataScope(user)
+PASS | 静态核对：组织范围仅收敛 production 角色 | resolveDataScope = resolveHazardScope
+PASS | 合法测试身份就绪（admin / hse_manager / production） | admin=admin; hse_manager=hse_manager; production=production
+FATAL error: 绑定消息提供了2个参数,但是已准备好语句"" 要求1个参数
+    at G:\hse-dashboard\server\node_modules\pg-pool\index.js:45:11
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at async fixtureSnapshot (D:\hse-fixacc05-report-evidence-01\tools\verify-fixacc05-csv-export-e2e.cjs:180:13)
+    at async cleanupAndVerify (D:\hse-fixacc05-report-evidence-01\tools\verify-fixacc05-csv-export-e2e.cjs:206:16)
+    at async D:\hse-fixacc05-report-evidence-01\tools\verify-fixacc05-csv-export-e2e.cjs:232:17
+FAIL | fixture 清理：DB 主键/唯一标识查询确认零残留 | 绑定消息提供了2个参数,但是已准备好语句"" 要求1个参数
+
+===== 汇总：6/7 PASS =====

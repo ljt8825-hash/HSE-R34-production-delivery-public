@@ -1,0 +1,82 @@
+{
+  "task": "FIX-ACCEPTANCE-05 / REPORT-EVIDENCE-FIX-01 / A 线真实 CSV HTTP 导出验证",
+  "generatedAt": "2026-12-04T10:33:28.888Z",
+  "base": "http://127.0.0.1:5885",
+  "exportPath": "/api/training/ledger/personnel-summary/export?month=2026-12",
+  "runTag": "FIXACC05-CSV-1796380408888-19888-60ae0ecc-",
+  "staticChecks": {
+    "routeLine": "router.get('/ledger/personnel-summary/export', requireRole('admin', 'hse_manager'), controller.exportPersonnelSummary)",
+    "routeHasRoleGate": true,
+    "globalAuthMounted": true,
+    "controllerPassesUser": true,
+    "serviceResolvesScope": true,
+    "scopeRestrictsProductionOnly": true
+  },
+  "users": {
+    "1": {
+      "id": 1,
+      "role": "admin",
+      "employee_id": null,
+      "is_active": true
+    },
+    "80": {
+      "id": 80,
+      "role": "hse_manager",
+      "employee_id": "6698",
+      "is_active": true
+    },
+    "1783": {
+      "id": 1783,
+      "role": "production",
+      "employee_id": "6704",
+      "is_active": true
+    }
+  },
+  "fixtures": null,
+  "dbExpected": null,
+  "http": {},
+  "cleanup": {
+    "postError": "绑定消息提供了2个参数,但是已准备好语句\"\" 要求1个参数"
+  },
+  "results": [
+    {
+      "name": "静态核对：导出路由现有角色限制未改动",
+      "ok": true,
+      "detail": "router.get('/ledger/personnel-summary/export', requireRole('admin', 'hse_manager'), controller.exportPersonnelSummary)"
+    },
+    {
+      "name": "静态核对：/api 全局认证中间件存在",
+      "ok": true,
+      "detail": "app.use('/api', authMiddleware)"
+    },
+    {
+      "name": "静态核对：controller 传递 req.user",
+      "ok": true,
+      "detail": "exportPersonnelSummary(req.query.month, req.user)"
+    },
+    {
+      "name": "静态核对：service 调用统一组织范围",
+      "ok": true,
+      "detail": "resolveDataScope(user)"
+    },
+    {
+      "name": "静态核对：组织范围仅收敛 production 角色",
+      "ok": true,
+      "detail": "resolveDataScope = resolveHazardScope"
+    },
+    {
+      "name": "合法测试身份就绪（admin / hse_manager / production）",
+      "ok": true,
+      "detail": "admin=admin; hse_manager=hse_manager; production=production"
+    },
+    {
+      "name": "fixture 清理：DB 主键/唯一标识查询确认零残留",
+      "ok": false,
+      "detail": "绑定消息提供了2个参数,但是已准备好语句\"\" 要求1个参数"
+    }
+  ],
+  "fatal": "error: 绑定消息提供了2个参数,但是已准备好语句\"\" 要求1个参数\n    at G:\\hse-dashboard\\server\\node_modules\\pg-pool\\index.js:45:11\n    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)\n    at async fixtureSnapshot (D:\\hse-fixacc05-report-evidence-01\\tools\\verify-fixacc05-csv-export-e2e.cjs:180:13)\n    at async cleanupAndVerify (D:\\hse-fixacc05-report-evidence-01\\tools\\verify-fixacc05-csv-export-e2e.cjs:206:16)\n    at async D:\\hse-fixacc05-report-evidence-01\\tools\\verify-fixacc05-csv-export-e2e.cjs:232:17",
+  "currentDatabase": "safety_dashboard_dev",
+  "pass": 6,
+  "total": 7
+}

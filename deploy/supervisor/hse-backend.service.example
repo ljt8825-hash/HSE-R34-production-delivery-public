@@ -1,0 +1,47 @@
+# HSE 后端 systemd unit 模板（复制到目标服务器 /etc/systemd/system/hse-backend.service 后按环境调整）
+# 注意：本机生产端口 5876 当前由 Windows 计划任务 HSE-Backend 托管，切勿在 Windows 本机应用本 unit；
+# 本模板面向 Linux 生产主机（目录 /opt/hse/{releases,current,shared,backups}）。
+[Unit]
+Description=HSE Safety Dashboard Backend (Node.js)
+Documentation=file:/opt/hse/current/deploy/RUNBOOK-DEPLOY-ROLLBACK.md
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=hse
+Group=hse
+WorkingDirectory=/opt/hse/current/server
+ExecStart=/usr/bin/node /opt/hse/current/server/app.js
+# 环境变量文件权限建议 0640 root:hse，绝不提交进 Git；不在 unit 内写明文密钥
+EnvironmentFile=/etc/hse/backend.env
+Environment=NODE_ENV=production
+Environment=UPLOAD_DIR=/opt/hse/shared/uploads
+# 优雅退出：Node 收到 SIGTERM 后关闭 HTTP listener 并释放 pg Pool，15 秒兜底
+Restart=always
+RestartSec=5
+TimeoutStopSec=15
+KillSignal=SIGTERM
+# 资源与文件句柄限制
+LimitNOFILE=65535
+# 最小化系统暴露面（目录路径如需写 /opt/hse/shared 需保持 ReadWritePaths 允许）
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ReadWritePaths=/opt/hse/shared
+# 标准输出交给 journald，按天/按容量轮转由 journald 或 logrotate 配置接管
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=hse-backend
+
+[Install]
+WantedBy=multi-user.target
+
+# 运维参考（手工执行，AI 工具不在本机执行）：
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable hse-backend.service
+#   sudo systemctl restart hse-backend.service     # 仅在独立维护窗口且由负责人授权时
+#   sudo systemctl status hse-backend.service
+#   journalctl -u hse-backend -n 200 --no-pager
+# 健康检查（端口 5876 为本服务监听，加载器脚本不得对该端口做任何 kill）：
+#   curl -fsS http://127.0.0.1:5876/api/health

@@ -1,0 +1,40 @@
+<view class="page-body">
+  <view class="card entry-card">
+    <button class="btn btn-primary" bindtap="goForm">登记隐患</button>
+    <view class="entry-row">
+      <button class="btn btn-ghost entry-half" bindtap="goReview">待验收</button>
+      <button class="btn btn-ghost entry-half" bindtap="goTodos">派给我的</button>
+    </view>
+  </view>
+
+  <view class="seg" wx:if="{{canAll}}">
+    <view class="seg-item {{scope === 'mine' ? 'on' : ''}}" data-scope="mine" bindtap="onSwitchScope">我登记的</view>
+    <view class="seg-item {{scope === 'all' ? 'on' : ''}}" data-scope="all" bindtap="onSwitchScope">全部隐患</view>
+  </view>
+  <view class="seg-single" wx:else>我登记的隐患</view>
+
+  <view class="loading-tip" wx:if="{{loading}}">加载中…</view>
+
+  <view class="empty" wx:elif="{{error}}">
+    <view class="empty-title">{{error}}</view>
+    <view class="empty-sub" wx:if="{{error}}">请稍后下拉刷新重试</view>
+  </view>
+
+  <view class="empty" wx:elif="{{emptyText}}">
+    <view class="empty-title">{{emptyText}}</view>
+    <view class="empty-sub">点上方「登记隐患」开始记录</view>
+  </view>
+
+  <view class="hz-list" wx:else>
+    <view class="hz-item" wx:for="{{rows}}" wx:key="recordId" data-id="{{item.recordId}}" bindtap="openDetail">
+      <view class="hz-tags">
+        <text class="tag tag-normal">{{item.category}}</text>
+        <text class="tag {{item.isMajor ? 'tag-danger' : 'tag-warn'}}">{{item.level}}</text>
+        <text class="tag tag-{{item.statusType}}">{{item.statusText}}</text>
+      </view>
+      <view class="hz-desc">{{item.desc || '（无描述）'}}</view>
+      <view class="hz-meta" wx:if="{{item.meta}}">{{item.meta}}</view>
+      <view class="hz-time" wx:if="{{item.time}}">{{item.time}}</view>
+    </view>
+  </view>
+</view>

@@ -1,0 +1,125 @@
+<view class="page-body">
+  <view class="profile">
+    <view class="avatar">{{avatarText}}</view>
+    <view class="profile-main">
+      <view class="profile-name">{{employee.name || '未登录'}}</view>
+      <view class="profile-phone">{{phoneMasked}}</view>
+    </view>
+    <view class="role-tag" wx:if="{{employee.role}}">{{employee.role}}</view>
+  </view>
+
+  <view class="card">
+    <view class="kv"><text class="k">所属部门</text><text class="v">{{employee.department || '-'}}</text></view>
+    <view class="kv"><text class="k">岗位</text><text class="v">{{employee.position || '-'}}</text></view>
+    <view class="kv"><text class="k">网格等级</text><text class="v">{{employee.grid_level || '-'}}</text></view>
+    <view class="kv"><text class="k">直接上级</text><text class="v">{{employee.superior || '-'}}</text></view>
+    <view class="kv">
+      <text class="k">联系电话</text>
+      <view>
+        <text class="v">{{contactPhoneText || '未填写'}}</text>
+        <text class="profile-edit-link" bindtap="openProfileEdit">修改</text>
+      </view>
+    </view>
+    <block wx:if="{{profileEditOpen}}">
+      <view class="profile-edit-box">
+        <input class="input profile-phone-input" type="number" maxlength="11" placeholder="请输入 11 位手机号" value="{{contactPhoneInput}}" bindinput="onContactPhoneInput" />
+      </view>
+      <view class="profile-edit-actions">
+        <button class="btn btn-ghost p06-btn" disabled="{{profileSaving}}" bindtap="cancelProfileEdit">取消</button>
+        <button class="btn btn-primary p06-btn" loading="{{profileSaving}}" disabled="{{profileSaving}}" bindtap="saveContactProfile">保存</button>
+      </view>
+    </block>
+    <view class="p06-foot" wx:if="{{profileMessage}}">{{profileMessage}}</view>
+  </view>
+
+  <view class="card">
+    <view class="card-head">三级教育状态<text class="card-hint">本人快照 · 只读</text></view>
+    <view class="loading-tip" wx:if="{{eduLoading}}">正在加载三级教育状态…</view>
+    <view class="p06-error" wx:elif="{{eduError}}">
+      <view class="p06-error-text">{{eduError}}</view>
+      <view class="p06-hint" wx:if="{{eduForbidden}}">服务端权限拒绝，未回退旧接口</view>
+      <button class="btn btn-ghost p06-btn" wx:if="{{!eduForbidden}}" bindtap="onRetryEdu">重试</button>
+    </view>
+    <block wx:else>
+      <view class="edu-status-line">
+        <text class="tag {{eduStatusTag}}">{{eduStatusText || '—'}}</text>
+        <text class="edu-code" wx:if="{{eduStatusCode}}">{{eduStatusCode}}</text>
+      </view>
+      <view class="edu-note" wx:if="{{eduEmptyText}}">{{eduEmptyText}}</view>
+      <view class="kv" wx:for="{{eduRows}}" wx:key="label">
+        <text class="k">{{item.label}}</text>
+        <text class="v">{{item.value}}</text>
+      </view>
+      <view class="p06-foot">来源：{{eduChannelText || '—'}} · 快照为整体状态，未分级下发公司/项目/班组子项时不编造状态</view>
+    </block>
+  </view>
+
+  <view class="card">
+    <view class="card-head">我的入职记录<text class="card-hint">审批进度 · 只读</text></view>
+    <view class="loading-tip" wx:if="{{indLoading && !indRows.length}}">正在加载入职记录…</view>
+    <view class="p06-error" wx:elif="{{indError && !indRows.length}}">
+      <view class="p06-error-text">{{indError}}</view>
+      <view class="p06-hint" wx:if="{{indForbidden}}">服务端权限拒绝，未回退旧接口</view>
+      <button class="btn btn-ghost p06-btn" wx:if="{{!indForbidden}}" bindtap="onRetryInductions">重试</button>
+    </view>
+    <block wx:else>
+      <view class="ind-item" wx:for="{{indRows}}" wx:key="id">
+        <view class="ind-top">
+          <text class="ind-title">入职记录 #{{item.id}}</text>
+          <text class="tag {{item.statusCls}}">{{item.statusText}}</text>
+        </view>
+        <view class="ind-sub">入职时间：{{item.hiredText}} · {{item.versionText}}</view>
+      </view>
+      <view class="ind-empty" wx:if="{{!indRows.length}}">{{indEmptyText || '暂无本人入职审批记录'}}</view>
+      <view class="p06-error-line" wx:if="{{indError && indRows.length}}">{{indError}}</view>
+      <button class="btn btn-ghost p06-btn" wx:if="{{indHasMore}}" disabled="{{indLoadingMore}}" bindtap="onLoadMoreInductions">{{indLoadingMore ? '加载中…' : '加载更多'}}</button>
+      <view class="p06-foot">来源：{{indChannelText || '—'}} · 仅本人数据（服务端身份裁决，不显示他人记录）</view>
+    </block>
+  </view>
+
+  <view class="card menu-card">
+    <view class="menu-item" bindtap="goThreeViolations">
+      <text>三违台账</text>
+      <text class="arrow">›</text>
+    </view>
+    <view class="menu-item" bindtap="goRectify">
+      <text>我的整改</text>
+      <view class="menu-right">
+        <text class="count" wx:if="{{pending}}">{{pending}}</text>
+        <text class="arrow">›</text>
+      </view>
+    </view>
+    <view class="menu-item" bindtap="goReview">
+      <text>我的复查</text>
+      <view class="menu-right">
+        <text class="count" wx:if="{{done}}">{{done}}</text>
+        <text class="arrow">›</text>
+      </view>
+    </view>
+    <view class="menu-item" wx:if="{{isManager}}" bindtap="goSub">
+      <text>下属检查</text>
+      <text class="arrow">›</text>
+    </view>
+    <view class="menu-item" wx:if="{{isHazard}}" bindtap="goHazardTodos">
+      <text>派给我的隐患</text>
+      <text class="arrow">›</text>
+    </view>
+  </view>
+
+  <view class="card menu-card">
+    <view class="menu-item" bindtap="goPassword">
+      <text>修改密码</text>
+      <text class="arrow">›</text>
+    </view>
+    <view class="menu-item" bindtap="showAbout">
+      <text>关于</text>
+      <text class="arrow">›</text>
+    </view>
+    <view class="menu-item" bindtap="onLogout">
+      <text class="danger-text">退出登录</text>
+      <text class="arrow">›</text>
+    </view>
+  </view>
+
+  <view class="foot-tip">昼巡日课本 v{{version}}</view>
+</view>

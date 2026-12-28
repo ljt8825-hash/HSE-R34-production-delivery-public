@@ -1,0 +1,62 @@
+<view class="page-body">
+  <view class="loading-tip" wx:if="{{loading}}">正在加载审核数据…</view>
+
+  <view class="empty" wx:elif="{{forbidden}}">
+    <view class="empty-title">该页面仅供安环管理部审核使用</view>
+    <view class="empty-sub">当前账号无培训审核权限</view>
+  </view>
+
+  <block wx:else>
+    <view class="month-bar card">
+      <picker class="month-picker" mode="selector" range="{{monthRange}}" value="{{monthIndex}}" bindchange="onMonthChange">
+        <view class="pick month-pick">
+          <text class="month-text">{{monthText}}</text>
+        </view>
+      </picker>
+    </view>
+
+    <view class="card error-box" wx:if="{{error}}">
+      <view class="error-text">{{error}}</view>
+      <button class="btn btn-ghost" bindtap="retry">重试</button>
+    </view>
+
+    <block wx:else>
+      <view class="summary">
+        <view class="summary-item">
+          <text class="summary-num warn">{{totals.pending}}</text>
+          <text class="summary-lab">待审核</text>
+        </view>
+        <view class="summary-item">
+          <text class="summary-num ok">{{totals.approved}}</text>
+          <text class="summary-lab">已通过</text>
+        </view>
+        <view class="summary-item">
+          <text class="summary-num danger">{{totals.rejected}}</text>
+          <text class="summary-lab">未通过</text>
+        </view>
+      </view>
+
+      <view class="all-line" wx:if="{{totalPending > 0}}" bindtap="openAll">
+        <text>查看全部 {{totalPending}} 条待审核</text>
+        <text class="all-arrow">›</text>
+      </view>
+
+      <view class="empty" wx:if="{{!towns.length}}">
+        <view class="empty-title">本月暂无乡镇提交培训</view>
+        <view class="empty-sub">切换月份或等待乡镇上报后再来审核</view>
+      </view>
+
+      <view class="town" wx:for="{{towns}}" wx:key="town" data-town="{{item.town}}" bindtap="openTown">
+        <view class="town-main">
+          <view class="town-name">{{item.town || '未识别乡镇'}}</view>
+          <view class="town-sub">本月 {{item.total}} 条 · 已通过 {{item.approved}} · 未通过 {{item.rejected}}</view>
+          <view class="town-sub" wx:if="{{item.lastSubmit}}">最近提交：{{item.lastSubmit}}</view>
+        </view>
+        <view class="town-right">
+          <text class="tag {{item.pending > 0 ? 'tag-warn' : 'tag-ok'}}">{{item.pending > 0 ? '待审 ' + item.pending : '已清空'}}</text>
+          <text class="town-arrow">›</text>
+        </view>
+      </view>
+    </block>
+  </block>
+</view>

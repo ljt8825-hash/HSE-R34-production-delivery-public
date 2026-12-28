@@ -1,0 +1,165 @@
+{
+  "contractVersion": "R07-WP-A-1.0.0",
+  "description": "R04 基线受控迁移（059）结构契约：060/061 应用后的 r04 四表期望结构（与既有 R04 模板库只读核对一致）",
+  "migration": {
+    "version": "059",
+    "file": "059_r07_r04_baseline.sql",
+    "sha256": "7d3fac62e962fb67a04e365e95f85298ca1dabbe54b86edd05038f6136f631ba",
+    "baselineState": "pre-061"
+  },
+  "unchangedMigrations": {
+    "001": {
+      "file": "001_r03_core_tables.sql",
+      "sha256": "f983bad5ba1cba249d4efa0bdeeae576eaca5d6fd51753b14ee94fbfc3639c01"
+    },
+    "060": {
+      "file": "060_r05_migration_run_log.sql",
+      "sha256": "ec43795247f761c7d01e2f35b33ae82fa22a4a531205062045d31eec001dae75"
+    },
+    "061": {
+      "file": "061_r05_biz_write_support.sql",
+      "sha256": "436a1da42a763cc2bd6f368f15180dbc9c450028548d6732e9288b13b46b98a1"
+    }
+  },
+  "expectedLedgerVersions": ["001", "059", "060", "061"],
+  "identityPrerequisites": [
+    { "table": "users", "column": "id", "allowedTypes": ["integer", "bigint"] },
+    { "table": "employee", "column": "id", "allowedTypes": ["bigint", "integer"] }
+  ],
+  "tables": {
+    "r04_grid_inspection_records": {
+      "origin": "059 baseline + 061 review columns",
+      "columns": [
+        { "name": "id", "dataType": "bigint", "maxLength": null, "nullable": false, "origin": "baseline" },
+        { "name": "client_request_id", "dataType": "character varying", "maxLength": 64, "nullable": false, "origin": "baseline" },
+        { "name": "township_code", "dataType": "character varying", "maxLength": 64, "nullable": false, "origin": "baseline" },
+        { "name": "inspector_employee_id", "dataType": "bigint", "maxLength": null, "nullable": false, "origin": "baseline" },
+        { "name": "inspected_at", "dataType": "timestamp with time zone", "maxLength": null, "nullable": false, "origin": "baseline" },
+        { "name": "content", "dataType": "character varying", "maxLength": 2000, "nullable": false, "origin": "baseline" },
+        { "name": "created_at", "dataType": "timestamp with time zone", "maxLength": null, "nullable": false, "origin": "baseline" },
+        { "name": "review_status", "dataType": "character varying", "maxLength": 20, "nullable": false, "origin": "061" },
+        { "name": "reviewer_employee_id", "dataType": "bigint", "maxLength": null, "nullable": true, "origin": "061" },
+        { "name": "reviewed_at", "dataType": "timestamp with time zone", "maxLength": null, "nullable": true, "origin": "061" },
+        { "name": "review_comment", "dataType": "character varying", "maxLength": 500, "nullable": true, "origin": "061" },
+        { "name": "version", "dataType": "integer", "maxLength": null, "nullable": false, "origin": "061" },
+        { "name": "updated_at", "dataType": "timestamp with time zone", "maxLength": null, "nullable": false, "origin": "061" }
+      ],
+      "constraints": [
+        { "name": "r04_grid_inspection_records_pkey", "type": "p" },
+        { "name": "r04_grid_inspection_records_client_request_id_key", "type": "u" },
+        { "name": "r04_grid_inspection_records_inspector_employee_id_fkey", "type": "f" },
+        { "name": "r04gir_review_status_ck", "type": "c" },
+        { "name": "r04gir_version_ck", "type": "c" },
+        { "name": "fk_r04gir_reviewer_employee", "type": "f" }
+      ],
+      "indexes": [
+        "idx_r04gir_review_status",
+        "r04_grid_inspection_records_client_request_id_key",
+        "r04_grid_inspection_records_pkey",
+        "ux_r05_r04_gir_client_req"
+      ]
+    },
+    "r04_three_violation_records": {
+      "origin": "059 baseline + 061 review columns",
+      "columns": [
+        { "name": "id", "dataType": "bigint", "maxLength": null, "nullable": false, "origin": "baseline" },
+        { "name": "client_request_id", "dataType": "character varying", "maxLength": 64, "nullable": false, "origin": "baseline" },
+        { "name": "township_code", "dataType": "character varying", "maxLength": 64, "nullable": false, "origin": "baseline" },
+        { "name": "occurred_at", "dataType": "timestamp with time zone", "maxLength": null, "nullable": false, "origin": "baseline" },
+        { "name": "driver_id", "dataType": "bigint", "maxLength": null, "nullable": true, "origin": "baseline" },
+        { "name": "vehicle_id", "dataType": "bigint", "maxLength": null, "nullable": true, "origin": "baseline" },
+        { "name": "violator_employee_id", "dataType": "bigint", "maxLength": null, "nullable": true, "origin": "baseline" },
+        { "name": "review_status", "dataType": "character varying", "maxLength": 20, "nullable": false, "origin": "baseline" },
+        { "name": "created_at", "dataType": "timestamp with time zone", "maxLength": null, "nullable": false, "origin": "baseline" },
+        { "name": "created_by_user_id", "dataType": "integer", "maxLength": null, "nullable": true, "origin": "061" },
+        { "name": "created_by_employee_id", "dataType": "bigint", "maxLength": null, "nullable": true, "origin": "061" },
+        { "name": "description", "dataType": "character varying", "maxLength": 500, "nullable": true, "origin": "061" },
+        { "name": "reviewer_employee_id", "dataType": "bigint", "maxLength": null, "nullable": true, "origin": "061" },
+        { "name": "reviewed_at", "dataType": "timestamp with time zone", "maxLength": null, "nullable": true, "origin": "061" },
+        { "name": "review_comment", "dataType": "character varying", "maxLength": 500, "nullable": true, "origin": "061" },
+        { "name": "version", "dataType": "integer", "maxLength": null, "nullable": false, "origin": "061" },
+        { "name": "updated_at", "dataType": "timestamp with time zone", "maxLength": null, "nullable": false, "origin": "061" }
+      ],
+      "constraints": [
+        { "name": "r04_three_violation_records_pkey", "type": "p" },
+        { "name": "r04_three_violation_records_client_request_id_key", "type": "u" },
+        { "name": "r04_three_violation_records_driver_id_fkey", "type": "f" },
+        { "name": "r04_three_violation_records_violator_employee_id_fkey", "type": "f" },
+        { "name": "r04_three_violation_records_review_status_check", "type": "c" },
+        { "name": "r04tv_subject_ck", "type": "c" },
+        { "name": "r04tv_version_ck", "type": "c" },
+        { "name": "fk_r04tv_created_by_employee", "type": "f" },
+        { "name": "fk_r04tv_created_by_user", "type": "f" },
+        { "name": "fk_r04tv_reviewer_employee", "type": "f" }
+      ],
+      "indexes": [
+        "idx_r04tv_created_by_employee",
+        "idx_r04tv_review_status",
+        "r04_three_violation_records_client_request_id_key",
+        "r04_three_violation_records_pkey",
+        "ux_r05_r04_tv_client_req"
+      ]
+    },
+    "r04_hazard_transition_audit": {
+      "origin": "059 baseline",
+      "columns": [
+        { "name": "id", "dataType": "bigint", "maxLength": null, "nullable": false, "origin": "baseline" },
+        { "name": "hazard_id", "dataType": "bigint", "maxLength": null, "nullable": false, "origin": "baseline" },
+        { "name": "seq", "dataType": "integer", "maxLength": null, "nullable": false, "origin": "baseline" },
+        { "name": "from_status", "dataType": "character varying", "maxLength": 32, "nullable": false, "origin": "baseline" },
+        { "name": "to_status", "dataType": "character varying", "maxLength": 32, "nullable": false, "origin": "baseline" },
+        { "name": "actor_employee_id", "dataType": "bigint", "maxLength": null, "nullable": false, "origin": "baseline" },
+        { "name": "comment", "dataType": "character varying", "maxLength": 500, "nullable": true, "origin": "baseline" },
+        { "name": "source", "dataType": "character varying", "maxLength": 24, "nullable": false, "origin": "baseline" },
+        { "name": "at", "dataType": "timestamp with time zone", "maxLength": null, "nullable": false, "origin": "baseline" }
+      ],
+      "constraints": [
+        { "name": "r04_hazard_transition_audit_pkey", "type": "p" },
+        { "name": "r04_hazard_transition_audit_hazard_id_seq_key", "type": "u" },
+        { "name": "r04_hazard_transition_audit_actor_employee_id_fkey", "type": "f" },
+        { "name": "r04_hazard_transition_audit_source_check", "type": "c" }
+      ],
+      "indexes": [
+        "r04_hazard_transition_audit_hazard_id_seq_key",
+        "r04_hazard_transition_audit_pkey"
+      ]
+    },
+    "r04_induction_records": {
+      "origin": "059 baseline",
+      "columns": [
+        { "name": "id", "dataType": "bigint", "maxLength": null, "nullable": false, "origin": "baseline" },
+        { "name": "biz_uuid", "dataType": "uuid", "maxLength": null, "nullable": false, "origin": "baseline" },
+        { "name": "client_request_id", "dataType": "character varying", "maxLength": 64, "nullable": false, "origin": "baseline" },
+        { "name": "employee_id", "dataType": "bigint", "maxLength": null, "nullable": true, "origin": "baseline" },
+        { "name": "user_id", "dataType": "integer", "maxLength": null, "nullable": true, "origin": "baseline" },
+        { "name": "township_code", "dataType": "character varying", "maxLength": 64, "nullable": true, "origin": "baseline" },
+        { "name": "hired_at", "dataType": "timestamp with time zone", "maxLength": null, "nullable": false, "origin": "baseline" },
+        { "name": "approval_status", "dataType": "character varying", "maxLength": 20, "nullable": false, "origin": "baseline" },
+        { "name": "education_version", "dataType": "integer", "maxLength": null, "nullable": false, "origin": "baseline" },
+        { "name": "approved_by", "dataType": "integer", "maxLength": null, "nullable": true, "origin": "baseline" },
+        { "name": "approved_at", "dataType": "timestamp with time zone", "maxLength": null, "nullable": true, "origin": "baseline" },
+        { "name": "record_status", "dataType": "character varying", "maxLength": 16, "nullable": false, "origin": "baseline" },
+        { "name": "created_at", "dataType": "timestamp with time zone", "maxLength": null, "nullable": false, "origin": "baseline" },
+        { "name": "updated_at", "dataType": "timestamp with time zone", "maxLength": null, "nullable": false, "origin": "baseline" }
+      ],
+      "constraints": [
+        { "name": "r04_induction_records_pkey", "type": "p" },
+        { "name": "r04_induction_records_biz_uuid_key", "type": "u" },
+        { "name": "r04_induction_records_client_request_id_key", "type": "u" },
+        { "name": "r04_induction_records_employee_id_fkey", "type": "f" },
+        { "name": "r04_induction_records_user_id_fkey", "type": "f" },
+        { "name": "r04_induction_records_approved_by_fkey", "type": "f" },
+        { "name": "r04_induction_records_approval_status_check", "type": "c" },
+        { "name": "r04_induction_records_education_version_check", "type": "c" },
+        { "name": "r04_induction_records_record_status_check", "type": "c" }
+      ],
+      "indexes": [
+        "idx_r04ind_emp",
+        "idx_r04ind_status",
+        "r04_induction_records_biz_uuid_key",
+        "r04_induction_records_client_request_id_key",
+        "r04_induction_records_pkey"
+      ]
+    }
+  }
+}

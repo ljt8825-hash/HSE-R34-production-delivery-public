@@ -1,0 +1,23 @@
+<view class="stat-page">
+  <view class="stat-head">
+    <view class="stat-title">{{title}}</view>
+    <view class="stat-sub">{{subtitle}}</view>
+  </view>
+
+  <view class="list">
+    <view class="row" wx:for="{{items}}" wx:key="index" data-id="{{item.id}}" bindtap="onTapItem">
+      <view class="row-top">
+        <view class="chip chip-{{item.tagType}}">{{item.tag}}</view>
+        <view class="row-time">{{item.time}}</view>
+      </view>
+      <view class="row-title">{{item.title}}</view>
+      <view class="row-sub" wx:if="{{item.sub}}">{{item.sub}}</view>
+    </view>
+  </view>
+
+  <view class="state" wx:if="{{loading}}">加载中…</view>
+  <view class="state" wx:elif="{{error}}">{{error}}</view>
+  <view class="state" wx:elif="{{more}}">加载更多…</view>
+  <view class="state" wx:elif="{{hasMore}}">上拉加载更多</view>
+  <view class="state" wx:else>没有更多了</view>
+</view>

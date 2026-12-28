@@ -1,0 +1,185 @@
+{
+  "generatedAt": "2026-12-28T11:57:01.7979442+08:00",
+  "scope": "全仓库实际存在的 Compose/Dockerfile/entrypoint/部署/备份/恢复/回滚相关文件清单（排除历史测试夹具与脚本子目录的重复测试文件）",
+  "statusCounts": {
+    "PASS": 31,
+    "FAIL": 0,
+    "NOT_APPLICABLE": 3,
+    "BLOCKED": 0
+  },
+  "files": [
+    {
+      "file": "docker-compose.yml",
+      "status": "PASS",
+      "evidence": "R34 修改：POSTGRES_PASSWORD/DB_PASSWORD/JWT_SECRET/JWT_REFRESH_SECRET 均使用 :? 必填外部注入；静态插值+YAML解析 PASS"
+    },
+    {
+      "file": "docker-compose.vben.yml",
+      "status": "PASS",
+      "evidence": "R34 修改：补 JWT_REFRESH_SECRET :?；POSTGRES_PASSWORD/DB_PASSWORD/JWT_SECRET/JWT_REFRESH_SECRET 必填；静态解析 PASS"
+    },
+    {
+      "file": "docker-compose.production.yml",
+      "status": "PASS",
+      "evidence": "生产 Compose 已有 DB_PASSWORD/JWT_SECRET/JWT_REFRESH_SECRET :? 必填；POSTGRES_PASSWORD 复用 DB_PASSWORD；静态解析 PASS"
+    },
+    {
+      "file": "deploy/docker-compose.production.yml",
+      "status": "PASS",
+      "evidence": "R34 修改：backend 显式注入 DB_PASSWORD/JWT_SECRET/JWT_REFRESH_SECRET 必填；backup PGPASSWORD 由静默空值改为 :? 必填；静态解析 PASS"
+    },
+    {
+      "file": "Dockerfile",
+      "status": "PASS",
+      "evidence": "R34 修改：删除 ENV DB_PASSWORD=CHANGE_ME_DB_PASSWORD，防止绕过 entrypoint 非空检查；无其他默认口令"
+    },
+    {
+      "file": "Dockerfile.backend",
+      "status": "PASS",
+      "evidence": "无 DB_PASSWORD/JWT 默认字面量"
+    },
+    {
+      "file": "Dockerfile.frontend.vben",
+      "status": "PASS",
+      "evidence": "前端构建文件，无生产数据库/JWT 凭据"
+    },
+    {
+      "file": "deploy/Dockerfile.backend",
+      "status": "PASS",
+      "evidence": "无默认数据库/JWT 凭据"
+    },
+    {
+      "file": "deploy/Dockerfile.frontend",
+      "status": "PASS",
+      "evidence": "无默认数据库/JWT 凭据"
+    },
+    {
+      "file": "deploy/frontend/Dockerfile",
+      "status": "PASS",
+      "evidence": "无默认数据库/JWT 凭据"
+    },
+    {
+      "file": "安全看板vben/scripts/deploy/Dockerfile",
+      "status": "PASS",
+      "evidence": "无默认数据库/JWT 凭据"
+    },
+    {
+      "file": "docker-entrypoint.sh",
+      "status": "PASS",
+      "evidence": "R34 R33 A/B/C 隔离 PATH 桩行为测试复测全 PASS；无 DB_PASSWORD 退出 1，拒绝默认口令，未调用 DB 工具，测试密码不泄漏"
+    },
+    {
+      "file": "deploy/backup-db.sh",
+      "status": "PASS",
+      "evidence": "R34 修改：DB_PASSWORD 为空 fail-closed exit 1；docker exec 显式传 PGPASSWORD"
+    },
+    {
+      "file": "deploy/cron-backup.sh",
+      "status": "PASS",
+      "evidence": "R34 修改：删除无 PGPASSWORD 的空密码备份分支；空密码 fail-closed exit 1；docker exec 传 PGPASSWORD"
+    },
+    {
+      "file": "deploy/deploy.sh",
+      "status": "PASS",
+      "evidence": "部署脚本不包含数据库/JWT 默认字面量；属于现有部署流程"
+    },
+    {
+      "file": "deploy/rollback.sh",
+      "status": "PASS",
+      "evidence": "回滚脚本不包含数据库/JWT 默认字面量；生产回滚未执行"
+    },
+    {
+      "file": "server/scripts/backup.sh",
+      "status": "PASS",
+      "evidence": "R34 修改：DB_PASSWORD 必填，空则 log_error+exit 1；PGPASSWORD 仅由显式凭据导出"
+    },
+    {
+      "file": "server/scripts/restore.sh",
+      "status": "PASS",
+      "evidence": "R34 修改：DB_PASSWORD 必填，空则 log_error+exit 1"
+    },
+    {
+      "file": "server/scripts/backup-verify.sh",
+      "status": "PASS",
+      "evidence": "备份验证脚本无默认凭据"
+    },
+    {
+      "file": "scripts/backup_pg.ps1",
+      "status": "PASS",
+      "evidence": "已有 PGPASSWORD 获取与空值 exit 1 检查"
+    },
+    {
+      "file": "scripts/deploy/db-backup.cjs",
+      "status": "PASS",
+      "evidence": "备份 CLI 通过环境变量读取密码；目标库安全门禁；仅隔离/本地工具，未纳入生产 Compose 服务；空密码仅用于本机 trust 隔离测试，不改变业务拓扑"
+    },
+    {
+      "file": "scripts/deploy/db-restore.cjs",
+      "status": "PASS",
+      "evidence": "恢复 CLI 通过环境变量读取密码并带目标库门禁；生产恢复未执行"
+    },
+    {
+      "file": "scripts/deploy/db-migrate.cjs",
+      "status": "PASS",
+      "evidence": "迁移 CLI 密码仅环境变量传入并脱敏；正式迁移未执行"
+    },
+    {
+      "file": "scripts/deploy/db-rollback.cjs",
+      "status": "PASS",
+      "evidence": "回滚 CLI 密码仅环境变量传入并脱敏；正式回滚未执行"
+    },
+    {
+      "file": "scripts/deploy/apply-db-roles.cjs",
+      "status": "PASS",
+      "evidence": "角色脚本密码仅环境变量传入并脱敏；生产 ACL 未执行"
+    },
+    {
+      "file": "scripts/deploy/lib/db-safety.cjs",
+      "status": "PASS",
+      "evidence": "密码仅经 PGPASSWORD 环境变量传递，不进入命令行；错误脱敏"
+    },
+    {
+      "file": "scripts/deploy/deploy-release.cjs",
+      "status": "NOT_APPLICABLE",
+      "evidence": "仅限 HSE-R05 隔离演练：loopback + test_ 库名门禁；不是生产生产部署入口"
+    },
+    {
+      "file": "scripts/deploy/check-secrets.cjs",
+      "status": "PASS",
+      "evidence": "凭据检查工具；无生产默认凭据"
+    },
+    {
+      "file": "scripts/init-db.sh",
+      "status": "PASS",
+      "evidence": "DB_PASSWORD 为空时交互读取，不会静默使用默认口令"
+    },
+    {
+      "file": "scripts/health-check.sh",
+      "status": "PASS",
+      "evidence": "健康检查脚本无默认凭据"
+    },
+    {
+      "file": "grid-mobile-cloudflare/tools/deploy-all.sh",
+      "status": "NOT_APPLICABLE",
+      "evidence": "Cloudflare Worker 部署工具，不涉及生产 PostgreSQL/JWT 凭据；未执行"
+    },
+    {
+      "file": "安全看板vben/scripts/db-backup.sh",
+      "status": "PASS",
+      "evidence": "无默认数据库口令；未修改"
+    },
+    {
+      "file": "deploy/scripts/build-optimize.sh",
+      "status": "NOT_APPLICABLE",
+      "evidence": "前端构建优化脚本，不涉及生产凭据"
+    },
+    {
+      "file": "deploy/supervisor/ecosystem.config.cjs",
+      "status": "PASS",
+      "evidence": "注释明确不写死 DB_PASSWORD/JWT_SECRET，由 EnvironmentFile/shell 环境注入"
+    }
+  ],
+  "composeStaticCheck": "evidence/r34/wp-b/r34-compose-static-check.json",
+  "entrypointBehavior": "evidence/r34/wp-b/r34-entrypoint-behavior.json",
+  "overallPass": true
+}

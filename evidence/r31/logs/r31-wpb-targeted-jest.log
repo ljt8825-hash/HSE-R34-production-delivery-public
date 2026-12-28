@@ -1,0 +1,122 @@
+PASS schemas/auth.unit.test.js
+  auth schemas
+    loginSchema
+      √ should validate valid login data (5 ms)
+      √ should fail when username is empty (2 ms)
+      √ should fail when password is empty
+      √ should fail when username is too long (1 ms)
+    registerSchema
+      √ should validate valid register data (2 ms)
+      √ should fail with weak password (no lowercase)
+      √ should fail with weak password (no uppercase) (1 ms)
+      √ should fail with weak password (no number)
+      √ should fail with too short password
+      √ should fail with invalid email (1 ms)
+      √ should fail with missing realName (1 ms)
+      √ should allow empty optional fields
+    changePasswordSchema
+      √ should validate valid change password data (2 ms)
+      √ should fail with weak new password
+    profileSchema
+      √ should validate valid profile update with email (1 ms)
+      √ should fail with empty object (1 ms)
+      √ should fail with invalid email
+      √ should allow empty email string (1 ms)
+
+  console.warn
+    [CONFIG] 以下推荐变量未设置，将使用默认值: CORS_ORIGINS
+
+    [0m [90m 72 |[39m   [36mconst[39m missingRecommended [33m=[39m [33mRECOMMENDED_ENV_VARS[39m[33m.[39mfilter(key [33m=>[39m [33m![39mprocess[33m.[39menv[key])[33m;[39m
+     [90m 73 |[39m   [36mif[39m (missingRecommended[33m.[39mlength [33m>[39m [35m0[39m) {
+    [31m[1m>[22m[39m[90m 74 |[39m     console[33m.[39mwarn([32m`[CONFIG] 以下推荐变量未设置，将使用默认值: ${missingRecommended.join(', ')}`[39m)[33m;[39m
+     [90m    |[39m             [31m[1m^[22m[39m
+     [90m 75 |[39m   }
+     [90m 76 |[39m
+     [90m 77 |[39m   [90m// 4. 校验密钥强度[39m[0m
+
+      at warn (utils/validateEnv.js:74:13)
+      at Object.validateEnv (routes/auth.js:19:1)
+      at Object.require (routes/auth.unit.test.js:24:16)
+
+2026-12-28 05:33:58.627 [32minfo[39m: [Auth/Login] 登录流程开始 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","ip":"::ffff:127.0.0.1","db":{"host":"127.0.0.1","port":"5432","user":"test-user","database":"test_database","passwordConfigured":true,"passwordMasked":"TES***ord"},"username":"admin","passwordProvided":true}
+2026-12-28 05:33:58.628 [34mdebug[39m: [Auth/Login] 开发环境跳过锁定检查 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","username":"admin"}
+2026-12-28 05:33:58.628 [34mdebug[39m: [Auth/Login] 执行 SQL {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","context":"login.findUser","sql":"SELECT id, username, password_hash, real_name, role, department, phone, email, avatar, is_active FROM users WHERE username = $1","params":["admin"]}
+2026-12-28 05:33:58.629 [34mdebug[39m: [Auth/Login] 用户查询完成 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","username":"admin","rowCount":1,"user":{"id":1,"username":"admin","realName":"管理员","role":"admin","department":"安全部","phone":"13800138000","email":"admin@example.com","avatar":false,"isActive":true,"passwordHashPresent":true}}
+2026-12-28 05:33:58.629 [34mdebug[39m: [Auth/Login] 账户状态正常 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","userId":1,"username":"admin"}
+2026-12-28 05:33:58.697 [34mdebug[39m: [Auth/Login] 密码校验完成 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","username":"admin","validPassword":true}
+2026-12-28 05:33:58.697 [34mdebug[39m: [Auth/Login] 执行 SQL {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","context":"recordLoginAttempt","sql":"INSERT INTO login_attempts (username, ip_address, success) VALUES ($1, $2, $3)","params":["admin","::ffff:127.0.0.1",true]}
+2026-12-28 05:33:58.697 [34mdebug[39m: [Auth/Login] 登录尝试已记录 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","username":"admin","ipAddress":"::ffff:127.0.0.1","success":true}
+2026-12-28 05:33:58.698 [34mdebug[39m: [Auth/Login] 执行 SQL {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","context":"cleanupLoginAttempts","sql":"DELETE FROM login_attempts WHERE attempt_time < NOW() - INTERVAL '1 day'","params":[]}
+2026-12-28 05:33:58.698 [34mdebug[39m: [Auth/Login] 过期登录记录清理完成 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test"}
+2026-12-28 05:33:58.698 [34mdebug[39m: [Auth/Login] 执行 SQL {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","context":"login.updateLastLogin","sql":"UPDATE users SET last_login_at = NOW() WHERE id = $1","params":[1]}
+2026-12-28 05:33:58.698 [34mdebug[39m: [Auth/Login] 最后登录时间已更新 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","userId":1}
+2026-12-28 05:33:58.698 [34mdebug[39m: [Auth/Login] Token Payload 已准备 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","id":1,"username":"admin","role":"admin","realName":"管理员"}
+2026-12-28 05:33:58.699 [32minfo[39m: [Auth/Login] Token 生成完成 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","accessToken":{"type":"access","generated":true,"length":17},"refreshToken":{"type":"refresh","generated":true,"length":18},"jwtSecretConfigured":true,"jwtRefreshSecretConfigured":true}
+2026-12-28 05:33:58.699 [32minfo[39m: [Auth/Login] 登录流程成功 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","user":{"id":1,"username":"admin","realName":"管理员","role":"admin","department":"安全部","phone":"13800138000","email":"admin@example.com","avatar":null},"durationMs":73}
+2026-12-28 05:33:58.776 [32minfo[39m: [Auth/Login] 登录流程开始 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","ip":"::ffff:127.0.0.1","db":{"host":"127.0.0.1","port":"5432","user":"test-user","database":"test_database","passwordConfigured":true,"passwordMasked":"TES***ord"},"username":"admin","passwordProvided":true}
+2026-12-28 05:33:58.776 [34mdebug[39m: [Auth/Login] 开发环境跳过锁定检查 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","username":"admin"}
+2026-12-28 05:33:58.777 [34mdebug[39m: [Auth/Login] 执行 SQL {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","context":"login.findUser","sql":"SELECT id, username, password_hash, real_name, role, department, phone, email, avatar, is_active FROM users WHERE username = $1","params":["admin"]}
+2026-12-28 05:33:58.777 [34mdebug[39m: [Auth/Login] 用户查询完成 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","username":"admin","rowCount":1,"user":{"id":1,"username":"admin","realName":"管理员","role":"admin","avatar":false,"isActive":true,"passwordHashPresent":true}}
+2026-12-28 05:33:58.777 [34mdebug[39m: [Auth/Login] 账户状态正常 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","userId":1,"username":"admin"}
+2026-12-28 05:33:58.844 [34mdebug[39m: [Auth/Login] 密码校验完成 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","username":"admin","validPassword":false}
+2026-12-28 05:33:58.844 [34mdebug[39m: [Auth/Login] 执行 SQL {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","context":"recordLoginAttempt","sql":"INSERT INTO login_attempts (username, ip_address, success) VALUES ($1, $2, $3)","params":["admin","::ffff:127.0.0.1",false]}
+2026-12-28 05:33:58.844 [34mdebug[39m: [Auth/Login] 登录尝试已记录 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","username":"admin","ipAddress":"::ffff:127.0.0.1","success":false}
+2026-12-28 05:33:58.844 [33mwarn[39m: [Auth/Login] 密码错误 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","username":"admin","durationMs":68}
+2026-12-28 05:33:58.851 [32minfo[39m: [Auth/Login] 登录流程开始 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","ip":"::ffff:127.0.0.1","db":{"host":"127.0.0.1","port":"5432","user":"test-user","database":"test_database","passwordConfigured":true,"passwordMasked":"TES***ord"},"username":"nonexistent","passwordProvided":true}
+2026-12-28 05:33:58.851 [34mdebug[39m: [Auth/Login] 开发环境跳过锁定检查 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","username":"nonexistent"}
+2026-12-28 05:33:58.851 [34mdebug[39m: [Auth/Login] 执行 SQL {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","context":"login.findUser","sql":"SELECT id, username, password_hash, real_name, role, department, phone, email, avatar, is_active FROM users WHERE username = $1","params":["nonexistent"]}
+2026-12-28 05:33:58.851 [34mdebug[39m: [Auth/Login] 用户查询完成 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","username":"nonexistent","rowCount":0,"user":null}
+2026-12-28 05:33:58.851 [34mdebug[39m: [Auth/Login] 执行 SQL {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","context":"recordLoginAttempt","sql":"INSERT INTO login_attempts (username, ip_address, success) VALUES ($1, $2, $3)","params":["nonexistent","::ffff:127.0.0.1",false]}
+2026-12-28 05:33:58.851 [34mdebug[39m: [Auth/Login] 登录尝试已记录 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","username":"nonexistent","ipAddress":"::ffff:127.0.0.1","success":false}
+2026-12-28 05:33:58.851 [33mwarn[39m: [Auth/Login] 用户不存在 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","username":"nonexistent","durationMs":1}
+2026-12-28 05:33:58.924 [32minfo[39m: [Auth/Login] 登录流程开始 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","ip":"::ffff:127.0.0.1","db":{"host":"127.0.0.1","port":"5432","user":"test-user","database":"test_database","passwordConfigured":true,"passwordMasked":"TES***ord"},"username":"disabled","passwordProvided":true}
+2026-12-28 05:33:58.924 [34mdebug[39m: [Auth/Login] 开发环境跳过锁定检查 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","username":"disabled"}
+2026-12-28 05:33:58.924 [34mdebug[39m: [Auth/Login] 执行 SQL {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","context":"login.findUser","sql":"SELECT id, username, password_hash, real_name, role, department, phone, email, avatar, is_active FROM users WHERE username = $1","params":["disabled"]}
+2026-12-28 05:33:58.924 [34mdebug[39m: [Auth/Login] 用户查询完成 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","username":"disabled","rowCount":1,"user":{"id":2,"username":"disabled","realName":"禁用用户","role":"viewer","avatar":false,"isActive":false,"passwordHashPresent":true}}
+2026-12-28 05:33:58.924 [33mwarn[39m: [Auth/Login] 账户已禁用 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","user":{"id":2,"username":"disabled","realName":"禁用用户","role":"viewer","avatar":false,"isActive":false,"passwordHashPresent":true}}
+PASS routes/auth.unit.test.js
+  Auth Routes - Unit Tests with Mocks
+    POST /api/auth/login
+      √ should login successfully with valid credentials (181 ms)
+      √ should return 401 for wrong password (141 ms)
+      √ should return 401 for non-existent user (7 ms)
+      √ should return 400 for missing fields (validation) (5 ms)
+      √ should return 403 for disabled account (68 ms)
+    POST /api/auth/logout
+      √ should logout successfully (4 ms)
+      √ should handle logout with bearer token (7 ms)
+    POST /api/auth/register
+      √ should register a new user (69 ms)
+      √ should return 409 if username already exists (5 ms)
+      √ should return 400 for weak password (no uppercase) (4 ms)
+    GET /api/auth/current-user
+      √ should return current user info with valid token (5 ms)
+      √ should return 401 without token (4 ms)
+      √ should return 401 with invalid token (3 ms)
+
+PASS __tests__/r30-hazard-master-table.unit.test.js
+  R30 WP-A featureFlags：唯一主表白名单只允许 hazards
+    √ APPROVED_HAZARD_MASTER_TABLES 仅含 hazards (1 ms)
+    √ HAZARD_MASTER_TABLE=hazards 且写开关严格 true 时才开启
+    √ hazard_record、空值、大小写/空白/其他表名均 fail-closed
+  R30 WP-A getApprovedHazardTable：唯一主表 + fail-closed
+    √ HAZARD_MASTER_TABLE=hazards 且 public.hazards 存在 → 返回 hazards
+    √ HAZARD_MASTER_TABLE=hazard_record → 403 HAZARD_MASTER_NOT_APPROVED，且不发起任何 SQL (1 ms)
+    √ HAZARD_MASTER_TABLE 为空/未设置/非法 → 403 HAZARD_MASTER_NOT_APPROVED，且不发起任何 SQL (1 ms)
+    √ hazards 配置合法但数据库缺表 → 503 HAZARD_MASTER_NOT_APPROVED（不静默换表） (1 ms)
+    √ PG 查询失败 → 异常直出 fail-closed，不回退其他数据源/内存/飞书
+    √ 导出白名单只含 hazards (1 ms)
+  R30 WP-A 统一读写模块不跨表访问 hazard_record
+    √ services/bizWriteService.js 不存在对 hazard_record 的读写 SQL (1 ms)
+    √ services/bizWrite/featureFlags.js 不存在对 hazard_record 的读写 SQL (1 ms)
+    √ routes/hseV1AdminRead.js 不存在对 hazard_record 的读写 SQL
+    √ routes/mobileV1R04Read.js 不存在对 hazard_record 的读写 SQL (1 ms)
+    √ routes/hseV1BizWrite.js 不存在对 hazard_record 的读写 SQL
+    √ r04-modules/t2-hazard/pgHazardRead.js 不存在对 hazard_record 的读写 SQL
+    √ bizWriteService 写链统一经 getApprovedHazardTable，无第二张主表分支 (2 ms)
+
+Test Suites: 3 passed, 3 total
+Tests:       47 passed, 47 total
+Snapshots:   0 total
+Time:        1.741 s, estimated 2 s
+Ran all test suites matching __tests__/r30-hazard-master-table.unit.test.js|schemas/auth.unit.test.js|routes/auth.unit.test.js.

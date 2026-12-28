@@ -1,0 +1,68 @@
+  console.warn
+    [HazardScope] 组织数据范围解析失败: injected-db-failure
+
+    [0m [90m 136 |[39m     }[33m;[39m
+     [90m 137 |[39m   } [36mcatch[39m (err) {
+    [31m[1m>[22m[39m[90m 138 |[39m     console[33m.[39mwarn([32m'[HazardScope] 组织数据范围解析失败:'[39m[33m,[39m err [33m&&[39m err[33m.[39mmessage)[33m;[39m
+     [90m     |[39m             [31m[1m^[22m[39m
+     [90m 139 |[39m     [36mreturn[39m denied([33mMESSAGES[39m[33m.[39m[33mRESOLVE_FAILED[39m)[33m;[39m
+     [90m 140 |[39m   }
+     [90m 141 |[39m }[0m
+
+      at warn (services/hazardScope.js:138:13)
+
+  console.warn
+    [HazardScope] 组织数据范围解析失败: injected-db-failure
+
+    [0m [90m 136 |[39m     }[33m;[39m
+     [90m 137 |[39m   } [36mcatch[39m (err) {
+    [31m[1m>[22m[39m[90m 138 |[39m     console[33m.[39mwarn([32m'[HazardScope] 组织数据范围解析失败:'[39m[33m,[39m err [33m&&[39m err[33m.[39mmessage)[33m;[39m
+     [90m     |[39m             [31m[1m^[22m[39m
+     [90m 139 |[39m     [36mreturn[39m denied([33mMESSAGES[39m[33m.[39m[33mRESOLVE_FAILED[39m)[33m;[39m
+     [90m 140 |[39m   }
+     [90m 141 |[39m }[0m
+
+      at warn (services/hazardScope.js:138:13)
+
+PASS D:/hse-fixacc05-report-evidence-01/server/__tests__/lineBpersonnelOrgIsolation.unit.test.js
+  0 路由与夹具事实
+    √ 两个 GET 真实注册且无 requireRole；controller 原样传 req.user (5 ms)
+    √ 夹具证明：A1 员工组织=A，但存在 dept_id=B 的 A1 培训记录/未培训关联行 (1 ms)
+  1-4 员工组织归属前置校验（既有能力，回归）
+    √ 1 UA 查 A1 当月明细：HTTP 200，A 单位记录可见，无业务写入 (22 ms)
+    √ 2 UB 查 B1 当月明细：HTTP 200，B 单位记录可见，无业务写入 (7 ms)
+    √ 3 UA 猜测 B1 ID → 403，不泄露 B 记录且零 DML (5 ms)
+    √ 4 UB 猜测 A1 ID → 403，不泄露 A 记录且零 DML (5 ms)
+  5-9 关联记录自身组织归属过滤（缺陷再现）
+    √ 5 A1 ID 合法，但 dept_id=B 的 A1 记录不得返回（零泄露） (9 ms)
+    √ 6 COUNT 不含其它组织：total=2 且 COUNT SQL 带 tr.dept_id=ANY([4]) (5 ms)
+    √ 7 LIST 不含其它组织，且 COUNT/LIST 使用同一 orgUnitIds 参数 (6 ms)
+    √ 8 分页不能绕过：page=2&pageSize=1 仍不含 B 记录，total 为过滤后全量 (4 ms)
+    √ 9 换月份不能绕过：2026-11 的 B 单位关联记录不得返回 (5 ms)
+  10-12 fail-closed 门禁
+    √ 10 无组织用户：两个端点均 403，不执行明细 SQL，零 DML (11 ms)
+    √ 11a 无登录态：真实 authMiddleware（无 Token）→ 401 (4 ms)
+    √ 11b 伪造 Token：真实 authMiddleware → 401 (5 ms)
+    √ 11c 身份不完整（无 id）/ 无 employee_id：两个端点均 403 (13 ms)
+    √ 12a 身份解析 DB 异常 → 403，不回退全量（两个端点） (23 ms)
+    √ 12b 明细查询 DB 异常 → 响应不含任何数据，不回退全量 (4 ms)
+    √ 12c 未培训查询 DB 异常 → 响应不含任何数据，不回退全量 (3 ms)
+  13 getUntrained 名单内员工组织归属（hse_untrained_log 无 dept_id）
+    √ 13a UB 查 B1 名单：200，本单位员工在名单内 (6 ms)
+    √ 13b UA 查 A1 名单：200，本单位员工在名单内 (6 ms)
+    √ 13c UA 猜测 B1 培训人 ID → 403，零泄露 (4 ms)
+    √ 13d UB 猜测 A1 培训人 ID → 403，零泄露 (2 ms)
+    √ 13e 关联记录跨组织：A1 名单内 B1/B2 员工不得返回（零泄露） (4 ms)
+    √ 13f 统计：total 必须等于过滤后名单长度（=1，不是 3） (3 ms)
+    √ 13g 分页与伪造查询参数不能绕过组织过滤 (5 ms)
+    √ 13h 换月份不能绕过：2026-11 的 B1 跨组织行不得返回 (3 ms)
+    √ 13i 该接口本身不支持导出：不虚构 /export 路由 (4 ms)
+  14-15 零写入、数据库状态与可审计拒绝
+    √ 14 越权读取全路径：DML=0、DDL=0、mock 数据集与初始完全一致 (21 ms)
+    √ 15 拒绝响应带可审计的 fail-closed 语义（403 + success=false + data=null） (4 ms)
+
+Test Suites: 1 passed, 1 total
+Tests:       29 passed, 29 total
+Snapshots:   0 total
+Time:        2.738 s
+Ran all test suites matching D:/hse-fixacc05-report-evidence-01/server/__tests__/lineBpersonnelOrgIsolation.unit.test.js.

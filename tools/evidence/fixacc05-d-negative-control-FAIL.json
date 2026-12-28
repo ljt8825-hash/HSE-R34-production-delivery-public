@@ -1,0 +1,190 @@
+{
+  "task": "FIX-ACCEPTANCE-05 / D 线真实 dev 库 + HTTP 验证",
+  "generatedAt": "2026-12-04T10:38:51.150Z",
+  "pass": 21,
+  "total": 22,
+  "results": [
+    {
+      "name": "前置清理：DB 查询确认零残留",
+      "ok": true,
+      "detail": "{\"mark\":\"FIXACC05-D-\",\"runTag\":\"FIXACC05-D-1796380730769-29372-329618de-\",\"trainingRecordsPhysicalRows\":12,\"trainingRecordsActiveRows\":0,\"runTrainingRecordIds\":[],\"untrainedLogRows\":0,\"runUntrainedLogIds\":[]}"
+    },
+    {
+      "name": "fixture 就绪",
+      "ok": true,
+      "detail": "training_records=3 条；hse_untrained_log=3 条；runTag=FIXACC05-D-1796380730769-29372-329618de-"
+    },
+    {
+      "name": "1 UA 查 A1 明细：200",
+      "ok": true,
+      "detail": "status=200 code=0"
+    },
+    {
+      "name": "2 UA 明细含本单位 A 记录",
+      "ok": true,
+      "detail": "list=A1-A组织记录"
+    },
+    {
+      "name": "3 UA 明细不含 A1 名下 B 单位记录（零泄露）",
+      "ok": true,
+      "detail": "list=A1-A组织记录"
+    },
+    {
+      "name": "4 COUNT 不统计跨组织记录",
+      "ok": true,
+      "detail": "total=1（应为 1）"
+    },
+    {
+      "name": "5 UB 查 B1 明细：200 且本单位可见",
+      "ok": true,
+      "detail": "status=200 list=1"
+    },
+    {
+      "name": "6 UA 猜 B1 员工 ID：403",
+      "ok": true,
+      "detail": "status=403"
+    },
+    {
+      "name": "7 UB 猜 A1 员工 ID：403",
+      "ok": true,
+      "detail": "status=403"
+    },
+    {
+      "name": "8 无组织用户拒绝（fail-closed）",
+      "ok": true,
+      "detail": "status=403"
+    },
+    {
+      "name": "9 无登录态拒绝",
+      "ok": true,
+      "detail": "status=401"
+    },
+    {
+      "name": "10 分页切换不绕过范围",
+      "ok": true,
+      "detail": "page2 list=0"
+    },
+    {
+      "name": "11 UA 未培训名单含本单位人员",
+      "ok": true,
+      "detail": "status=200 list=[6704]"
+    },
+    {
+      "name": "12 UA 未培训名单不含 B 单位人员（零泄露）",
+      "ok": true,
+      "detail": "list=[6704]"
+    },
+    {
+      "name": "13 未培训名单 total 与列表同源",
+      "ok": true,
+      "detail": "total=1 list=1"
+    },
+    {
+      "name": "14 UA 月度汇总：200",
+      "ok": true,
+      "detail": "status=200"
+    },
+    {
+      "name": "15 月度汇总不泄露 B 单位未培训人员姓名",
+      "ok": true,
+      "detail": "含B姓名=false"
+    },
+    {
+      "name": "16 汇总 CSV 导出 service SQL 同源（静态核对，非 HTTP）",
+      "ok": true,
+      "detail": "exportPersonnelSummary 共用 loadPersonnelSummary 的 untrained CTE；真实 CSV HTTP 见 A 线专项，不在此处宣称"
+    },
+    {
+      "name": "17 admin 全量可见（非受限口径不变）",
+      "ok": true,
+      "detail": "list=2"
+    },
+    {
+      "name": "18 业务请求前后表结构零变化（DDL=0）",
+      "ok": true,
+      "detail": "before={\"columns\":7216,\"indexes\":1256} after={\"columns\":7216,\"indexes\":1256}"
+    },
+    {
+      "name": "19 越权查询零写入（fixture 数未变）",
+      "ok": true,
+      "detail": "fixture=3（应为 3）"
+    },
+    {
+      "name": "异常路径 fixture 清理已执行并核验",
+      "ok": false,
+      "detail": "{\"stage\":\"error-path\",\"deleted\":{\"skipped\":true,\"reason\":\"FIXACC05_E2E_NEGATIVE_CONTROL=1\"},\"snapshot\":{\"mark\":\"FIXACC05-D-\",\"runTag\":\"FIXACC05-D-1796380730769-29372-329618de-\",\"trainingRecordsPhysicalRows\":15,\"trainingRecordsActiveRows\":3,\"runTrainingRecordIds\":[\"2863\",\"2864\",\"2865\"],\"untrainedLogRows\":3,\"runUntrainedLogIds\":[1790,1791,1792]}}"
+    }
+  ],
+  "schemaBefore": {
+    "columns": 7216,
+    "indexes": 1256
+  },
+  "schemaAfter": null,
+  "cleanupEvidence": {
+    "pre-run": {
+      "stage": "pre-run",
+      "deleted": {
+        "skipped": true,
+        "reason": "FIXACC05_E2E_NEGATIVE_CONTROL=1"
+      },
+      "snapshot": {
+        "mark": "FIXACC05-D-",
+        "runTag": "FIXACC05-D-1796380730769-29372-329618de-",
+        "trainingRecordsPhysicalRows": 12,
+        "trainingRecordsActiveRows": 0,
+        "runTrainingRecordIds": [],
+        "untrainedLogRows": 0,
+        "runUntrainedLogIds": []
+      }
+    },
+    "post-run": {
+      "stage": "post-run",
+      "deleted": {
+        "skipped": true,
+        "reason": "FIXACC05_E2E_NEGATIVE_CONTROL=1"
+      },
+      "snapshot": {
+        "mark": "FIXACC05-D-",
+        "runTag": "FIXACC05-D-1796380730769-29372-329618de-",
+        "trainingRecordsPhysicalRows": 15,
+        "trainingRecordsActiveRows": 3,
+        "runTrainingRecordIds": [
+          "2863",
+          "2864",
+          "2865"
+        ],
+        "untrainedLogRows": 3,
+        "runUntrainedLogIds": [
+          1790,
+          1791,
+          1792
+        ]
+      }
+    },
+    "error-path": {
+      "stage": "error-path",
+      "deleted": {
+        "skipped": true,
+        "reason": "FIXACC05_E2E_NEGATIVE_CONTROL=1"
+      },
+      "snapshot": {
+        "mark": "FIXACC05-D-",
+        "runTag": "FIXACC05-D-1796380730769-29372-329618de-",
+        "trainingRecordsPhysicalRows": 15,
+        "trainingRecordsActiveRows": 3,
+        "runTrainingRecordIds": [
+          "2863",
+          "2864",
+          "2865"
+        ],
+        "untrainedLogRows": 3,
+        "runUntrainedLogIds": [
+          1790,
+          1791,
+          1792
+        ]
+      }
+    }
+  },
+  "fatal": "Error: post-run cleanup verification failed: {\"stage\":\"post-run\",\"deleted\":{\"skipped\":true,\"reason\":\"FIXACC05_E2E_NEGATIVE_CONTROL=1\"},\"snapshot\":{\"mark\":\"FIXACC05-D-\",\"runTag\":\"FIXACC05-D-1796380730769-29372-329618de-\",\"trainingRecordsPhysicalRows\":15,\"trainingRecordsActiveRows\":3,\"runTrainingRecordIds\":[\"2863\",\"2864\",\"2865\"],\"untrainedLogRows\":3,\"runUntrainedLogIds\":[1790,1791,1792]}}\n    at cleanupAndVerify (D:\\hse-fixacc05-report-evidence-01\\tools\\verify-fixacc05-d-personnel-e2e.cjs:158:17)\n    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)\n    at async D:\\hse-fixacc05-report-evidence-01\\tools\\verify-fixacc05-d-personnel-e2e.cjs:289:23"
+}

@@ -1,0 +1,251 @@
+{
+  "schemaVersion": "r05-historical-map-1",
+  "description": "R05 7 个业务域历史数据迁移映射（诚实门禁版）。未获业务裁决/身份映射批准/基线无源表的条目一律 enabled=false 且标记真实阻塞原因，绝不冒充 READY_FOR_DRY_RUN。",
+  "globalRules": {
+    "identityResolution": "employee_id / inspector_employee_id / violator_employee_id / submitter_employee_id 只允许通过业务签字批准的显式对照表（或权威链 req.user.id -> users.employee_id -> employee.id -> inspector_employee_id）解析；严禁按姓名、昵称、手机号、乡镇、岗位自动推断。",
+    "engineExpressionPolicy": "reconcile-data.cjs 仅执行显式列到列映射与常量参数绑定（$n），不执行任何配置内的原始 SQL 表达式；需派生的 month/record_no/batch_no/client_request_id 等字段须先在批准的 staging 投影表中物化为真实列，再纳入 columnMap。",
+    "transactionPolicy": "execute 模式在所有目标 precheck 通过的目标库启用条目上执行单一目标事务；任一失败整体 ROLLBACK。conflictMode 默认 error（重复即中止），skip 显式传 ON CONFLICT DO NOTHING。",
+    "exitCodePolicy": {
+      "dry-run": "默认仅诊断并退出 0（即使发现 BLOCKED）；传 --strict 时若存在 enabled=true 且被归类为 BLOCKED（含业务 blockedBy、目标表缺失、未映射 NOT NULL、唯一冲突等）的条目则退出 2；enabled=false 的禁用条目不会触发 exit 2。",
+      "execute": "仅执行 enabled=true、status=READY_FOR_DRY_RUN、无 blockedBy/身份阻塞且 precheck.passed 的条目。任何 enabled 就绪条目 precheck 失败、目标缺失或复制 SQL 失败 -> 整体 ROLLBACK 并退出 1；--strict 下存在 enabled=true 的 BLOCKED 条目 -> 不执行任何写操作并退出 2；enabled=false 条目绝不执行。",
+      "verify": "对所有检查条目比对行数、主键集合差（missingInTarget/extraInTarget）与按主键排序映射列的 JS 端 SHA256 校验和；任一不一致或源/目标表缺失退出 1，全部一致退出 0。"
+    },
+    "employeeIdAuthoritativeChain": "req.user.id -> users.employee_id -> employee.id -> inspector_employee_id"
+  },
+  "mappings": [
+    {
+      "id": "patrol-grid-inspection",
+      "domain": "巡查/网格检查",
+      "enabled": false,
+      "status": "SOURCE_TABLE_ABSENT_IN_BASELINE",
+      "blockedBy": "SOURCE_TABLE_ABSENT_IN_BASELINE",
+      "sourceTable": "grid_inspection_records",
+      "targetTable": "r04_grid_inspection_records",
+      "columnMap": {
+        "inspected_at": "inspected_at",
+        "content": "content",
+        "created_at": "created_at"
+      },
+      "constants": {},
+      "derivedTargetColumns": {
+        "client_request_id": "需 staging 物化为稳定幂等键（例如 wps-<wps_record_id> 或经批准批次号+源主键），禁止运行时随机 UUID 重复导入",
+        "township_code": "须从已批准的乡镇代码对照（township_code 权威口径）映射，禁止用自由文本乡镇名模糊匹配"
+      },
+      "identityMapping": {
+        "targetColumn": "inspector_employee_id",
+        "requiresApprovedMapping": true,
+        "approvedByBusiness": false,
+        "approvedMappingTable": null,
+        "notes": "legacy 源表的巡查人字段须映射到 employee.id（bigint），不得使用姓名或 users.id 直接充当 inspector_employee_id"
+      },
+      "transformNotes": [
+        "证据：test_hse_r05_wpc 基线 19 张 public 表中不存在 legacy grid_inspection_records（WPS 拉取库表不在 R03 001 迁移基线内），故标 SOURCE_TABLE_ABSENT_IN_BASELINE。",
+        "wpsGridPullEngine.js 保护列硬断言禁止外部写入 inspector_employee_id / grid_id；历史补数须经独立批准的迁移通道并保留审计。",
+        "目标 PK id 使用目标 bigserial 自增，不沿用 legacy int id（避免跨源 PK 冲突）；legacy id 保留在迁移审计映射表。"
+      ]
+    },
+    {
+      "id": "hazard-master-dual-table",
+      "domain": "隐患治理",
+      "enabled": false,
+      "status": "BLOCKED_BUSINESS_DECISION",
+      "blockedBy": "BLOCKED_BUSINESS_DECISION",
+      "sourceTable": "hazards",
+      "targetTable": "hazard_record",
+      "columnMap": {
+        "description": "description",
+        "location": "location",
+        "hazard_type": "hazard_type",
+        "is_deleted": "is_deleted",
+        "created_at": "created_at"
+      },
+      "constants": {},
+      "derivedTargetColumns": {
+        "hazard_code": "hazard_record.hazard_code NOT NULL 且部分唯一索引 uk_hazard_record_code 去重规则未裁决",
+        "task_id": "hazard_record.task_id NOT NULL，历史 hazards 无对应 task 域，归属待裁决",
+        "employee_id": "hazard_record.employee_id NOT NULL（上报/责任人语义跨表混用，见 R04-P06-WP-F 审计）",
+        "responsible_id": "responsible_id 为 users.id 与 employee.id 跨域混用高风险列",
+        "deadline_date": "hazards 仅有 deadline_days 推算且源日期可能 NULL，口径未批准"
+      },
+      "identityMapping": {
+        "targetColumn": "employee_id/responsible_id",
+        "requiresApprovedMapping": true,
+        "approvedByBusiness": false,
+        "approvedMappingTable": null,
+        "notes": "hazards.responsible_id 与 hazard_record.responsible_id/employee_id 的 ID 空间必须按权威裁决表转换"
+      },
+      "transformNotes": [
+        "依据 docs/r04-p06/wpf/R04-P06-HAZARD-MASTER-DECISION-SRC.md：hazards(46列) 与 hazard_record(42列) 交集仅 14 列、状态词表三套并存、ID 域跨域混用，主表裁决未拍板。",
+        "目标 hazard_record 在 R03/R04 test_hse_r05_wpc 基线中亦不存在（target absent）。必须等待 HAZARD_MASTER_TABLE / HAZARD_MASTER_WRITE_MODE 主表裁决（生产默认 HAZARD_MASTER_TABLE=''、HSE_HAZARD_WRITE_ENABLED=false）。"
+      ]
+    },
+    {
+      "id": "three-violation-legacy",
+      "domain": "三违管理",
+      "enabled": false,
+      "status": "BLOCKED_BUSINESS_DECISION",
+      "blockedBy": "BLOCKED_BUSINESS_DECISION",
+      "sourceTable": "violation_records",
+      "targetTable": "r04_three_violation_records",
+      "columnMap": {
+        "occurred_at": "occurred_at",
+        "review_status": "review_status",
+        "created_at": "created_at"
+      },
+      "constants": {},
+      "derivedTargetColumns": {
+        "client_request_id": "稳定幂等键需 staging 物化",
+        "township_code": "legacy 违章地点/部门文本到权威 township_code 的映射未批准",
+        "vehicle_id": "车辆主表 C-06 未裁决（legacy vehicles 偏保险台账且无专职司机/乡镇列，见 R04-P06-WP-G）"
+      },
+      "identityMapping": {
+        "targetColumn": "violator_employee_id/driver_id",
+        "requiresApprovedMapping": true,
+        "approvedByBusiness": false,
+        "approvedMappingTable": null,
+        "notes": "legacy violator_name / 姓名列严禁直接映射为 employee_id，须业务签字对照表"
+      },
+      "transformNotes": [
+        "源 three_violation / violation_records 在 test_hse_r05_wpc 基线均不存在。",
+        "r04_three_violation_records.vehicle_id 当前无 FK 约束，C-06 车辆主数据规则与驾驶员 ID 空间未批准，故整体 BLOCKED_BUSINESS_DECISION。"
+      ]
+    },
+    {
+      "id": "training-legacy-records",
+      "domain": "培训台账",
+      "enabled": false,
+      "status": "BLOCKED_BUSINESS_MAPPING",
+      "blockedBy": "BLOCKED_BUSINESS_MAPPING",
+      "sourceTable": "training_records",
+      "targetTable": "training_activity_records",
+      "columnMap": {
+        "train_date": "train_date",
+        "training_category": "training_category",
+        "remark": "remark",
+        "created_at": "created_at",
+        "updated_at": "updated_at"
+      },
+      "constants": {},
+      "sourceProjectedColumnNotes": {
+        "train_date": "源 training_records.training_date（DATE）-> train_date（DATE），需 staging 视图投影为 train_date 列名",
+        "training_category": "源 training_type 到 training_category 分类词表映射待培训业务确认"
+      },
+      "derivedTargetColumns": {
+        "record_no": "NOT NULL UNIQUE，规则未批准",
+        "batch_no": "批次号聚合粒度（一人一行 vs 一活动一批次）未批准",
+        "client_request_id": "稳定幂等键待生成规则批准",
+        "month": "char(7) YYYY-MM，须由 train_date 在 staging 投影物化",
+        "activity_kind": "CHECK 约束枚举 daily_training/monthly_training/weekly_meeting/driver_three_check/onboarding，源 training_type 非该枚举"
+      },
+      "identityMapping": {
+        "targetColumn": "submitter_employee_id/subject_employee_id",
+        "requiresApprovedMapping": true,
+        "approvedByBusiness": false,
+        "approvedMappingTable": null,
+        "notes": "training_records.personnel_id 与 name（参训人姓名）不可未经核对直接当 submitter_employee_id；提交人与参训人语义不同且源 personnel_id 需与 employee.id 显式核对"
+      },
+      "transformNotes": [
+        "training_records DDL 见 sql/unified_schema.sql:302（personnel_id/name/id_card/training_date/training_type 等），不在 test_hse_r05_wpc 19 表基线内。",
+        "源表是个人参训记录粒度，目标是活动批次粒度（training_activity_records 为批次主表），存在一对多/多对一聚合裁决，属业务映射阻塞，绝不标 READY。"
+      ]
+    },
+    {
+      "id": "induction-three-level-education",
+      "domain": "三级教育/入职培训",
+      "enabled": false,
+      "status": "BLOCKED_BUSINESS_MAPPING",
+      "blockedBy": "BLOCKED_BUSINESS_MAPPING",
+      "sourceTable": "employee_induction_training",
+      "targetTable": "r04_induction_records",
+      "columnMap": {},
+      "constants": {},
+      "derivedTargetColumns": {
+        "client_request_id": "稳定幂等键未批准",
+        "hired_at": "入职时间权威来源（employee 表入职字段 vs 旧三级教育台账）未裁决"
+      },
+      "identityMapping": {
+        "targetColumn": "employee_id",
+        "requiresApprovedMapping": true,
+        "approvedByBusiness": false,
+        "approvedMappingTable": null,
+        "notes": "需显式 employee_id 对照；r04_induction_records 与 001 的 employee_induction_records 两表并存边界亦需裁决"
+      },
+      "transformNotes": [
+        "基线同时存在 001 的 employee_induction_records（001_r03_core_tables.sql 已建）与 R04 草案迁移的 r04_induction_records（基线已含），权威目标表未冻结，禁止双写或盲选。",
+        "columnMap 置空对象时按显式配置严格执行；运行器仅在 columnMap 字段完全省略时才做同名交集自动映射。"
+      ]
+    },
+    {
+      "id": "vehicle-master-c06",
+      "domain": "车辆主数据",
+      "enabled": false,
+      "status": "BLOCKED_BUSINESS_DECISION",
+      "blockedBy": "BLOCKED_BUSINESS_DECISION",
+      "sourceTable": "vehicles",
+      "targetTable": "r04_vehicle_master",
+      "columnMap": {
+        "status": "status",
+        "created_at": "created_at"
+      },
+      "constants": {},
+      "derivedTargetColumns": {
+        "plate_no": "车牌唯一性两套冲突设计未裁决（见 R04-P06-WP-G §1.2）",
+        "township_code": "vehicles 表无部门/项目/乡镇归属列，须批准补齐口径"
+      },
+      "identityMapping": {
+        "targetColumn": "driver_employee_id",
+        "requiresApprovedMapping": true,
+        "approvedByBusiness": false,
+        "approvedMappingTable": null,
+        "notes": "vehicles.owner 为文本车主/公司名，绝非驾驶员 employee_id"
+      },
+      "transformNotes": [
+        "vehicles 基线表偏保险台账且运行时 ALTER 追加约 20 列保险字段；R04 无批准的车辆主表迁移目标（r04_vehicle_master 仅为占位逻辑名，故标 C-06 业务决策阻塞）。"
+      ]
+    },
+    {
+      "id": "feishu-export-staging-to-pg",
+      "domain": "飞书导出暂存入 PG",
+      "enabled": false,
+      "status": "SOURCE_TABLE_ABSENT_IN_BASELINE",
+      "blockedBy": "BLOCKED_BUSINESS_DECISION",
+      "sourceTable": "feishu_export_staging",
+      "targetTable": "pg_sync_outbox",
+      "columnMap": {
+        "id": "aggregate_id",
+        "created_at": "created_at"
+      },
+      "constants": {},
+      "derivedTargetColumns": {
+        "aggregate_type": "须按批准业务域枚举（patrol/training 等）映射",
+        "payload": "jsonb 结构须按批准 schema 在 staging 组装，禁止把原始飞书字段名直接塞入 canonical payload"
+      },
+      "identityMapping": {
+        "targetColumn": "payload.employee_id",
+        "requiresApprovedMapping": true,
+        "approvedByBusiness": false,
+        "approvedMappingTable": null,
+        "notes": "飞书导出中的 open_id/姓名须经已批准身份绑定表解析，严禁姓名匹配"
+      },
+      "transformNotes": [
+        "单向架构铁律：WPS/飞书 -> Pull -> PostgreSQL -> HSE，反向写入恒禁用（/api/wps-grid-sync/push 恒 410，wpsGridPullEngine.REVERSE_WRITE_ENABLED=false）。",
+        "本映射仅描述经批准离线飞书导出暂存表入 PG 核对/暂存流程的占位口径；feishu_export_staging 在基线不存在，且 Outbox 投递语义/幂等键未批准，enabled=false。",
+        "绝不通过 reconcile 工具向飞书/WPS 发起 CREATE/UPDATE/DELETE。"
+      ]
+    }
+  ],
+  "exampleOnlyReadyTemplate": {
+    "note": "以下仅为 reconcile-data.cjs 可执行模式格式示例，位于 mappings 数组之外，生产配置绝不默认启用；测试在自建 test_hse_r05_wpc_src/dst 夹具表上验证。",
+    "enabled": true,
+    "status": "READY_FOR_DRY_RUN",
+    "sourceTable": "example_legacy_table",
+    "targetTable": "example_canonical_table",
+    "columnMap": {
+      "src_id": "id",
+      "src_title": "title"
+    },
+    "constants": {
+      "origin": "historical_import"
+    }
+  }
+}

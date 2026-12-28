@@ -1,0 +1,95 @@
+<view class="vio">
+  <view class="tab-bar">
+    <view class="tab-item {{tab === 'ledger' ? 'active' : ''}}" data-key="ledger" bindtap="onSwitchPageTab">三违台账</view>
+    <view class="tab-item {{tab === 'pick' ? 'active' : ''}}" data-key="pick" bindtap="onSwitchPageTab">行为上报</view>
+  </view>
+
+  <block wx:if="{{tab === 'pick'}}">
+    <view class="vio-head">
+      <view class="vio-title">选择三违行为</view>
+      <view class="vio-sub">选中后进入违章人员选择</view>
+    </view>
+
+    <view class="grid" wx:if="{{violations.length}}">
+      <view
+        class="vio-item {{selected === item ? 'on' : ''}}"
+        wx:for="{{violations}}"
+        wx:key="*this"
+        data-value="{{item}}"
+        bindtap="onPick"
+      >{{item}}</view>
+    </view>
+
+    <view class="state" wx:if="{{loading}}">加载中…</view>
+    <view class="state" wx:elif="{{error}}" bindtap="onRetry">{{error}}，点击重试</view>
+  </block>
+
+  <block wx:else>
+    <view class="ledger-head">
+      <view class="ledger-title">三违台账</view>
+      <view class="ledger-sub">来源：{{ledgerChannelText || 'v1 只读接口'}} · 非特权账号仅显示本人被记录数据</view>
+    </view>
+
+    <view class="filter-card">
+      <view class="filter-tabs">
+        <view
+          wx:for="{{statusTabs}}"
+          wx:key="key"
+          class="filter-pill {{reviewStatus === item.key ? 'on' : ''}}"
+          data-key="{{item.key}}"
+          bindtap="onStatusFilter"
+        >{{item.label}}</view>
+      </view>
+      <view class="date-filters">
+        <picker mode="date" value="{{fromDate}}" bindchange="onFromDateChange">
+          <view class="date-pick">起：{{fromDate || '不限'}}</view>
+        </picker>
+        <picker mode="date" value="{{toDate}}" bindchange="onToDateChange">
+          <view class="date-pick">止：{{toDate || '不限'}}</view>
+        </picker>
+        <view class="date-clear" wx:if="{{fromDate || toDate}}" bindtap="clearDateFilter">清除</view>
+      </view>
+    </view>
+
+    <view class="state" wx:if="{{ledgerLoading}}">台账加载中…</view>
+    <view class="state error-state" wx:elif="{{ledgerError}}" bindtap="retryLedger">
+      <view>{{ledgerError}}</view>
+      <view class="state-hint" wx:if="{{ledgerForbidden}}">服务端权限拒绝，未切换旧接口</view>
+      <view class="state-hint" wx:elif="{{ledgerAuthExpired}}">请重新登录后再试</view>
+      <view class="state-hint" wx:elif="{{ledgerCanRetry}}">点击重试</view>
+    </view>
+    <block wx:else>
+      <view class="state" wx:if="{{!ledgerItems.length}}">{{ledgerEmptyText || '暂无三违记录'}}</view>
+      <view class="tv-card" wx:for="{{ledgerItems}}" wx:key="id" data-id="{{item.id}}" bindtap="openDetail">
+        <view class="tv-top">
+          <text class="tv-title">三违记录 #{{item.id}}</text>
+          <text class="tag {{item.statusCls}}">{{item.statusLabel}}</text>
+        </view>
+        <view class="tv-line">违章人员：{{item.violatorText}}</view>
+        <view class="tv-line" wx:if="{{item.driverText !== '—'}}">驾驶员：{{item.driverText}}</view>
+        <view class="tv-meta">{{item.townText}} · {{item.occurredText}}</view>
+      </view>
+      <view class="state" wx:if="{{ledgerItems.length && ledgerHasMore}}" bindtap="onLoadMore">{{ledgerLoadingMore ? '加载中…' : '加载更多'}}</view>
+      <view class="state small" wx:if="{{ledgerItems.length && !ledgerHasMore}}">共 {{ledgerTotal}} 条，已加载全部</view>
+    </block>
+  </block>
+
+  <view class="modal-mask" wx:if="{{detailVisible}}" bindtap="closeDetail">
+    <view class="modal-panel" catchtap="noop">
+      <view class="modal-title">三违详情{{detailId ? ' #' + detailId : ''}}</view>
+      <view class="state" wx:if="{{detailLoading}}">详情加载中…</view>
+      <view class="state error-state" wx:elif="{{detailError}}">
+        <view>{{detailError}}</view>
+        <view class="retry-link" wx:if="{{detailCanRetry}}" bindtap="retryDetail">点击重试</view>
+      </view>
+      <block wx:else>
+        <view class="kv" wx:for="{{detailRows}}" wx:key="label">
+          <text class="k">{{item.label}}</text>
+          <text class="v">{{item.value}}</text>
+        </view>
+        <view class="modal-note">车辆仅显示原 vehicle_id（未关联车辆主表）；详情不回退旧接口。</view>
+      </block>
+      <button class="modal-close" bindtap="closeDetail">关闭</button>
+    </view>
+  </view>
+</view>

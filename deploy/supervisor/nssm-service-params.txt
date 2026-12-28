@@ -1,0 +1,49 @@
+NSSM (Non-Sucking Service Manager) Windows 服务参数参考说明
+==========================================================
+用途：当生产 Windows 主机选择 NSSM 而非「任务计划程序 HSE-Backend」托管 Node 后端时的参数模板。
+
+【重要边界提醒】
+1. 本机 5876 当前正式 Owner 链是：
+   计划任务 HSE-Backend (SYSTEM) -> prod-launch.cjs -> node app.js（监听 PID 3208）。
+2. 绝不在同一台主机同时启用「计划任务 HSE-Backend」与「NSSM hse-backend」两个守护器，
+   否则两者会争抢 5876 端口或互相拉起进程。切换守护方式必须先经用户独立生产授权并在维护窗口执行。
+3. 本文件只是参数说明，仓库脚本绝不调用 nssm install/start/stop/remove。
+
+一、推荐 NSSM 参数（仅供人工审阅参考）
+  Service name        : hse-backend
+  Display name        : HSE Safety Dashboard Backend
+  Application         : C:\Program Files\nodejs\node.exe
+  Startup directory   : C:\hse\current\server
+  Arguments           : app.js
+  Environment（不要写进命令行参数）:
+                        NODE_ENV=production
+                        PORT=5876
+                        UPLOAD_DIR=C:\hse\shared\uploads
+                        （DB_HOST/DB_PORT/DB_NAME/DB_USER/DB_PASSWORD/JWT_SECRET/JWT_REFRESH_SECRET/
+                          CORS_ORIGINS 等通过 NSSM AppEnvironmentExtra 或受限 ACL 的配置文件加载，
+                          密码与 JWT 密钥绝不写入 SCM 可见的命令行 Arguments。）
+  AppStdout           : C:\hse\shared\logs\nssm-out.log
+  AppStderr           : C:\hse\shared\logs\nssm-error.log
+  AppRotateFiles      : 1
+  AppRotateOnline     : 1
+  AppRotateBytes      : 10485760     (10 MB 滚动)
+  AppExit Default     : Restart
+  AppRestartDelay     : 5000         (5 秒重启延迟，避免崩溃风暴)
+  AppThrottle         : 5000
+  AppStopMethodConsole: 10000        (先给控制台关闭/优雅退出 10 秒)
+  AppStopMethodWindow : 5000
+  AppStopMethodThreads: 5000
+  ObjectName          : 专用低权限域账号或虚拟服务账号 NT SERVICE\hse-backend（勿用高权限个人账号）
+  Start               : SERVICE_AUTO_START
+
+二、等效 nssm set 命令骨架（人工在授权维护窗口执行，非脚本自动调用）
+  nssm set hse-backend Application "C:\Program Files\nodejs\node.exe"
+  nssm set hse-backend AppDirectory "C:\hse\current\server"
+  nssm set hse-backend AppParameters "app.js"
+  nssm set hse-backend AppStdout "C:\hse\shared\logs\nssm-out.log"
+  nssm set hse-backend AppStderr "C:\hse\shared\logs\nssm-error.log"
+  nssm set hse-backend AppExit Default Restart
+  nssm set hse-backend AppRestartDelay 5000
+
+三、健康检查
+  GET http://127.0.0.1:5876/api/health -> HTTP 200 且 status == "ok"（匿名最小信息，不泄露配置）。

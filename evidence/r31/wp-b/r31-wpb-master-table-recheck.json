@@ -1,0 +1,52 @@
+{
+  "schema": "HSE-R31-WPB-MASTER-TABLE-RECHECK-V1",
+  "checkedAt": "2026-12-27T21:43:58.211Z",
+  "candidateHead": "9e3da6e02e473542564f390ad0f9522f74310c27",
+  "candidateTree": "6f46a61181353029f74e1ce02596407449a645b1",
+  "allowedMasterTablesDeclaration": true,
+  "approvedMasterTablesDeclaration": true,
+  "rejectNonHazardsOrEmpty": true,
+  "envChecks": [
+    {
+      "file": ".env.example",
+      "hasHazardsOnly": true,
+      "writeDisabled": true
+    },
+    {
+      "file": "deploy/config/production.env.example",
+      "hasHazardsOnly": true,
+      "writeDisabled": true
+    },
+    {
+      "file": "deploy/production-r07/env.production.template",
+      "hasHazardsOnly": true,
+      "writeDisabled": true
+    }
+  ],
+  "runtimeBusinessCodeChangedInR31": false,
+  "nonTestServerScriptsChanged": [
+    "server/scripts/verify-w5-runtime.js"
+  ],
+  "r30UnitTestSuite": {
+    "include": [
+      "__tests__/r30-hazard-master-table.unit.test.js",
+      "schemas/auth.unit.test.js",
+      "routes/auth.unit.test.js"
+    ],
+    "result": "PASS",
+    "log": "evidence/r31/logs/r31-wpb-targeted-jest.log"
+  },
+  "reusedR30Evidence": {
+    "masterTableE2E": "evidence/r30/master-table-e2e/r30-master-table-e2e-result.json",
+    "configFailClosed": "evidence/r30/config-failclosed/r30-config-failclosed-result.json",
+    "pgFailClosed": "evidence/r30/pg-fail-closed/pg-fail-closed-result.json",
+    "pcUnified": "evidence/r30/pc-unified-e2e/r28-pc-unified-result.json",
+    "pcFiveOps": "evidence/r30/pc-hazard-ops/r29-pc-hazard-ops-result.json",
+    "h5Browser": "evidence/r30/h5-browser/r28-h5-browser-result.json",
+    "h5Predeploy": "evidence/r30/logs/r30-h5-predeploy-guard.log",
+    "miniProgramPreview": "evidence/r30/logs/r30-wechat-preview.log",
+    "miniProgramTsc": "evidence/r30/logs/r30-miniprogram-tsc-after.log",
+    "backupRestore": "evidence/r30/backup/r30-restore-report.json"
+  },
+  "note": "R31 仅修改扫描器、测试夹具与文档/测试说明值，未修改 PC/H5/小程序运行时代码；R30 隔离 E2E 在相同业务代码上仍有效，本轮已复跑唯一主表 Jest 与受影响认证夹具测试。"
+}

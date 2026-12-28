@@ -1,0 +1,58 @@
+{
+  "generatedAt": "2026-12-28T00:25:18.727Z",
+  "candidateHead": "a53bd9c3f6df47f0f1280e180d627d169794d59d",
+  "candidateTree": "132f98059913674b3798339a3338300efbc611af",
+  "dockerEntrypoint": {
+    "path": "docker-entrypoint.sh",
+    "tracked": true,
+    "gitBlobSha": "9fb5b8928e56611ec9d95f9695f909a05a23d63f",
+    "sizeBytes": 3780,
+    "sha256": "ab7071e5e6e057331e1b2a12b7521b7f86292b75430cd6614fb45e41c1ba8d89"
+  },
+  "callersAudit": {
+    "files": [
+      "docker-compose.yml",
+      "docker-compose.vben.yml"
+    ],
+    "defaultPasswordOrSecretFallbacksRemoved": [
+      "POSTGRES_PASSWORD=<REDACTED> (default literal fallback removed)",
+      "DB_PASSWORD=<REDACTED> (default literal fallback removed)",
+      "JWT_SECRET=<REDACTED> (default literal fallback removed)"
+    ],
+    "action": "replaced with required interpolation ${VAR:?message}; no production config touched",
+    "remainingDefaultFallback": false
+  },
+  "entrypointBehavior": {
+    "generatedAt": "2026-12-28T00:21:18Z",
+    "entrypoint": "/d/hse-r10-r14-parallel-closure-01/worktrees/r33-mainline/docker-entrypoint.sh",
+    "isolation": "PATH stubs for pg_isready/psql/node/python3; no real PostgreSQL socket or production database access; runtime-generated test-only password not recorded",
+    "scenarioA": {
+      "description": "DB_PASSWORD unset; invoke entrypoint with exec marker",
+      "exitCode": 1,
+      "nonzeroExit": true,
+      "rejectedDefaultPassword": true,
+      "execReached": false,
+      "dbToolCalls": 0,
+      "pass": true
+    },
+    "scenarioB": {
+      "description": "DB_PASSWORD injected at runtime; DB_NAME=hse_r33_isolated_test; PATH stubs only",
+      "exitCode": 0,
+      "enteredStartupFlow": true,
+      "execReached": true,
+      "pgIsReadyStubCalled": true,
+      "testPasswordLeaked": false,
+      "pass": true
+    },
+    "scenarioC": {
+      "description": "DB_PASSWORD unset with DB_NAME=safety_dashboard; fail closed before any DB action",
+      "exitCode": 1,
+      "nonzeroExit": true,
+      "rejectedDefaultPassword": true,
+      "execReached": false,
+      "dbToolCalls": 0,
+      "pass": true
+    },
+    "overallPass": true
+  }
+}

@@ -1,0 +1,131 @@
+{
+  "runId": "20261227140108340_5288f0",
+  "base": "http://127.0.0.1:5677",
+  "database": "test_hse_r27_e2e_01",
+  "startedAt": "2026-12-27T14:01:08.484Z",
+  "steps": [
+    {
+      "step": "health",
+      "ok": true,
+      "at": "2026-12-27T14:01:08.511Z",
+      "status": 200
+    },
+    {
+      "step": "login",
+      "ok": true,
+      "at": "2026-12-27T14:01:08.585Z",
+      "managerARole": "hse_manager",
+      "managerBRole": "township_manager",
+      "workerRole": "grid_inspector"
+    },
+    {
+      "step": "permission-boundary",
+      "ok": true,
+      "at": "2026-12-27T14:01:08.636Z",
+      "anon": 401,
+      "worker": 403,
+      "managerB": 403
+    },
+    {
+      "step": "pc-report",
+      "ok": true,
+      "at": "2026-12-27T14:01:08.683Z",
+      "status": 200,
+      "hazardId": 4448,
+      "smStatus": "submitted",
+      "masterTable": "hazards"
+    },
+    {
+      "step": "report-idempotent",
+      "ok": true,
+      "at": "2026-12-27T14:01:08.718Z",
+      "hazardId": 4448,
+      "idempotent": true
+    },
+    {
+      "step": "pc-list",
+      "ok": true,
+      "at": "2026-12-27T14:01:08.732Z",
+      "status": 200,
+      "total": 4,
+      "containsNew": true
+    },
+    {
+      "step": "pc-detail",
+      "ok": true,
+      "at": "2026-12-27T14:01:08.747Z",
+      "status": 200,
+      "hazardId": 4448
+    },
+    {
+      "step": "pc-stats",
+      "ok": true,
+      "at": "2026-12-27T14:01:08.762Z",
+      "status": 200,
+      "total": 123
+    },
+    {
+      "step": "pc-assign",
+      "ok": true,
+      "at": "2026-12-27T14:01:08.789Z",
+      "status": 200,
+      "smStatus": "rectifying"
+    },
+    {
+      "step": "worker-pc-rectify-denied",
+      "ok": true,
+      "at": "2026-12-27T14:01:08.808Z",
+      "status": 403
+    },
+    {
+      "step": "pc-rectify",
+      "ok": true,
+      "at": "2026-12-27T14:01:08.833Z",
+      "status": 200,
+      "smStatus": "rechecking"
+    },
+    {
+      "step": "pc-review-close",
+      "ok": true,
+      "at": "2026-12-27T14:01:08.847Z",
+      "status": 200,
+      "smStatus": "closed"
+    },
+    {
+      "step": "pg-persistence",
+      "ok": true,
+      "at": "2026-12-27T14:01:08.862Z",
+      "workflowStatus": "closed",
+      "version": 4,
+      "auditCount": 5,
+      "transitions": [
+        "draft->submitted",
+        "submitted->rectifying",
+        "rectifying->rectified",
+        "rectified->rechecking",
+        "rechecking->closed"
+      ],
+      "masterStatus": "closed"
+    },
+    {
+      "step": "pc-list-closed",
+      "ok": true,
+      "at": "2026-12-27T14:01:08.871Z",
+      "containsNew": true
+    }
+  ],
+  "assertions": {
+    "hazardId": 4448,
+    "transitions": [
+      "draft->submitted",
+      "submitted->rectifying",
+      "rectifying->rectified",
+      "rectified->rechecking",
+      "rechecking->closed"
+    ],
+    "workflowStatus": "closed",
+    "closedVisible": true
+  },
+  "ok": true,
+  "finishedAt": "2026-12-27T14:01:08.871Z"
+}

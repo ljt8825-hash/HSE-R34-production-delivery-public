@@ -1,0 +1,26 @@
+PASS __tests__/r30-hazard-master-table.unit.test.js (8.619 s)
+  R30 WP-A featureFlags：唯一主表白名单只允许 hazards
+    √ APPROVED_HAZARD_MASTER_TABLES 仅含 hazards (2 ms)
+    √ HAZARD_MASTER_TABLE=hazards 且写开关严格 true 时才开启 (1 ms)
+    √ hazard_record、空值、大小写/空白/其他表名均 fail-closed (1 ms)
+  R30 WP-A getApprovedHazardTable：唯一主表 + fail-closed
+    √ HAZARD_MASTER_TABLE=hazards 且 public.hazards 存在 → 返回 hazards (1 ms)
+    √ HAZARD_MASTER_TABLE=hazard_record → 403 HAZARD_MASTER_NOT_APPROVED，且不发起任何 SQL (1 ms)
+    √ HAZARD_MASTER_TABLE 为空/未设置/非法 → 403 HAZARD_MASTER_NOT_APPROVED，且不发起任何 SQL (1 ms)
+    √ hazards 配置合法但数据库缺表 → 503 HAZARD_MASTER_NOT_APPROVED（不静默换表）
+    √ PG 查询失败 → 异常直出 fail-closed，不回退其他数据源/内存/飞书 (2 ms)
+    √ 导出白名单只含 hazards
+  R30 WP-A 统一读写模块不跨表访问 hazard_record
+    √ services/bizWriteService.js 不存在对 hazard_record 的读写 SQL (1 ms)
+    √ services/bizWrite/featureFlags.js 不存在对 hazard_record 的读写 SQL
+    √ routes/hseV1AdminRead.js 不存在对 hazard_record 的读写 SQL (1 ms)
+    √ routes/mobileV1R04Read.js 不存在对 hazard_record 的读写 SQL (1 ms)
+    √ routes/hseV1BizWrite.js 不存在对 hazard_record 的读写 SQL (1 ms)
+    √ r04-modules/t2-hazard/pgHazardRead.js 不存在对 hazard_record 的读写 SQL
+    √ bizWriteService 写链统一经 getApprovedHazardTable，无第二张主表分支 (2 ms)
+
+Test Suites: 1 passed, 1 total
+Tests:       16 passed, 16 total
+Snapshots:   0 total
+Time:        9.962 s
+Ran all test suites matching __tests__/r30-hazard-master-table.unit.test.js.

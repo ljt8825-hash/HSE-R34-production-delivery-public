@@ -1,0 +1,69 @@
+<view class="home">
+  <view class="hero">
+    <view class="hero-top">
+      <view class="hero-left">
+        <view class="hero-name">{{employee.name || '—'}}</view>
+        <view class="hero-meta">{{roleText}} · {{employee.department || '—'}}</view>
+      </view>
+      <view class="avatar">{{avatarText}}</view>
+    </view>
+  </view>
+
+  <button class="cta" wx:if="{{canPatrol}}" bindtap="goCheck">开始网格巡查</button>
+
+  <view class="grid">
+    <view class="gcard" data-drill="{{stats.monthDrill}}" bindtap="onDrill">
+      <view class="gnum">{{stats.month}}</view>
+      <view class="glab">{{stats.monthLabel}}</view>
+    </view>
+    <view class="gcard" data-drill="pending" bindtap="onDrill">
+      <view class="gnum gnum-warn">{{stats.pending}}</view>
+      <view class="glab">待整改</view>
+    </view>
+    <view class="gcard" wx:if="{{showRectified}}" data-drill="rectified" bindtap="onDrill">
+      <view class="gnum gnum-ok">{{stats.rectified}}</view>
+      <view class="glab">本月已整改</view>
+    </view>
+    <view class="gcard" data-drill="closed" bindtap="onDrill">
+      <view class="gnum">{{stats.closed}}</view>
+      <view class="glab">已闭环</view>
+    </view>
+  </view>
+
+  <view class="card">
+    <view class="card-head">
+      <text>待办提醒</text>
+      <text class="badge" wx:if="{{todoCount}}">{{todoCount}}</text>
+    </view>
+    <view
+      class="todo {{item.arrow ? 'go' : ''}}"
+      wx:for="{{todos}}"
+      wx:key="index"
+      data-tab="{{item.tab}}"
+      bindtap="onTodoTap"
+    >
+      <text class="todo-text">{{item.text}}</text>
+      <text class="todo-arrow" wx:if="{{item.arrow}}">查看 ›</text>
+    </view>
+  </view>
+
+  <view class="card entry" wx:if="{{isHazard}}" bindtap="goHazard">
+    <view class="entry-main">
+      <view class="entry-title">隐患排查</view>
+      <view class="entry-sub">隐患登记 · 指派 · 整改 · 验收</view>
+    </view>
+    <text class="entry-arrow">›</text>
+  </view>
+
+  <view class="card entry entry-warn" wx:if="{{trainingEnabled}}" bindtap="goTraining">
+    <view class="entry-main">
+      <view class="entry-title">{{trainingTitle}}</view>
+      <view class="entry-sub">日常培训 · 新员工入职 · 审核</view>
+    </view>
+    <text class="entry-arrow">›</text>
+  </view>
+
+  <view class="tip" wx:if="{{isTest}}">当前为测试账号，提交的数据仅用于功能验证。</view>
+  <view class="state" wx:if="{{!loaded}}">加载中…</view>
+  <view class="state" wx:elif="{{error}}" bindtap="onPullDownRefresh">{{error}}，点击重试</view>
+</view>

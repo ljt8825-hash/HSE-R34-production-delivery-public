@@ -1,0 +1,33 @@
+{
+  "generatedAt": "2026-12-28T03:51:11Z",
+  "entrypoint": "F:/hse-r34/worktrees/r34-mainline/docker-entrypoint.sh",
+  "isolation": "PATH stubs for pg_isready/psql/node/python3; no real PostgreSQL socket or production database access; runtime-generated test-only password not recorded",
+  "scenarioA": {
+    "description": "DB_PASSWORD unset; invoke entrypoint with exec marker",
+    "exitCode": 1,
+    "nonzeroExit": true,
+    "rejectedDefaultPassword": true,
+    "execReached": false,
+    "dbToolCalls": 0,
+    "pass": true
+  },
+  "scenarioB": {
+    "description": "DB_PASSWORD injected at runtime; DB_NAME=hse_r34_isolated_test; PATH stubs only",
+    "exitCode": 0,
+    "enteredStartupFlow": true,
+    "execReached": true,
+    "pgIsReadyStubCalled": true,
+    "testPasswordLeaked": false,
+    "pass": true
+  },
+  "scenarioC": {
+    "description": "DB_PASSWORD unset with DB_NAME=safety_dashboard; fail closed before any DB action",
+    "exitCode": 1,
+    "nonzeroExit": true,
+    "rejectedDefaultPassword": true,
+    "execReached": false,
+    "dbToolCalls": 0,
+    "pass": true
+  },
+  "overallPass": true
+}

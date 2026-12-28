@@ -1,0 +1,39 @@
+{
+  "schema": "HSE-R32-WPB-MASTER-TABLE-RECHECK-V1",
+  "generatedAt": "2026-12-27T23:15:07.298Z",
+  "allowedMasterTablesLiteral": "const HAZARD_ALLOWED_MASTER_TABLES = Object.freeze(['hazards'])",
+  "onlyHazardsWhitelisted": true,
+  "rawMustEqualHazards": true,
+  "hazardRecordNotInWhitelist": true,
+  "envTemplates": [
+    {
+      "file": ".env.example",
+      "hazardMasterTableHazards": true,
+      "hseHazardWriteDisabled": true
+    },
+    {
+      "file": "deploy/config/production.env.example",
+      "hazardMasterTableHazards": true,
+      "hseHazardWriteDisabled": true
+    },
+    {
+      "file": "deploy/production-r07/env.production.template",
+      "hazardMasterTableHazards": true,
+      "hseHazardWriteDisabled": true
+    }
+  ],
+  "w5Runtime": {
+    "readsEnvDLineJwtSecret": true,
+    "noDefaultSecretText": true,
+    "allowsOnlyTestDb": true,
+    "missingSecretExitCode": 2,
+    "nonTestDbExitCode": 2,
+    "syntaxExitCode": 0,
+    "log": "evidence/r32/logs/r32-syntax-and-w5-runtime.log"
+  },
+  "runtimeBusinessLogicChanged": false,
+  "changedNonTestRuntimeFiles": [
+    "docker-entrypoint.sh"
+  ],
+  "note": "public.hazards remains the only unified hazard master table; no business runtime logic changed except removing hardcoded default DB password fallback in docker-entrypoint.sh (fail-closed when DB_PASSWORD unset)."
+}

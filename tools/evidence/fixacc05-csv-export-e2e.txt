@@ -1,0 +1,32 @@
+PASS | 静态核对：导出路由现有角色限制未改动 | router.get('/ledger/personnel-summary/export', requireRole('admin', 'hse_manager'), controller.exportPersonnelSummary)
+PASS | 静态核对：/api 全局认证中间件存在 | app.use('/api', authMiddleware)
+PASS | 静态核对：controller 传递 req.user | exportPersonnelSummary(req.query.month, req.user)
+PASS | 静态核对：service 调用统一组织范围 | resolveDataScope(user)
+PASS | 静态核对：组织范围仅收敛 production 角色 | resolveDataScope = resolveHazardScope
+PASS | 合法测试身份就绪（admin / hse_manager / production） | admin=admin; hse_manager=hse_manager; production=production
+PASS | 前置清理：DB 查询确认零残留 | {"prefixMonthlyCount":0,"prefixUntrainedCount":0,"runMonthlyCount":0,"runUntrainedCount":0,"monthlyIds":[],"untrainedIds":[]}
+PASS | fixture 插入：本轮唯一标识已写入 dev 库 | monthly=2; untrained=4; runTag=FIXACC05-CSV-1796380640128-12572-3d776bf0-
+PASS | HTTP 无 token 导出 401 | status=401
+PASS | HTTP production 受限角色导出 403（路由未放宽） | status=403
+PASS | HTTP production 403 响应零 CSV/姓名外泄 | leaks=[]
+PASS | HTTP hse_manager 导出 200 + CSV 响应头 | status=200 contentType=text/csv; charset=utf-8 disposition=attachment; filename="personnel_summary_2026-12-04.csv"
+PASS | CSV 含 UTF-8 BOM | efbbbf
+PASS | CSV 表头 10 列与业务契约一致 | ["姓名","部门","岗位","培训日期","应培训人数","实际培训人数","缺少人数","资料不完整","在岗未培训人员","离职未培训人员"]
+PASS | CSV 数据行数与 dev 库月度行数一致 | csv=2 db=2
+PASS | CSV 含本轮 A 组织培训人行（按唯一应培训人数识别） | expected=910001
+PASS | CSV 含本轮 B 组织培训人行（按唯一应培训人数识别） | expected=910002
+PASS | CSV A 行部门与 dev 库身份链组织一致 | csv=生产管理部 db=生产管理部
+PASS | CSV A 行在岗姓名含 A 单位本轮 fixture | inpost=FIXACC05-CSV-1796380640128-12572-3d776bf0-A单位在岗人员、FIXACC05-CSV-1796380640128-12572-3d776bf0-B单位跨组织在岗人员
+PASS | CSV A 行在岗姓名含 B 单位本轮 fixture（hse_manager 既有全量口径） | inpost=FIXACC05-CSV-1796380640128-12572-3d776bf0-A单位在岗人员、FIXACC05-CSV-1796380640128-12572-3d776bf0-B单位跨组织在岗人员
+PASS | CSV A 行离职姓名含本轮 fixture | departed=FIXACC05-CSV-1796380640128-12572-3d776bf0-A单位离职人员
+PASS | CSV A 行人数列与 fixture 一致 | ["910001","77","909924","3"]
+PASS | CSV B 行部门与 dev 库身份链组织一致 | csv=环卫作业中心 db=环卫作业中心
+PASS | CSV B 行在岗姓名含 B 单位本轮 fixture | inpost=FIXACC05-CSV-1796380640128-12572-3d776bf0-B单位本单位在岗人员
+PASS | CSV B 行人数列与 fixture 一致 | ["910002","155","909847","5"]
+PASS | CSV 本轮 fixture 行数=2（无重复/额外导出） | markerRows=2
+PASS | HTTP admin 导出 200 + CSV 响应头 | status=200 contentType=text/csv; charset=utf-8
+PASS | admin CSV 行数与 dev 库月度行数一致 | csv=2 db=2
+PASS | admin CSV 含本轮两组织 fixture 标识 | names=4
+PASS | fixture 清理：DB 主键/唯一标识查询确认零残留 | {"prefixMonthlyCount":0,"prefixUntrainedCount":0,"runMonthlyCount":0,"runUntrainedCount":0,"monthlyIds":[],"untrainedIds":[]}
+
+===== 汇总：30/30 PASS =====

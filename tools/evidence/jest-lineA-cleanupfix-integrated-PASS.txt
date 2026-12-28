@@ -1,0 +1,27 @@
+PASS D:/hse-fixacc05-report-evidence-01/server/__tests__/lineApersonnelRecordsOrgScope.unit.test.js
+  getPersonnelRecords — 记录自身 dept_id 组织范围
+    √ 受限角色：COUNT 与 LIST 均带 tr.dept_id 范围且参数同源 (5 ms)
+    √ 非受限角色：COUNT 与 LIST 不带附加范围条件，保持既有口径 (1 ms)
+    √ 目标员工组织在范围外：403 且不查业务表
+    √ 无组织身份（restricted && !allowed）：403 fail-closed，不查业务表
+    √ 员工归属解析失败（无在职组织）：403 fail-closed (1 ms)
+    √ 分页/换月切换不改变组织范围参数（仍同源） (2 ms)
+    √ 应用层 rowInScope 二次判定：dept_id 空/范围外行被过滤 (1 ms)
+    √ DB 异常不回退全量：抛出错误由上层解释 (14 ms)
+  getUntrained — 名单内被培训人员组织归属
+    √ 受限角色：SQL 带 EXISTS + employee_assignment.org_unit_id 范围 (1 ms)
+    √ 非受限角色：不附加 EXISTS，保持既有 SQL (1 ms)
+    √ trainer 组织在范围外：403 且不查业务表
+    √ 无组织身份：403 fail-closed (1 ms)
+    √ total 与列表同源（均来自过滤后 rows）
+  C-FIND-02 外溢面 — loadPersonnelSummary 的 untrained CTE 名单归属
+    √ 受限角色：getPersonnelSummary 的 CTE 带 EXISTS + org_unit_id 范围，复用 $2 同源 (1 ms)
+    √ 受限角色：exportPersonnelSummary 的 CTE 同样带名单范围（CSV 列 9/10 不外溢） (1 ms)
+    √ 非受限角色：CTE 不附加 EXISTS，保持既有汇总口径
+    √ 无组织身份：getPersonnelSummary 403，不查业务表 (1 ms)
+
+Test Suites: 1 passed, 1 total
+Tests:       17 passed, 17 total
+Snapshots:   0 total
+Time:        4.132 s
+Ran all test suites matching D:/hse-fixacc05-report-evidence-01/server/__tests__/lineApersonnelRecordsOrgScope.unit.test.js.

@@ -1,0 +1,58 @@
+<view class="login-page">
+  <view class="hero">
+    <view class="hero-mark">巡</view>
+    <view class="hero-title">昼巡日课本</view>
+    <view class="hero-sub">城乡环卫一体化 · 移动端</view>
+  </view>
+
+  <view class="login-card">
+    <block wx:if="{{mode === 'wechat'}}">
+      <view class="label">微信快捷登录</view>
+      <view class="tip">已绑定微信可直接登录；首次使用需绑定员工登录账号。</view>
+
+      <view class="err" wx:if="{{err}}">{{err}}</view>
+
+      <button class="btn btn-primary login-btn" loading="{{loading}}" disabled="{{loading}}" bindtap="startWechatLogin">
+        {{autoLogging ? '微信登录中…' : '微信快捷登录 / 重新获取微信凭证'}}
+      </button>
+    </block>
+
+    <block wx:else>
+      <view class="label">员工登录账号（用户名）</view>
+      <input
+        class="input"
+        type="text"
+        maxlength="50"
+        placeholder="请输入员工登录账号（用户名）"
+        placeholder-class="ph"
+        value="{{username}}"
+        bindinput="onUsernameInput"
+      />
+
+      <view class="label">密码</view>
+      <view class="pwd-wrap">
+        <input
+          class="input pwd-input"
+          password="{{!showPwd}}"
+          maxlength="72"
+          placeholder="请输入密码"
+          placeholder-class="ph"
+          value="{{password}}"
+          confirm-type="done"
+          bindinput="onPwdInput"
+          bindconfirm="onBindSubmit"
+        />
+        <view class="pwd-eye" bindtap="togglePwd">{{showPwd ? '隐藏' : '显示'}}</view>
+      </view>
+
+      <view class="tip">首次使用请绑定员工账号（密码仅用于本次身份核验，不会被保存）</view>
+
+      <view class="err" wx:if="{{err}}">{{err}}</view>
+
+      <button class="btn btn-primary login-btn" loading="{{loading}}" disabled="{{loading}}" bindtap="onBindSubmit">绑定并登录</button>
+      <button class="btn btn-ghost login-btn" disabled="{{loading}}" bindtap="startWechatLogin">重新微信授权</button>
+    </block>
+  </view>
+
+  <view class="foot">鲁ICP备2026006205号</view>
+</view>

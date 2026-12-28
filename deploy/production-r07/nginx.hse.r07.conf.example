@@ -1,0 +1,148 @@
+# =============================================================================
+# HSE-R07 生产 Nginx 反向代理 + PC 静态托管模板（nginx.hse.r07.conf.example）
+# 状态：[模板未部署] 本文件仅为可审查模板；仓库脚本不会自动安装/ reload Nginx，不会触碰 5876 生产进程。
+# 使用前必须替换：CHANGE_ME_APPROVED_DOMAIN.example.com、证书路径、站点根目录（/opt/hse/current/web-dist）。
+# 拓扑：
+#   互联网/内网 HTTPS 443
+#     ├─ /              → PC Vben 静态产物（SPA try_files 回退 index.html；若用 hash 路由亦可）
+#     ├─ /_app.config.js→ 运行期前端配置（no-store；可在此覆盖 VITE_GLOB_API_URL 为 /api）
+#     ├─ /api/          → 127.0.0.1:5876 Express 后端（保留 /api 前缀；含 PC 与小程序 /api/mobile/v1、/api/wechat-auth）
+#     └─ /uploads/      → 127.0.0.1:5876 受保护附件（不裸暴露磁盘目录）
+#   H5 Cloudflare Pages/Worker 链路（若采用）：Worker HSE_API_BASE_URL 指向本域 https://<domain>，
+#   由 Worker 白名单代理把 /hse-api/* 映射为 /api/h5/auth/* 或 /api/mobile/v1/*；Nginx 无需额外 /hse-api 规则。
+# 注意：
+#   - 严禁把 5876 直接暴露公网；只允许本机 Nginx 反代。
+#   - 小程序正式请求域名必须为此 HTTPS 域名（或独立已备案 HTTPS 后端域名）并在微信公众平台配置合法域名；
+#     Worker 域名不转发 /api/wechat-auth/* 与 /api/mobile/v1/*，不可作为小程序 API 基址。
+#   - CORS 由后端按 CORS_ORIGINS 精确白名单处理；不要用 `Access-Control-Allow-Origin: *` 放宽。
+# =============================================================================
+
+upstream hse_backend_r07 {
+    server 127.0.0.1:5876;
+    keepalive 32;
+}
+
+# HTTP 80 强制跳转 HTTPS
+server {
+    listen 80;
+    server_name CHANGE_ME_APPROVED_DOMAIN.example.com;
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name CHANGE_ME_APPROVED_DOMAIN.example.com;
+
+    # ---- TLS 证书（由腾讯云 SSL/证书管理签发并定期轮换） ----
+    ssl_certificate     /etc/nginx/ssl/CHANGE_ME_DOMAIN.crt;
+    ssl_certificate_key /etc/nginx/ssl/CHANGE_ME_DOMAIN.key;
+    ssl_protocols       TLSv1.2 TLSv1.3;
+    ssl_ciphers         ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384;
+    ssl_prefer_server_ciphers off;
+    ssl_session_cache   shared:SSL_R07:10m;
+    ssl_session_timeout 1d;
+    ssl_session_tickets off;
+
+    # ---- 安全响应头 ----
+    add_header Strict-Transport-Security "max-age=31536000" always;
+    add_header X-Content-Type-Options    "nosniff" always;
+    add_header X-Frame-Options           "SAMEORIGIN" always;
+    add_header Referrer-Policy           "strict-origin-when-cross-origin" always;
+
+    # ---- 请求体与超时（附件上传 10MB 上限，与后端 multer 限制一致） ----
+    client_max_body_size 10m;
+    client_body_timeout 30s;
+
+    # ---- 压缩 ----
+    gzip on;
+    gzip_vary on;
+    gzip_proxied any;
+    gzip_comp_level 6;
+    gzip_min_length 1024;
+    gzip_types text/plain text/css application/javascript application/json application/xml image/svg+xml font/woff2;
+
+    # ---- PC 静态前端（按发布批次切换 current 软链；禁止缓存 index.html 与 _app.config.js） ----
+    root /opt/hse/current/web-dist;
+    index index.html;
+
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+
+    location = /_app.config.js {
+        add_header Cache-Control "no-store" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        try_files $uri =404;
+    }
+
+    location = /index.html {
+        add_header Cache-Control "no-store" always;
+        add_header X-Content-Type-Options "nosniff" always;
+    }
+
+    location ~* \.(?:js|css|woff2?|ttf|eot|svg|png|jpg|jpeg|gif|ico|wasm|geojson)$ {
+        expires 7d;
+        add_header Cache-Control "public";
+        add_header X-Content-Type-Options "nosniff" always;
+        try_files $uri =404;
+    }
+
+    # ---- 后端 API（PC /api/*；小程序 /api/mobile/v1/* 与 /api/wechat-auth/* 也经此入口） ----
+    location /api/ {
+        proxy_pass http://127.0.0.1:5876;
+        proxy_http_version 1.1;
+        proxy_set_header Host              $host;
+        proxy_set_header X-Real-IP         $remote_addr;
+        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Connection        "";
+        proxy_read_timeout    30s;
+        proxy_send_timeout    30s;
+        proxy_connect_timeout 5s;
+        client_max_body_size  10m;
+    }
+
+    # ---- 健康检查（供监控轮询；不得泄露详细内部信息） ----
+    location = /healthz {
+        proxy_pass http://127.0.0.1:5876;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        access_log off;
+    }
+
+    # ---- 受权限保护的附件读取（后端 createProtectedUploadsStatic 鉴权；严禁改成静态目录直读） ----
+    location /uploads/ {
+        proxy_pass http://127.0.0.1:5876;
+        proxy_http_version 1.1;
+        proxy_set_header Host              $host;
+        proxy_set_header X-Real-IP         $remote_addr;
+        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 30s;
+    }
+
+    # ---- 拒绝常见探针路径（可选，减少噪音） ----
+    location ~* /\.(git|svn|env|htaccess) {
+        return 404;
+    }
+
+    access_log /var/log/nginx/hse-r07-access.log;
+    error_log  /var/log/nginx/hse-r07-error.log warn;
+}
+
+# logrotate 片段（写入 /etc/logrotate.d/hse-r07；此处注释避免影响 nginx -t）：
+# /var/log/nginx/hse-r07-access.log /var/log/nginx/hse-r07-error.log {
+#     daily
+#     rotate 14
+#     missingok
+#     notifempty
+#     compress
+#     delaycompress
+#     dateext
+#     dateformat -%Y%m%d
+#     sharedscripts
+#     postrotate
+#         [ -f /run/nginx.pid ] && kill -USR1 $(cat /run/nginx.pid) || true
+#     endscript
+# }

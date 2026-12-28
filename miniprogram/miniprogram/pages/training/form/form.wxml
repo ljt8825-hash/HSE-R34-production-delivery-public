@@ -1,0 +1,119 @@
+<view class="page-body">
+  <view class="loading-tip" wx:if="{{loading}}">正在加载培训表单…</view>
+
+  <view class="empty" wx:elif="{{forbidden}}">
+    <view class="empty-title">当前账号无培训上报权限</view>
+    <view class="empty-sub">仅乡镇作业中心经理 / 管理员可上报，安环管理部账号只能审核</view>
+  </view>
+
+  <block wx:else>
+    <view class="month-bar card">
+      <picker class="month-picker" mode="selector" range="{{monthRange}}" value="{{monthIndex}}" disabled="{{monthLocked}}" bindchange="onMonthChange">
+        <view class="pick month-pick">
+          <text class="month-text">{{monthText}}</text>
+          <text class="month-tag" wx:if="{{monthLocked}}">重传锁定</text>
+        </view>
+      </picker>
+    </view>
+
+    <view class="card error-box" wx:if="{{error}}">
+      <view class="error-text">{{error}}</view>
+      <button class="btn btn-ghost" wx:if="{{inspectOnly}}" bindtap="goInspect">去三检表页面</button>
+      <button class="btn btn-ghost" wx:elif="{{resubmit}}" bindtap="retry">重新加载</button>
+    </view>
+
+    <block wx:else>
+      <view class="tabs" wx:if="{{manager && !resubmit}}">
+        <view class="tab {{tab === 'daily' ? 'tab-on' : ''}}" data-tab="daily" bindtap="onTab">日常培训</view>
+        <view class="tab {{tab === 'weekly' ? 'tab-on' : ''}}" data-tab="weekly" bindtap="onTab">周例会</view>
+      </view>
+
+      <block wx:if="{{tab === 'weekly'}}">
+        <view class="card">
+          <view class="card-head">
+            周例会上报
+            <text class="card-hint">一周一条，现场会议照片必填</text>
+          </view>
+
+          <view class="sub-label">周次</view>
+          <picker mode="selector" range="{{weeks}}" range-key="label" value="{{weekIndex}}" disabled="{{monthLocked}}" bindchange="onWeekChange">
+            <view class="pick">
+              <text>{{weeks[weekIndex].label}}</text>
+            </view>
+          </picker>
+
+          <view class="sub-label">本周状态</view>
+          <view class="seg">
+            <view class="seg-item {{week.state === '已上传' ? 'seg-on' : ''}}" data-state="已上传" bindtap="onWeekState">已上传</view>
+            <view class="seg-item {{week.state === '本周未开例会' ? 'seg-none' : ''}}" data-state="本周未开例会" bindtap="onWeekState">本周未开例会</view>
+          </view>
+
+          <block wx:if="{{week.state === '本周未开例会'}}">
+            <view class="sub-label">未开例会原因<text class="req">*</text></view>
+            <textarea class="textarea" value="{{week.reason}}" maxlength="100" placeholder="请说明本周未开例会的原因（≤100 字）" bindinput="onWeekReason" />
+          </block>
+
+          <block wx:if="{{week.state === '已上传'}}">
+            <view class="sub-label">签到表照片<text class="opt">选填</text></view>
+            <photo-grid photos="{{week.signPhotos}}" max="{{3}}" tips="选填，最多 3 张" bind:change="onWeekPhotos" data-slot="sign" />
+            <view class="sub-label">现场会议照片<text class="req">*</text></view>
+            <photo-grid photos="{{week.scenePhotos}}" max="{{5}}" tips="必填，1~5 张" bind:change="onWeekPhotos" data-slot="scene" />
+          </block>
+        </view>
+      </block>
+
+      <block wx:else>
+        <view class="card" wx:for="{{items}}" wx:key="key">
+          <view class="card-head">
+            {{item.label}}
+            <text class="card-hint">{{item.optional ? '选填' : '必填'}}</text>
+          </view>
+
+          <view class="sub-label">本月状态</view>
+          <view class="seg">
+            <view class="seg-item {{item.state === '已上传' ? 'seg-on' : ''}}" data-index="{{index}}" data-state="已上传" bindtap="onItemState">已上传</view>
+            <view class="seg-item {{item.state === '本月无此类培训' ? 'seg-none' : ''}}" data-index="{{index}}" data-state="本月无此类培训" bindtap="onItemState">本月无此类培训</view>
+          </view>
+
+          <block wx:if="{{item.state === '本月无此类培训'}}">
+            <view class="sub-label">未开展原因<text class="req">*</text></view>
+            <textarea class="textarea" value="{{item.reason}}" maxlength="100" placeholder="请说明本月未开展原因（≤100 字）" data-index="{{index}}" bindinput="onItemReason" />
+          </block>
+
+          <block wx:if="{{item.state === '已上传'}}">
+            <view class="sub-label">培训日期<text class="opt">选填</text></view>
+            <picker mode="date" value="{{item.trainDate}}" data-index="{{index}}" bindchange="onItemDate">
+              <view class="pick">{{item.trainDate || '请选择日期'}}</view>
+            </picker>
+
+            <view class="sub-label">{{item.signLabel}}<text class="{{item.optional ? 'opt' : 'req'}}">{{item.optional ? '选填' : '必填'}}</text></view>
+            <photo-grid photos="{{item.signPhotos}}" max="{{item.signMax}}" tips="{{item.signTips}}" bind:change="onItemPhotos" data-index="{{index}}" data-slot="sign" />
+
+            <view class="sub-label">{{item.sceneLabel}}<text class="{{item.optional ? 'opt' : 'req'}}">{{item.optional ? '选填' : '必填'}}</text></view>
+            <photo-grid photos="{{item.scenePhotos}}" max="{{item.sceneMax}}" tips="{{item.sceneTips}}" bind:change="onItemPhotos" data-index="{{index}}" data-slot="scene" />
+          </block>
+        </view>
+
+        <view class="card" wx:if="{{!resubmit}}">
+          <view class="card-head">补充信息<text class="card-hint">选填，保存到备注</text></view>
+          <view class="sub-label">参训对象</view>
+          <input class="input" value="{{extra.people}}" maxlength="40" placeholder="如：全体驾驶员" data-key="people" bindinput="onExtra" />
+          <view class="sub-label">参训人数</view>
+          <input class="input" type="number" value="{{extra.count}}" maxlength="6" placeholder="如：18" data-key="count" bindinput="onExtra" />
+          <view class="sub-label">培训地点</view>
+          <input class="input" value="{{extra.place}}" maxlength="40" placeholder="如：作业中心会议室" data-key="place" bindinput="onExtra" />
+          <view class="sub-label">培训内容</view>
+          <textarea class="textarea" value="{{extra.content}}" maxlength="120" placeholder="简要填写培训内容" data-key="content" bindinput="onExtra" />
+        </view>
+      </block>
+
+      <view class="foot-tip">照片拍摄后将自动压缩并水印日期；提交后进入待审核，审核不通过可修改后重传。</view>
+      <view class="card error-box" wx:if="{{submitError}}">
+        <view class="error-text">{{submitError}}</view>
+        <button class="btn btn-ghost" wx:if="{{submitConflict}}" bindtap="restartTrainingDraft">重新发起新批次</button>
+      </view>
+      <view class="foot-tip" wx:if="{{submitting && submitProgress}}">{{submitProgress}}</view>
+      <button class="btn btn-primary submit-btn" disabled="{{submitting}}" bindtap="submit">{{submitting ? (submitProgress || '正在提交…') : '提交培训记录'}}</button>
+    </block>
+  </block>
+</view>

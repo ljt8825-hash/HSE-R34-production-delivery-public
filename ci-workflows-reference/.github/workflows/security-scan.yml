@@ -1,0 +1,140 @@
+name: Security Scan
+
+on:
+  schedule:
+    - cron: '0 2 * * 1'  # 每周一凌晨2点执行
+  workflow_dispatch:        # 手动触发
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  dependency-audit:
+    name: Dependency Vulnerability Audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.33.4
+
+      - name: Prepare security scan result directory
+        run: |
+          set -euo pipefail
+          RESULT_DIR="${GITHUB_WORKSPACE}/security/scans/npm-audit"
+          mkdir -p "$RESULT_DIR"
+          test -d "$RESULT_DIR"
+          test -w "$RESULT_DIR"
+
+      - name: Backend npm audit (High+, blocking)
+        run: |
+          set -euo pipefail
+          echo "=== Backend Dependency Audit ==="
+          (cd "${GITHUB_WORKSPACE}/server" && npm ci --production)
+          REPORT="${GITHUB_WORKSPACE}/security/scans/npm-audit/backend-audit.json"
+          set +e
+          (cd "${GITHUB_WORKSPACE}/server" && npm audit --audit-level=high --json) > "$REPORT"
+          AUDIT_RC=$?
+          set -e
+          node "${GITHUB_WORKSPACE}/scripts/ci/audit-gate.mjs" --raw-exit "$AUDIT_RC" "$REPORT"
+
+      - name: Frontend pnpm audit (High+, blocking)
+        run: |
+          set -euo pipefail
+          echo "=== Frontend Dependency Audit ==="
+          REPORT="${GITHUB_WORKSPACE}/security/scans/npm-audit/frontend-audit.json"
+          set +e
+          (cd "${GITHUB_WORKSPACE}/安全看板vben" && pnpm audit --audit-level=high --json) > "$REPORT"
+          AUDIT_RC=$?
+          set -e
+          node "${GITHUB_WORKSPACE}/scripts/ci/audit-gate.mjs" --raw-exit "$AUDIT_RC" "$REPORT"
+
+      - name: Upload audit reports
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: npm-audit-reports
+          path: ${{ github.workspace }}/security/scans/npm-audit/
+          retention-days: 14
+
+  secret-scan:
+    name: Hardcoded Secret Detection
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: "Scan for hardcoded secrets (tri-state clean/findings/error)"
+        run: |
+          set -euo pipefail
+          bash "${GITHUB_WORKSPACE}/scripts/ci/security-scan.sh" secret-scan "${GITHUB_WORKSPACE}"
+
+      - name: Upload secret scan result
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: secret-scan-results
+          path: ${{ github.workspace }}/security/scans/secret-scan-results.txt
+          retention-days: 14
+          if-no-files-found: warn
+
+  trivy-scan:
+    name: Trivy Container/Image Scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Prepare security scan result directory
+        run: |
+          set -euo pipefail
+          mkdir -p "${GITHUB_WORKSPACE}/security/scans"
+          test -d "${GITHUB_WORKSPACE}/security/scans"
+          test -w "${GITHUB_WORKSPACE}/security/scans"
+
+      - name: Run Trivy filesystem scan
+        uses: aquasecurity/trivy-action@master
+        with:
+          scan-type: 'fs'
+          scan-ref: '.'
+          severity: 'CRITICAL,HIGH,MEDIUM'
+          exit-code: '1'  # 发现漏洞时阻断安全门禁
+          timeout: '15m'
+          ignore-unfixed: true
+          format: 'sarif'
+          output: ${{ github.workspace }}/security/scans/trivy-results.sarif
+
+      - name: Upload Trivy scan results
+        if: always() && hashFiles('security/scans/trivy-results.sarif') != ''
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: ${{ github.workspace }}/security/scans/trivy-results.sarif
+
+      - name: Upload Trivy SARIF artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: trivy-sarif
+          path: ${{ github.workspace }}/security/scans/trivy-results.sarif
+          retention-days: 14
+          if-no-files-found: warn
+
+      - name: Trivy summary
+        if: always()
+        run: |
+          echo "=== Trivy Scan Summary ==="
+          echo "SARIF: ${GITHUB_WORKSPACE}/security/scans/trivy-results.sarif"
+          if test -f "${GITHUB_WORKSPACE}/security/scans/trivy-results.sarif"; then
+            echo "SARIF file present"
+          else
+            echo "SARIF file absent (scan failed before producing output)"
+          fi
+          echo "See Security tab for uploaded findings."

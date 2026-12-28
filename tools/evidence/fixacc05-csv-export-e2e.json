@@ -1,0 +1,286 @@
+{
+  "task": "FIX-ACCEPTANCE-05 / REPORT-EVIDENCE-FIX-01 / A 线真实 CSV HTTP 导出验证",
+  "generatedAt": "2026-12-04T10:37:20.128Z",
+  "base": "http://127.0.0.1:5885",
+  "exportPath": "/api/training/ledger/personnel-summary/export?month=2026-12",
+  "runTag": "FIXACC05-CSV-1796380640128-12572-3d776bf0-",
+  "staticChecks": {
+    "routeLine": "router.get('/ledger/personnel-summary/export', requireRole('admin', 'hse_manager'), controller.exportPersonnelSummary)",
+    "routeHasRoleGate": true,
+    "globalAuthMounted": true,
+    "controllerPassesUser": true,
+    "serviceResolvesScope": true,
+    "scopeRestrictsProductionOnly": true
+  },
+  "users": {
+    "1": {
+      "id": 1,
+      "role": "admin",
+      "employee_id": null,
+      "is_active": true
+    },
+    "80": {
+      "id": 80,
+      "role": "hse_manager",
+      "employee_id": "6698",
+      "is_active": true
+    },
+    "1783": {
+      "id": 1783,
+      "role": "production",
+      "employee_id": "6704",
+      "is_active": true
+    }
+  },
+  "fixtures": {
+    "monthlyIds": [
+      772,
+      773
+    ],
+    "untrainedIds": [
+      1786,
+      1787,
+      1788,
+      1789
+    ],
+    "trainerIds": [
+      6704,
+      6706
+    ],
+    "markerNames": [
+      "FIXACC05-CSV-1796380640128-12572-3d776bf0-A单位在岗人员",
+      "FIXACC05-CSV-1796380640128-12572-3d776bf0-B单位跨组织在岗人员",
+      "FIXACC05-CSV-1796380640128-12572-3d776bf0-A单位离职人员",
+      "FIXACC05-CSV-1796380640128-12572-3d776bf0-B单位本单位在岗人员"
+    ]
+  },
+  "dbExpected": {
+    "employeeRows": [
+      {
+        "employee_id": "6704",
+        "org_name": "生产管理部"
+      },
+      {
+        "employee_id": "6706",
+        "org_name": "环卫作业中心"
+      }
+    ],
+    "monthRowCount": 2
+  },
+  "http": {
+    "noToken": {
+      "status": 401,
+      "contentType": "application/json; charset=utf-8",
+      "body": "{\"success\":false,\"code\":401,\"message\":\"未提供认证令牌\"}"
+    },
+    "production": {
+      "status": 403,
+      "contentType": "application/json; charset=utf-8",
+      "body": "{\"success\":false,\"code\":403,\"message\":\"权限不足，无法执行此操作\"}"
+    },
+    "hseManager": {
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "contentDisposition": "attachment; filename=\"personnel_summary_2026-12-04.csv\"",
+      "bodyLength": 600
+    },
+    "admin": {
+      "status": 200,
+      "contentType": "text/csv; charset=utf-8",
+      "contentDisposition": "attachment; filename=\"personnel_summary_2026-12-04.csv\"",
+      "bodyLength": 600
+    }
+  },
+  "cleanup": {
+    "pre-run": {
+      "stage": "pre-run",
+      "deleted": {
+        "monthlyDeleted": 0,
+        "untrainedDeleted": 0
+      },
+      "snapshot": {
+        "prefixMonthlyCount": 0,
+        "prefixUntrainedCount": 0,
+        "runMonthlyCount": 0,
+        "runUntrainedCount": 0,
+        "monthlyIds": [],
+        "untrainedIds": []
+      }
+    },
+    "post-run": {
+      "stage": "post-run",
+      "deleted": {
+        "monthlyDeleted": 2,
+        "untrainedDeleted": 4
+      },
+      "snapshot": {
+        "prefixMonthlyCount": 0,
+        "prefixUntrainedCount": 0,
+        "runMonthlyCount": 0,
+        "runUntrainedCount": 0,
+        "monthlyIds": [],
+        "untrainedIds": []
+      }
+    }
+  },
+  "results": [
+    {
+      "name": "静态核对：导出路由现有角色限制未改动",
+      "ok": true,
+      "detail": "router.get('/ledger/personnel-summary/export', requireRole('admin', 'hse_manager'), controller.exportPersonnelSummary)"
+    },
+    {
+      "name": "静态核对：/api 全局认证中间件存在",
+      "ok": true,
+      "detail": "app.use('/api', authMiddleware)"
+    },
+    {
+      "name": "静态核对：controller 传递 req.user",
+      "ok": true,
+      "detail": "exportPersonnelSummary(req.query.month, req.user)"
+    },
+    {
+      "name": "静态核对：service 调用统一组织范围",
+      "ok": true,
+      "detail": "resolveDataScope(user)"
+    },
+    {
+      "name": "静态核对：组织范围仅收敛 production 角色",
+      "ok": true,
+      "detail": "resolveDataScope = resolveHazardScope"
+    },
+    {
+      "name": "合法测试身份就绪（admin / hse_manager / production）",
+      "ok": true,
+      "detail": "admin=admin; hse_manager=hse_manager; production=production"
+    },
+    {
+      "name": "前置清理：DB 查询确认零残留",
+      "ok": true,
+      "detail": "{\"prefixMonthlyCount\":0,\"prefixUntrainedCount\":0,\"runMonthlyCount\":0,\"runUntrainedCount\":0,\"monthlyIds\":[],\"untrainedIds\":[]}"
+    },
+    {
+      "name": "fixture 插入：本轮唯一标识已写入 dev 库",
+      "ok": true,
+      "detail": "monthly=2; untrained=4; runTag=FIXACC05-CSV-1796380640128-12572-3d776bf0-"
+    },
+    {
+      "name": "HTTP 无 token 导出 401",
+      "ok": true,
+      "detail": "status=401"
+    },
+    {
+      "name": "HTTP production 受限角色导出 403（路由未放宽）",
+      "ok": true,
+      "detail": "status=403"
+    },
+    {
+      "name": "HTTP production 403 响应零 CSV/姓名外泄",
+      "ok": true,
+      "detail": "leaks=[]"
+    },
+    {
+      "name": "HTTP hse_manager 导出 200 + CSV 响应头",
+      "ok": true,
+      "detail": "status=200 contentType=text/csv; charset=utf-8 disposition=attachment; filename=\"personnel_summary_2026-12-04.csv\""
+    },
+    {
+      "name": "CSV 含 UTF-8 BOM",
+      "ok": true,
+      "detail": "efbbbf"
+    },
+    {
+      "name": "CSV 表头 10 列与业务契约一致",
+      "ok": true,
+      "detail": "[\"姓名\",\"部门\",\"岗位\",\"培训日期\",\"应培训人数\",\"实际培训人数\",\"缺少人数\",\"资料不完整\",\"在岗未培训人员\",\"离职未培训人员\"]"
+    },
+    {
+      "name": "CSV 数据行数与 dev 库月度行数一致",
+      "ok": true,
+      "detail": "csv=2 db=2"
+    },
+    {
+      "name": "CSV 含本轮 A 组织培训人行（按唯一应培训人数识别）",
+      "ok": true,
+      "detail": "expected=910001"
+    },
+    {
+      "name": "CSV 含本轮 B 组织培训人行（按唯一应培训人数识别）",
+      "ok": true,
+      "detail": "expected=910002"
+    },
+    {
+      "name": "CSV A 行部门与 dev 库身份链组织一致",
+      "ok": true,
+      "detail": "csv=生产管理部 db=生产管理部"
+    },
+    {
+      "name": "CSV A 行在岗姓名含 A 单位本轮 fixture",
+      "ok": true,
+      "detail": "inpost=FIXACC05-CSV-1796380640128-12572-3d776bf0-A单位在岗人员、FIXACC05-CSV-1796380640128-12572-3d776bf0-B单位跨组织在岗人员"
+    },
+    {
+      "name": "CSV A 行在岗姓名含 B 单位本轮 fixture（hse_manager 既有全量口径）",
+      "ok": true,
+      "detail": "inpost=FIXACC05-CSV-1796380640128-12572-3d776bf0-A单位在岗人员、FIXACC05-CSV-1796380640128-12572-3d776bf0-B单位跨组织在岗人员"
+    },
+    {
+      "name": "CSV A 行离职姓名含本轮 fixture",
+      "ok": true,
+      "detail": "departed=FIXACC05-CSV-1796380640128-12572-3d776bf0-A单位离职人员"
+    },
+    {
+      "name": "CSV A 行人数列与 fixture 一致",
+      "ok": true,
+      "detail": "[\"910001\",\"77\",\"909924\",\"3\"]"
+    },
+    {
+      "name": "CSV B 行部门与 dev 库身份链组织一致",
+      "ok": true,
+      "detail": "csv=环卫作业中心 db=环卫作业中心"
+    },
+    {
+      "name": "CSV B 行在岗姓名含 B 单位本轮 fixture",
+      "ok": true,
+      "detail": "inpost=FIXACC05-CSV-1796380640128-12572-3d776bf0-B单位本单位在岗人员"
+    },
+    {
+      "name": "CSV B 行人数列与 fixture 一致",
+      "ok": true,
+      "detail": "[\"910002\",\"155\",\"909847\",\"5\"]"
+    },
+    {
+      "name": "CSV 本轮 fixture 行数=2（无重复/额外导出）",
+      "ok": true,
+      "detail": "markerRows=2"
+    },
+    {
+      "name": "HTTP admin 导出 200 + CSV 响应头",
+      "ok": true,
+      "detail": "status=200 contentType=text/csv; charset=utf-8"
+    },
+    {
+      "name": "admin CSV 行数与 dev 库月度行数一致",
+      "ok": true,
+      "detail": "csv=2 db=2"
+    },
+    {
+      "name": "admin CSV 含本轮两组织 fixture 标识",
+      "ok": true,
+      "detail": "names=4"
+    },
+    {
+      "name": "fixture 清理：DB 主键/唯一标识查询确认零残留",
+      "ok": true,
+      "detail": "{\"prefixMonthlyCount\":0,\"prefixUntrainedCount\":0,\"runMonthlyCount\":0,\"runUntrainedCount\":0,\"monthlyIds\":[],\"untrainedIds\":[]}"
+    }
+  ],
+  "fatal": null,
+  "currentDatabase": "safety_dashboard_dev",
+  "rawCsvFile": "fixacc05-csv-export-raw.csv",
+  "rawCsvMasked": true,
+  "rawCsvMaskRule": "姓名列以「姓名#<employee_id>」掩码；部门/岗位/人数/名单列原样保留",
+  "rawCsvUnmaskedLocal": "D:\\tmp-fixacc05-report-evidence\\fixacc05-csv-export-raw.csv",
+  "pass": 30,
+  "total": 30
+}

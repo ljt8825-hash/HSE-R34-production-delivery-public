@@ -1,0 +1,1431 @@
+diff --git a/Dockerfile b/Dockerfile
+index 72602d29..9e91cd70 100644
+--- a/Dockerfile
++++ b/Dockerfile
+@@ -86,7 +86,6 @@ ENV PORT=3000
+ ENV DB_HOST=postgres
+ ENV DB_PORT=5432
+ ENV DB_USER=postgres
+-ENV DB_PASSWORD=CHANGE_ME_DB_PASSWORD
+ ENV DB_NAME=safety_dashboard
+ ENV PYTHON_PATH=python3
+ ENV UPLOAD_DIR=./uploads
+diff --git a/deploy/backup-db.sh b/deploy/backup-db.sh
+index 7467b3f6..2ca50454 100644
+--- a/deploy/backup-db.sh
++++ b/deploy/backup-db.sh
+@@ -52,6 +52,12 @@ if [ -f "$ENV_FILE" ]; then
+   DB_PASSWORD=$(grep -E "^DB_PASSWORD=" "$ENV_FILE" | head -1 | cut -d'=' -f2- || echo "")
+ fi
+ 
++# R34: 数据库备份凭据必须显式提供，禁止静默空密码/默认口令回退
++if [ -z "${DB_PASSWORD:-}" ]; then
++  error "DB_PASSWORD 未设置（需在 .env.production 或运行环境中显式注入），拒绝无凭据执行备份"
++  exit 1
++fi
++
+ # 备份存储目录
+ BACKUP_DIR="$PROJECT_ROOT/backups/db"
+ 
+@@ -129,7 +135,7 @@ do_backup() {
+   # --format=plain: 纯文本 SQL 格式
+   # --no-owner: 不设置所有权（恢复时使用当前用户）
+   # --no-privileges: 不导出权限
+-  docker exec "$DB_CONTAINER" \
++  docker exec -e PGPASSWORD="$DB_PASSWORD" "$DB_CONTAINER" \
+     pg_dump \
+       -U "$DB_USER" \
+       -d "$DB_NAME" \
+diff --git a/deploy/cron-backup.sh b/deploy/cron-backup.sh
+index 4f19994b..2a8cd1e3 100644
+--- a/deploy/cron-backup.sh
++++ b/deploy/cron-backup.sh
+@@ -89,35 +89,26 @@ backup_via_docker_exec() {
+     db_password=$(grep -E "^DB_PASSWORD=" "$PROJECT_ROOT/.env" | head -1 | cut -d'=' -f2- || echo "")
+   fi
+ 
++  # R34: 数据库备份凭据必须显式提供，禁止静默空密码继续执行
++  if [ -z "$db_password" ]; then
++    error "DB_PASSWORD 未设置（需在 .env.production 或运行环境中显式注入），拒绝无凭据执行备份"
++    exit 1
++  fi
++
+   # 执行备份（通过 docker exec + pg_dump + 管道压缩）
+   info "开始备份: $backup_file"
+-  if [ -n "$db_password" ]; then
+-    docker exec -e PGPASSWORD="$db_password" "$DB_CONTAINER" \
+-      pg_dump \
+-        -U "$DB_USER" \
+-        -d "$DB_NAME" \
+-        -h localhost \
+-        -p "$DB_PORT" \
+-        --clean \
+-        --create \
+-        --no-owner \
+-        --no-privileges \
+-        --format=plain \
+-    | gzip > "$backup_file"
+-  else
+-    docker exec "$DB_CONTAINER" \
+-      pg_dump \
+-        -U "$DB_USER" \
+-        -d "$DB_NAME" \
+-        -h localhost \
+-        -p "$DB_PORT" \
+-        --clean \
+-        --create \
+-        --no-owner \
+-        --no-privileges \
+-        --format=plain \
+-    | gzip > "$backup_file"
+-  fi
++  docker exec -e PGPASSWORD="$db_password" "$DB_CONTAINER" \
++    pg_dump \
++      -U "$DB_USER" \
++      -d "$DB_NAME" \
++      -h localhost \
++      -p "$DB_PORT" \
++      --clean \
++      --create \
++      --no-owner \
++      --no-privileges \
++      --format=plain \
++  | gzip > "$backup_file"
+ 
+   # 验证备份
+   if [ -f "$backup_file" ] && [ "$(stat -c%s "$backup_file" 2>/dev/null || stat -f%z "$backup_file" 2>/dev/null || echo "0")" -gt 0 ]; then
+diff --git a/deploy/docker-compose.production.yml b/deploy/docker-compose.production.yml
+index f70fa9d1..39e209fb 100644
+--- a/deploy/docker-compose.production.yml
++++ b/deploy/docker-compose.production.yml
+@@ -70,6 +70,9 @@ services:
+       - PORT=3000
+       - DB_HOST=hse-db            # Docker 内部网络使用服务名作为主机名
+       - DB_PORT=5432
++      - DB_PASSWORD=${DB_PASSWORD:?DB_PASSWORD must be set externally}
++      - JWT_SECRET=${JWT_SECRET:?JWT_SECRET must be set externally}
++      - JWT_REFRESH_SECRET=${JWT_REFRESH_SECRET:?JWT_REFRESH_SECRET must be set externally}
+     volumes:
+       - uploads_data:/app/uploads  # 上传文件持久化
+     healthcheck:
+@@ -163,7 +166,7 @@ volumes:
+       - PGPORT=5432
+       - PGDATABASE=safety_dashboard
+       - PGUSER=hse_app
+-      - PGPASSWORD=${DB_PASSWORD}
++      - PGPASSWORD=${DB_PASSWORD:?DB_PASSWORD must be set externally}
+     entrypoint: >
+       sh -c "
+         TIMESTAMP=$$(date +%Y%m%d_%H%M%S);
+diff --git a/docker-compose.vben.yml b/docker-compose.vben.yml
+index 6d3865fc..0bd8035e 100644
+--- a/docker-compose.vben.yml
++++ b/docker-compose.vben.yml
+@@ -38,6 +38,7 @@ services:
+       - DB_USER=${POSTGRES_USER:-hse_app}
+       - DB_PASSWORD=${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+       - JWT_SECRET=${JWT_SECRET:?JWT_SECRET is required}
++      - JWT_REFRESH_SECRET=${JWT_REFRESH_SECRET:?JWT_REFRESH_SECRET is required}
+       - JWT_EXPIRES_IN=24h
+     depends_on:
+       postgres:
+diff --git a/docker-compose.yml b/docker-compose.yml
+index c5f569c1..bea00dfe 100644
+--- a/docker-compose.yml
++++ b/docker-compose.yml
+@@ -35,6 +35,7 @@ services:
+       - DB_USER=${POSTGRES_USER:-hse_app}
+       - DB_PASSWORD=${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+       - JWT_SECRET=${JWT_SECRET:?JWT_SECRET is required}
++      - JWT_REFRESH_SECRET=${JWT_REFRESH_SECRET:?JWT_REFRESH_SECRET is required}
+       - JWT_EXPIRES_IN=24h
+     depends_on:
+       postgres:
+diff --git a/grid-mobile-cloudflare/worker/test/cfwps-chain-dispatch.test.mjs b/grid-mobile-cloudflare/worker/test/cfwps-chain-dispatch.test.mjs
+index 3dae5e75..709358cf 100644
+--- a/grid-mobile-cloudflare/worker/test/cfwps-chain-dispatch.test.mjs
++++ b/grid-mobile-cloudflare/worker/test/cfwps-chain-dispatch.test.mjs
+@@ -29,8 +29,8 @@ const workerMod = await import('../index.js');
+ const worker = workerMod.default;
+ const { pinyinInitials, hashPassword } = workerMod;
+ 
+-const SESSION_SECRET = 'mock-session-secret-chain-dispatch-0123456789';
+-const FS_APP_TOKEN = 'mock-fs-app-token-chain';
++const SESSION_SECRET = 'TEST_ONLY_mock-session-secret-chain-dispatch-0123456789';
++const FS_APP_TOKEN = 'TEST_ONLY_mock-fs-app-token-chain';
+ const LEDGER_TABLE_ID = 'tblMockLedgerCH';
+ const PATROL_TABLE_ID = 'tblMockPatrolCH';
+ const CHAIN_SEP = ' → ';
+@@ -117,7 +117,7 @@ globalThis.fetch = async (url, init) => {
+   const u = String(url);
+   const method = String((init && init.method) || 'GET').toUpperCase();
+   if (u.includes('/auth/v3/tenant_access_token/internal')) {
+-    return new Response(JSON.stringify({ code: 0, tenant_access_token: 'mock-tenant-token', expire: 7200 }), { status: 200 });
++    return new Response(JSON.stringify({ code: 0, tenant_access_token: 'TEST_ONLY_mock-tenant-token', expire: 7200 }), { status: 200 });
+   }
+   // 单条记录 GET / PUT（排除 search / batch_create）
+   const rec = u.match(/\/tables\/([^/?]+)\/records\/([^/?]+)/);
+@@ -170,13 +170,13 @@ globalThis.fetch = async (url, init) => {
+       { table_id: PATROL_TABLE_ID, name: 'H5员工日常不安全行为台账' },
+     ], has_more: false } }), { status: 200 });
+   }
+-  console.error('[mock] UNMOCKED URL:', u);
++  console.error('TEST_ONLY_[mock] UNMOCKED URL:', u);
+   throw new Error(`UNMOCKED URL (guard): ${u}`);
+ };
+ 
+ const env = {
+   STORAGE_BACKEND: 'feishu',
+-  FS_APP_TOKEN, FS_APP_ID: 'mock-app-id', FS_APP_SECRET: 'mock-app-secret',
++  FS_APP_TOKEN, FS_APP_ID: 'TEST_ONLY_mock-app-id', FS_APP_SECRET: 'TEST_ONLY_mock-app-secret',
+   FS_IDENTITY_TABLE_ID: LEDGER_TABLE_ID,
+   FS_LEDGER_TABLE_ID: LEDGER_TABLE_ID,
+   FS_ROSTER_TABLE_ID: ROSTER_TABLE_ID,
+diff --git a/grid-mobile-cloudflare/worker/test/cfwps-photodispatch.test.mjs b/grid-mobile-cloudflare/worker/test/cfwps-photodispatch.test.mjs
+index 6ebf1109..1996d265 100644
+--- a/grid-mobile-cloudflare/worker/test/cfwps-photodispatch.test.mjs
++++ b/grid-mobile-cloudflare/worker/test/cfwps-photodispatch.test.mjs
+@@ -19,8 +19,8 @@ const workerMod = await import('../index.js');
+ const worker = workerMod.default;
+ const { pinyinInitials } = workerMod;
+ 
+-const SESSION_SECRET = 'mock-session-secret-photodispatch-0123456789';
+-const FS_APP_TOKEN = 'mock-fs-app-token-pd';
++const SESSION_SECRET = 'TEST_ONLY_mock-session-secret-photodispatch-0123456789';
++const FS_APP_TOKEN = 'TEST_ONLY_mock-fs-app-token-pd';
+ const LEDGER_TABLE_ID = 'tblMockLedgerPD';
+ const PATROL_TABLE_ID = 'tblMockPatrolPD';
+ const HAZARD_TABLE_ID = 'tblMockHazardPD'; // HSE-R08 WP-B：取图归属校验会同时扫巡查主台账 + 隐患台账
+@@ -61,7 +61,7 @@ const PNG_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+M8
+ globalThis.fetch = async (url, init) => {
+   const u = String(url);
+   if (u.includes('/auth/v3/tenant_access_token/internal')) {
+-    return new Response(JSON.stringify({ code: 0, tenant_access_token: 'mock-tenant-token', expire: 7200 }), { status: 200 });
++    return new Response(JSON.stringify({ code: 0, tenant_access_token: 'TEST_ONLY_mock-tenant-token', expire: 7200 }), { status: 200 });
+   }
+   if (u.includes('/drive/v1/medias/') && u.includes('/download')) {
+     const m = u.match(/medias\/([^/]+)\/download/);
+@@ -111,7 +111,7 @@ globalThis.fetch = async (url, init) => {
+ 
+ const env = {
+   STORAGE_BACKEND: 'feishu',
+-  FS_APP_TOKEN, FS_APP_ID: 'mock-app-id', FS_APP_SECRET: 'mock-app-secret',
++  FS_APP_TOKEN, FS_APP_ID: 'TEST_ONLY_mock-app-id', FS_APP_SECRET: 'TEST_ONLY_mock-app-secret',
+   FS_IDENTITY_TABLE_ID: LEDGER_TABLE_ID,
+   FS_LEDGER_TABLE_ID: LEDGER_TABLE_ID,
+   FS_PATROL_PRODUCTION_TABLE_ID: PATROL_TABLE_ID,
+@@ -135,7 +135,7 @@ const loginRes = await worker.fetch(new Request('https://worker.local/api/mobile
+   body: JSON.stringify({ phone: ME_PHONE, password: PW }),
+ }), env);
+ const loginJson = await loginRes.json().catch(() => ({}));
+-assert(loginRes.status === 200 && !!loginJson.token, '前置：mock 台账账号登录成功', `HTTP ${loginRes.status}`);
++assert(loginRes.status === 200 && !!loginJson.token, 'TEST_ONLY_前置：mock 台账账号登录成功', `HTTP ${loginRes.status}`);
+ const TOKEN = loginJson.token;
+ 
+ /* ---- ① inbox 下发派发图 token ---- */
+diff --git a/grid-mobile-cloudflare/worker/test/cfwps-rectify-confirm.test.mjs b/grid-mobile-cloudflare/worker/test/cfwps-rectify-confirm.test.mjs
+index c33e7cc9..7e30efcd 100644
+--- a/grid-mobile-cloudflare/worker/test/cfwps-rectify-confirm.test.mjs
++++ b/grid-mobile-cloudflare/worker/test/cfwps-rectify-confirm.test.mjs
+@@ -18,8 +18,8 @@ const workerMod = await import('../index.js');
+ const worker = workerMod.default;
+ const { pinyinInitials, hashPassword } = workerMod;
+ 
+-const SESSION_SECRET = 'mock-session-secret-rectify-confirm-0123456789';
+-const FS_APP_TOKEN = 'mock-fs-app-token-rc';
++const SESSION_SECRET = 'TEST_ONLY_mock-session-secret-rectify-confirm-0123456789';
++const FS_APP_TOKEN = 'TEST_ONLY_mock-fs-app-token-rc';
+ const LEDGER_TABLE_ID = 'tblMockLedgerRC';
+ const PATROL_TABLE_ID = 'tblMockPatrolRC';
+ const ROSTER_TABLE_ID = 'tblMockRosterRC';
+@@ -67,7 +67,7 @@ globalThis.fetch = async (url, init) => {
+   const u = String(url);
+   const method = String((init && init.method) || 'GET').toUpperCase();
+   if (u.includes('/auth/v3/tenant_access_token/internal')) {
+-    return new Response(JSON.stringify({ code: 0, tenant_access_token: 'mock-tenant-token', expire: 7200 }), { status: 200 });
++    return new Response(JSON.stringify({ code: 0, tenant_access_token: 'TEST_ONLY_mock-tenant-token', expire: 7200 }), { status: 200 });
+   }
+   // 单条记录 GET / PUT（排除 search / batch_create）
+   const rec = u.match(/\/tables\/([^/?]+)\/records\/([^/?]+)/);
+@@ -101,13 +101,13 @@ globalThis.fetch = async (url, init) => {
+       { table_id: ROSTER_TABLE_ID, name: 'H5花名册表' },
+     ], has_more: false } }), { status: 200 });
+   }
+-  console.error('[mock] UNMOCKED URL:', u);
++  console.error('TEST_ONLY_[mock] UNMOCKED URL:', u);
+   throw new Error(`UNMOCKED URL (guard): ${u}`);
+ };
+ 
+ const env = {
+   STORAGE_BACKEND: 'feishu',
+-  FS_APP_TOKEN, FS_APP_ID: 'mock-app-id', FS_APP_SECRET: 'mock-app-secret',
++  FS_APP_TOKEN, FS_APP_ID: 'TEST_ONLY_mock-app-id', FS_APP_SECRET: 'TEST_ONLY_mock-app-secret',
+   FS_IDENTITY_TABLE_ID: LEDGER_TABLE_ID,
+   FS_LEDGER_TABLE_ID: LEDGER_TABLE_ID,
+   FS_PATROL_PRODUCTION_TABLE_ID: PATROL_TABLE_ID,
+@@ -141,10 +141,10 @@ console.log(`\n=== CF-WPS-被指派人确认：assign/complete 写回三违行
+ 
+ /* ---- 前置：登录 ---- */
+ const meLogin = await login(ME_PHONE, PW);
+-assert(meLogin.status === 200 && !!meLogin.token, '前置：接收人 mock 账号登录成功', `HTTP ${meLogin.status}`);
++assert(meLogin.status === 200 && !!meLogin.token, 'TEST_ONLY_前置：接收人 mock 账号登录成功', `HTTP ${meLogin.status}`);
+ const ME = meLogin.token;
+ const otherLogin = await login(OTHER_PHONE, OTHER_PW);
+-assert(otherLogin.status === 200 && !!otherLogin.token, '前置：非接收人 mock 账号登录成功', `HTTP ${otherLogin.status}`);
++assert(otherLogin.status === 200 && !!otherLogin.token, 'TEST_ONLY_前置：非接收人 mock 账号登录成功', `HTTP ${otherLogin.status}`);
+ const OTHER = otherLogin.token;
+ 
+ /* ---- ① 合法提交：写回行为 / 人员 ---- */
+diff --git a/grid-mobile-cloudflare/worker/test/cfwps11.test.mjs b/grid-mobile-cloudflare/worker/test/cfwps11.test.mjs
+index 6832e274..0c86ddf5 100644
+--- a/grid-mobile-cloudflare/worker/test/cfwps11.test.mjs
++++ b/grid-mobile-cloudflare/worker/test/cfwps11.test.mjs
+@@ -13,10 +13,10 @@ const worker = workerMod.default;
+ const { signJwtHs256, mapLedgerRecord, pinyinInitials } = workerMod;
+ 
+ // ---- fixture data (all fake) ----
+-const SESSION_SECRET = 'mock-session-secret-0123456789abcdef';
+-const FS_APP_TOKEN = 'mock-fs-app-token-xyz';
+-const FS_APP_ID = 'mock-fs-app-id';
+-const FS_APP_SECRET = 'mock-fs-app-secret';
++const SESSION_SECRET = 'TEST_ONLY_mock-session-secret-0123456789abcdef';
++const FS_APP_TOKEN = 'TEST_ONLY_mock-fs-app-token-xyz';
++const FS_APP_ID = 'TEST_ONLY_mock-fs-app-id';
++const FS_APP_SECRET = 'TEST_ONLY_mock-fs-app-secret';
+ const LEDGER_TABLE_ID = 'tblMockLedger';
+ 
+ // 密码按派生规则预计算（与 Worker 同规则；pinyinInitials 亦从 worker 导出以交叉断言）
+@@ -42,7 +42,7 @@ globalThis.fetch = async (url, init) => {
+   const u = String(url instanceof URL ? url : url);
+   mockCalls.push(u);
+   if (u.includes('/auth/v3/tenant_access_token/internal')) {
+-    return new Response(JSON.stringify({ code: 0, tenant_access_token: 'mock-fs-tenant-token', expire: 7200 }), { status: 200 });
++    return new Response(JSON.stringify({ code: 0, tenant_access_token: 'TEST_ONLY_mock-fs-tenant-token', expire: 7200 }), { status: 200 });
+   }
+   if (/\/bitable\/v1\/apps\/[^/]+\/tables(\?|$)/.test(u)) {
+     // listTables（按名解析）：返回当前 mockTableNames
+@@ -133,7 +133,7 @@ console.log('===== gates =====');
+ // ledger table not configured（新体系：表 ID 按名解析；身份表缺失 → IDENTITY_NOT_CONFIGURED）
+ {
+   const prevNames = mockTableNames;
+-  const env = workerEnv({ FS_APP_TOKEN: 'mock-fs-base-identity-missing', FS_LEDGER_TABLE_ID: undefined });
++  const env = workerEnv({ FS_APP_TOKEN: 'TEST_ONLY_mock-fs-base-identity-missing', FS_LEDGER_TABLE_ID: undefined });
+   mockTableNames = ['H5花名册表', 'H5员工日常不安全行为台账']; // 身份表缺失
+   try {
+     const r = await callLogin({ phone: P1, password: PW('zs', P1) }, env);
+@@ -304,7 +304,7 @@ console.log('===== leak scan (all response bodies) =====');
+     || /\/bitable\/v1\/apps\/[^/]+\/tables(\?|$)/.test(u)
+     || u.includes(`/tables/${LEDGER_TABLE_ID}/records`);
+   const bad = mockCalls.filter((u) => !allowed(u));
+-  assert(bad.length === 0, 'network guard: only mocked feishu endpoints touched', bad.slice(0, 3).join(' | '));
++  assert(bad.length === 0, 'TEST_ONLY_network guard: only mocked feishu endpoints touched', bad.slice(0, 3).join(' | '));
+ }
+ 
+ console.log(`\n===== RESULT: ${pass} PASS_MOCK, ${failn} FAIL =====`);
+diff --git a/grid-mobile-cloudflare/worker/test/cfwps19.test.mjs b/grid-mobile-cloudflare/worker/test/cfwps19.test.mjs
+index 5695fcf9..49c82bd5 100644
+--- a/grid-mobile-cloudflare/worker/test/cfwps19.test.mjs
++++ b/grid-mobile-cloudflare/worker/test/cfwps19.test.mjs
+@@ -17,10 +17,10 @@ const worker = workerMod.default;
+ const { pinyinInitials, ledgerSubtree, ledgerChildren, splitOrg, ORG_MAX_DEPTH } = workerMod;
+ 
+ // ---- fixture (all fake) ----
+-const SESSION_SECRET = 'mock-session-secret-0123456789abcdef';
+-const FS_APP_TOKEN = 'mock-fs-app-token-xyz';
+-const FS_APP_ID = 'mock-fs-app-id';
+-const FS_APP_SECRET = 'mock-fs-app-secret';
++const SESSION_SECRET = 'TEST_ONLY_mock-session-secret-0123456789abcdef';
++const FS_APP_TOKEN = 'TEST_ONLY_mock-fs-app-token-xyz';
++const FS_APP_ID = 'TEST_ONLY_mock-fs-app-id';
++const FS_APP_SECRET = 'TEST_ONLY_mock-fs-app-secret';
+ const LEDGER_TABLE_ID = 'tblMockLedger';
+ const ROSTER_TABLE_ID = 'tblMockRoster';
+ const FAKE_ID_CARD = '370101199001011234'; // 真实表有「身份证号码」列 → 必须被丢弃
+@@ -70,13 +70,13 @@ let mockTableList = [
+ globalThis.fetch = async (url) => {
+   const u = String(url);
+   if (u.includes('/auth/v3/tenant_access_token/internal')) {
+-    return new Response(JSON.stringify({ code: 0, tenant_access_token: 'mock-fs-tenant-token', expire: 7200 }), { status: 200 });
++    return new Response(JSON.stringify({ code: 0, tenant_access_token: 'TEST_ONLY_mock-fs-tenant-token', expire: 7200 }), { status: 200 });
+   }
+   if (/\/bitable\/v1\/apps\/[^/]+\/tables(\?|$)/.test(u)) {
+     // 缺花名册的 base（C22）或缺身份表/台账的 base（A17）：表清单按 token 剔除
+-    const items = u.includes('mock-base-no-roster')
++    const items = u.includes('TEST_ONLY_mock-base-no-roster')
+       ? mockTableList.filter((t) => t.name !== 'H5花名册表')
+-      : u.includes('mock-base-no-identity')
++      : u.includes('TEST_ONLY_mock-base-no-identity')
+         ? mockTableList.filter((t) => t.name !== 'H5移动端身份表')
+         : mockTableList;
+     return new Response(JSON.stringify({ code: 0, data: { items, has_more: false } }), { status: 200 });
+@@ -192,7 +192,7 @@ assert(!!tokWang && !!tokLi && !!tokZhang, 'A0 三个角色登录成功', `wang=
+   assert(r.status === 401 && r.json.code === 'UNAUTHORIZED', 'A16 未认证 → 401', `status=${r.status}`);
+ }
+ {
+-  const bad = workerEnv({ FS_APP_TOKEN: 'mock-base-no-identity', FS_LEDGER_TABLE_ID: '', FS_ROSTER_TABLE_ID: '' });
++  const bad = workerEnv({ FS_APP_TOKEN: 'TEST_ONLY_mock-base-no-identity', FS_LEDGER_TABLE_ID: '', FS_ROSTER_TABLE_ID: '' });
+   const r = await get('/api/mobile/org/subordinates', tokLi, bad);
+   assert(r.status === 503 && r.json.code === 'IDENTITY_NOT_CONFIGURED', 'A17 台账未配置 → 503', `status=${r.status} code=${r.json.code}`);
+ }
+@@ -292,9 +292,9 @@ console.log('===== C. 花名册（飞书「花名册」表；HSE-R08 WP-A 后按
+ {
+   const r = await get('/api/mobile/roster', '', ENV);
+   assert(r.status === 401, 'C21 花名册未认证 → 401', `status=${r.status}`);
+-  const r2 = await get('/api/mobile/roster', tokWang, workerEnv({ FS_APP_TOKEN: 'mock-base-no-roster', FS_ROSTER_TABLE_ID: '' }));
++  const r2 = await get('/api/mobile/roster', tokWang, workerEnv({ FS_APP_TOKEN: 'TEST_ONLY_mock-base-no-roster', FS_ROSTER_TABLE_ID: '' }));
+   assert(r2.status === 503 && r2.json.code === 'ROSTER_NOT_CONFIGURED', 'C22 花名册未配置 → 503', `code=${r2.json.code}`);
+-  const r3 = await get('/api/mobile/roster', tokWang, workerEnv({ FS_APP_TOKEN: 'mock-base-no-identity', FS_LEDGER_TABLE_ID: '' }));
++  const r3 = await get('/api/mobile/roster', tokWang, workerEnv({ FS_APP_TOKEN: 'TEST_ONLY_mock-base-no-identity', FS_LEDGER_TABLE_ID: '' }));
+   assert(r3.status === 503 && r3.json.code === 'IDENTITY_NOT_CONFIGURED', 'C22b 身份台账未配置 → 503 fail-closed（不放开全量）', `code=${r3.json.code}`);
+ }
+ {
+@@ -315,7 +315,7 @@ console.log('===== C. 花名册（飞书「花名册」表；HSE-R08 WP-A 后按
+   globalThis.fetch = async (url) => {
+     const u = String(url);
+     if (u.includes('/auth/v3/tenant_access_token/internal')) {
+-      return new Response(JSON.stringify({ code: 0, tenant_access_token: 'mock-fs-tenant-token', expire: 7200 }), { status: 200 });
++      return new Response(JSON.stringify({ code: 0, tenant_access_token: 'TEST_ONLY_mock-fs-tenant-token', expire: 7200 }), { status: 200 });
+     }
+     return new Response(JSON.stringify({ code: 99991, msg: 'internal upstream detail' }), { status: 500 });
+   };
+diff --git a/grid-mobile-cloudflare/worker/test/cfwps21.test.mjs b/grid-mobile-cloudflare/worker/test/cfwps21.test.mjs
+index 8c3eb695..e1644ea8 100644
+--- a/grid-mobile-cloudflare/worker/test/cfwps21.test.mjs
++++ b/grid-mobile-cloudflare/worker/test/cfwps21.test.mjs
+@@ -16,8 +16,8 @@ const worker = workerMod.default;
+ const geo = await import('../geo-regeo.js');
+ const { signJwtHs256, regeoNingjin, validLatLng, GEO_TOWNS } = workerMod;
+ 
+-const SESSION_SECRET = 'mock-session-secret-0123456789abcdef';
+-const AMAP_KEY = 'mock-amap-web-key';
++const SESSION_SECRET = 'TEST_ONLY_mock-session-secret-0123456789abcdef';
++const AMAP_KEY = 'TEST_ONLY_mock-amap-web-key';
+ let amapCalls = 0;
+ 
+ globalThis.fetch = async (url) => {
+diff --git a/grid-mobile-cloudflare/worker/test/cfwps22.test.mjs b/grid-mobile-cloudflare/worker/test/cfwps22.test.mjs
+index 166ae136..2b5d7106 100644
+--- a/grid-mobile-cloudflare/worker/test/cfwps22.test.mjs
++++ b/grid-mobile-cloudflare/worker/test/cfwps22.test.mjs
+@@ -25,8 +25,8 @@ const workerMod = await import('../index.js');
+ const worker = workerMod.default;
+ const { pinyinInitials } = workerMod;
+ 
+-const SESSION_SECRET = 'mock-session-secret-0123456789abcdef';
+-const FS_APP_TOKEN = 'mock-fs-app-token-xyz';
++const SESSION_SECRET = 'TEST_ONLY_mock-session-secret-0123456789abcdef';
++const FS_APP_TOKEN = 'TEST_ONLY_mock-fs-app-token-xyz';
+ const LEDGER_TABLE_ID = 'tblMockLedger22';
+ const ROSTER_TABLE_ID = 'tblMockRoster22';
+ const FAKE_ID_CARD = '370101199001011234'; // 真实表有「身份证号码」列 → 必须被丢弃/不外泄
+@@ -89,7 +89,7 @@ const ROSTER_ROWS = [
+ 
+ globalThis.fetch = async (url) => {
+   const u = String(url);
+-  if (u.includes('/auth/v3/tenant_access_token/internal')) return new Response(JSON.stringify({ code: 0, tenant_access_token: 'mock-fs-tenant-token', expire: 7200 }), { status: 200 });
++  if (u.includes('/auth/v3/tenant_access_token/internal')) return new Response(JSON.stringify({ code: 0, tenant_access_token: 'TEST_ONLY_mock-fs-tenant-token', expire: 7200 }), { status: 200 });
+   if (/\/bitable\/v1\/apps\/[^/]+\/tables(\?|$)/.test(u)) return new Response(JSON.stringify({ code: 0, data: { items: [
+     { table_id: LEDGER_TABLE_ID, name: 'H5移动端身份表' },
+     { table_id: ROSTER_TABLE_ID, name: 'H5花名册表' },
+@@ -103,7 +103,7 @@ globalThis.fetch = async (url) => {
+ function workerEnv(overrides = {}) {
+   return {
+     STORAGE_BACKEND: 'feishu',
+-    FS_APP_TOKEN, FS_APP_ID: 'mock-fs-app-id', FS_APP_SECRET: 'mock-fs-app-secret',
++    FS_APP_TOKEN, FS_APP_ID: 'TEST_ONLY_mock-fs-app-id', FS_APP_SECRET: 'TEST_ONLY_mock-fs-app-secret',
+     FS_LEDGER_TABLE_ID: LEDGER_TABLE_ID,
+     FS_ROSTER_TABLE_ID: ROSTER_TABLE_ID,
+     ROSTER_CACHE_TTL_MS: '0',
+diff --git a/grid-mobile-cloudflare/worker/test/cfwps44-inbox-monthly.test.mjs b/grid-mobile-cloudflare/worker/test/cfwps44-inbox-monthly.test.mjs
+index c0196da3..8ea69003 100644
+--- a/grid-mobile-cloudflare/worker/test/cfwps44-inbox-monthly.test.mjs
++++ b/grid-mobile-cloudflare/worker/test/cfwps44-inbox-monthly.test.mjs
+@@ -25,8 +25,8 @@ const workerMod = await import('../index.js');
+ const worker = workerMod.default;
+ const { pinyinInitials } = workerMod;
+ 
+-const SESSION_SECRET = 'mock-session-secret-cfwps44-0123456789';
+-const FS_APP_TOKEN = 'mock-fs-app-token-44';
++const SESSION_SECRET = 'TEST_ONLY_mock-session-secret-cfwps44-0123456789';
++const FS_APP_TOKEN = 'TEST_ONLY_mock-fs-app-token-44';
+ const LEDGER_TABLE_ID = 'tblMockLedger44';
+ const PATROL_TABLE_ID = 'tblMockPatrol44';
+ 
+@@ -76,7 +76,7 @@ let searchCalls = 0;
+ globalThis.fetch = async (url, init) => {
+   const u = String(url);
+   if (u.includes('/auth/v3/tenant_access_token/internal')) {
+-    return new Response(JSON.stringify({ code: 0, tenant_access_token: 'mock-tenant-token', expire: 7200 }), { status: 200 });
++    return new Response(JSON.stringify({ code: 0, tenant_access_token: 'TEST_ONLY_mock-tenant-token', expire: 7200 }), { status: 200 });
+   }
+   // 搜索必须排在通用 records 之前（路径含 /records/search）
+   if (u.includes(`/tables/${PATROL_TABLE_ID}/records/search`)) {
+@@ -105,7 +105,7 @@ globalThis.fetch = async (url, init) => {
+ 
+ const env = {
+   STORAGE_BACKEND: 'feishu',
+-  FS_APP_TOKEN, FS_APP_ID: 'mock-app-id', FS_APP_SECRET: 'mock-app-secret',
++  FS_APP_TOKEN, FS_APP_ID: 'TEST_ONLY_mock-app-id', FS_APP_SECRET: 'TEST_ONLY_mock-app-secret',
+   FS_IDENTITY_TABLE_ID: LEDGER_TABLE_ID,
+   FS_LEDGER_TABLE_ID: LEDGER_TABLE_ID,
+   FS_PATROL_PRODUCTION_TABLE_ID: PATROL_TABLE_ID,
+@@ -128,7 +128,7 @@ const loginRes = await worker.fetch(new Request('https://worker.local/api/mobile
+   body: JSON.stringify({ phone: ME_PHONE, password: PW }),
+ }), env);
+ const loginJson = await loginRes.json().catch(() => ({}));
+-assert(loginRes.status === 200 && !!loginJson.token, '前置：mock 台账账号登录成功', `HTTP ${loginRes.status}`);
++assert(loginRes.status === 200 && !!loginJson.token, 'TEST_ONLY_前置：mock 台账账号登录成功', `HTTP ${loginRes.status}`);
+ assert(String(loginJson.employee && loginJson.employee.role) === '经理', '前置：角色解析为「经理」（首页显示已整改的两级之一）', JSON.stringify(loginJson.employee && loginJson.employee.role));
+ 
+ const inboxRes = await worker.fetch(new Request('https://worker.local/api/mobile/inbox', {
+@@ -148,7 +148,7 @@ assert(!(inbox.todos || []).some((t) => t.record_id === 'P-OTHERS'), '⑥ 指派
+ /* ---- ③ ④ ⑤ 已整改口径 ---- */
+ assert(inbox.monthly_done_count === 1, '③ 本月已整改 = 1（仅本月完成那条）', `实际=${inbox.monthly_done_count}`);
+ assert(inbox.monthly_done_count !== 5, '④⑤ 上月完成的 / 完成时间为空的老记录**不计**本月已整改');
+-assert(inbox.total === 5, '⑥ 我的记录总数 = 5（6 条 mock 中排除指派给别人的 1 条）', `实际=${inbox.total}`);
++assert(inbox.total === 5, 'TEST_ONLY_⑥ 我的记录总数 = 5（6 条 mock 中排除指派给别人的 1 条）', `实际=${inbox.total}`);
+ 
+ /* ---- ⑦ 列表排序：pending 在前 ---- */
+ const firstDone = (inbox.todos || []).findIndex((t) => t.status === '已完成');
+diff --git a/grid-mobile-cloudflare/worker/test/cfwps45-dispatch-fixture.mjs b/grid-mobile-cloudflare/worker/test/cfwps45-dispatch-fixture.mjs
+index 2d450e0a..62fd38b7 100644
+--- a/grid-mobile-cloudflare/worker/test/cfwps45-dispatch-fixture.mjs
++++ b/grid-mobile-cloudflare/worker/test/cfwps45-dispatch-fixture.mjs
+@@ -16,7 +16,7 @@ const workerMod = await import('../index.js');
+ const worker = workerMod.default;
+ const { pinyinInitials } = workerMod;
+ 
+-export const SESSION_SECRET = 'mock-session-secret-cfwps45-0123456789';
++export const SESSION_SECRET = 'TEST_ONLY_mock-session-secret-cfwps45-0123456789';
+ export const LEDGER_TABLE_ID = 'tblMockLedger45';
+ export const PATROL_TABLE_ID = 'tblMockPatrol45';
+ 
+@@ -83,7 +83,7 @@ export function installMockFetch() {
+   globalThis.fetch = async (url, init) => {
+     const u = String(url);
+     if (u.includes('/auth/v3/tenant_access_token/internal')) {
+-      return new Response(JSON.stringify({ code: 0, tenant_access_token: 'mock-tenant-token-45', expire: 7200 }), { status: 200 });
++      return new Response(JSON.stringify({ code: 0, tenant_access_token: 'TEST_ONLY_mock-tenant-token-45', expire: 7200 }), { status: 200 });
+     }
+     // 搜索必须排在通用 records 之前（路径含 /records/search）
+     if (u.includes(`/tables/${PATROL_TABLE_ID}/records/search`)) {
+@@ -118,7 +118,7 @@ export function installMockFetch() {
+ 
+ export const env = {
+   STORAGE_BACKEND: 'feishu',
+-  FS_APP_TOKEN: 'mock-fs-app-token-45', FS_APP_ID: 'mock-app-id', FS_APP_SECRET: 'mock-app-secret',
++  FS_APP_TOKEN: 'TEST_ONLY_mock-fs-app-token-45', FS_APP_ID: 'TEST_ONLY_mock-app-id', FS_APP_SECRET: 'TEST_ONLY_mock-app-secret',
+   FS_IDENTITY_TABLE_ID: LEDGER_TABLE_ID,
+   FS_LEDGER_TABLE_ID: LEDGER_TABLE_ID,
+   FS_PATROL_PRODUCTION_TABLE_ID: PATROL_TABLE_ID,
+diff --git a/grid-mobile-cloudflare/worker/test/cfwps77-attach-overwrite.test.mjs b/grid-mobile-cloudflare/worker/test/cfwps77-attach-overwrite.test.mjs
+index 61fe5199..65dfbbf1 100644
+--- a/grid-mobile-cloudflare/worker/test/cfwps77-attach-overwrite.test.mjs
++++ b/grid-mobile-cloudflare/worker/test/cfwps77-attach-overwrite.test.mjs
+@@ -22,8 +22,8 @@ const workerMod = await import('../index.js');
+ const worker = workerMod.default;
+ const { pinyinInitials, hashPassword } = workerMod;
+ 
+-const SESSION_SECRET = 'mock-session-secret-attach-overwrite-0123456789';
+-const FS_APP_TOKEN = 'mock-fs-app-token-aw';
++const SESSION_SECRET = 'TEST_ONLY_mock-session-secret-attach-overwrite-0123456789';
++const FS_APP_TOKEN = 'TEST_ONLY_mock-fs-app-token-aw';
+ const LEDGER_TABLE_ID = 'tblMockLedgerAW';
+ const PATROL_TABLE_ID = 'tblMockPatrolAW';
+ 
+@@ -78,7 +78,7 @@ globalThis.fetch = async (url, init) => {
+   const u = String(url);
+   const method = String((init && init.method) || 'GET').toUpperCase();
+   if (u.includes('/auth/v3/tenant_access_token/internal')) {
+-    return new Response(JSON.stringify({ code: 0, tenant_access_token: 'mock-tenant-token', expire: 7200 }), { status: 200 });
++    return new Response(JSON.stringify({ code: 0, tenant_access_token: 'TEST_ONLY_mock-tenant-token', expire: 7200 }), { status: 200 });
+   }
+   const rec = u.match(/\/tables\/([^/?]+)\/records\/([^/?]+)/);
+   if (rec && rec[2] !== 'search' && rec[2] !== 'batch_create') {
+@@ -117,7 +117,7 @@ globalThis.fetch = async (url, init) => {
+ 
+ const env = {
+   STORAGE_BACKEND: 'feishu',
+-  FS_APP_TOKEN, FS_APP_ID: 'mock-app-id', FS_APP_SECRET: 'mock-app-secret',
++  FS_APP_TOKEN, FS_APP_ID: 'TEST_ONLY_mock-app-id', FS_APP_SECRET: 'TEST_ONLY_mock-app-secret',
+   FS_IDENTITY_TABLE_ID: LEDGER_TABLE_ID,
+   FS_LEDGER_TABLE_ID: LEDGER_TABLE_ID,
+   FS_ROSTER_TABLE_ID: ROSTER_TABLE_ID,
+@@ -151,7 +151,7 @@ const attach = (token, payload) => worker.fetch(new Request('https://worker.loca
+ console.log('\n=== CF-WPS-换图 · 后端：/api/mobile/patrol/attach 必须**覆盖**附件列 ===\n');
+ 
+ /* ---- 前置 ---- */
+-console.log('═══ 0. 前置：mock 账号登录 ═══');
++console.log('TEST_ONLY_═══ 0. 前置：mock 账号登录 ═══');
+ const meLogin = await login(ME_PHONE, PW(ME_NAME, ME_PHONE));
+ ck(meLogin.status === 200 && !!meLogin.token, '本人账号登录成功', `HTTP ${meLogin.status}`);
+ const ME = meLogin.token;
+@@ -270,8 +270,8 @@ console.log('\n═══ 7. 认证与预检 ═══');
+ }
+ 
+ /* ---- ⑧ mock 完整性护栏 ---- */
+-console.log('\n═══ 8. 护栏：没有漏 mock 的飞书请求 ═══');
+-ck(unmocked.length === 0, '⑧ 所有飞书请求都被 mock 命中', unmocked.length ? unmocked.slice(0, 3).join(' | ') : 'none');
++console.log('TEST_ONLY_\n═══ 8. 护栏：没有漏 mock 的飞书请求 ═══');
++ck(unmocked.length === 0, 'TEST_ONLY_⑧ 所有飞书请求都被 mock 命中', unmocked.length ? unmocked.slice(0, 3).join(' | ') : 'none');
+ 
+ console.log('\n══════════════════════════════');
+ console.log(bad ? `❌ ${pass} 通过 / ${bad} 失败` : `✅ 全部通过（${pass} 项）`);
+diff --git a/grid-mobile-cloudflare/worker/test/cfwps81-count-detail-parity.test.mjs b/grid-mobile-cloudflare/worker/test/cfwps81-count-detail-parity.test.mjs
+index a96ad2b3..d2228ff1 100644
+--- a/grid-mobile-cloudflare/worker/test/cfwps81-count-detail-parity.test.mjs
++++ b/grid-mobile-cloudflare/worker/test/cfwps81-count-detail-parity.test.mjs
+@@ -22,8 +22,8 @@ const workerMod = await import('../index.js');
+ const worker = workerMod.default;
+ const { pinyinInitials, hashPassword } = workerMod;
+ 
+-const SESSION_SECRET = 'mock-session-secret-parity-0123456789abcdef';
+-const FS_APP_TOKEN = 'mock-fs-app-token-parity';
++const SESSION_SECRET = 'TEST_ONLY_mock-session-secret-parity-0123456789abcdef';
++const FS_APP_TOKEN = 'TEST_ONLY_mock-fs-app-token-parity';
+ const LEDGER_TABLE_ID = 'tblMockLedgerParity';
+ const PATROL_TABLE_ID = 'tblMockPatrolParity';
+ 
+@@ -108,7 +108,7 @@ globalThis.fetch = async (url, init) => {
+   const method = String((init && init.method) || 'GET').toUpperCase();
+   const body = (() => { try { return JSON.parse((init && init.body) || '{}'); } catch { return {}; } })();
+   if (u.includes('/auth/v3/tenant_access_token/internal')) {
+-    return new Response(JSON.stringify({ code: 0, tenant_access_token: 'mock-tenant-token', expire: 7200 }), { status: 200 });
++    return new Response(JSON.stringify({ code: 0, tenant_access_token: 'TEST_ONLY_mock-tenant-token', expire: 7200 }), { status: 200 });
+   }
+   if (u.includes('/records/search')) {
+     const rows = u.includes(PATROL_TABLE_ID) ? PATROL_ROWS : LEDGER_ROWS;
+@@ -134,7 +134,7 @@ globalThis.fetch = async (url, init) => {
+ 
+ const env = {
+   STORAGE_BACKEND: 'feishu',
+-  FS_APP_TOKEN, FS_APP_ID: 'mock-app-id', FS_APP_SECRET: 'mock-app-secret',
++  FS_APP_TOKEN, FS_APP_ID: 'TEST_ONLY_mock-app-id', FS_APP_SECRET: 'TEST_ONLY_mock-app-secret',
+   FS_IDENTITY_TABLE_ID: LEDGER_TABLE_ID,
+   FS_LEDGER_TABLE_ID: LEDGER_TABLE_ID,
+   FS_PATROL_PRODUCTION_TABLE_ID: PATROL_TABLE_ID,
+@@ -217,7 +217,7 @@ parity.forEach(([name, card, drill, how]) => {
+ 
+ /* ---------- 4. 护栏 ---------- */
+ console.log('\n═══ 4. 护栏 ═══');
+-ck(unmocked.length === 0, '④ 没有漏 mock 的飞书请求', unmocked.slice(0, 3).join(' | '));
++ck(unmocked.length === 0, 'TEST_ONLY_④ 没有漏 mock 的飞书请求', unmocked.slice(0, 3).join(' | '));
+ 
+ console.log('\n══════════════════════════════');
+ console.log(bad ? `❌ ${bad} 项未通过` : `✅ 全部通过（${pass} 项）`);
+diff --git a/grid-mobile-cloudflare/worker/test/cfwps85-person-attrs-writeback.test.mjs b/grid-mobile-cloudflare/worker/test/cfwps85-person-attrs-writeback.test.mjs
+index 44c314bf..f65a6a82 100644
+--- a/grid-mobile-cloudflare/worker/test/cfwps85-person-attrs-writeback.test.mjs
++++ b/grid-mobile-cloudflare/worker/test/cfwps85-person-attrs-writeback.test.mjs
+@@ -19,8 +19,8 @@ const worker = workerMod.default;
+ const { pinyinInitials, hashPassword } = workerMod;
+ const { readFileSync } = await import('node:fs');
+ 
+-const SESSION_SECRET = 'mock-session-secret-attrs-85-0123456789';
+-const FS_APP_TOKEN = 'mock-fs-app-token-85';
++const SESSION_SECRET = 'TEST_ONLY_mock-session-secret-attrs-85-0123456789';
++const FS_APP_TOKEN = 'TEST_ONLY_mock-fs-app-token-85';
+ const LEDGER_TABLE_ID = 'tblMockLedger85';
+ const PATROL_TABLE_ID = 'tblMockPatrol85';
+ const ROSTER_TABLE_ID = 'tblMockRoster85';
+@@ -66,7 +66,7 @@ globalThis.fetch = async (url, init) => {
+   const u = String(url);
+   const method = String((init && init.method) || 'GET').toUpperCase();
+   if (u.includes('/auth/v3/tenant_access_token/internal')) {
+-    return new Response(JSON.stringify({ code: 0, tenant_access_token: 'mock-tenant-token', expire: 7200 }), { status: 200 });
++    return new Response(JSON.stringify({ code: 0, tenant_access_token: 'TEST_ONLY_mock-tenant-token', expire: 7200 }), { status: 200 });
+   }
+   const rec = u.match(/\/tables\/([^/?]+)\/records\/([^/?]+)/);
+   if (rec && rec[2] !== 'search' && rec[2] !== 'batch_create') {
+@@ -98,13 +98,13 @@ globalThis.fetch = async (url, init) => {
+       { table_id: ROSTER_TABLE_ID, name: 'H5花名册表' },
+     ], has_more: false } }), { status: 200 });
+   }
+-  console.error('[mock] UNMOCKED URL:', u);
++  console.error('TEST_ONLY_[mock] UNMOCKED URL:', u);
+   throw new Error(`UNMOCKED URL (guard): ${u}`);
+ };
+ 
+ const env = {
+   STORAGE_BACKEND: 'feishu',
+-  FS_APP_TOKEN, FS_APP_ID: 'mock-app-id', FS_APP_SECRET: 'mock-app-secret',
++  FS_APP_TOKEN, FS_APP_ID: 'TEST_ONLY_mock-app-id', FS_APP_SECRET: 'TEST_ONLY_mock-app-secret',
+   FS_IDENTITY_TABLE_ID: LEDGER_TABLE_ID,
+   FS_LEDGER_TABLE_ID: LEDGER_TABLE_ID,
+   FS_PATROL_PRODUCTION_TABLE_ID: PATROL_TABLE_ID,
+@@ -137,10 +137,10 @@ const complete = (token, payload) => worker.fetch(new Request('https://worker.lo
+ console.log(`\n=== CF-WPS-85：assign/complete 回写违章人员档案三列 ===\n`);
+ 
+ const meLogin = await login(ME_PHONE, PW);
+-assert(meLogin.status === 200 && !!meLogin.token, '前置：接收人 mock 账号登录成功', `HTTP ${meLogin.status}`);
++assert(meLogin.status === 200 && !!meLogin.token, 'TEST_ONLY_前置：接收人 mock 账号登录成功', `HTTP ${meLogin.status}`);
+ const ME = meLogin.token;
+ const otherLogin = await login(OTHER_PHONE, OTHER_PW);
+-assert(otherLogin.status === 200 && !!otherLogin.token, '前置：非接收人 mock 账号登录成功', `HTTP ${otherLogin.status}`);
++assert(otherLogin.status === 200 && !!otherLogin.token, 'TEST_ONLY_前置：非接收人 mock 账号登录成功', `HTTP ${otherLogin.status}`);
+ const OTHER = otherLogin.token;
+ 
+ /* ---- ① 合法提交：姓名 + 档案三列一起回写 ---- */
+diff --git a/grid-mobile-cloudflare/worker/test/cfwps86-roster-bio-backfill.test.mjs b/grid-mobile-cloudflare/worker/test/cfwps86-roster-bio-backfill.test.mjs
+index ce76d7f6..57fa1286 100644
+--- a/grid-mobile-cloudflare/worker/test/cfwps86-roster-bio-backfill.test.mjs
++++ b/grid-mobile-cloudflare/worker/test/cfwps86-roster-bio-backfill.test.mjs
+@@ -23,8 +23,8 @@ const worker = workerMod.default;
+ const { pinyinInitials, hashPassword } = workerMod;
+ const { readFileSync } = await import('node:fs');
+ 
+-const SESSION_SECRET = 'mock-session-secret-bio-86-0123456789';
+-const FS_APP_TOKEN = 'mock-fs-app-token-86';
++const SESSION_SECRET = 'TEST_ONLY_mock-session-secret-bio-86-0123456789';
++const FS_APP_TOKEN = 'TEST_ONLY_mock-fs-app-token-86';
+ const LEDGER_TABLE_ID = 'tblMockLedger86';
+ const PATROL_TABLE_ID = 'tblMockPatrol86';
+ const ROSTER_TABLE_ID = 'tblMockRoster86';
+@@ -69,7 +69,7 @@ globalThis.fetch = async (url, init) => {
+   const u = String(url);
+   const method = String((init && init.method) || 'GET').toUpperCase();
+   if (u.includes('/auth/v3/tenant_access_token/internal')) {
+-    return new Response(JSON.stringify({ code: 0, tenant_access_token: 'mock-tenant-token', expire: 7200 }), { status: 200 });
++    return new Response(JSON.stringify({ code: 0, tenant_access_token: 'TEST_ONLY_mock-tenant-token', expire: 7200 }), { status: 200 });
+   }
+   const rec = u.match(/\/tables\/([^/?]+)\/records\/([^/?]+)/);
+   if (rec && rec[2] !== 'search' && rec[2] !== 'batch_create') {
+@@ -105,13 +105,13 @@ globalThis.fetch = async (url, init) => {
+       { table_id: ROSTER_TABLE_ID, name: '花名册' },
+     ], has_more: false } }), { status: 200 });
+   }
+-  console.error('[mock] UNMOCKED URL:', u);
++  console.error('TEST_ONLY_[mock] UNMOCKED URL:', u);
+   throw new Error(`UNMOCKED URL (guard): ${u}`);
+ };
+ 
+ const baseEnv = {
+   STORAGE_BACKEND: 'feishu',
+-  FS_APP_TOKEN, FS_APP_ID: 'mock-app-id', FS_APP_SECRET: 'mock-app-secret',
++  FS_APP_TOKEN, FS_APP_ID: 'TEST_ONLY_mock-app-id', FS_APP_SECRET: 'TEST_ONLY_mock-app-secret',
+   FS_IDENTITY_TABLE_ID: LEDGER_TABLE_ID,
+   FS_LEDGER_TABLE_ID: LEDGER_TABLE_ID,
+   FS_PATROL_PRODUCTION_TABLE_ID: PATROL_TABLE_ID,
+@@ -155,7 +155,7 @@ const complete = (token, payload, env) => worker.fetch(new Request('https://work
+ console.log(`\n=== CF-WPS-86：档案兜底回填（只发姓名也能补齐三列） ===\n`);
+ const ME = await login();
+ if (!ME) { console.log('登录返回：', JSON.stringify(await debugLogin())); }
+-assert(!!ME, '前置：mock 账号登录成功');
++assert(!!ME, 'TEST_ONLY_前置：mock 账号登录成功');
+ 
+ /* ① 只传姓名、花名册唯一命中 → 三列补齐 */
+ lastUpdate = null;
+diff --git a/grid-mobile-cloudflare/worker/test/cfwps89-attach-and-thumbs.test.mjs b/grid-mobile-cloudflare/worker/test/cfwps89-attach-and-thumbs.test.mjs
+index 90ce0965..df623c37 100644
+--- a/grid-mobile-cloudflare/worker/test/cfwps89-attach-and-thumbs.test.mjs
++++ b/grid-mobile-cloudflare/worker/test/cfwps89-attach-and-thumbs.test.mjs
+@@ -68,8 +68,8 @@ function extractFn(name) {
+ }
+ 
+ /* ══════════════════ §A Worker：handlePatrolAttach 权限放宽 ══════════════════ */
+-const SESSION_SECRET = 'mock-session-secret-cfwps89-0123456789';
+-const FS_APP_TOKEN = 'mock-fs-app-token-89';
++const SESSION_SECRET = 'TEST_ONLY_mock-session-secret-cfwps89-0123456789';
++const FS_APP_TOKEN = 'TEST_ONLY_mock-fs-app-token-89';
+ const LEDGER_TABLE_ID = 'tblMockLedger89';
+ const PATROL_TABLE_ID = 'tblMockPatrol89';
+ const ROSTER_TABLE_ID = 'tblMockRoster89';
+@@ -134,7 +134,7 @@ globalThis.fetch = async (url, init) => {
+   const u = String(url);
+   const method = String((init && init.method) || 'GET').toUpperCase();
+   if (u.includes('/auth/v3/tenant_access_token/internal')) {
+-    return new Response(JSON.stringify({ code: 0, tenant_access_token: 'mock-tenant-token', expire: 7200 }), { status: 200 });
++    return new Response(JSON.stringify({ code: 0, tenant_access_token: 'TEST_ONLY_mock-tenant-token', expire: 7200 }), { status: 200 });
+   }
+   const rec = u.match(/\/tables\/([^/?]+)\/records\/([^/?]+)/);
+   if (rec && rec[2] !== 'search' && rec[2] !== 'batch_create') {
+@@ -173,7 +173,7 @@ globalThis.fetch = async (url, init) => {
+ 
+ const env = {
+   STORAGE_BACKEND: 'feishu',
+-  FS_APP_TOKEN, FS_APP_ID: 'mock-app-id', FS_APP_SECRET: 'mock-app-secret',
++  FS_APP_TOKEN, FS_APP_ID: 'TEST_ONLY_mock-app-id', FS_APP_SECRET: 'TEST_ONLY_mock-app-secret',
+   FS_IDENTITY_TABLE_ID: LEDGER_TABLE_ID,
+   FS_LEDGER_TABLE_ID: LEDGER_TABLE_ID,
+   FS_PATROL_PRODUCTION_TABLE_ID: PATROL_TABLE_ID,
+@@ -204,7 +204,7 @@ const listRecords = (token, qs) => worker.fetch(new Request('https://worker.loca
+ 
+ console.log('\n=== CF-WPS-89 · A. /patrol/attach 权限：可见范围内可补传，非本人只能补空 ===\n');
+ 
+-console.log('═══ A0. 前置：mock 账号登录 ═══');
++console.log('TEST_ONLY_═══ A0. 前置：mock 账号登录 ═══');
+ const MGR_L = await login(MGR_PHONE, PW(MGR_NAME, MGR_PHONE));
+ ck(MGR_L.status === 200 && !!MGR_L.token, '经理登录成功', `HTTP ${MGR_L.status} role=${MGR_L.role}`);
+ const ADM_L = await login(ADM_PHONE, PW(ADM_NAME, ADM_PHONE));
+diff --git a/grid-mobile-cloudflare/worker/test/cfwps90-rectify-local-photo.test.mjs b/grid-mobile-cloudflare/worker/test/cfwps90-rectify-local-photo.test.mjs
+index f24ce9e7..c60110cc 100644
+--- a/grid-mobile-cloudflare/worker/test/cfwps90-rectify-local-photo.test.mjs
++++ b/grid-mobile-cloudflare/worker/test/cfwps90-rectify-local-photo.test.mjs
+@@ -63,8 +63,8 @@ function extractFn(name) {
+ }
+ 
+ /* ══════════════════ §A Worker：rectify 放宽到「待办接收人」 ══════════════════ */
+-const SESSION_SECRET = 'mock-session-secret-cfwps90-0123456789';
+-const FS_APP_TOKEN = 'mock-fs-app-token-90';
++const SESSION_SECRET = 'TEST_ONLY_mock-session-secret-cfwps90-0123456789';
++const FS_APP_TOKEN = 'TEST_ONLY_mock-fs-app-token-90';
+ const LEDGER_TABLE_ID = 'tblMockLedger90';
+ const PATROL_TABLE_ID = 'tblMockPatrol90';
+ const ROSTER_TABLE_ID = 'tblMockRoster90';
+@@ -139,7 +139,7 @@ globalThis.fetch = async (url, init) => {
+   const u = String(url);
+   const method = String((init && init.method) || 'GET').toUpperCase();
+   if (u.includes('/auth/v3/tenant_access_token/internal')) {
+-    return new Response(JSON.stringify({ code: 0, tenant_access_token: 'mock-tenant-token', expire: 7200 }), { status: 200 });
++    return new Response(JSON.stringify({ code: 0, tenant_access_token: 'TEST_ONLY_mock-tenant-token', expire: 7200 }), { status: 200 });
+   }
+   const rec = u.match(/\/tables\/([^/?]+)\/records\/([^/?]+)/);
+   if (rec && rec[2] !== 'search' && rec[2] !== 'batch_create') {
+@@ -178,7 +178,7 @@ globalThis.fetch = async (url, init) => {
+ 
+ const env = {
+   STORAGE_BACKEND: 'feishu',
+-  FS_APP_TOKEN, FS_APP_ID: 'mock-app-id', FS_APP_SECRET: 'mock-app-secret',
++  FS_APP_TOKEN, FS_APP_ID: 'TEST_ONLY_mock-app-id', FS_APP_SECRET: 'TEST_ONLY_mock-app-secret',
+   FS_IDENTITY_TABLE_ID: LEDGER_TABLE_ID,
+   FS_LEDGER_TABLE_ID: LEDGER_TABLE_ID,
+   FS_PATROL_PRODUCTION_TABLE_ID: PATROL_TABLE_ID,
+@@ -213,7 +213,7 @@ const resetRow = (recId, patch) => {
+ 
+ console.log('\n=== CF-WPS-90 · A. /patrol/attach：整改后照片放宽到「待办接收人」 ===\n');
+ 
+-console.log('═══ A0. 前置：mock 账号登录 ═══');
++console.log('TEST_ONLY_═══ A0. 前置：mock 账号登录 ═══');
+ const MGR_L = await login(MGR_PHONE, PW(MGR_NAME, MGR_PHONE));
+ ck(MGR_L.status === 200 && !!MGR_L.token, '经理登录成功', `HTTP ${MGR_L.status} role=${MGR_L.role}`);
+ const ADM_L = await login(ADM_PHONE, PW(ADM_NAME, ADM_PHONE));
+diff --git a/grid-mobile-cloudflare/worker/test/r08-wpa-org-auth-closure.test.mjs b/grid-mobile-cloudflare/worker/test/r08-wpa-org-auth-closure.test.mjs
+index e179615c..1d98f76c 100644
+--- a/grid-mobile-cloudflare/worker/test/r08-wpa-org-auth-closure.test.mjs
++++ b/grid-mobile-cloudflare/worker/test/r08-wpa-org-auth-closure.test.mjs
+@@ -13,8 +13,8 @@ const workerMod = await import('../index.js');
+ const worker = workerMod.default;
+ const { signJwtHs256 } = workerMod;
+ 
+-const SECRET = 'r08-wpa-org-mock-secret-0123456789';
+-const APP = 'r08-wpa-org-mock-app-token';
++const SECRET = 'TEST_ONLY_r08-wpa-org-mock-secret-0123456789';
++const APP = 'TEST_ONLY_r08-wpa-org-mock-app-token';
+ const LEDGER = 'tblR08OrgLedger';
+ const ROSTER = 'tblR08OrgRoster';
+ 
+@@ -44,12 +44,12 @@ const ROSTER_ROWS = [
+ let ledgerFail = false;
+ globalThis.fetch = async (url) => {
+   const u = String(url);
+-  if (u.includes('/auth/v3/tenant_access_token/internal')) return new Response(JSON.stringify({ code: 0, tenant_access_token: 'mock', expire: 7200 }), { status: 200 });
++  if (u.includes('/auth/v3/tenant_access_token/internal')) return new Response(JSON.stringify({ code: 0, tenant_access_token: 'TEST_ONLY_mock', expire: 7200 }), { status: 200 });
+   if (/\/bitable\/v1\/apps\/[^/]+\/tables(\?|$)/.test(u)) {
+     return new Response(JSON.stringify({ code: 0, data: { items: [{ table_id: LEDGER, name: 'H5移动端身份表' }, { table_id: ROSTER, name: 'H5花名册表' }], has_more: false } }), { status: 200 });
+   }
+   if (u.includes(`/tables/${LEDGER}/records`)) {
+-    if (ledgerFail) return new Response(JSON.stringify({ code: 500, msg: 'mock ledger down' }), { status: 500 });
++    if (ledgerFail) return new Response(JSON.stringify({ code: 500, msg: 'TEST_ONLY_mock ledger down' }), { status: 500 });
+     return new Response(JSON.stringify({ code: 0, data: { items: LEDGER_ROWS, has_more: false } }), { status: 200 });
+   }
+   if (u.includes(`/tables/${ROSTER}/records`)) return new Response(JSON.stringify({ code: 0, data: { items: ROSTER_ROWS, has_more: false } }), { status: 200 });
+@@ -178,4 +178,4 @@ console.log('===== E. 上游台账故障 fail-closed =====');
+ }
+ 
+ console.log(`\n===== RESULT: ${pass} passed, ${failn} failed =====`);
+-if (failn) process.exit(1);
+\ No newline at end of file
++if (failn) process.exit(1);
+diff --git a/grid-mobile-cloudflare/worker/test/r08-wpa-roster-security.test.mjs b/grid-mobile-cloudflare/worker/test/r08-wpa-roster-security.test.mjs
+index db413396..494074b6 100644
+--- a/grid-mobile-cloudflare/worker/test/r08-wpa-roster-security.test.mjs
++++ b/grid-mobile-cloudflare/worker/test/r08-wpa-roster-security.test.mjs
+@@ -12,8 +12,8 @@ const workerMod = await import('../index.js');
+ const worker = workerMod.default;
+ const { signJwtHs256 } = workerMod;
+ 
+-const SESSION_SECRET = 'r08-wpa-mock-session-secret-0123456789';
+-const FS_APP_TOKEN = 'r08-wpa-mock-fs-token';
++const SESSION_SECRET = 'TEST_ONLY_r08-wpa-mock-session-secret-0123456789';
++const FS_APP_TOKEN = 'TEST_ONLY_r08-wpa-mock-fs-token';
+ const LEDGER_TABLE_ID = 'tblR08Ledger';
+ const ROSTER_TABLE_ID = 'tblR08Roster';
+ const FAKE_ID_CARD = '370101199001011234';
+@@ -46,7 +46,7 @@ const ROSTER_ROWS_REAL = ROSTER_ROWS;
+ globalThis.fetch = async (url) => {
+   const u = String(url);
+   if (u.includes('/auth/v3/tenant_access_token/internal')) {
+-    return new Response(JSON.stringify({ code: 0, tenant_access_token: 'mock-fs-tenant-token', expire: 7200 }), { status: 200 });
++    return new Response(JSON.stringify({ code: 0, tenant_access_token: 'TEST_ONLY_mock-fs-tenant-token', expire: 7200 }), { status: 200 });
+   }
+   if (/\/bitable\/v1\/apps\/[^/]+\/tables(\?|$)/.test(u)) {
+     const tables = [
+@@ -57,7 +57,7 @@ globalThis.fetch = async (url) => {
+   }
+   if (u.includes(`/tables/${LEDGER_TABLE_ID}/records`)) {
+     if (!ledgerConfigured) return new Response(JSON.stringify({ code: 91402, msg: 'table not found' }), { status: 404 });
+-    if (ledgerFail) return new Response(JSON.stringify({ code: 500, msg: 'mock upstream down' }), { status: 500 });
++    if (ledgerFail) return new Response(JSON.stringify({ code: 500, msg: 'TEST_ONLY_mock upstream down' }), { status: 500 });
+     return new Response(JSON.stringify({ code: 0, data: { items: LEDGER_ROWS, has_more: false } }), { status: 200 });
+   }
+   if (u.includes(`/tables/${ROSTER_TABLE_ID}/records`)) {
+@@ -68,7 +68,7 @@ globalThis.fetch = async (url) => {
+ 
+ const ENV = {
+   STORAGE_BACKEND: 'feishu',
+-  FS_APP_TOKEN, FS_APP_ID: 'mock-app-id', FS_APP_SECRET: 'mock-app-secret',
++  FS_APP_TOKEN, FS_APP_ID: 'TEST_ONLY_mock-app-id', FS_APP_SECRET: 'TEST_ONLY_mock-app-secret',
+   FS_LEDGER_TABLE_ID: LEDGER_TABLE_ID,
+   FS_ROSTER_TABLE_ID: ROSTER_TABLE_ID,
+   ROSTER_CACHE_TTL_MS: '0',
+@@ -202,7 +202,7 @@ console.log('===== E. 敏感字段最小化 =====');
+   const keys = Object.keys(it).sort().join(',');
+   ck('E1 单条字段严格为白名单（recordId,code,name,job,dept,area,sex,age,phone）', keys === 'age,area,code,dept,job,name,phone,recordId,sex', keys);
+   ck('E2 不返回身份证号等表内其他列', !r.text.includes(FAKE_ID_CARD) && !/\d{17}[\dXx]/.test(r.text), 'id card leaked');
+-  ck('E3 不泄漏会话密钥/飞书密钥/ Tenant Token', !r.text.includes(SESSION_SECRET) && !r.text.includes('mock-app-secret') && !r.text.includes('tenant_access_token'), 'secret leaked');
++  ck('E3 不泄漏会话密钥/飞书密钥/ Tenant Token', !r.text.includes(SESSION_SECRET) && !r.text.includes('TEST_ONLY_mock-app-secret') && !r.text.includes('tenant_access_token'), 'secret leaked');
+   const m = await get('/api/mobile/roster?area=' + encodeURIComponent('测试一班'), tLiu);
+   ck('E4 经理仅能看到子树内人员手机号（本人子树合法联系用途），看不到子树外手机号', m.text.includes(PHONE.zhao) && !m.text.includes(PHONE.li) && !m.text.includes('13900000299'), 'phone scope');
+   const mgrCeiling = await get('/api/mobile/roster?limit=200&area=' + encodeURIComponent('测试一班'), tLiu);
+@@ -222,4 +222,4 @@ console.log('===== F. 上游异常 → fail-closed =====');
+ }
+ 
+ console.log(`\n===== RESULT: ${pass} passed, ${failn} failed =====`);
+-if (failn) process.exit(1);
+\ No newline at end of file
++if (failn) process.exit(1);
+diff --git a/grid-mobile-cloudflare/worker/test/r08-wpb-photo-auth.test.mjs b/grid-mobile-cloudflare/worker/test/r08-wpb-photo-auth.test.mjs
+index c111f990..49e93b3e 100644
+--- a/grid-mobile-cloudflare/worker/test/r08-wpb-photo-auth.test.mjs
++++ b/grid-mobile-cloudflare/worker/test/r08-wpb-photo-auth.test.mjs
+@@ -16,7 +16,7 @@ const workerMod = await import('../index.js');
+ const worker = workerMod.default;
+ const { signJwtHs256 } = workerMod;
+ 
+-const SECRET = 'r08-wpb-mock-session-secret-0123456789';
++const SECRET = 'TEST_ONLY_r08-wpb-mock-session-secret-0123456789';
+ const APP_TOKEN = 'TEST_ONLY_Aa1!b640dd1b6c2ef9e2';
+ const LEDGER_ID = 'tblWpbLedger';
+ const PROD_ID = 'tblWpbProd';
+@@ -66,7 +66,7 @@ let media404 = new Set([T_MISSING_MEDIA]);
+ globalThis.fetch = async (url) => {
+   const u = String(url);
+   if (u.includes('/auth/v3/tenant_access_token/internal')) {
+-    return new Response(JSON.stringify({ code: 0, tenant_access_token: 'mock-fs-tenant-token', expire: 7200 }), { status: 200 });
++    return new Response(JSON.stringify({ code: 0, tenant_access_token: 'TEST_ONLY_mock-fs-tenant-token', expire: 7200 }), { status: 200 });
+   }
+   if (/\/bitable\/v1\/apps\/[^/]+\/tables(\?|$)/.test(u)) {
+     const items = [
+@@ -100,7 +100,7 @@ globalThis.fetch = async (url) => {
+ 
+ const ENV = {
+   STORAGE_BACKEND: 'feishu',
+-  FS_APP_TOKEN: APP_TOKEN, FS_APP_ID: 'mock-app-id', FS_APP_SECRET: 'mock-app-secret',
++  FS_APP_TOKEN: APP_TOKEN, FS_APP_ID: 'TEST_ONLY_mock-app-id', FS_APP_SECRET: 'TEST_ONLY_mock-app-secret',
+   FS_LEDGER_TABLE_ID: LEDGER_ID,
+   FS_PATROL_PRODUCTION_TABLE_ID: PROD_ID,
+   FS_HAZARD_TABLE_ID: HAZARD_ID,
+@@ -247,4 +247,4 @@ console.log('===== H. 旧测试兼容：路由仍注册且 handler 仍要求登
+ }
+ 
+ console.log(`\n===== RESULT: ${pass} passed, ${failn} failed =====`);
+-if (failn) process.exit(1);
+\ No newline at end of file
++if (failn) process.exit(1);
+diff --git a/grid-mobile-cloudflare/worker/test/r08-wph-view-scope-auth-closure.test.mjs b/grid-mobile-cloudflare/worker/test/r08-wph-view-scope-auth-closure.test.mjs
+index 60e86269..12470205 100644
+--- a/grid-mobile-cloudflare/worker/test/r08-wph-view-scope-auth-closure.test.mjs
++++ b/grid-mobile-cloudflare/worker/test/r08-wph-view-scope-auth-closure.test.mjs
+@@ -8,8 +8,8 @@ const workerMod = await import('../index.js');
+ const worker = workerMod.default;
+ const { signJwtHs256 } = workerMod;
+ 
+-const SECRET = 'r08-wph-view-scope-mock-secret-0123456789';
+-const APP = 'r08-wph-mock-app-token';
++const SECRET = 'TEST_ONLY_r08-wph-view-scope-mock-secret-0123456789';
++const APP = 'TEST_ONLY_r08-wph-mock-app-token';
+ const LEDGER = 'tblWphLedger01';
+ const PATROL = 'tblWphPatrol01';
+ const ROSTER = 'tblWphRoster01';
+@@ -57,12 +57,12 @@ let createdCount = 0;
+ globalThis.fetch = async (url, init) => {
+   const u = String(url);
+   const method = String((init && init.method) || 'GET').toUpperCase();
+-  if (u.includes('/auth/v3/tenant_access_token/internal')) return new Response(JSON.stringify({ code: 0, tenant_access_token: 'mock', expire: 7200 }), { status: 200 });
++  if (u.includes('/auth/v3/tenant_access_token/internal')) return new Response(JSON.stringify({ code: 0, tenant_access_token: 'TEST_ONLY_mock', expire: 7200 }), { status: 200 });
+   if (/\/bitable\/v1\/apps\/[^/]+\/tables(\?|$)/.test(u)) {
+     return new Response(JSON.stringify({ code: 0, data: { items: [{ table_id: LEDGER, name: 'H5移动端身份表' }, { table_id: PATROL, name: 'H5员工日常不安全行为台账' }, { table_id: ROSTER, name: 'H5花名册表' }], has_more: false } }), { status: 200 });
+   }
+   if (u.includes('/fields')) {
+-    return new Response(JSON.stringify({ code: 0, data: { items: FIELD_NAMES.map((n) => ({ field_name: n, type: 1 })), field: { field_name: 'mock' }, has_more: false } }), { status: 200 });
++    return new Response(JSON.stringify({ code: 0, data: { items: FIELD_NAMES.map((n) => ({ field_name: n, type: 1 })), field: { field_name: 'TEST_ONLY_mock' }, has_more: false } }), { status: 200 });
+   }
+   if (u.includes('/records/search')) return new Response(JSON.stringify({ code: 0, data: { items: [], has_more: false } }), { status: 200 });
+   const recM = u.match(/\/tables\/([^/?]+)\/records\/([^/?]+)/);
+@@ -257,4 +257,4 @@ console.log('===== G. /api/mobile/patrol/submit assign_to 不采信旧 token 角
+ }
+ 
+ console.log(`\n===== RESULT: ${pass} passed, ${failn} failed =====`);
+-process.exit(failn ? 1 : 0);
+\ No newline at end of file
++process.exit(failn ? 1 : 0);
+diff --git a/grid-mobile-cloudflare/worker/test/r08-wpm1-roster-size-privacy.test.mjs b/grid-mobile-cloudflare/worker/test/r08-wpm1-roster-size-privacy.test.mjs
+index e199f460..568729d4 100644
+--- a/grid-mobile-cloudflare/worker/test/r08-wpm1-roster-size-privacy.test.mjs
++++ b/grid-mobile-cloudflare/worker/test/r08-wpm1-roster-size-privacy.test.mjs
+@@ -7,8 +7,8 @@ const workerMod = await import('../index.js');
+ const worker = workerMod.default;
+ const { signJwtHs256 } = workerMod;
+ 
+-const SECRET = 'r08-wpm1-roster-privacy-mock-secret-0123456789';
+-const APP = 'r08-wpm1-mock-app-token';
++const SECRET = 'TEST_ONLY_r08-wpm1-roster-privacy-mock-secret-0123456789';
++const APP = 'TEST_ONLY_r08-wpm1-mock-app-token';
+ const LEDGER = 'tblWpm1Ledger01';
+ const ROSTER = 'tblWpm1Roster01';
+ const P = {
+@@ -43,7 +43,7 @@ const ZHAO_VISIBLE_ACTIVE = 1;
+ 
+ globalThis.fetch = async (url) => {
+   const u = String(url);
+-  if (u.includes('/auth/v3/tenant_access_token/internal')) return new Response(JSON.stringify({ code: 0, tenant_access_token: 'mock', expire: 7200 }), { status: 200 });
++  if (u.includes('/auth/v3/tenant_access_token/internal')) return new Response(JSON.stringify({ code: 0, tenant_access_token: 'TEST_ONLY_mock', expire: 7200 }), { status: 200 });
+   if (/\/bitable\/v1\/apps\/[^/]+\/tables(\?|$)/.test(u)) return new Response(JSON.stringify({ code: 0, data: { items: [{ table_id: LEDGER, name: 'H5移动端身份表' }, { table_id: ROSTER, name: 'H5花名册表' }], has_more: false } }), { status: 200 });
+   if (u.includes(`/tables/${LEDGER}/records`)) return new Response(JSON.stringify({ code: 0, data: { items: LEDGER_ROWS, has_more: false } }), { status: 200 });
+   if (u.includes(`/tables/${ROSTER}/records`)) return new Response(JSON.stringify({ code: 0, data: { items: ROSTER_ROWS, has_more: false } }), { status: 200 });
+@@ -135,4 +135,4 @@ console.log('===== D. 其他接口/前端是否重复暴露全公司人数 =====
+ }
+ 
+ console.log(`\n===== RESULT: ${pass} passed, ${failn} failed =====`);
+-process.exit(failn ? 1 : 0);
+\ No newline at end of file
++process.exit(failn ? 1 : 0);
+diff --git a/grid-mobile-cloudflare/worker/test/r10-wpa-identity-authorization-closure.test.mjs b/grid-mobile-cloudflare/worker/test/r10-wpa-identity-authorization-closure.test.mjs
+index 6ef515c8..ba3e658e 100644
+--- a/grid-mobile-cloudflare/worker/test/r10-wpa-identity-authorization-closure.test.mjs
++++ b/grid-mobile-cloudflare/worker/test/r10-wpa-identity-authorization-closure.test.mjs
+@@ -7,7 +7,7 @@ const workerMod = await import('../index.js');
+ const worker = workerMod.default;
+ const { signJwtHs256 } = workerMod;
+ 
+-const SECRET = 'r10-wpa-mock-session-secret-0123456789';
++const SECRET = 'TEST_ONLY_r10-wpa-mock-session-secret-0123456789';
+ const LEDGER_ID = 'tblR10Ledger';
+ const PROD_ID = 'tblR10Prod';
+ const HAZARD_ID = 'tblR10Hazard';
+@@ -44,7 +44,7 @@ const PROD_ROWS = [
+   { record_id: 'PR2', fields: { '巡查人ID': P.li, '违章照片': [{ file_token: T_LI }], '整改后照片': [] } },
+ ];
+ const HAZARD_ROWS = [
+-  { record_id: 'HZ1', fields: { '隐患描述': 'mock', '排查人ID': P.an, '排查人姓名': '安管理', '处理状态': '待整改' } },
++  { record_id: 'HZ1', fields: { '隐患描述': 'TEST_ONLY_mock', '排查人ID': P.an, '排查人姓名': '安管理', '处理状态': '待整改' } },
+ ];
+ 
+ let ledger = ledgerRows();
+@@ -53,7 +53,7 @@ globalThis.fetch = async (url, init) => {
+   const u = String(url);
+   const method = String((init && init.method) || 'GET').toUpperCase();
+   if (u.includes('/auth/v3/tenant_access_token/internal')) {
+-    return new Response(JSON.stringify({ code: 0, tenant_access_token: 'mock', expire: 7200 }), { status: 200 });
++    return new Response(JSON.stringify({ code: 0, tenant_access_token: 'TEST_ONLY_mock', expire: 7200 }), { status: 200 });
+   }
+   if (/\/bitable\/v1\/apps\/[^/]+\/tables(\?|$)/.test(u)) {
+     const items = [
+@@ -87,7 +87,7 @@ globalThis.fetch = async (url, init) => {
+       status: 200, headers: { 'content-type': 'image/jpeg', 'content-length': '8' },
+     });
+   }
+-  if (u.startsWith('https://ai.mock/')) return new Response(JSON.stringify({ choices: [{ message: { content: '{}' } }] }), { status: 200 });
++  if (u.startsWith('TEST_ONLY_https://ai.mock/')) return new Response(JSON.stringify({ choices: [{ message: { content: '{}' } }] }), { status: 200 });
+   throw new Error('UNMOCKED URL: ' + method + ' ' + u);
+ };
+ const ENV = {
+@@ -224,4 +224,4 @@ console.log('===== C. 照片身份手机号强一致 + 跨人员照片替换 ===
+ }
+ 
+ console.log(`\n===== RESULT: ${pass} passed, ${failn} failed =====`);
+-process.exit(failn ? 1 : 0);
+\ No newline at end of file
++process.exit(failn ? 1 : 0);
+diff --git a/grid-mobile-cloudflare/worker/test/r19-assign-complete-identity.test.mjs b/grid-mobile-cloudflare/worker/test/r19-assign-complete-identity.test.mjs
+index 7f887b8d..e958f462 100644
+--- a/grid-mobile-cloudflare/worker/test/r19-assign-complete-identity.test.mjs
++++ b/grid-mobile-cloudflare/worker/test/r19-assign-complete-identity.test.mjs
+@@ -4,7 +4,7 @@
+  */
+ const workerMod = await import('../index.js');
+ const { signJwtHs256, handleAssignComplete } = workerMod;
+-const SECRET = 'r19-assign-complete-mock-secret-0123456789';
++const SECRET = 'TEST_ONLY_r19-assign-complete-mock-secret-0123456789';
+ const LEDGER_ID = 'tblR19Ledger';
+ const ROSTER_ID = 'tblR19Roster';
+ const PROD_ID = 'tblR19Prod';
+@@ -37,7 +37,7 @@ globalThis.fetch = async (url, init) => {
+   const u = String(url);
+   const method = String((init && init.method) || 'GET').toUpperCase();
+   if (u.includes('/auth/v3/tenant_access_token/internal')) {
+-    return new Response(JSON.stringify({ code: 0, tenant_access_token: 'mock', expire: 7200 }), { status: 200 });
++    return new Response(JSON.stringify({ code: 0, tenant_access_token: 'TEST_ONLY_mock', expire: 7200 }), { status: 200 });
+   }
+   if (/\/bitable\/v1\/apps\/[^/]+\/tables(\?|$)/.test(u)) {
+     const items = [
+@@ -191,4 +191,4 @@ console.log('===== D. 身份台账 / 花名册故障 fail-closed =====');
+ }
+ 
+ console.log(`\n===== RESULT: ${pass} passed, ${failn} failed =====`);
+-process.exit(failn ? 1 : 0);
+\ No newline at end of file
++process.exit(failn ? 1 : 0);
+diff --git a/grid-mobile-cloudflare/worker/test/r21-wp-b-write-auth-closure.test.mjs b/grid-mobile-cloudflare/worker/test/r21-wp-b-write-auth-closure.test.mjs
+index 2a9dbf85..73ecc994 100644
+--- a/grid-mobile-cloudflare/worker/test/r21-wp-b-write-auth-closure.test.mjs
++++ b/grid-mobile-cloudflare/worker/test/r21-wp-b-write-auth-closure.test.mjs
+@@ -14,7 +14,7 @@ const {
+   handleAssign, handleWxBind, mapLedgerRecord, mapRosterRecord,
+ } = workerMod;
+ 
+-const SECRET = 'r21-wpb-mock-session-secret-0123456789';
++const SECRET = 'TEST_ONLY_r21-wpb-mock-session-secret-0123456789';
+ const LEDGER_ID = 'tblR21Ledger';
+ const ROSTER_ID = 'tblR21Roster';
+ const PROD_ID = 'tblR21Prod';
+@@ -66,7 +66,7 @@ globalThis.fetch = async (url, init) => {
+   const u = String(url);
+   const method = String((init && init.method) || 'GET').toUpperCase();
+   if (u.includes('/auth/v3/tenant_access_token/internal')) {
+-    return new Response(JSON.stringify({ code: 0, tenant_access_token: 'mock', expire: 7200 }), { status: 200 });
++    return new Response(JSON.stringify({ code: 0, tenant_access_token: 'TEST_ONLY_mock', expire: 7200 }), { status: 200 });
+   }
+   if (/\/bitable\/v1\/apps\/[^/]+\/tables(\?|$)/.test(u)) {
+     const items = [
+@@ -107,7 +107,7 @@ const ENV = {
+   STORAGE_BACKEND: 'feishu', FS_APP_TOKEN: 'app-r21', FS_APP_ID: 'a', FS_APP_SECRET: 's',
+   FS_IDENTITY_TABLE_ID: LEDGER_ID, FS_LEDGER_TABLE_ID: LEDGER_ID, FS_ROSTER_TABLE_ID: ROSTER_ID,
+   FS_PATROL_PRODUCTION_TABLE_ID: PROD_ID, FS_HAZARD_TABLE_ID: HAZARD_ID,
+-  ROSTER_CACHE_TTL_MS: '1800', WORKER_SESSION_SECRET: SECRET, WX_APP_TOKEN: 'wx-mock',
++  ROSTER_CACHE_TTL_MS: '1800', WORKER_SESSION_SECRET: SECRET, WX_APP_TOKEN: 'TEST_ONLY_wx-mock',
+   LEGACY_WPS_RECORD_CREATE_ENABLED: 'false',
+ };
+ 
+@@ -250,7 +250,7 @@ const routes = [
+   ['POST /api/mobile/hazard/rectify', (t) => handleHazardRectify(req('/api/mobile/hazard/rectify', t, { record_id: 'H1', note: '已整改' }), ENV)],
+   ['POST /api/mobile/hazard/review', (t) => handleHazardReview(req('/api/mobile/hazard/review', t, { record_id: 'H1', action: 'pass' }), ENV)],
+   ['POST /api/mobile/assign', (t) => handleAssign(req('/api/mobile/assign', t, { record_id: 'P1', assignee_id: P.emp, assignee_name: '王员工' }), ENV)],
+-  ['POST /api/mobile/wx/bind', (t) => handleWxBind(req('/api/mobile/wx/bind', t, { uid: 'UID_mock' }), ENV)],
++  ['POST /api/mobile/wx/bind', (t) => handleWxBind(req('/api/mobile/wx/bind', t, { uid: 'TEST_ONLY_UID_mock' }), ENV)],
+ ];
+ for (const [label, fn] of routes) {
+   reset();
+@@ -286,4 +286,4 @@ for (const [label, fn] of routes) {
+ 
+ reset();
+ console.log(`\n===== RESULT: ${pass} passed, ${failn} failed =====`);
+-process.exit(failn ? 1 : 0);
+\ No newline at end of file
++process.exit(failn ? 1 : 0);
+diff --git a/grid-mobile-cloudflare/worker/test/r22-wp-b-performance.mjs b/grid-mobile-cloudflare/worker/test/r22-wp-b-performance.mjs
+index 32282180..0653fafa 100644
+--- a/grid-mobile-cloudflare/worker/test/r22-wp-b-performance.mjs
++++ b/grid-mobile-cloudflare/worker/test/r22-wp-b-performance.mjs
+@@ -7,7 +7,7 @@ import { writeFileSync } from 'node:fs';
+ import * as workerMod from '../index.js';
+ 
+ const { verifyLiveWriteIdentity, loadRosterRawFresh } = workerMod;
+-const SECRET = 'r22-perf-mock-secret-01234567890123456789';
++const SECRET = 'TEST_ONLY_r22-perf-mock-secret-01234567890123456789';
+ const APP = 'app-r22-perf';
+ const LEDGER_ID = 'tblR22Ledger';
+ const ROSTER_ID = 'tblR22Roster';
+@@ -60,7 +60,7 @@ globalThis.fetch = async (url) => {
+   fetchCount++;
+   fetchLog.push({ at: performance.now(), phase, url: isRoster ? 'roster' : (isLedger ? 'ledger' : 'meta') });
+   if (u.includes('/auth/v3/tenant_access_token/internal')) {
+-    return new Response(JSON.stringify({ code: 0, tenant_access_token: 'mock', expire: 7200 }), { status: 200 });
++    return new Response(JSON.stringify({ code: 0, tenant_access_token: 'TEST_ONLY_mock', expire: 7200 }), { status: 200 });
+   }
+   if (/\/bitable\/v1\/apps\/[^/]+\/tables(\?|$)/.test(u)) {
+     return new Response(JSON.stringify({ code: 0, data: { items: [
+@@ -154,11 +154,11 @@ const bypassCheck = { rosterSize: 1300, firstVerifyFetchCount: scan1, secondVeri
+ 
+ const out = {
+   generatedAt: new Date().toISOString(),
+-  environment: 'isolated-offline-mock (NOT production measurement)',
++  environment: 'TEST_ONLY_isolated-offline-mock (NOT production measurement)',
+   note: '每页延迟为人为模拟值；仅 token 预热后测量，不含网络真实波动；每个场景 30 次样本。',
+   results,
+   bypassCheck,
+ };
+ const text = JSON.stringify(out, null, 2);
+ if (process.argv[2]) writeFileSync(process.argv[2], text + '\n', 'utf8');
+-console.log(text);
+\ No newline at end of file
++console.log(text);
+diff --git a/scripts/ci/secret-scan.mjs b/scripts/ci/secret-scan.mjs
+index 4c43758e..bd232af1 100644
+--- a/scripts/ci/secret-scan.mjs
++++ b/scripts/ci/secret-scan.mjs
+@@ -49,6 +49,8 @@ const RULES = {
+   CREDENTIAL_ASSIGN: 'hardcoded_credential_assignment',
+   WEAK_DEFAULT_CREDENTIAL: 'weak_default_credential',
+   WEAK_DEFAULT_PW: 'known_weak_default_password',
++  URL_USERINFO: 'url_userinfo_password',
++  URL_QUERY_SECRET: 'url_sensitive_query_param',
+ };
+ 
+ // 旧管理员默认口令字面量用字符码拼装，避免扫描器自身成为明文副本。
+@@ -79,7 +81,9 @@ function isPlaceholder(raw, { allowRepeatedToken = false } = {}) {
+   // password/secret/token or arbitrary test-prefixed values are credential literals unless
+   // another strict placeholder/environment-variable rule matches.
+   const upper = s.toUpperCase();
+-  if (/(^|[^A-Z0-9])(CHANGE[_-]?ME|PLACEHOLDER|REDACTED|TEST[_-]?ONLY|DO[_-]?NOT[_-]?USE|NOT[_-]?A[_-]?SECRET|E2E[_-]?ONLY|LOCAL[_-]?ONLY|EXAMPLE|DUMMY|FAKE|MOCK|SAMPLE)([^A-Z0-9]|$)/.test(upper)) return true;
++  // R34: strict placeholder markers only. Do NOT exempt a real credential merely because it
++  // contains broad sample/fake/mock/dummy/example words (e.g. MY_REAL_SECRET_SAMPLE_ABCDEF).
++  if (/(^|[^A-Z0-9])(CHANGE[_-]?ME|PLACEHOLDER|REDACTED|TEST[_-]?ONLY|DO[_-]?NOT[_-]?USE|NOT[_-]?A[_-]?SECRET|E2E[_-]?ONLY|LOCAL[_-]?ONLY)([^A-Z0-9]|$)/.test(upper)) return true;
+   if (/^(?:YOUR[_-]?[A-Z]|PLEASE[_-]?CHANGE|请填写|你的(?:强|真实|Se|AP)|至少\d+位|任意值即可)/i.test(s)) return true;
+   if (/x{3,}|\*\*\*|\.\.\.|<[^>]+>|\{\{[^}]+\}\}/i.test(s)) return true;
+   // R32: never exempt an arbitrary UPPER_CASE_WITH_UNDERSCORES literal. Such a value may be a
+@@ -182,6 +186,26 @@ function scanLine(line, relFile, lineNo) {
+     if (!isPlaceholder(um[1])) push(RULES.PG_URI, 'high', { preview: maskPreview(um[1]) });
+   }
+ 
++  // 4b) R34: 普通 HTTP(S) URL userinfo 中的明文口令（注释/文档/配置同样检查）
++  const urlUserRe = /https?:\/\/[^\s:'"@/?#]+:([^@\s'"?#/]+)@/gi;
++  let uum;
++  while ((uum = urlUserRe.exec(line)) !== null) {
++    if (!isPlaceholder(uum[1])) push(RULES.URL_USERINFO, 'high', { preview: maskPreview(uum[1]) });
++  }
++
++  // 4c) R34: URL 敏感 query 参数（password/token/api_key/secret 等）必须检出，占位符/变量引用放行
++  const urlQueryRe = /[?&](?:password|passwd|pwd|secret|jwt_secret|api_key|apikey|access_token|auth_token|private_key|token)=([^&#\s'"`<>]+)/gi;
++  let uqm;
++  while ((uqm = urlQueryRe.exec(line)) !== null) {
++    const rawQval = uqm[1];
++    // Template/variable references are not literal secrets (e.g. ?token=${token} / ?token=$TOKEN).
++    if (/^\s*(?:\$\{|\$[A-Za-z_]|%[A-Za-z_][A-Za-z0-9_]*%|\{\{)/.test(rawQval) || rawQval.includes('${')) continue;
++    if (rawQval.length < 6) continue; // avoid short public route names such as ?apiKey=grid
++    let qval = rawQval;
++    try { qval = decodeURIComponent(rawQval); } catch (_) { /* keep raw */ }
++    if (qval && qval.length >= 6 && !isPlaceholder(qval)) push(RULES.URL_QUERY_SECRET, 'high', { preview: maskPreview(qval) });
++  }
++
+   // 5) 引号包裹的凭据赋值（JS/TS/JSON/YAML/env/shell/SQL 等）
+   const ciWorkflow = /^(?:ci-workflows-reference\/)?\.github\/workflows\//.test(relFile);
+   const shouldSkipValue = (key, literal, { quoted = true, commentLine = false, relFile = '' } = {}) => {
+@@ -192,7 +216,13 @@ function scanLine(line, relFile, lineNo) {
+     // DB_PASSWORD / JWT_SECRET / API_KEY / ACCESS_TOKEN / PRIVATE_KEY must be scanned even when the
+     // literal contains Chinese, Japanese or other Unicode characters. Non-credential UI copy does
+     // not match KEY_PATTERN and is therefore unaffected; strict env/placeholder rules still apply.
+-    if (/^https?:\/\//i.test(s)) return true;
++    // R34: never blanket-skip URL values on sensitive credential fields. A URL may carry
++    // userinfo or a secret query parameter, or be embedded in DB_PASSWORD/API_KEY/JWT_SECRET
++    // itself. Non-credential URL-like fields (e.g. API_BASE_URL/SERVICE_URL) are not matched
++    // by KEY_PATTERN; for any matched non-sensitive key keep the URL exemption to avoid noise.
++    const isSensitiveKey = /(?:SECRET|PRIVATE_KEY|JWT|API_KEY|APIKEY|ACCESS_TOKEN|AUTH_TOKEN|PASSWORD|PASSWD|TOKEN)/i.test(key);
++    const isUrlField = /(?:^|_)(?:URL|URI|ENDPOINT|ENDPOINTS)$/i.test(key);
++    if (/^https?:\/\//i.test(s) && (isUrlField || !isSensitiveKey)) return true;
+     if (isPlaceholder(s)) return true;
+     if (s.toLowerCase() === key.toLowerCase()) return true;
+     if (/^(?:ACCESS|REFRESH)_TOKEN_KEY$/.test(upperKey) && /^[a-z][a-z0-9_]*$/.test(s)) return true; // localStorage 键名
+diff --git a/scripts/ci/test-security-scan.sh b/scripts/ci/test-security-scan.sh
+index ff5e318d..f7a64467 100644
+--- a/scripts/ci/test-security-scan.sh
++++ b/scripts/ci/test-security-scan.sh
+@@ -484,6 +484,80 @@ else
+   check "secret-scan R33 reverse: clean output recorded" 0 1
+ fi
+ 
++# 27. R34 WP-A 正向：SAMPLE/FAKE/MOCK/DUMMY/EXAMPLE 词段不得整体豁免真实凭据
++r34_pos_case() {
++  local name="$1" ws_name="$2" rel="$3" content="$4" secret="$5"
++  local ws; ws=$(new_ws "$ws_name")
++  mkdir -p "$(dirname "$ws/$rel")"
++  printf '%s\n' "$content" > "$ws/$rel"
++  bash "$SCAN" secret-scan "$ws" >/dev/null 2>&1; local rc=$?
++  check "secret-scan R34 positive: $name" 1 "$rc"
++  grep -qF "$rel" "$ws/security/scans/secret-scan-results.txt" && check "secret-scan R34 positive: $name path" 0 0 || check "secret-scan R34 positive: $name path" 0 1
++  grep -qF "$secret" "$ws/security/scans/secret-scan-results.txt" && check "secret-scan R34 positive: $name plaintext redacted" 0 1 || check "secret-scan R34 positive: $name plaintext redacted" 0 0
++}
++
++r34_sample="MY_REAL_SECRET_SAMPLE_ABCDEF"
++r34_mock="REAL_API_KEY_MOCK_2026"
++r34_fake="THIS_IS_A_REAL_FAKE_SECRET_123"
++r34_unicode_mock="真实密钥MOCK_日本語Ab12"
++r34_unicode_example="密钥EXAMPLE_値Ab12"
++r34_pos_case "DB_PASSWORD with SAMPLE word" r34_pos_sample "server/r34_sample.env" "DB_PASSWORD=\"$r34_sample\"" "$r34_sample"
++r34_pos_case "API_KEY with MOCK word" r34_pos_mock "server/r34_mock.js" "const API_KEY = \"$r34_mock\";" "$r34_mock"
++r34_pos_case "JWT_SECRET with FAKE word" r34_pos_fake "server/r34_fake.env" "JWT_SECRET=\"$r34_fake\"" "$r34_fake"
++r34_pos_case "Unicode mixed credential with MOCK word" r34_pos_uni_mock "deploy/r34_uni_mock.yaml" "api_key: \"$r34_unicode_mock\"" "$r34_unicode_mock"
++r34_pos_case "Unicode mixed credential with EXAMPLE word" r34_pos_uni_example "docs/r34_uni_example.md" "JWT_SECRET=\"$r34_unicode_example\"" "$r34_unicode_example"
++
++# 28. R34 WP-A 正向：URL 形式敏感凭据、PostgreSQL URI、URL userinfo、敏感 query 参数必须检出
++r34_pgpass="RealPgPass123"
++r34_urlpass="UrlPass12345"
++r34_querypass="QuerySecret98765"
++r34_urlkey="UrlKeySecret12345"
++r34_pos_case "PostgreSQL URI password" r34_pos_pg_uri "server/r34_pg_uri.env" "DATABASE_URL=\"postgresql://hse_app:$r34_pgpass@db.example.com:5432/safety_dashboard\"" "$r34_pgpass"
++r34_pos_case "HTTP URL userinfo password" r34_pos_url_userinfo "server/r34_url_userinfo.js" "const SERVICE_URL = \"https://hse_user:$r34_urlpass@example.com/api\";" "$r34_urlpass"
++r34_pos_case "URL sensitive query parameter" r34_pos_url_query "server/r34_url_query.env" "API_BASE_URL=\"https://example.com/api?token=$r34_querypass\"" "$r34_querypass"
++r34_pos_case "Sensitive field with URL value" r34_pos_url_field "server/r34_url_field.env" "API_KEY=\"https://example.com/secret/$r34_urlkey\"" "$r34_urlkey"
++
++# 29. R34 WP-A 反向：合法占位符、TEST_ONLY 夹具、环境变量引用、普通中文文案与普通 URL 字段不得误报
++ws=$(new_ws r34_neg)
++mkdir -p "$ws/deploy" "$ws/docs"
++cat > "$ws/server/r34_benign_zh.js" <<'EOF'
++const pageTitle = "安全管理系统";
++const description = "普通说明文字：请在系统设置中修改密码后重试";
++const fields = { 姓名: "张三", 密码字段: "请输入密码" };
++const apiBaseUrl = "https://api.example.com/v1";
++const serviceUrl = "https://service.example.com/api";
++const placeholders = {
++  DB_PASSWORD: "CHANGE_ME",
++  API_KEY: "REDACTED",
++  JWT_SECRET: "PLACEHOLDER",
++  ACCESS_TOKEN: "TEST_ONLY_R34_FIXTURE",
++};
++const fromEnv = process.env.DB_PASSWORD;
++const viaTemplate = `${DB_PASSWORD}`;
++const viaShellRef = "$DB_PASSWORD";
++module.exports = { pageTitle, description, fields, apiBaseUrl, serviceUrl, placeholders, fromEnv, viaTemplate, viaShellRef };
++EOF
++cat > "$ws/deploy/r34_benign.env" <<'EOF'
++API_BASE_URL="https://api.example.com/v1"
++SERVICE_URL="https://service.example.com/api"
++DB_PASSWORD=${DB_PASSWORD}
++JWT_SECRET=CHANGE_ME
++API_KEY=TEST_ONLY_R34_FIXTURE
++ACCESS_TOKEN=PLACEHOLDER
++EOF
++cat > "$ws/docs/r34_benign_zh.md" <<'EOF'
++# 安全看板使用说明
++普通中文 UI 文案、说明文字和中文字段名不包含任何凭据赋值。
++请在系统设置中修改密码，确保账号安全。
++EOF
++bash "$SCAN" secret-scan "$ws" >/dev/null 2>&1; rc=$?
++check "secret-scan R34 reverse: placeholders/TEST_ONLY/env refs/Chinese copy/non-credential URLs no finding" 0 "$rc"
++if [ -f "$ws/security/scans/secret-scan-results.txt" ] && grep -q 'No findings' "$ws/security/scans/secret-scan-results.txt"; then
++  check "secret-scan R34 reverse: clean output recorded" 0 0
++else
++  check "secret-scan R34 reverse: clean output recorded" 0 1
++fi
++
+ echo "----"
+ echo "coverage_roots=${#REQUIRED_ROOTS[@]}"
+ echo "tests: $((PASS + FAIL)), passed: $PASS, failed: $FAIL"
+diff --git a/scripts/r05/test-r06-wpc-h5-proxy.cjs b/scripts/r05/test-r06-wpc-h5-proxy.cjs
+index 7bbe0f79..09054a54 100644
+--- a/scripts/r05/test-r06-wpc-h5-proxy.cjs
++++ b/scripts/r05/test-r06-wpc-h5-proxy.cjs
+@@ -347,7 +347,7 @@ async function main() {
+         'not-a-url',
+         '',
+         'http://',
+-        'http://user:pass@127.0.0.1:59999',
++        'http://user:CHANGE_ME@127.0.0.1:59999',
+         'https://user@127.0.0.1:59999',
+       ];
+       const outcomes = [];
+diff --git a/scripts/r05/test-r07-wpc-h5-pg-prep.cjs b/scripts/r05/test-r07-wpc-h5-pg-prep.cjs
+index 125f8542..236ff0e1 100644
+--- a/scripts/r05/test-r07-wpc-h5-pg-prep.cjs
++++ b/scripts/r05/test-r07-wpc-h5-pg-prep.cjs
+@@ -148,14 +148,14 @@ function makeMockFetch({ failPgWriteStatus = 0, failPgReadStatus = 0 } = {}) {
+     if (raw.startsWith('/hse-api')) {
+       log.pg.push({ method, url: raw, body: bodyObj });
+       if (raw.endsWith('/auth/login')) {
+-        return jsonResponse({ code: 0, success: true, data: { token: 'mock-access-token', accessToken: 'mock-access-token', refreshToken: 'mock-refresh-token', clientChannel: 'h5' } });
++        return jsonResponse({ code: 0, success: true, data: { token: 'TEST_ONLY_mock-access-token', accessToken: 'TEST_ONLY_mock-access-token', refreshToken: 'TEST_ONLY_mock-refresh-token', clientChannel: 'h5' } });
+       }
+       if (raw.includes('/patrol/records') && method === 'POST') {
+-        if (failPgWriteStatus) return jsonResponse({ success: false, errorCode: 'UPSTREAM_DOWN', message: 'mock pg write fail' }, failPgWriteStatus);
++        if (failPgWriteStatus) return jsonResponse({ success: false, errorCode: 'UPSTREAM_DOWN', message: 'TEST_ONLY_mock pg write fail' }, failPgWriteStatus);
+         return jsonResponse({ code: 0, success: true, data: { id: 9001, idempotent: false } });
+       }
+       if (raw.includes('/patrol/records') && method === 'GET') {
+-        if (failPgReadStatus) return jsonResponse({ success: false, errorCode: 'UPSTREAM_DOWN', message: 'mock pg read fail' }, failPgReadStatus);
++        if (failPgReadStatus) return jsonResponse({ success: false, errorCode: 'UPSTREAM_DOWN', message: 'TEST_ONLY_mock pg read fail' }, failPgReadStatus);
+         return jsonResponse({ code: 0, success: true, data: { rows: [{ id: 1, content: 'PG 行', township_code: 'T', inspector_employee_id: 5, inspected_at: '2026-12-26T00:00:00.000Z', created_at: '2026-12-26T00:00:00.000Z' }], page: 1, pageSize: 20 } });
+       }
+       return jsonResponse({ code: 0, success: true, data: {} });
+@@ -187,8 +187,8 @@ async function main() {
+     {
+       const { fetchImpl, log } = makeMockFetch();
+       const { sandbox } = loadH5AppInVm({ pgMode: true, fetchImpl });
+-      const login = await sandbox.hsePgLogin('mock_user', 'mock_pass');
+-      assert(login && login.ok === true, 'mock 登录失败: ' + JSON.stringify(login));
++      const login = await sandbox.hsePgLogin('TEST_ONLY_mock_user', 'TEST_ONLY_mock_pass');
++      assert(login && login.ok === true, 'TEST_ONLY_mock 登录失败: ' + JSON.stringify(login));
+       const res = await sandbox.mobileApi('/api/mobile/patrol/submit', {
+         content: 'R07 VM 无乡镇字段', clientRequestId: 'r07-vm-no-town-1', inspectedAt: '2026-12-26T01:02:03.000Z',
+       });
+@@ -202,7 +202,7 @@ async function main() {
+     {
+       const { fetchImpl, log } = makeMockFetch();
+       const { sandbox } = loadH5AppInVm({ pgMode: true, fetchImpl });
+-      await sandbox.hsePgLogin('mock_user', 'mock_pass');
++      await sandbox.hsePgLogin('TEST_ONLY_mock_user', 'TEST_ONLY_mock_pass');
+       const r1 = await sandbox.mobileApi('/api/mobile/patrol/submit', { content: '占位符', clientRequestId: 'r07-vm-placeholder-1', townshipCode: '未指定乡镇' });
+       const r2 = await sandbox.mobileApi('/api/mobile/patrol/submit', { content: '空白', clientRequestId: 'r07-vm-blank-1', townshipCode: '   ' });
+       const r3 = await sandbox.mobileApi('/api/mobile/patrol/submit', { content: 'grid 占位', clientRequestId: 'r07-vm-gridph-1', grid: '未指定乡镇' });
+@@ -218,7 +218,7 @@ async function main() {
+     {
+       const { fetchImpl, log } = makeMockFetch({ failPgWriteStatus: 503, failPgReadStatus: 503 });
+       const { sandbox } = loadH5AppInVm({ pgMode: true, fetchImpl });
+-      await sandbox.hsePgLogin('mock_user', 'mock_pass');
++      await sandbox.hsePgLogin('TEST_ONLY_mock_user', 'TEST_ONLY_mock_pass');
+       const wr = await sandbox.mobileApi('/api/mobile/patrol/submit', { content: '写失败', clientRequestId: 'r07-vm-write-503', townshipCode: 'TWN_X' });
+       check('A-04', 'PG 写 503 失败：返回失败 status=503 且绝不回退飞书写通道（legacyWrites 为空）',
+         wr && wr.status === 503 && wr.body && wr.body.success === false && log.legacyWrites.length === 0 && log.legacyReads.length === 0,
+diff --git a/server/__tests__/r11-wp-b-pg-failure-protection.unit.test.js b/server/__tests__/r11-wp-b-pg-failure-protection.unit.test.js
+index 802736f8..ba363c54 100644
+--- a/server/__tests__/r11-wp-b-pg-failure-protection.unit.test.js
++++ b/server/__tests__/r11-wp-b-pg-failure-protection.unit.test.js
+@@ -93,7 +93,7 @@ describe('R11-WP-B db.js 运行态强制走 SQL 路径，不回落内存', () =>
+       return { Pool: FakePool };
+     });
+     process.env.DB_NAME = 'safety_dashboard';
+-    process.env.DB_PASSWORD = 'mock-password';
++    process.env.DB_PASSWORD = 'TEST_ONLY_mock-password';
+     process.env.DB_HOST = '127.0.0.1';
+     delete process.env.DB_ALLOW_MEMORY_FALLBACK;
+     delete process.env.DB_DISABLE_MEMORY_FALLBACK;
+@@ -169,4 +169,4 @@ describe('R11-WP-B hazardService 在连接失败时抛出错误，不返回内
+     expect(r.payload.total).toBe(0);
+     expect(r.error).toBeUndefined();
+   });
+-});
+\ No newline at end of file
++});
+diff --git a/server/scripts/backup.sh b/server/scripts/backup.sh
+index 3ab037fe..6d5b071f 100644
+--- a/server/scripts/backup.sh
++++ b/server/scripts/backup.sh
+@@ -122,6 +122,12 @@ RETENTION_INCR_DAYS=2     # 增量备份保留 2 天
+ TIMESTAMP=$(date '+%Y%m%d_%H%M%S')
+ DATE_TAG=$(date '+%Y%m%d')
+ 
++# R34: 备份凭据必须显式提供，禁止静默空密码回退
++if [ -z "${DB_PASSWORD:-}" ]; then
++  log_error "DB_PASSWORD 未设置（需在 .env 或运行环境中显式注入），拒绝无凭据执行备份"
++  exit 1
++fi
++
+ # ---- 导出 PGPASSWORD 以便 pg_dump 使用 ----
+ export PGPASSWORD="$DB_PASSWORD"
+ 
+diff --git a/server/scripts/restore.sh b/server/scripts/restore.sh
+index 735e01d9..4f1e2b7f 100644
+--- a/server/scripts/restore.sh
++++ b/server/scripts/restore.sh
+@@ -129,6 +129,12 @@ if [ -z "$TARGET_DB" ]; then
+   TARGET_DB="$DB_NAME"
+ fi
+ 
++# R34: 恢复凭据必须显式提供，禁止静默空密码回退
++if [ -z "${DB_PASSWORD:-}" ]; then
++  log_error "DB_PASSWORD 未设置（需在 .env 或运行环境中显式注入），拒绝无凭据执行恢复"
++  exit 1
++fi
++
+ # ---- 导出 PGPASSWORD ----
+ export PGPASSWORD="$DB_PASSWORD"
+ 

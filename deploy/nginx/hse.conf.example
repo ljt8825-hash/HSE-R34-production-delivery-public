@@ -1,0 +1,148 @@
+# ============================================================================
+# HSE 安全管理系统 Nginx 反向代理 + 前端静态托管模板（hse.conf.example）
+# 仅作生产部署模板，仓库脚本不会自动安装或 reload Nginx，也不会请求 5876。
+# 路径约定：/opt/hse/current/web-dist（PC Vben 前端产物）、后端 127.0.0.1:5876。
+# ============================================================================
+
+upstream hse_backend {
+    server 127.0.0.1:5876;
+    keepalive 32;
+}
+
+# HTTP 80 强制跳转 HTTPS
+server {
+    listen 80;
+    server_name hse.example.com;
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name hse.example.com;
+
+    # TLS 证书与协议（TLSv1.2 / TLSv1.3）
+    ssl_certificate     /etc/nginx/ssl/hse.example.com.crt;
+    ssl_certificate_key /etc/nginx/ssl/hse.example.com.key;
+    ssl_protocols       TLSv1.2 TLSv1.3;
+    ssl_ciphers         ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384;
+    ssl_prefer_server_ciphers off;
+    ssl_session_cache   shared:SSL:10m;
+    ssl_session_timeout 1d;
+    ssl_session_tickets off;
+
+    # 安全响应头（HSTS / MIME 嗅探防护 / 点击劫持 / Referrer）
+    add_header Strict-Transport-Security "max-age=31536000" always;
+    add_header X-Content-Type-Options    "nosniff" always;
+    add_header X-Frame-Options           "SAMEORIGIN" always;
+    add_header Referrer-Policy           "strict-origin-when-cross-origin" always;
+
+    # 上传体积上限与读取超时
+    client_max_body_size 10m;
+    client_body_timeout 30s;
+
+    # Gzip 压缩
+    gzip on;
+    gzip_vary on;
+    gzip_proxied any;
+    gzip_comp_level 6;
+    gzip_min_length 1024;
+    gzip_types text/plain text/css application/javascript application/json application/xml image/svg+xml font/woff2;
+
+    # PC 管理后台静态前端（指向 current 符号链接，版本切换无需改 Nginx 配置）
+    root /opt/hse/current/web-dist;
+    index index.html;
+
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+
+    # 带内容 hash 的构建产物长缓存；index.html 不缓存以便切版本即时生效
+    location ~* \.(?:js|css|woff2?|ttf|eot|svg|png|jpg|jpeg|gif|ico|wasm)$ {
+        expires 7d;
+        add_header Cache-Control "public";
+        add_header X-Content-Type-Options "nosniff" always;
+        try_files $uri =404;
+    }
+    location = /index.html {
+        add_header Cache-Control "no-store" always;
+        add_header X-Content-Type-Options "nosniff" always;
+    }
+
+    # 后端 API 反代：不带尾斜杠，保留完整 /api/... URI（与 Express app.use('/api/...') 挂载一致）
+    location /api/ {
+        proxy_pass http://127.0.0.1:5876;
+        proxy_http_version 1.1;
+        proxy_set_header Host              $host;
+        proxy_set_header X-Real-IP         $remote_addr;
+        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Connection        "";
+        proxy_read_timeout    30s;
+        proxy_send_timeout    30s;
+        proxy_connect_timeout 5s;
+        client_max_body_size  10m;
+    }
+
+    # 附件/图片读取：后端 /uploads 带权限保护（createProtectedUploadsStatic），因此同样反代到后端而非裸目录暴露
+    location /uploads/ {
+        proxy_pass http://127.0.0.1:5876;
+        proxy_http_version 1.1;
+        proxy_set_header Host              $host;
+        proxy_set_header X-Real-IP         $remote_addr;
+        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 30s;
+    }
+
+    # H5 /hse-api/ 说明（默认不在此启用，按 H5 实际架构二选一）：
+    # 1) 当前 H5 原型架构（P06 WP-E）：H5 页面部署在 Cloudflare Pages，页面内请求同源 `/hse-api/*`
+    #    由 Pages Function (`functions/hse-api/[[route]].js`) 转发到 Worker `/hse-api/*` 白名单代理，
+    #    再由 Worker 调用后端 `<HSE_API_BASE_URL>/api/mobile/v1/...`。
+    #    该链路与 PC 的 `/api/*` 不同源、路径不同、JWT 受众与 mobileAuthGuard 门禁也不同。
+    # 2) 若未来 H5 也托管到本 Nginx 同源目录，且后端确认挂载了 `/hse-api/*` 等价映射路由，才可启用下方反代；
+    #    注意绝不能把 `/hse-api/patrol/records` 原样透传给只认识 `/api/mobile/v1/patrol/records` 的后端（会 404），
+    #    也不能绕过 mobileAuthGuard 直接映射到未加移动端鉴权的裸路由。需显式 rewrite 并保持鉴权链一致：
+    # location /hse-api/ {
+    #     rewrite ^/hse-api/(.*)$ /api/mobile/v1/$1 break;
+    #     proxy_pass http://127.0.0.1:5876;
+    #     proxy_set_header Host              $host;
+    #     proxy_set_header X-Real-IP         $remote_addr;
+    #     proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+    #     proxy_set_header X-Forwarded-Proto $scheme;
+    #     proxy_read_timeout 30s;
+    # }
+
+    access_log /var/log/nginx/hse-access.log;
+    error_log  /var/log/nginx/hse-error.log warn;
+}
+
+# ============================================================================
+# logrotate 配置片段（按天切割、保留 14 天）
+# 部署方式：将以下非 # 内容写入 /etc/logrotate.d/hse（此处统一注释以免混入 nginx -t 解析）
+#
+# /var/log/nginx/hse-access.log /var/log/nginx/hse-error.log {
+#     daily
+#     rotate 14
+#     missingok
+#     notifempty
+#     compress
+#     delaycompress
+#     dateext
+#     dateformat -%Y%m%d
+#     sharedscripts
+#     postrotate
+#         [ -f /run/nginx.pid ] && kill -USR1 $(cat /run/nginx.pid) || true
+#     endscript
+# }
+#
+# PM2 / 后端自身日志（如 /opt/hse/shared/logs/*.log）建议另配 copytruncate 或交给 PM2 自带轮转：
+# /opt/hse/shared/logs/*.log {
+#     daily
+#     rotate 14
+#     missingok
+#     notifempty
+#     compress
+#     copytruncate
+# }
+# ============================================================================

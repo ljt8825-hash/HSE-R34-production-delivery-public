@@ -1,0 +1,60 @@
+{
+  "schema": "HSE-R34-PUBLIC-MANIFEST-V1",
+  "generatedAt": "2026-12-28T04:01:54.401Z",
+  "status": "PASS_WITH_GAPS",
+  "productionReadiness": "NOT_READY",
+  "baselineR33": {
+    "branch": "integration/hse-r33-production-candidate",
+    "head": "a53bd9c3f6df47f0f1280e180d627d169794d59d",
+    "tree": "132f98059913674b3798339a3338300efbc611af"
+  },
+  "candidateR34": {
+    "branch": "integration/hse-r34-production-candidate",
+    "head": "02d7129d8822f31d470669d9974e9408ad7c26f0",
+    "tree": "685fa794db0c1fb9757d5e7f6fd01df4c3df8f2a",
+    "parent": "a53bd9c3f6df47f0f1280e180d627d169794d59d",
+    "changedFiles": 37,
+    "diffStat": "37 files changed, 286 insertions(+), 169 deletions(-)",
+    "changedFilesIncluded": 37,
+    "changedFilesMissing": 0
+  },
+  "carriedRuntimeFile": {
+    "path": "docker-entrypoint.sh",
+    "note": "R34 未修改 docker-entrypoint.sh；R33 修复的完整源码交付继续保留在公开快照、ZIP、SHA256SUMS 中，并已复测 A/B/C 隔离行为。"
+  },
+  "privateGithubPush": {
+    "status": "NOT_PUSHED_WORKFLOW_SCOPE_MISSING",
+    "reason": "OAuth token lacks workflow scope; R34 did not repeat ineffective push; no force push and no history rewrite; no workflow files modified or deleted",
+    "evidence": [
+      "evidence/r34/wp-d/r34-wp-d-inventory.json"
+    ]
+  },
+  "publicDelivery": {
+    "repoUrl": "https://github.com/ljt8825-hash/HSE-R34-production-delivery-public",
+    "branch": "main",
+    "candidateSourceFileCount": 5851,
+    "rootDeploymentFilesIncluded": [
+      "docker-entrypoint.sh",
+      "docker-compose.yml",
+      "docker-compose.vben.yml",
+      "docker-compose.production.yml",
+      "Dockerfile",
+      "Dockerfile.backend",
+      "Dockerfile.frontend.vben",
+      ".dockerignore",
+      "nginx.conf",
+      "ecosystem.config.js",
+      "requirements.txt"
+    ],
+    "zipPackage": "release/HSE-R34-DELIVERY-PACKAGE.zip",
+    "zipSha256File": "release/HSE-R34-DELIVERY-PACKAGE.zip.sha256",
+    "note": "Final remote HEAD/Tree, per-file verification counts, docker-entrypoint.sh match, ZIP extraction comparison and final remote scan are recorded in release/HSE-R34-REMOTE-VERIFICATION.json; SHA256SUMS excludes itself, the raw ZIP, ZIP sha256 file and post-push verification record."
+  },
+  "notes": [
+    "Public repository root is the extracted ZIP delivery package layout; the raw ZIP and its SHA256 file are also uploaded under release/.",
+    "All R34 changed source files are included in the public snapshot (verified against git diff R33..R34); docker-entrypoint.sh remains a real root source file.",
+    "Backup dump evidence/r30/backup/r30-e2e.dump is intentionally excluded from public repo (contains isolated test account password hashes); size/SHA256 and restore report are included.",
+    "Git history is not rewritten; historical credential literals remain as audit evidence while current tree is scanned clean.",
+    "Production credential rotation was not executed; see reports/HSE-R34-PRODUCTION-READINESS-AND-CREDENTIAL-ROTATION.md."
+  ]
+}
