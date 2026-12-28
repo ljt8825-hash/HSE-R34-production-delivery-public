@@ -1,0 +1,216 @@
+diff --git a/scripts/ci/secret-scan.mjs b/scripts/ci/secret-scan.mjs
+index 61e062f7..776c8e04 100644
+--- a/scripts/ci/secret-scan.mjs
++++ b/scripts/ci/secret-scan.mjs
+@@ -116,31 +116,52 @@ function isPlaceholder(raw, { allowRepeatedToken = false } = {}) {
+ const PSEUDO_GENERIC_HEADS = 'ref|shallowRef|reactive|computed|readonly|Readonly|Ref|Array|Map|Set|Promise|Record|Partial|Pick|Omit';
+ const PSEUDO_GENERIC_ARGS = '(?:[^<>\\n]|<[^<>\\n]*>)*';
+ 
+-// R35-FIX03 WP-A: after bareRe stops at whitespace, a complete generic prefix is only pseudo-code when
+-// nothing credential-like continues on the same line after that assignment. Allowed completion is end,
+-// statement/type/declaration separators, quotes, or a comment; any other non-whitespace token (including
+-// a suffix after one or more spaces/Tabs) means the generic prefix was only a prefix of a real value.
++// R35-FIX04 WP-A: a separator immediately after a generic close is NOT a blanket pseudo-code completion
++// for sensitive credential assignments. Only a real TypeScript declaration site may use the legacy
++// structural completion set (type union, initializer, trailing comment). Other credential assignments
++// stay exempt only when the remainder is empty/comment or purely structural punctuation; a separator
++// followed by credential-like content (e.g. comma/semicolon/pipe/ampersand/equals/`)` + token) is scanned.
++function isTypeDeclarationPrefix(beforeKey, operator) {
++  if (operator !== ':') return false;
++  const lead = String(beforeKey).trimStart();
++  return /(?:^|[^A-Za-z0-9_$])(?:(?:export|declare|default)\s+)*(?:(?:const|let|var|type|interface|class|enum|function|namespace)\s+(?:[A-Za-z_$][\w$]*\s+)?|(?:(?:public|private|protected|readonly|static|abstract)\s+)+)$/.test(lead);
++}
++
++function isLegitimateGenericRemainder(rest, declarationSite) {
++  if (/^\s*(?:$|\/\/|#|--)/.test(rest)) return true;
++  if (declarationSite) return /^\s*(?:[=;,|&)\]}\x60'"]|\/\/|#|--)/.test(rest);
++  const t = rest.trimStart();
++  if (/^[;,)\]}]+(?:\s*\{\s*\})?\s*(?:\/\/.*|#.*)?$/.test(t)) return true;
++  if (/^[|&]\s*(?:null|undefined|string|number|boolean|unknown|any|never|void|object)\b\s*(?:[;,|&)\]}]+\s*)*(?:\/\/.*|#.*)?$/.test(t)) return true;
++  if (/^=\s*(?:\[\s*\]|\{\s*\}|null|undefined)\s*[;,]?\s*(?:\/\/.*|#.*)?$/.test(t)) return true;
++  return false;
++}
++
+ function hasTrailingCredentialAfterGenericAtAssignment(s, safeKey, line) {
+   if (!safeKey) return false;
+-  const assignRe = new RegExp(String.raw`(?:^|[^A-Za-z0-9_$:])['"]?${safeKey}['"]?\s*[:=]\s*`, 'g');
++  const assignRe = new RegExp(String.raw`(^|[^A-Za-z0-9_$:])['"]?${safeKey}['"]?\s*([:=])\s*`, 'g');
+   let m;
+   while ((m = assignRe.exec(line)) !== null) {
+     const tail = line.slice(m.index + m[0].length);
+     if (!tail.startsWith(s)) continue;
+     const rest = tail.slice(s.length);
+-    return !/^\s*(?:$|[=;,|&)\]}\x60'"]|\/\/|#|--)/.test(rest);
++    const keyStart = m.index + m[1].length;
++    const declarationSite = isTypeDeclarationPrefix(line.slice(0, keyStart), m[2]);
++    return !isLegitimateGenericRemainder(rest, declarationSite);
+   }
+   return false;
+ }
+ 
+-// R35-FIX02 WP-A (extended by FIX03): a generic head only counts as pseudo-code when the expression is structurally complete.
++// R35-FIX02 WP-A (extended by FIX03/FIX04): a generic head only counts as pseudo-code when the expression is structurally complete.
+ // `Array<T> RealSecret123`, `Ref<T>.Secret`, `Promise<T>/secret` etc. are literal suffixes, not types.
+ function hasInvalidGenericPrefixValue(value, { key = '', line = '' } = {}) {
+   const s = String(value ?? '').trim();
+   const m = s.match(new RegExp(String.raw`^(?:${PSEUDO_GENERIC_HEADS})<${PSEUDO_GENERIC_ARGS}>`));
+   if (!m) return false;
+   const rest = s.slice(m[0].length);
+-  if (!rest) return hasTrailingCredentialAfterGenericAtAssignment(s, String(key).replace(/[^A-Za-z0-9_]/g, ''), line);
++  const safeKey = String(key).replace(/[^A-Za-z0-9_]/g, '');
++  if (!rest) return hasTrailingCredentialAfterGenericAtAssignment(m[0], safeKey, line);
++  if (hasTrailingCredentialAfterGenericAtAssignment(m[0], safeKey, line)) return true;
+   return !/^(?:\(|\s*(?:$|[=;,|&)\]}]))/.test(rest);
+ }
+ 
+diff --git a/scripts/r35/run-r35-validation.sh b/scripts/r35/run-r35-validation.sh
+index 522c9cfb..ff1555e8 100644
+--- a/scripts/r35/run-r35-validation.sh
++++ b/scripts/r35/run-r35-validation.sh
+@@ -67,6 +67,8 @@ run_step "r35-fix01-scanner-tests" bash "$ROOT/scripts/r35/test-r35-fix01-scanne
+ [ "$FAILED" = "0" ] && { run_step "r35-fix02-scanner-tests" bash "$ROOT/scripts/r35/test-r35-fix02-scanner.sh" || true; }
+ # 0c. R35-FIX03 dedicated generic whitespace boundary regression tests.
+ [ "$FAILED" = "0" ] && { run_step "r35-fix03-scanner-tests" bash "$ROOT/scripts/r35/test-r35-fix03-scanner.sh" || true; }
++# 0d. R35-FIX04 dedicated generic delimiter boundary regression tests.
++[ "$FAILED" = "0" ] && { run_step "r35-fix04-scanner-tests" bash "$ROOT/scripts/r35/test-r35-fix04-scanner.sh" || true; }
+ # 1. R34 known defects regression (A1 placeholder, A2 sensitive URL, A3 backup env protection, plus R35 scripts).
+ [ "$FAILED" = "0" ] && { run_step "r34-known-defects-regression" bash "$ROOT/scripts/r35/test-r35-hardening.sh" || true; }
+ 
+diff --git a/scripts/r35/test-r35-fix04-scanner.sh b/scripts/r35/test-r35-fix04-scanner.sh
+new file mode 100755
+index 00000000..ae6ee630
+--- /dev/null
++++ b/scripts/r35/test-r35-fix04-scanner.sh
+@@ -0,0 +1,131 @@
++#!/usr/bin/env bash
++# R35-FIX04 WP-B: delimiter-boundary closure tests for complete generic prefixes in credential assignments.
++# Fixtures are built dynamically so this test source stays scanner-clean and never prints fixture literals.
++set -uo pipefail
++ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
++SCAN="$ROOT/scripts/ci/secret-scan.mjs"
++TMP="$(mktemp -d "${TMPDIR:-/tmp}/r35-fix04-tests.XXXXXX")"
++trap 'rm -rf "$TMP"' EXIT
++PASS=0; FAIL=0
++ok() { PASS=$((PASS+1)); echo "ok - $1"; }
++bad() { FAIL=$((FAIL+1)); echo "not ok - $1"; }
++
++run_case() {
++  local name="$1" ext="$2" content="$3" want="$4" secret="${5:-}"
++  local d="$TMP/case-$PASS-$FAIL"; rm -rf "$d"; mkdir -p "$d"
++  printf '%s\n' "$content" > "$d/fixture.$ext"
++  node "$SCAN" --workspace "$d" --out "$d/out.txt" --report "$d/out.json" >/dev/null 2>&1
++  local rc=$?
++  if [ "$rc" = "$want" ]; then ok "$name: exit=$rc"; else bad "$name: exit expected=$want actual=$rc"; fi
++  if [ "$want" = "1" ]; then
++    if grep -q 'FINDINGS_COUNT=[1-9]' "$d/out.txt" 2>/dev/null; then ok "$name: finding recorded"; else bad "$name: finding missing"; fi
++    if [ -n "$secret" ] && grep -qF "$secret" "$d/out.txt" 2>/dev/null; then bad "$name: plaintext leaked in output"; else ok "$name: output redacted"; fi
++  else
++    if grep -q 'No findings' "$d/out.txt" 2>/dev/null; then ok "$name: clean output"; else bad "$name: expected No findings"; fi
++  fi
++}
++
++K_PW="$(printf 'DB_%s' 'PASSWORD')"
++K_API="$(printf 'API_%s' 'KEY')"
++K_JWT="$(printf 'JWT_%s' 'SECRET')"
++V_GEN="$(printf 'Real%s123' 'Secret')"
++V_KEY="$(printf 'Actual%s123' 'Key')"
++TAB="$(printf '\t')"
++T_ARRAY="$(printf 'Array<%s>' 'T')"
++T_REF="$(printf 'Ref<%s>' 'T')"
++T_PROMISE="$(printf 'Promise<%s>' 'T')"
++T_RECORD="$(printf 'Record<%s>' 'T')"
++
++# Required named positives: separator immediately after generic close, followed by credential content.
++run_case "md Array comma suffix credential" "md" "$K_PW=$T_ARRAY,${V_GEN}" 1 "$V_GEN"
++run_case "md Array semicolon suffix credential" "md" "$K_PW=$T_ARRAY;${V_GEN}" 1 "$V_GEN"
++run_case "md Array pipe suffix credential" "md" "$K_PW=$T_ARRAY|${V_GEN}" 1 "$V_GEN"
++run_case "md Array ampersand suffix credential" "md" "$K_PW=$T_ARRAY&${V_GEN}" 1 "$V_GEN"
++run_case "md Array equals suffix credential" "md" "$K_PW=$T_ARRAY=${V_GEN}" 1 "$V_GEN"
++run_case "md Array space paren suffix credential" "md" "$K_PW=$T_ARRAY )${V_GEN}" 1 "$V_GEN"
++
++# Ref / Promise / Record across all separator characters.
++for sep in ',' ';' '|' '&' '=' ')'; do
++  run_case "md Ref sep[$sep] suffix credential" "md" "$K_PW=$T_REF${sep}${V_GEN}" 1 "$V_GEN"
++  run_case "md Promise sep[$sep] suffix credential" "md" "$K_API=$T_PROMISE${sep}${V_KEY}" 1 "$V_KEY"
++  run_case "md Record sep[$sep] suffix credential" "md" "$K_JWT=$T_RECORD${sep}${V_GEN}" 1 "$V_GEN"
++done
++
++# All 15 existing generic heads with each of the six separator forms.
++for head in ref shallowRef reactive computed readonly Readonly Ref Array Map Set Promise Record Partial Pick Omit; do
++  T_HEAD="$(printf '%s<T>' "$head")"
++  for sep in ',' ';' '|' '&' '=' ')'; do
++    run_case "md 15head $head sep[$sep] suffix credential" "md" "$K_PW=$T_HEAD${sep}${V_GEN}" 1 "$V_GEN"
++  done
++done
++
++# Whitespace and Tab combinations around separators.
++for sep in ',' ';' '|' '&' '=' ')'; do
++  run_case "md sep[$sep] space suffix credential" "md" "$K_PW=$T_ARRAY${sep} ${V_GEN}" 1 "$V_GEN"
++  run_case "md sep[$sep] tab suffix credential" "md" "$K_PW=$T_ARRAY${sep}${TAB}${V_GEN}" 1 "$V_GEN"
++  run_case "md space sep[$sep] no-space suffix credential" "md" "$K_PW=$T_ARRAY ${sep}${V_GEN}" 1 "$V_GEN"
++  run_case "md space sep[$sep] space suffix credential" "md" "$K_PW=$T_ARRAY ${sep} ${V_GEN}" 1 "$V_GEN"
++  run_case "md tab sep[$sep] tab suffix credential" "md" "$K_PW=$T_ARRAY${TAB}${sep}${TAB}${V_GEN}" 1 "$V_GEN"
++done
++
++# Cross-file types: Markdown, TXT, JS, TS.
++for ext in md txt js ts; do
++  for sep in ',' ';' '|' '&' '=' ')'; do
++    run_case "$ext Array sep[$sep] suffix credential" "$ext" "$K_JWT=$T_ARRAY${sep}${V_GEN}" 1 "$V_GEN"
++  done
++done
++run_case "ts Ref space paren space suffix credential" "ts" "$K_PW=$T_REF ) ${V_GEN}" 1 "$V_GEN"
++run_case "js Promise tab bang suffix credential" "js" "$K_API=$T_PROMISE${TAB}!${V_KEY}" 1 "$V_KEY"
++run_case "txt Record space colon suffix credential" "txt" "$K_JWT=$T_RECORD :${V_GEN}" 1 "$V_GEN"
++
++# Special-character suffixes after closure and a separator.
++for sep in ',' ';' '|' '&' '=' ')'; do
++  for punct in '.' '/' '?' ':'; do
++    run_case "md sep[$sep] punct[$punct] suffix credential" "md" "$K_PW=$T_ARRAY${sep}${punct}${V_GEN}" 1 "$V_GEN"
++    run_case "ts sep[$sep] space punct[$punct] suffix credential" "ts" "$K_PW=$T_ARRAY${sep} ${punct}${V_GEN}" 1 "$V_GEN"
++  done
++done
++run_case "md comma exclamation suffix credential" "md" "$K_PW=$T_ARRAY,!${V_GEN}" 1 "$V_GEN"
++run_case "ts semicolon at suffix credential" "ts" "$K_PW=$T_ARRAY;@${V_GEN}" 1 "$V_GEN"
++run_case "js pipe percent suffix credential" "js" "$K_PW=$T_ARRAY|%${V_GEN}" 1 "$V_GEN"
++run_case "txt ampersand plus suffix credential" "txt" "$K_PW=$T_ARRAY&+${V_GEN}" 1 "$V_GEN"
++run_case "md equals tilde suffix credential" "md" "$K_PW=$T_ARRAY=~${V_GEN}" 1 "$V_GEN"
++run_case "ts paren star suffix credential" "ts" "$K_PW=$T_ARRAY)*${V_GEN}" 1 "$V_GEN"
++run_case "md comma bracket suffix credential" "md" "$K_PW=$T_ARRAY,[${V_GEN}" 1 "$V_GEN"
++run_case "md semicolon brace suffix credential" "md" "$K_PW=$T_ARRAY;{${V_GEN}" 1 "$V_GEN"
++
++# Reverse: legitimate complete generic expressions and calls stay clean.
++run_case "md complete Array generic" "md" "const accessToken: Array<T>" 0
++run_case "ts complete Array generic" "ts" "const accessToken: Array<T>" 0
++run_case "md complete Ref generic" "md" "const accessToken: Ref<string | null>" 0
++run_case "ts complete Ref generic" "ts" "const accessToken: Ref<string | null>" 0
++run_case "md complete Readonly Record generic" "md" "const jwtSecret: Readonly<Record<string, string>>" 0
++run_case "ts complete Readonly Record generic" "ts" "const jwtSecret: Readonly<Record<string, string>>" 0
++run_case "md generic ref call" "md" "const accessToken = ref<string | null>(getAccessToken())" 0
++run_case "ts generic ref call" "ts" "const accessToken = ref<string | null>(getAccessToken())" 0
++run_case "md function call chain" "md" "const apiKey = config.getApiKey().trim()" 0
++run_case "ts function call chain" "ts" "const apiKey = config.getApiKey().trim()" 0
++run_case "ts generic declaration then array initializer" "ts" "const accessToken: Array<T> = []" 0
++run_case "ts generic declaration then object initializer" "ts" "const apiKey: Array<T> = {}" 0
++run_case "ts generic declaration then call initializer" "ts" "const apiKey: Array<T> = getKeys()" 0
++run_case "ts generic declaration then type union null" "ts" "const accessToken: Array<T> | null" 0
++run_case "ts generic declaration then type union other name" "ts" "const accessToken: Array<T> | SessionToken" 0
++run_case "ts generic declaration then intersection" "ts" "const apiKey: Array<T> & Serializable" 0
++run_case "ts generic declaration then comment" "ts" "const accessToken: Array<T> // expected type" 0
++run_case "ts generic declaration semicolon end" "ts" "const accessToken: Array<T>;" 0
++T_ALIAS="$(printf 'type %s = %s | null;' "$K_API" "$T_ARRAY")"
++run_case "ts type alias union using equals" "ts" "$T_ALIAS" 0
++run_case "ts exported declaration" "ts" "export const refreshToken: Ref<string | null> = null" 0
++run_case "ts class field declaration" "ts" "private jwtSecret: Promise<T> | null" 0
++T_PARAM="$(printf 'function useToken(%s: %s) {}' "$K_API" "$T_ARRAY")"
++run_case "ts function parameter generic" "ts" "$T_PARAM" 0
++run_case "ts readonly Record assignment" "ts" "const jwtSecret: Readonly<Record<string, string>> = {}" 0
++run_case "ts generic declaration tab comment" "ts" "const accessToken: Array<T>${TAB}// comment" 0
++
++# Existing R34 placeholder/URL rules remain intact.
++run_case "md whole placeholder" "md" "$K_PW=CHANGE_ME" 0
++URI_SCHEME="$(printf 'postgres%s' '://')"
++run_case "md postgres uri password" "md" "$K_PW=${URI_SCHEME}user:$V_GEN@db.example.invalid/app" 1 "$V_GEN"
++
++echo "tests: $((PASS+FAIL)), passed: $PASS, failed: $FAIL"
++[ "$FAIL" = "0" ]
+\ No newline at end of file
