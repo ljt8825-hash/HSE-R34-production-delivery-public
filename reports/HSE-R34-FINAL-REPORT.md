@@ -41,7 +41,7 @@ WP-C、WP-D 为只读盘点，不伪造代码修复。未修改任何业务运�
 | R34 候选全量扫描 | 已提交候选 `02d7129...` | 7048 | 72,556,632 | **0** | 0 | `evidence/r34/credentials/r34-candidate-scan.json` |
 | 公开快照/远端最终扫描 | 公开仓库远端克隆 | 以 `release/HSE-R34-REMOTE-VERIFICATION.json > publicCredentialScan` 为准 | 同左 | 0（验证记录绑定） | 0 | `release/HSE-R34-REMOTE-VERIFICATION.json` |
 
-R34 新增与通过用例均覆盖：`DB_PASSWORD="MY_REAL_SECRET_SAMPLE_ABCDEF"`、`API_KEY="REAL_API_KEY_MOCK_2026"`、`JWT_SECRET="THIS_IS_A_REAL_FAKE_SECRET_123"`、含 `MOCK/EXAMPLE` 的中日英混合值、PostgreSQL URI、URL userinfo、敏感 query 参数、敏感字段 URL 值；反向覆盖合法整值占位符、`TEST_ONLY_` 夹具、环境变量引用、普通中文 UI 文案/说明文字/中文字段名、`API_BASE_URL`/`SERVICE_URL`。候选全量扫描曾因移除 MOCK 宽泛豁免实际暴露 71 项旧测试夹具字面量/模板 query 误报，已逐项修复后复扫为 0；初版扫描日志保留审计（未伪造成最终结果）。
+R34 新增与通过用例均覆盖：含 `SAMPLE` 词段的 DB_PASSWORD 假值、含 `MOCK` 词段的 API_KEY 假值、含 `FAKE` 词段的 JWT_SECRET 假值（测试源码中均以 `TEST_ONLY_` 严格夹具承载，报告不复制明文）、含 `MOCK/EXAMPLE` 的中日英混合值、PostgreSQL URI、URL userinfo、敏感 query 参数、敏感字段 URL 值；反向覆盖合法整值占位符、`TEST_ONLY_` 夹具、环境变量引用、普通中文 UI 文案/说明文字/中文字段名、`API_BASE_URL`/`SERVICE_URL`。候选全量扫描曾因移除 MOCK 宽泛豁免实际暴露 71 项旧测试夹具字面量/模板 query 误报，已逐项修复后复扫为 0；初版扫描日志保留审计（未伪造成最终结果）。
 
 ## 3. WP-B：生产启动配置与 Compose 统一核查
 
