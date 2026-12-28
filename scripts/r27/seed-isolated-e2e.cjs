@@ -5,7 +5,7 @@ const bcrypt = require('bcryptjs');
 const { Client } = require('pg');
 
 const DB_NAME = process.env.DB_NAME || 'test_hse_r27_e2e_01';
-const TEST_PASSWORD = 'R27_Local_E2E_Only#2026';
+const TEST_PASSWORD = 'TEST_ONLY_R27_Local_E2E_Only#2026';
 const WECHAT_APPID = process.env.WX_MINIPROGRAM_APPID || 'wx95fb0d2562b4e5a3';
 
 if (!/^test_hse_r27_[a-z0-9_]+$/.test(DB_NAME)) {

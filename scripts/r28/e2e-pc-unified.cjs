@@ -13,7 +13,7 @@ const { Client } = require('pg');
 const BASE = process.env.R28_BASE_URL || 'http://127.0.0.1:5677';
 const DB_NAME = process.env.DB_NAME || 'test_hse_r27_e2e_01';
 const OUT_DIR = process.env.R28_EVIDENCE_DIR || path.join(process.cwd(), 'evidence', 'r28-pc-unified');
-const PASSWORD = 'R27_Local_E2E_Only#2026';
+const PASSWORD = 'TEST_ONLY_R27_Local_E2E_Only#2026';
 if (!/^test_hse_r27_[a-z0-9_]+$/.test(DB_NAME)) {
   console.error('REFUSE: E2E only allowed on test_hse_r27_* database');
   process.exit(2);

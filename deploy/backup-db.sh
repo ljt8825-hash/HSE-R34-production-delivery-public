@@ -48,8 +48,10 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 ENV_FILE="$PROJECT_ROOT/.env.production"
 
-if [ -f "$ENV_FILE" ]; then
-  DB_PASSWORD=$(grep -E "^DB_PASSWORD=" "$ENV_FILE" | head -1 | cut -d'=' -f2- || echo "")
+# R34-FIX01 WP-C: 非空运行环境变量优先；仅当未注入 DB_PASSWORD 时才从 .env.production 回退读取。
+DB_PASSWORD="${DB_PASSWORD:-}"
+if [ -z "$DB_PASSWORD" ] && [ -f "$ENV_FILE" ]; then
+  DB_PASSWORD=$(grep -E "^DB_PASSWORD=" "$ENV_FILE" | head -1 | cut -d'=' -f2- || true)
 fi
 
 # R34: 数据库备份凭据必须显式提供，禁止静默空密码/默认口令回退

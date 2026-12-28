@@ -1,0 +1,862 @@
+diff --git a/deploy/backup-db.sh b/deploy/backup-db.sh
+index 2ca50454..f590d838 100644
+--- a/deploy/backup-db.sh
++++ b/deploy/backup-db.sh
+@@ -48,8 +48,10 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+ PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+ ENV_FILE="$PROJECT_ROOT/.env.production"
+ 
+-if [ -f "$ENV_FILE" ]; then
+-  DB_PASSWORD=$(grep -E "^DB_PASSWORD=" "$ENV_FILE" | head -1 | cut -d'=' -f2- || echo "")
++# R34-FIX01 WP-C: 非空运行环境变量优先；仅当未注入 DB_PASSWORD 时才从 .env.production 回退读取。
++DB_PASSWORD="${DB_PASSWORD:-}"
++if [ -z "$DB_PASSWORD" ] && [ -f "$ENV_FILE" ]; then
++  DB_PASSWORD=$(grep -E "^DB_PASSWORD=" "$ENV_FILE" | head -1 | cut -d'=' -f2- || true)
+ fi
+ 
+ # R34: 数据库备份凭据必须显式提供，禁止静默空密码/默认口令回退
+diff --git a/deploy/cron-backup.sh b/deploy/cron-backup.sh
+index 2a8cd1e3..07cdb2b4 100644
+--- a/deploy/cron-backup.sh
++++ b/deploy/cron-backup.sh
+@@ -58,9 +58,31 @@ COMPOSE_FILE="$DEPLOY_DIR/docker-compose.production.yml"
+ # ============================================================
+ #  方案一：docker exec 备份
+ # ============================================================
++# R34-FIX01 WP-C: 非空运行环境变量优先；未注入时依次读取 .env.production、.env。
++# 函数本身只返回密码值，不打印、不写入任何文件。
++resolve_db_password() {
++  local resolved="${DB_PASSWORD:-}"
++  if [ -z "$resolved" ] && [ -f "$PROJECT_ROOT/.env.production" ]; then
++    resolved=$(grep -E "^DB_PASSWORD=" "$PROJECT_ROOT/.env.production" | head -1 | cut -d'=' -f2- || true)
++  fi
++  if [ -z "$resolved" ] && [ -f "$PROJECT_ROOT/.env" ]; then
++    resolved=$(grep -E "^DB_PASSWORD=" "$PROJECT_ROOT/.env" | head -1 | cut -d'=' -f2- || true)
++  fi
++  printf '%s' "$resolved"
++}
++
+ backup_via_docker_exec() {
+   info "使用 docker exec 方式备份数据库..."
+ 
++  # R34-FIX01 WP-C: 先解析并校验凭据（非空运行环境变量优先，否则回退环境文件）。
++  # 缺少有效密码时必须在任何 docker/数据库工具调用前 fail-closed。
++  local db_password
++  db_password="$(resolve_db_password)"
++  if [ -z "$db_password" ]; then
++    error "DB_PASSWORD 未设置（需在 .env.production 或运行环境中显式注入），拒绝无凭据执行备份"
++    exit 1
++  fi
++
+   # 检查 Docker
+   if ! command -v docker &>/dev/null; then
+     error "Docker 未安装"
+@@ -80,21 +102,6 @@ backup_via_docker_exec() {
+   mkdir -p "$BACKUP_DIR"
+   local backup_file="$BACKUP_DIR/hse_backup_full_${TIMESTAMP}.sql.gz"
+ 
+-  # 读取数据库密码
+-  local db_password=""
+-  local env_file="$PROJECT_ROOT/.env.production"
+-  if [ -f "$env_file" ]; then
+-    db_password=$(grep -E "^DB_PASSWORD=" "$env_file" | head -1 | cut -d'=' -f2- || echo "")
+-  elif [ -f "$PROJECT_ROOT/.env" ]; then
+-    db_password=$(grep -E "^DB_PASSWORD=" "$PROJECT_ROOT/.env" | head -1 | cut -d'=' -f2- || echo "")
+-  fi
+-
+-  # R34: 数据库备份凭据必须显式提供，禁止静默空密码继续执行
+-  if [ -z "$db_password" ]; then
+-    error "DB_PASSWORD 未设置（需在 .env.production 或运行环境中显式注入），拒绝无凭据执行备份"
+-    exit 1
+-  fi
+-
+   # 执行备份（通过 docker exec + pg_dump + 管道压缩）
+   info "开始备份: $backup_file"
+   docker exec -e PGPASSWORD="$db_password" "$DB_CONTAINER" \
+@@ -137,6 +144,14 @@ backup_via_docker_exec() {
+ backup_via_compose_run() {
+   info "使用 docker compose run 方式备份数据库..."
+ 
++  # R34-FIX01 WP-C: 缺少凭据时同样 fail-closed，不继续执行 docker compose run。
++  local db_password
++  db_password="$(resolve_db_password)"
++  if [ -z "$db_password" ]; then
++    error "DB_PASSWORD 未设置（需在 .env.production 或运行环境中显式注入），拒绝无凭据执行备份"
++    exit 1
++  fi
++
+   # 检查 docker compose
+   if ! docker compose version &>/dev/null; then
+     error "docker compose 未安装"
+diff --git "a/docs/AI\346\231\272\350\203\275\345\210\206\346\236\220/HSE-INSPECTION-CENTER-BG-SHARED-SERVICE-FIX-03/evidence/fix03-dev-api-smoke.cjs" "b/docs/AI\346\231\272\350\203\275\345\210\206\346\236\220/HSE-INSPECTION-CENTER-BG-SHARED-SERVICE-FIX-03/evidence/fix03-dev-api-smoke.cjs"
+index 5dd58326..886770f3 100644
+--- "a/docs/AI\346\231\272\350\203\275\345\210\206\346\236\220/HSE-INSPECTION-CENTER-BG-SHARED-SERVICE-FIX-03/evidence/fix03-dev-api-smoke.cjs"
++++ "b/docs/AI\346\231\272\350\203\275\345\210\206\346\236\220/HSE-INSPECTION-CENTER-BG-SHARED-SERVICE-FIX-03/evidence/fix03-dev-api-smoke.cjs"
+@@ -35,7 +35,7 @@ async function main() {
+       NODE_ENV: 'development',
+       JWT_SECRET: 'REDACTED_HISTORICAL_LITERAL_7301a823',
+       JWT_REFRESH_SECRET: 'REDACTED_HISTORICAL_LITERAL_da9fa963',
+-      DB_PASSWORD: 'fix03-smoke-placeholder-trust-auth',
++      DB_PASSWORD: 'TEST_ONLY_fix03-smoke-placeholder-trust-auth',
+     },
+     stdio: ['ignore', logFd, logFd],
+   });
+diff --git a/scripts/ci/secret-scan.mjs b/scripts/ci/secret-scan.mjs
+index bd232af1..65a73164 100644
+--- a/scripts/ci/secret-scan.mjs
++++ b/scripts/ci/secret-scan.mjs
+@@ -81,9 +81,13 @@ function isPlaceholder(raw, { allowRepeatedToken = false } = {}) {
+   // password/secret/token or arbitrary test-prefixed values are credential literals unless
+   // another strict placeholder/environment-variable rule matches.
+   const upper = s.toUpperCase();
+-  // R34: strict placeholder markers only. Do NOT exempt a real credential merely because it
+-  // contains broad sample/fake/mock/dummy/example words (e.g. MY_REAL_SECRET_SAMPLE_ABCDEF).
+-  if (/(^|[^A-Z0-9])(CHANGE[_-]?ME|PLACEHOLDER|REDACTED|TEST[_-]?ONLY|DO[_-]?NOT[_-]?USE|NOT[_-]?A[_-]?SECRET|E2E[_-]?ONLY|LOCAL[_-]?ONLY)([^A-Z0-9]|$)/.test(upper)) return true;
++  // R34-FIX01 WP-A: placeholder markers must be whole-value matches or explicit anchored prefixes.
++  // An embedded marker (e.g. REAL_PASSWORD_TEST_ONLY_SUFFIX) is NOT a placeholder and must be scanned.
++  // Allowed prefixes are anchored at the start: TEST_ONLY_/test-only- test fixtures, REDACTED_/
++  // PLACEHOLDER_/CHANGE_ME_ configuration templates and the equivalent explicit fixture prefixes.
++  // Broad SAMPLE/FAKE/MOCK/DUMMY/EXAMPLE exemptions remain forbidden.
++  if (/^(?:CHANGE[_-]?ME|PLACEHOLDER|REDACTED|TEST[_-]?ONLY|DO[_-]?NOT[_-]?USE|NOT[_-]?A[_-]?SECRET|E2E[_-]?ONLY|LOCAL[_-]?ONLY)$/i.test(s)) return true;
++  if (/^(?:TEST[_-]ONLY[_-]|REDACTED[_-]|PLACEHOLDER[_-]|CHANGE[_-]ME[_-]|DO[_-]NOT[_-]USE[_-]|NOT[_-]A[_-]SECRET[_-]|E2E[_-]ONLY[_-]|LOCAL[_-]ONLY[_-]|UNIT[_-]TEST[_-]ONLY[_-]|LOCAL[_-]TEST[_-]ONLY[_-])/i.test(s)) return true;
+   if (/^(?:YOUR[_-]?[A-Z]|PLEASE[_-]?CHANGE|请填写|你的(?:强|真实|Se|AP)|至少\d+位|任意值即可)/i.test(s)) return true;
+   if (/x{3,}|\*\*\*|\.\.\.|<[^>]+>|\{\{[^}]+\}\}/i.test(s)) return true;
+   // R32: never exempt an arbitrary UPPER_CASE_WITH_UNDERSCORES literal. Such a value may be a
+@@ -221,8 +225,12 @@ function scanLine(line, relFile, lineNo) {
+     // itself. Non-credential URL-like fields (e.g. API_BASE_URL/SERVICE_URL) are not matched
+     // by KEY_PATTERN; for any matched non-sensitive key keep the URL exemption to avoid noise.
+     const isSensitiveKey = /(?:SECRET|PRIVATE_KEY|JWT|API_KEY|APIKEY|ACCESS_TOKEN|AUTH_TOKEN|PASSWORD|PASSWD|TOKEN)/i.test(key);
+-    const isUrlField = /(?:^|_)(?:URL|URI|ENDPOINT|ENDPOINTS)$/i.test(key);
+-    if (/^https?:\/\//i.test(s) && (isUrlField || !isSensitiveKey)) return true;
++    // R34-FIX01 WP-B: URL suffix must NOT override sensitive credential key detection.
++    // A key like DB_PASSWORD_URL / API_KEY_URI / JWT_SECRET_ENDPOINT still gets scanned for
++    // credential assignments (URL userinfo / sensitive query params are also handled globally).
++    // Only a known non-credential token endpoint config keeps the ordinary URL exemption.
++    const isAllowlistedUrlEndpointConfig = upperKey === 'WPS_TOKEN_URL';
++    if (/^https?:\/\//i.test(s) && (!isSensitiveKey || isAllowlistedUrlEndpointConfig)) return true;
+     if (isPlaceholder(s)) return true;
+     if (s.toLowerCase() === key.toLowerCase()) return true;
+     if (/^(?:ACCESS|REFRESH)_TOKEN_KEY$/.test(upperKey) && /^[a-z][a-z0-9_]*$/.test(s)) return true; // localStorage 键名
+diff --git a/scripts/ci/test-backup-script-env.sh b/scripts/ci/test-backup-script-env.sh
+new file mode 100644
+index 00000000..1b830431
+--- /dev/null
++++ b/scripts/ci/test-backup-script-env.sh
+@@ -0,0 +1,233 @@
++#!/bin/bash
++# HSE-R34-FIX01 WP-C: isolated behavior tests for backup/restore scripts.
++# Uses PATH stubs for pg_dump/pg_restore/psql/docker; never connects to any real database.
++set -uo pipefail
++
++ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
++TMP="$(mktemp -d)"
++trap 'rm -rf "$TMP"' EXIT
++
++PASS=0
++FAIL=0
++check() {
++  local name="$1" expected="$2" actual="$3"
++  if [ "$expected" = "$actual" ]; then
++    echo "ok - $name (value=$actual)"
++    PASS=$((PASS + 1))
++  else
++    echo "not ok - $name (expected=$expected actual=$actual)"
++    FAIL=$((FAIL + 1))
++  fi
++}
++
++STUBS="$TMP/stubs"
++mkdir -p "$STUBS"
++
++cat > "$STUBS/pg_dump" <<'STUB'
++#!/bin/bash
++tool="$(basename "$0")"
++echo "$tool" >> "$CALL_LOG"
++if [ -n "${EXPECT_PW:-}" ] && [ "${PGPASSWORD:-}" = "$EXPECT_PW" ]; then
++  echo "$tool PASSWORD_MATCH" >> "$CALL_LOG"
++else
++  echo "$tool PASSWORD_MISMATCH" >> "$CALL_LOG"
++fi
++out=""
++prev=""
++for a in "$@"; do
++  if [ "$prev" = "-f" ]; then out="$a"; fi
++  prev="$a"
++done
++if [ -n "$out" ]; then
++  printf '%s\n' '-- stub pg_dump output' 'SELECT 1;' > "$out"
++else
++  printf '%s\n' '-- stub pg_dump output' 'SELECT 1;'
++fi
++exit 0
++STUB
++
++cat > "$STUBS/pg_restore" <<'STUB'
++#!/bin/bash
++tool="$(basename "$0")"
++echo "$tool" >> "$CALL_LOG"
++if [ -n "${EXPECT_PW:-}" ] && [ "${PGPASSWORD:-}" = "$EXPECT_PW" ]; then
++  echo "$tool PASSWORD_MATCH" >> "$CALL_LOG"
++else
++  echo "$tool PASSWORD_MISMATCH" >> "$CALL_LOG"
++fi
++exit 0
++STUB
++
++cat > "$STUBS/psql" <<'STUB'
++#!/bin/bash
++tool="$(basename "$0")"
++echo "$tool" >> "$CALL_LOG"
++if [ -n "${EXPECT_PW:-}" ] && [ "${PGPASSWORD:-}" = "$EXPECT_PW" ]; then
++  echo "$tool PASSWORD_MATCH" >> "$CALL_LOG"
++else
++  echo "$tool PASSWORD_MISMATCH" >> "$CALL_LOG"
++fi
++args="$*"
++case "$args" in
++  *pg_database*) echo "1" ;;
++  *information_schema*) echo "1" ;;
++  *table_name*) echo "stub_table" ;;
++  *) echo "1" ;;
++esac
++exit 0
++STUB
++
++cat > "$STUBS/docker" <<'STUB'
++#!/bin/bash
++echo "docker" >> "$CALL_LOG"
++args="$*"
++case "$args" in
++  *inspect*)
++    echo "running"
++    exit 0
++    ;;
++  *"compose version"*)
++    echo "Docker Compose version v2-stub"
++    exit 0
++    ;;
++  *exec*)
++    match=0
++    for a in "$@"; do
++      if [ -n "${EXPECT_PW:-}" ] && [ "$a" = "PGPASSWORD=$EXPECT_PW" ]; then match=1; fi
++    done
++    if [ "$match" = "1" ]; then
++      echo "docker PASSWORD_MATCH" >> "$CALL_LOG"
++    else
++      echo "docker PASSWORD_MISMATCH" >> "$CALL_LOG"
++    fi
++    printf '%s\n' '-- stub docker exec output' 'SELECT 1;'
++    exit 0
++    ;;
++esac
++exit 0
++STUB
++
++chmod +x "$STUBS"/*
++
++# Disallow accidental real tools; only stubs plus system utilities are on PATH.
++BASE_PATH="$PATH"
++PW_RUNTIME="Fix01RuntimePass!Aa9"
++PW_ENV="Fix01EnvPass!Bb8"
++LEAK_ACCUM=0
++
++prepare_project() {
++  local script_rel="$1" proj="$2"
++  mkdir -p "$proj/$(dirname "$script_rel")"
++  cp "$ROOT/$script_rel" "$proj/$script_rel"
++}
++
++run_one() {
++  local script_rel="$1" scenario="$2"
++  local proj="$TMP/run_${script_rel//\//_}_${scenario}"
++  rm -rf "$proj"
++  prepare_project "$script_rel" "$proj"
++  local env_rel="server/.env"
++  case "$script_rel" in
++    deploy/backup-db.sh|deploy/cron-backup.sh) env_rel=".env.production" ;;
++  esac
++  local runtime_pw="" env_pw=""
++  local write_env_file="no" env_has_password="no" env_empty="no"
++  case "$scenario" in
++    A) runtime_pw="$PW_RUNTIME"; write_env_file="no" ;;
++    B) runtime_pw="$PW_RUNTIME"; write_env_file="yes"; env_has_password="no" ;;
++    C) env_pw="$PW_ENV"; write_env_file="yes"; env_has_password="yes" ;;
++    D) write_env_file="yes"; env_has_password="no" ;;
++    E) runtime_pw="$PW_RUNTIME"; write_env_file="yes"; env_empty="yes" ;;
++  esac
++  if [ "$write_env_file" = "yes" ]; then
++    {
++      echo "DB_HOST=127.0.0.1"
++      echo "DB_PORT=5432"
++      echo "DB_USER=hse_app"
++      echo "DB_NAME=safety_dashboard"
++      if [ "$env_has_password" = "yes" ]; then printf 'DB_PASSWORD=%s\n' "$env_pw"; fi
++      if [ "$env_empty" = "yes" ]; then echo "DB_PASSWORD="; fi
++    } > "$proj/$env_rel"
++  fi
++  local call_log="$proj/stub-calls.log"
++  local out_log="$proj/script-output.log"
++  : > "$call_log"
++  local args=()
++  case "$script_rel" in
++    server/scripts/backup.sh)
++      args=(--quiet "--output-dir=$proj/backups")
++      ;;
++    server/scripts/restore.sh)
++      printf 'SELECT 1;\n' | gzip > "$proj/restore-input.sql.gz"
++      args=("--file=$proj/restore-input.sql.gz" --target-db=test_restore --no-pre-backup)
++      ;;
++    deploy/backup-db.sh)
++      args=()
++      ;;
++    deploy/cron-backup.sh)
++      args=(exec)
++      ;;
++  esac
++  local expected_pw="$runtime_pw"
++  if [ -z "$expected_pw" ]; then expected_pw="$env_pw"; fi
++  local rc=0
++  if [ "$script_rel" = "server/scripts/restore.sh" ]; then
++    printf 'YES\n' | /usr/bin/env -u DB_PASSWORD -u PGPASSWORD PATH="$STUBS:$BASE_PATH" EXPECT_PW="$expected_pw" CALL_LOG="$call_log" DB_PASSWORD="$runtime_pw" bash "$proj/$script_rel" "${args[@]}" > "$out_log" 2>&1
++    rc=$?
++  else
++    /usr/bin/env -u DB_PASSWORD -u PGPASSWORD PATH="$STUBS:$BASE_PATH" EXPECT_PW="$expected_pw" CALL_LOG="$call_log" DB_PASSWORD="$runtime_pw" bash "$proj/$script_rel" "${args[@]}" </dev/null > "$out_log" 2>&1
++    rc=$?
++  fi
++  local calls
++  calls=$(grep -cE '^(pg_dump|pg_restore|psql|docker)( |$)' "$call_log" || true)
++  local mismatches
++  mismatches=$(grep -c 'PASSWORD_MISMATCH' "$call_log" || true)
++  local matches
++  matches=$(grep -c 'PASSWORD_MATCH' "$call_log" || true)
++  local leaked=0
++  if grep -qF "$PW_RUNTIME" "$out_log" "$call_log" 2>/dev/null || grep -qF "$PW_ENV" "$out_log" "$call_log" 2>/dev/null; then leaked=1; fi
++  echo "RESULT script=$script_rel scenario=$scenario rc=$rc calls=$calls matches=$matches mismatches=$mismatches leaked=$leaked"
++  LAST_RC=$rc
++  LAST_CALLS=$calls
++  LAST_MATCHES=$matches
++  LAST_MISMATCHES=$mismatches
++  if [ "$leaked" = "1" ]; then LEAK_ACCUM=1; fi
++  LAST_LEAKED=$leaked
++  LAST_OUT="$out_log"
++  LAST_CALL_LOG="$call_log"
++}
++
++for script_rel in server/scripts/backup.sh server/scripts/restore.sh deploy/backup-db.sh deploy/cron-backup.sh; do
++  name="${script_rel//\//_}"
++
++  run_one "$script_rel" A
++  check "$name A runtime-only password: exit 0" 0 "$LAST_RC"
++  check "$name A runtime-only password: DB tool called" 1 "$([ "$LAST_CALLS" -gt 0 ] && echo 1 || echo 0)"
++  check "$name A runtime-only password: password delivered" 1 "$([ "$LAST_MATCHES" -gt 0 ] && [ "$LAST_MISMATCHES" -eq 0 ] && echo 1 || echo 0)"
++
++  run_one "$script_rel" B
++  check "$name B runtime wins with env file without password: exit 0" 0 "$LAST_RC"
++  check "$name B runtime wins with env file without password: password delivered" 1 "$([ "$LAST_MATCHES" -gt 0 ] && [ "$LAST_MISMATCHES" -eq 0 ] && echo 1 || echo 0)"
++
++  run_one "$script_rel" C
++  check "$name C env-file password fallback: exit 0" 0 "$LAST_RC"
++  check "$name C env-file password fallback: password delivered" 1 "$([ "$LAST_MATCHES" -gt 0 ] && [ "$LAST_MISMATCHES" -eq 0 ] && echo 1 || echo 0)"
++
++  run_one "$script_rel" D
++  check "$name D no password fail-closed: exit 1" 1 "$LAST_RC"
++  check "$name D no password: DB tool calls = 0" 0 "$LAST_CALLS"
++
++  run_one "$script_rel" E
++  check "$name E empty env-file password + runtime password: exit 0" 0 "$LAST_RC"
++  check "$name E runtime password used over empty env value" 1 "$([ "$LAST_MATCHES" -gt 0 ] && [ "$LAST_MISMATCHES" -eq 0 ] && echo 1 || echo 0)"
++
++  run_one "$script_rel" F
++  check "$name F missing credentials: DB tool calls = 0" 0 "$LAST_CALLS"
++  check "$name F missing credentials: fail-closed exit 1" 1 "$LAST_RC"
++
++  check "$name G no password plaintext in output/log" 0 "$LEAK_ACCUM"
++done
++
++echo "----"
++echo "tests: $((PASS + FAIL)), passed: $PASS, failed: $FAIL"
++[ "$FAIL" -eq 0 ]
+diff --git a/scripts/ci/test-security-scan.sh b/scripts/ci/test-security-scan.sh
+index f7a64467..17718f0f 100644
+--- a/scripts/ci/test-security-scan.sh
++++ b/scripts/ci/test-security-scan.sh
+@@ -179,8 +179,8 @@ const url = postgres://user:${DB_PASSWORD}@localhost/db
+ module.exports = { changePassword: true, resetPassword: true };
+ EOF
+ cat > "$ws/server/__r30_benign__.test.js" <<'EOF'
+-const password = 'R30_TEST_ONLY_DUMMY_PASSWORD';
+-const api_key = 'R30_TEST_ONLY_DUMMY_VALUE';
++const password = 'TEST_ONLY_R30_DUMMY_PASSWORD';
++const api_key = 'TEST_ONLY_R30_DUMMY_VALUE';
+ EOF
+ mkdir -p "$ws/docs"
+ cat > "$ws/docs/__r30_benign__.md" <<'EOF'
+@@ -298,8 +298,8 @@ const fields = {
+   passwordPolicy: { minLength: 8 },
+   password_hash: 'x',
+ };
+-const testOnlyPassword = 'R31_TEST_ONLY_DUMMY_PASSWORD';
+-const testOnlyApiKey = 'R31_TEST_ONLY_DUMMY_API_KEY';
++const testOnlyPassword = 'TEST_ONLY_R31_DUMMY_PASSWORD';
++const testOnlyApiKey = 'TEST_ONLY_R31_DUMMY_API_KEY';
+ const userPassword = 'not-a-credential';
+ module.exports = { fromEnv, viaTemplate, viaShellRef, fields, testOnlyPassword, testOnlyApiKey };
+ EOF
+@@ -374,7 +374,7 @@ cat > "$ws/server/r32_benign.js" <<EOF
+ const fromEnv = process.env.DB_PASSWORD;
+ const viaTemplate = \`\${DB_PASSWORD}\`;
+ const viaShellRef = "\$DB_PASSWORD";
+-const userPassword = 'R32_TEST_ONLY_DUMMY_PASSWORD';
++const userPassword = 'TEST_ONLY_R32_DUMMY_PASSWORD';
+ const password = $r32_neg_user_pw;
+ const payload = { password: $r32_neg_req_val };
+ const fields = {
+@@ -558,6 +558,114 @@ else
+   check "secret-scan R34 reverse: clean output recorded" 0 1
+ fi
+ 
++
++# 30. R34-FIX01 WP-A 正向：内嵌 TEST_ONLY/CHANGE_ME/PLACEHOLDER/REDACTED/DO_NOT_USE 不得自动豁免
++fix01_pos_case() {
++  local name="$1" ws_name="$2" rel="$3" content="$4" secret="$5"
++  local ws; ws=$(new_ws "$ws_name")
++  mkdir -p "$(dirname "$ws/$rel")"
++  printf '%s\n' "$content" > "$ws/$rel"
++  bash "$SCAN" secret-scan "$ws" >/dev/null 2>&1; local rc=$?
++  check "secret-scan R34-FIX01 positive: $name" 1 "$rc"
++  grep -qF "$rel" "$ws/security/scans/secret-scan-results.txt" && check "secret-scan R34-FIX01 positive: $name path" 0 0 || check "secret-scan R34-FIX01 positive: $name path" 0 1
++  grep -qF "$secret" "$ws/security/scans/secret-scan-results.txt" && check "secret-scan R34-FIX01 positive: $name plaintext redacted" 0 1 || check "secret-scan R34-FIX01 positive: $name plaintext redacted" 0 0
++}
++
++f01_db_testonly="REAL_DB_PASSWORD_""TEST_ONLY_SUFFIX"
++f01_jwt_changeme="MY_REAL_SECRET_""CHANGE_ME_ABCDEF"
++f01_api_placeholder="REAL_KEY_""PLACEHOLDER_SUFFIX"
++f01_unicode_testonly="真实密码""TEST_ONLY""_日本語Ab12"
++f01_db_redacted="REAL_DB_SECRET_""REDACTED""_9xQ"
++f01_jwt_donotuse="REAL_JWT_SECRET_""DO_NOT_USE""_7kM"
++f01_url_dbpass="RealFix01DbPassUrlSecret123"
++f01_url_apikey="RealFix01ApiKeyUriSecret123"
++f01_url_jwt="RealFix01JwtEndpointSecret123"
++f01_query_secret="RealFix01QuerySecret98765"
++f01_userinfo_pass="RealFix01UserInfoPass987"
++
++fix01_pos_case "DB_PASSWORD embedded TEST_ONLY" f01_pos_db_testonly "server/f01_db_testonly.env" "DB_PASSWORD=\"$f01_db_testonly\"" "$f01_db_testonly"
++fix01_pos_case "JWT_SECRET embedded CHANGE_ME" f01_pos_jwt_changeme "server/f01_jwt_changeme.env" "JWT_SECRET=\"$f01_jwt_changeme\"" "$f01_jwt_changeme"
++fix01_pos_case "API_KEY embedded PLACEHOLDER" f01_pos_api_placeholder "server/f01_api_placeholder.env" "API_KEY=\"$f01_api_placeholder\"" "$f01_api_placeholder"
++fix01_pos_case "Unicode mixed credential embedded TEST_ONLY" f01_pos_unicode_testonly "deploy/f01_unicode_testonly.yaml" "api_key: \"$f01_unicode_testonly\"" "$f01_unicode_testonly"
++fix01_pos_case "DB_PASSWORD embedded REDACTED" f01_pos_db_redacted "server/f01_db_redacted.env" "DB_PASSWORD=\"$f01_db_redacted\"" "$f01_db_redacted"
++fix01_pos_case "JWT_SECRET embedded DO_NOT_USE" f01_pos_jwt_donotuse "server/f01_jwt_donotuse.env" "JWT_SECRET=\"$f01_jwt_donotuse\"" "$f01_jwt_donotuse"
++
++# 31. R34-FIX01 WP-B 正向：敏感字段带 _URL/_URI/_ENDPOINT 后缀不得被跳过；URL 敏感 query/userinfo 仍检出
++fix01_pos_case "Sensitive DB_PASSWORD_URL field with URL value" f01_pos_dbpass_url "server/f01_dbpass_url.env" "DB_PASSWORD_URL=\"https://example.com/secret/$f01_url_dbpass\"" "$f01_url_dbpass"
++fix01_pos_case "Sensitive API_KEY_URI field with URL value" f01_pos_apikey_uri "server/f01_apikey_uri.env" "API_KEY_URI=\"https://example.com/secret/$f01_url_apikey\"" "$f01_url_apikey"
++fix01_pos_case "Sensitive JWT_SECRET_ENDPOINT field with URL value" f01_pos_jwt_endpoint "server/f01_jwt_endpoint.env" "JWT_SECRET_ENDPOINT=\"https://example.com/secret/$f01_url_jwt\"" "$f01_url_jwt"
++fix01_pos_case "Sensitive URL query parameter" f01_pos_url_query "server/f01_url_query.env" "API_BASE_URL=\"https://example.com/api?token=$f01_query_secret\"" "$f01_query_secret"
++fix01_pos_case "URL userinfo password" f01_pos_url_userinfo "server/f01_url_userinfo.env" "SERVICE_URL=\"https://hse_user:$f01_userinfo_pass@example.com/api\"" "$f01_userinfo_pass"
++
++# 32. R34-FIX01 反向：整值占位符、TEST_ONLY_ 前缀夹具、环境变量引用、普通中文文案和普通 URL 字段不得误报
++ws=$(new_ws f01_neg_a)
++mkdir -p "$ws/deploy" "$ws/docs"
++cat > "$ws/server/f01_benign_placeholders.js" <<'EOF'
++const placeholders = {
++  DB_PASSWORD: "CHANGE_ME",
++  JWT_SECRET: "TEST_ONLY",
++  API_KEY: "REDACTED",
++  ACCESS_TOKEN: "PLACEHOLDER",
++  AUTH_TOKEN: "DO_NOT_USE",
++  PRIVATE_KEY: "NOT_A_SECRET",
++};
++const fixture = { API_KEY: "TEST_ONLY_R34_FIX01_FIXTURE", DB_PASSWORD: "TEST_ONLY_中文测试假值", HIST_PASSWORD: "REDACTED_ADMIN_DEFAULT" };
++const fromEnv = process.env.DB_PASSWORD;
++const fromProcess = process.env.JWT_SECRET;
++const viaTemplate = `${DB_PASSWORD}`;
++const viaShellRef = "$DB_PASSWORD";
++module.exports = { placeholders, fixture, fromEnv, fromProcess, viaTemplate, viaShellRef };
++EOF
++cat > "$ws/deploy/f01_benign.env" <<'EOF'
++DB_PASSWORD=CHANGE_ME
++JWT_SECRET=TEST_ONLY
++API_KEY=REDACTED
++ACCESS_TOKEN=PLACEHOLDER
++AUTH_TOKEN=DO_NOT_USE
++PRIVATE_KEY=NOT_A_SECRET
++DB_PASSWORD_URL=${DB_PASSWORD_URL}
++API_KEY_URI=$API_KEY_URI
++JWT_SECRET_ENDPOINT={{ JWT_SECRET_ENDPOINT }}
++EOF
++cat > "$ws/docs/f01_benign_zh.md" <<'EOF'
++# 安全看板使用说明
++普通中文说明：请在系统设置中修改密码，确保账号安全。
++界面文案：密码输入框、保存按钮、返回按钮。
++EOF
++bash "$SCAN" secret-scan "$ws" >/dev/null 2>&1; rc=$?
++check "secret-scan R34-FIX01 reverse WP-A: whole placeholders/TEST_ONLY_ prefix/env refs/Chinese copy no finding" 0 "$rc"
++if [ -f "$ws/security/scans/secret-scan-results.txt" ] && grep -q 'No findings' "$ws/security/scans/secret-scan-results.txt"; then
++  check "secret-scan R34-FIX01 reverse WP-A: clean output recorded" 0 0
++else
++  check "secret-scan R34-FIX01 reverse WP-A: clean output recorded" 0 1
++fi
++
++ws=$(new_ws f01_neg_b)
++mkdir -p "$ws/deploy"
++cat > "$ws/server/f01_benign_urls.js" <<'EOF'
++const API_BASE_URL = "https://api.example.com/v1";
++const SERVICE_URL = "https://service.example.com/api";
++const API_BASE_URL_WITH_REF = "https://api.example.com/v1?token=${API_TOKEN}";
++const DB_PASSWORD_URL = "${DB_PASSWORD_URL}";
++const API_KEY_URI = "$API_KEY_URI";
++const JWT_SECRET_ENDPOINT = "{{ JWT_SECRET_ENDPOINT }}";
++module.exports = { API_BASE_URL, SERVICE_URL, API_BASE_URL_WITH_REF, DB_PASSWORD_URL, API_KEY_URI, JWT_SECRET_ENDPOINT };
++EOF
++cat > "$ws/deploy/f01_benign_urls.env" <<'EOF'
++API_BASE_URL="https://api.example.com/v1"
++SERVICE_URL="https://service.example.com/api"
++API_BASE_URL_WITH_REF="https://api.example.com/v1?token=${API_TOKEN}"
++DB_PASSWORD_URL="${DB_PASSWORD_URL}"
++API_KEY_URI="$API_KEY_URI"
++JWT_SECRET_ENDPOINT="{{ JWT_SECRET_ENDPOINT }}"
++EOF
++bash "$SCAN" secret-scan "$ws" >/dev/null 2>&1; rc=$?
++check "secret-scan R34-FIX01 reverse WP-B: ordinary URL fields/template variables/env refs no finding" 0 "$rc"
++if [ -f "$ws/security/scans/secret-scan-results.txt" ] && grep -q 'No findings' "$ws/security/scans/secret-scan-results.txt"; then
++  check "secret-scan R34-FIX01 reverse WP-B: clean output recorded" 0 0
++else
++  check "secret-scan R34-FIX01 reverse WP-B: clean output recorded" 0 1
++fi
+ echo "----"
+ echo "coverage_roots=${#REQUIRED_ROOTS[@]}"
+ echo "tests: $((PASS + FAIL)), passed: $PASS, failed: $FAIL"
+diff --git a/scripts/r04/test-p04-wpa-jwt-auth.cjs b/scripts/r04/test-p04-wpa-jwt-auth.cjs
+index 4ad8ae4e..91a6c486 100644
+--- a/scripts/r04/test-p04-wpa-jwt-auth.cjs
++++ b/scripts/r04/test-p04-wpa-jwt-auth.cjs
+@@ -20,8 +20,8 @@ process.env.DB_PORT = '5432'
+ process.env.DB_USER = 'postgres'
+ process.env.DB_NAME = 'test_hse_r04_p04_01'
+ process.env.DB_PASSWORD = 'TEST_ONLY_p04-test-db-empty-password' // trust 认证下任意非空值即可（测试库 pg_hba 仅 127.0.0.1 trust）
+-process.env.JWT_SECRET = 'p04-wpa-test-secret-e2e-only-not-production'
+-process.env.JWT_REFRESH_SECRET = 'p04-wpa-test-refresh-secret-e2e-only-not-production'
++process.env.JWT_SECRET = 'TEST_ONLY_p04-wpa-test-secret-e2e-only-not-production'
++process.env.JWT_REFRESH_SECRET = 'TEST_ONLY_p04-wpa-test-refresh-secret-e2e-only-not-production'
+ 
+ const express = serverRequire('express')
+ const supertest = serverRequire('supertest')
+diff --git a/scripts/r04/test-p05-wpa-wpb-security.cjs b/scripts/r04/test-p05-wpa-wpb-security.cjs
+index c545db4f..e2af102e 100644
+--- a/scripts/r04/test-p05-wpa-wpb-security.cjs
++++ b/scripts/r04/test-p05-wpa-wpb-security.cjs
+@@ -17,8 +17,8 @@ process.env.DB_PORT = '5432'
+ process.env.DB_USER = 'postgres'
+ process.env.DB_NAME = 'test_hse_r04_p05_01'
+ process.env.DB_PASSWORD = 'TEST_ONLY_p05-test-db-empty-password'
+-process.env.JWT_SECRET = 'p05-security-test-secret-e2e-only-not-production'
+-process.env.JWT_REFRESH_SECRET = 'p05-security-test-refresh-secret-e2e-only-not-production'
++process.env.JWT_SECRET = 'TEST_ONLY_p05-security-test-secret-e2e-only-not-production'
++process.env.JWT_REFRESH_SECRET = 'TEST_ONLY_p05-security-test-refresh-secret-e2e-only-not-production'
+ 
+ const express = serverRequire('express')
+ const supertest = serverRequire('supertest')
+diff --git a/scripts/r04/test-p05-wpc-hazard-readonly.cjs b/scripts/r04/test-p05-wpc-hazard-readonly.cjs
+index 697cf9cb..8e50984c 100644
+--- a/scripts/r04/test-p05-wpc-hazard-readonly.cjs
++++ b/scripts/r04/test-p05-wpc-hazard-readonly.cjs
+@@ -17,8 +17,8 @@ process.env.DB_PORT = '5432'
+ process.env.DB_USER = 'postgres'
+ process.env.DB_NAME = 'test_hse_r04_p05_01'
+ process.env.DB_PASSWORD = 'TEST_ONLY_p05-test-db-empty-password'
+-process.env.JWT_SECRET = 'p05-security-test-secret-e2e-only-not-production'
+-process.env.JWT_REFRESH_SECRET = 'p05-security-test-refresh-secret-e2e-only-not-production'
++process.env.JWT_SECRET = 'TEST_ONLY_p05-security-test-secret-e2e-only-not-production'
++process.env.JWT_REFRESH_SECRET = 'TEST_ONLY_p05-security-test-refresh-secret-e2e-only-not-production'
+ 
+ const express = serverRequire('express')
+ const supertest = serverRequire('supertest')
+diff --git a/scripts/r04/test-p05-wpd-masterdata-outbox.cjs b/scripts/r04/test-p05-wpd-masterdata-outbox.cjs
+index a7c48f9d..da9ffd43 100644
+--- a/scripts/r04/test-p05-wpd-masterdata-outbox.cjs
++++ b/scripts/r04/test-p05-wpd-masterdata-outbox.cjs
+@@ -20,8 +20,8 @@ process.env.DB_PORT = '5432'
+ process.env.DB_USER = 'postgres'
+ process.env.DB_NAME = 'test_hse_r04_p05_01'
+ process.env.DB_PASSWORD = 'TEST_ONLY_p05-test-db-empty-password'
+-process.env.JWT_SECRET = 'p05-security-test-secret-e2e-only-not-production'
+-process.env.JWT_REFRESH_SECRET = 'p05-security-test-refresh-secret-e2e-only-not-production'
++process.env.JWT_SECRET = 'TEST_ONLY_p05-security-test-secret-e2e-only-not-production'
++process.env.JWT_REFRESH_SECRET = 'TEST_ONLY_p05-security-test-refresh-secret-e2e-only-not-production'
+ 
+ const express = serverRequire('express')
+ const supertest = serverRequire('supertest')
+diff --git a/scripts/r04/test-p05-wpe-pc-integration.cjs b/scripts/r04/test-p05-wpe-pc-integration.cjs
+index 7dacd9bc..41e33171 100644
+--- a/scripts/r04/test-p05-wpe-pc-integration.cjs
++++ b/scripts/r04/test-p05-wpe-pc-integration.cjs
+@@ -18,8 +18,8 @@ process.env.DB_PORT = '5432'
+ process.env.DB_USER = 'postgres'
+ process.env.DB_NAME = 'test_hse_r04_p05_01'
+ process.env.DB_PASSWORD = 'TEST_ONLY_p05-test-db-empty-password'
+-process.env.JWT_SECRET = 'p05-security-test-secret-e2e-only-not-production'
+-process.env.JWT_REFRESH_SECRET = 'p05-security-test-refresh-secret-e2e-only-not-production'
++process.env.JWT_SECRET = 'TEST_ONLY_p05-security-test-secret-e2e-only-not-production'
++process.env.JWT_REFRESH_SECRET = 'TEST_ONLY_p05-security-test-refresh-secret-e2e-only-not-production'
+ 
+ const express = serverRequire('express')
+ const supertest = serverRequire('supertest')
+diff --git a/scripts/r04/test-p06-wpb-rbac-token.cjs b/scripts/r04/test-p06-wpb-rbac-token.cjs
+index 46b0dc90..a8958a5a 100644
+--- a/scripts/r04/test-p06-wpb-rbac-token.cjs
++++ b/scripts/r04/test-p06-wpb-rbac-token.cjs
+@@ -43,9 +43,9 @@ process.env.DB_PORT = '5432';
+ process.env.DB_USER = 'postgres';
+ process.env.DB_NAME = EXPECTED_DB;
+ process.env.DB_DATABASE = EXPECTED_DB;
+-process.env.DB_PASSWORD = 'wp6b-local-trust-placeholder';
+-process.env.JWT_SECRET = 'wp6b-jwt-secret-key-for-isolated-e2e-only-0123456789abcdef';
+-process.env.JWT_REFRESH_SECRET = 'wp6b-refresh-secret-key-for-isolated-e2e-only-0123456789abcd';
++process.env.DB_PASSWORD = 'TEST_ONLY_wp6b-local-trust-placeholder';
++process.env.JWT_SECRET = 'TEST_ONLY_wp6b-jwt-secret-key-for-isolated-e2e-only-0123456789abcdef';
++process.env.JWT_REFRESH_SECRET = 'TEST_ONLY_wp6b-refresh-secret-key-for-isolated-e2e-only-0123456789abcd';
+ process.env.JWT_ACCESS_EXPIRES_IN = '2h';
+ process.env.ATTACHMENT_STORAGE_DRIVER = 'mock';
+ process.env.WX_MINIPROGRAM_SECRET = '';
+diff --git a/scripts/r04/test-p06-wpe-h5-local-proxy.cjs b/scripts/r04/test-p06-wpe-h5-local-proxy.cjs
+index de6878b3..0f210408 100644
+--- a/scripts/r04/test-p06-wpe-h5-local-proxy.cjs
++++ b/scripts/r04/test-p06-wpe-h5-local-proxy.cjs
+@@ -35,7 +35,7 @@ process.env.DB_PORT = '5432'
+ process.env.DB_USER = 'postgres'
+ process.env.DB_NAME = EXPECTED_DB
+ process.env.DB_DATABASE = EXPECTED_DB
+-process.env.DB_PASSWORD = 'p06e-local-trust-nonempty-placeholder' // validateEnv 要求非空；trust 认证不校验密码
++process.env.DB_PASSWORD = 'TEST_ONLY_p06e-TEST_ONLY_local-trust-nonempty-placeholder' // validateEnv 要求非空；trust 认证不校验密码
+ process.env.JWT_SECRET = 'TEST_ONLY_p06e-wpe-local-test-jwt-secret-0123456789abcdef-not-production'
+ process.env.JWT_REFRESH_SECRET = 'TEST_ONLY_p06e-wpe-local-test-refresh-secret-0123456789abcdef-not-production'
+ delete process.env.DATABASE_URL
+diff --git a/scripts/r04/test-p06-wpf-hazard-audit.cjs b/scripts/r04/test-p06-wpf-hazard-audit.cjs
+index c7479a37..08fb4bc3 100644
+--- a/scripts/r04/test-p06-wpf-hazard-audit.cjs
++++ b/scripts/r04/test-p06-wpf-hazard-audit.cjs
+@@ -940,8 +940,8 @@ check('静态断言 — 只读接口、RBAC 与 PC/H5/小程序消费边界', as
+   assertNotInc('server/app.js', "'/api/mobile/hazard'");
+ 
+   // 运行时直接校验矩阵对象（避免格式化/常量声明写法演进造成静态字符串误判），语义仍为 admin/hse_manager 限定
+-  process.env.JWT_SECRET = process.env.JWT_SECRET || 'wpf-audit-local-only-jwt';
+-  process.env.JWT_REFRESH_SECRET = process.env.JWT_REFRESH_SECRET || 'wpf-audit-local-only-refresh';
++  process.env.JWT_SECRET = process.env.JWT_SECRET || 'TEST_ONLY_wpf-audit-local-only-jwt';
++  process.env.JWT_REFRESH_SECRET = process.env.JWT_REFRESH_SECRET || 'TEST_ONLY_wpf-audit-local-only-refresh';
+   const { ROUTE_RBAC_MATRIX } = require(p('server/middleware/routeRbac.js'));
+   for (const k of ['hazard/list', 'hazard/:id', 'hazard/transition-audit/:hazardId']) {
+     assert.deepStrictEqual(ROUTE_RBAC_MATRIX[k].roles.slice().sort(), ['admin', 'hse_manager'], `routeRbac 矩阵 ${k} 应仅限 admin/hse_manager`);
+diff --git a/scripts/r04/test-p06-wpg-vehicle-outbox.cjs b/scripts/r04/test-p06-wpg-vehicle-outbox.cjs
+index 8d559a4b..582229e2 100644
+--- a/scripts/r04/test-p06-wpg-vehicle-outbox.cjs
++++ b/scripts/r04/test-p06-wpg-vehicle-outbox.cjs
+@@ -31,8 +31,8 @@ process.env.DB_NAME = EXPECTED_DB
+ process.env.DB_DATABASE = EXPECTED_DB
+ // env 启动校验要求 DB_PASSWORD 非空；本机 PostgreSQL 为 trust 认证会忽略该值（不会触达生产库，G-01 硬断言库名）
+ process.env.DB_PASSWORD = 'TEST_ONLY_p06-wpg-test-empty-password'
+-process.env.JWT_SECRET = 'p06-wpg-security-test-secret-e2e-only-not-production'
+-process.env.JWT_REFRESH_SECRET = 'p06-wpg-security-test-refresh-secret-e2e-only-not-production'
++process.env.JWT_SECRET = 'TEST_ONLY_p06-wpg-security-test-secret-e2e-only-not-production'
++process.env.JWT_REFRESH_SECRET = 'TEST_ONLY_p06-wpg-security-test-refresh-secret-e2e-only-not-production'
+ 
+ const serverRequire = createRequire(path.join(REPO_ROOT, 'server', 'package.json'))
+ const express = serverRequire('express')
+diff --git a/scripts/r27/e2e-core-loop.cjs b/scripts/r27/e2e-core-loop.cjs
+index 7b9e601c..8afaa949 100644
+--- a/scripts/r27/e2e-core-loop.cjs
++++ b/scripts/r27/e2e-core-loop.cjs
+@@ -12,7 +12,7 @@ const assert = require('assert');
+ const { Client } = require('pg');
+ 
+ const BASE = process.env.R27_BASE_URL || 'http://127.0.0.1:5677';
+-const TEST_PASSWORD = 'R27_Local_E2E_Only#2026';
++const TEST_PASSWORD = 'TEST_ONLY_R27_Local_E2E_Only#2026';
+ const DB_NAME = process.env.DB_NAME || 'test_hse_r27_e2e_01';
+ const OUT_DIR = process.env.R27_EVIDENCE_DIR || path.join(process.cwd(), 'evidence', 'r27');
+ if (!/^test_hse_r27_[a-z0-9_]+$/.test(DB_NAME)) {
+diff --git a/scripts/r27/pg-fail-closed.cjs b/scripts/r27/pg-fail-closed.cjs
+index a035eb5c..df63876d 100644
+--- a/scripts/r27/pg-fail-closed.cjs
++++ b/scripts/r27/pg-fail-closed.cjs
+@@ -13,7 +13,7 @@ const { Client } = require('pg');
+ const BASE = process.env.R27_BASE_URL || 'http://127.0.0.1:5677';
+ const DB_NAME = process.env.DB_NAME || 'test_hse_r27_e2e_01';
+ const OUT_DIR = process.env.R27_EVIDENCE_DIR || path.join(process.cwd(), 'evidence', 'r27');
+-const PASSWORD = 'R27_Local_E2E_Only#2026';
++const PASSWORD = 'TEST_ONLY_R27_Local_E2E_Only#2026';
+ if (!/^test_hse_r27_[a-z0-9_]+$/.test(DB_NAME)) { console.error('REFUSE: only test_hse_r27_* allowed'); process.exit(2); }
+ 
+ async function jsonReq(method, p, token, body) {
+diff --git a/scripts/r27/seed-isolated-e2e.cjs b/scripts/r27/seed-isolated-e2e.cjs
+index 415908c5..a719f4c5 100644
+--- a/scripts/r27/seed-isolated-e2e.cjs
++++ b/scripts/r27/seed-isolated-e2e.cjs
+@@ -5,7 +5,7 @@ const bcrypt = require('bcryptjs');
+ const { Client } = require('pg');
+ 
+ const DB_NAME = process.env.DB_NAME || 'test_hse_r27_e2e_01';
+-const TEST_PASSWORD = 'R27_Local_E2E_Only#2026';
++const TEST_PASSWORD = 'TEST_ONLY_R27_Local_E2E_Only#2026';
+ const WECHAT_APPID = process.env.WX_MINIPROGRAM_APPID || 'wx95fb0d2562b4e5a3';
+ 
+ if (!/^test_hse_r27_[a-z0-9_]+$/.test(DB_NAME)) {
+diff --git a/scripts/r28/e2e-pc-unified.cjs b/scripts/r28/e2e-pc-unified.cjs
+index 54d61f7f..37056d80 100644
+--- a/scripts/r28/e2e-pc-unified.cjs
++++ b/scripts/r28/e2e-pc-unified.cjs
+@@ -13,7 +13,7 @@ const { Client } = require('pg');
+ const BASE = process.env.R28_BASE_URL || 'http://127.0.0.1:5677';
+ const DB_NAME = process.env.DB_NAME || 'test_hse_r27_e2e_01';
+ const OUT_DIR = process.env.R28_EVIDENCE_DIR || path.join(process.cwd(), 'evidence', 'r28-pc-unified');
+-const PASSWORD = 'R27_Local_E2E_Only#2026';
++const PASSWORD = 'TEST_ONLY_R27_Local_E2E_Only#2026';
+ if (!/^test_hse_r27_[a-z0-9_]+$/.test(DB_NAME)) {
+   console.error('REFUSE: E2E only allowed on test_hse_r27_* database');
+   process.exit(2);
+diff --git a/scripts/r28/e2e-r27-new-routes.cjs b/scripts/r28/e2e-r27-new-routes.cjs
+index 0319954d..c6e75d9d 100644
+--- a/scripts/r28/e2e-r27-new-routes.cjs
++++ b/scripts/r28/e2e-r27-new-routes.cjs
+@@ -10,7 +10,7 @@ const assert = require('assert');
+ 
+ const BASE = process.env.R28_BASE_URL || 'http://127.0.0.1:5677';
+ const OUT_DIR = process.env.R28_EVIDENCE_DIR || path.join(process.cwd(), 'evidence', 'r28-r27-routes');
+-const PASSWORD = 'R27_Local_E2E_Only#2026';
++const PASSWORD = 'TEST_ONLY_R27_Local_E2E_Only#2026';
+ const HAZARD_ID = Number(process.env.R28_SELF_HAZARD_ID || 4437);
+ 
+ async function http(method, p, { token, json } = {}) {
+diff --git a/scripts/r28/h5-browser-e2e.cjs b/scripts/r28/h5-browser-e2e.cjs
+index d17985b7..041364de 100644
+--- a/scripts/r28/h5-browser-e2e.cjs
++++ b/scripts/r28/h5-browser-e2e.cjs
+@@ -15,7 +15,7 @@ const WEB_ROOT = path.resolve(process.env.H5_ROOT || 'grid-mobile-cloudflare/_pa
+ const API_TARGET = process.env.R28_BASE_URL || 'http://127.0.0.1:5677';
+ const LISTEN_PORT = Number(process.env.H5_BROWSER_PORT || 5688);
+ const OUT_DIR = process.env.R28_EVIDENCE_DIR || path.join(process.cwd(), 'evidence', 'r28-h5-browser');
+-const PASSWORD = 'R27_Local_E2E_Only#2026';
++const PASSWORD = 'TEST_ONLY_R27_Local_E2E_Only#2026';
+ const PNG_1X1 = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
+ const PNG_SHA256 = crypto.createHash('sha256').update(PNG_1X1).digest('hex');
+ 
+diff --git a/scripts/r29/e2e-pc-hazard-ops.cjs b/scripts/r29/e2e-pc-hazard-ops.cjs
+index 88102701..9a52f773 100644
+--- a/scripts/r29/e2e-pc-hazard-ops.cjs
++++ b/scripts/r29/e2e-pc-hazard-ops.cjs
+@@ -15,7 +15,7 @@ const BASE = process.env.R29_BASE_URL || 'http://127.0.0.1:5677';
+ const DB_NAME = process.env.DB_NAME || 'test_hse_r27_e2e_01';
+ const OUT_DIR = process.env.R29_EVIDENCE_DIR || path.join(process.cwd(), 'evidence', 'r29-pc-hazard-ops');
+ const CODE_ROOT = path.resolve(__dirname, '..', '..');
+-const PASSWORD = 'R27_Local_E2E_Only#2026';
++const PASSWORD = 'TEST_ONLY_R27_Local_E2E_Only#2026';
+ const PNG_1X1 = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
+ const PNG_SHA256 = crypto.createHash('sha256').update(PNG_1X1).digest('hex');
+ 
+diff --git a/scripts/r30/e2e-r30-config-failclosed.cjs b/scripts/r30/e2e-r30-config-failclosed.cjs
+index 31efe232..a8670c33 100644
+--- a/scripts/r30/e2e-r30-config-failclosed.cjs
++++ b/scripts/r30/e2e-r30-config-failclosed.cjs
+@@ -15,7 +15,7 @@ const { Client } = require('pg');
+ const SERVER_DIR = path.resolve(__dirname, '..', '..', 'server');
+ const DB_NAME = process.env.DB_NAME || 'test_hse_r27_e2e_01';
+ const OUT_DIR = process.env.R30_EVIDENCE_DIR || path.resolve(__dirname, '..', '..', 'evidence', 'r30', 'config-failclosed');
+-const PASSWORD = 'R27_Local_E2E_Only#2026';
++const PASSWORD = 'TEST_ONLY_R27_Local_E2E_Only#2026';
+ const DB_PASSWORD = process.env.DB_PASSWORD || undefined;
+ 
+ if (!/^test_hse_r27_[a-z0-9_]+$/.test(DB_NAME)) {
+diff --git a/scripts/r30/e2e-r30-master-table.cjs b/scripts/r30/e2e-r30-master-table.cjs
+index 92a6cb58..af60f99e 100644
+--- a/scripts/r30/e2e-r30-master-table.cjs
++++ b/scripts/r30/e2e-r30-master-table.cjs
+@@ -15,7 +15,7 @@ const { Client } = require('pg');
+ const BASE = process.env.R30_BASE_URL || 'http://127.0.0.1:5677';
+ const DB_NAME = process.env.DB_NAME || 'test_hse_r27_e2e_01';
+ const OUT_DIR = process.env.R30_EVIDENCE_DIR || path.join(process.cwd(), 'evidence', 'r30', 'master-table-e2e');
+-const PASSWORD = 'R27_Local_E2E_Only#2026';
++const PASSWORD = 'TEST_ONLY_R27_Local_E2E_Only#2026';
+ const PNG_1X1 = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
+ const PNG_SHA256 = crypto.createHash('sha256').update(PNG_1X1).digest('hex');
+ 
+diff --git a/server/scripts/backup.sh b/server/scripts/backup.sh
+index 6d5b071f..5714a406 100644
+--- a/server/scripts/backup.sh
++++ b/server/scripts/backup.sh
+@@ -89,7 +89,8 @@ ENV_FILE="$PROJECT_ROOT/.env"
+ DB_HOST="127.0.0.1"
+ DB_PORT="5432"
+ DB_USER="hse_app"
+-DB_PASSWORD=""
++# R34-FIX01 WP-C: 非空运行环境变量优先；仅当未注入 DB_PASSWORD 时才从 .env 回退读取。
++DB_PASSWORD="${DB_PASSWORD:-}"
+ DB_NAME="safety_dashboard"
+ 
+ if [ -f "$ENV_FILE" ]; then
+@@ -100,8 +101,10 @@ if [ -f "$ENV_FILE" ]; then
+   [ -n "$_val" ] && DB_PORT="$_val"
+   _val=$(grep -E "^DB_USER="     "$ENV_FILE" | head -1 | cut -d'=' -f2- || true)
+   [ -n "$_val" ] && DB_USER="$_val"
+-  _val=$(grep -E "^DB_PASSWORD=" "$ENV_FILE" | head -1 | cut -d'=' -f2- || true)
+-  [ -n "$_val" ] && DB_PASSWORD="$_val"
++  if [ -z "${DB_PASSWORD:-}" ]; then
++    _val=$(grep -E "^DB_PASSWORD=" "$ENV_FILE" | head -1 | cut -d'=' -f2- || true)
++    [ -n "$_val" ] && DB_PASSWORD="$_val"
++  fi
+   _val=$(grep -E "^DB_NAME="     "$ENV_FILE" | head -1 | cut -d'=' -f2- || true)
+   [ -n "$_val" ] && DB_NAME="$_val"
+   log_info "已从 $ENV_FILE 加载数据库配置"
+diff --git a/server/scripts/restore.sh b/server/scripts/restore.sh
+index 4f1e2b7f..094ff615 100644
+--- a/server/scripts/restore.sh
++++ b/server/scripts/restore.sh
+@@ -105,7 +105,8 @@ ENV_FILE="$PROJECT_ROOT/.env"
+ DB_HOST="127.0.0.1"
+ DB_PORT="5432"
+ DB_USER="hse_app"
+-DB_PASSWORD=""
++# R34-FIX01 WP-C: 非空运行环境变量优先；仅当未注入 DB_PASSWORD 时才从 .env 回退读取。
++DB_PASSWORD="${DB_PASSWORD:-}"
+ DB_NAME="safety_dashboard"
+ 
+ if [ -f "$ENV_FILE" ]; then
+@@ -115,8 +116,10 @@ if [ -f "$ENV_FILE" ]; then
+   [ -n "$_val" ] && DB_PORT="$_val"
+   _val=$(grep -E "^DB_USER="     "$ENV_FILE" | head -1 | cut -d'=' -f2- || true)
+   [ -n "$_val" ] && DB_USER="$_val"
+-  _val=$(grep -E "^DB_PASSWORD=" "$ENV_FILE" | head -1 | cut -d'=' -f2- || true)
+-  [ -n "$_val" ] && DB_PASSWORD="$_val"
++  if [ -z "${DB_PASSWORD:-}" ]; then
++    _val=$(grep -E "^DB_PASSWORD=" "$ENV_FILE" | head -1 | cut -d'=' -f2- || true)
++    [ -n "$_val" ] && DB_PASSWORD="$_val"
++  fi
+   _val=$(grep -E "^DB_NAME="     "$ENV_FILE" | head -1 | cut -d'=' -f2- || true)
+   [ -n "$_val" ] && DB_NAME="$_val"
+   log_info "已从 $ENV_FILE 加载数据库配置"
+diff --git a/server/test/r03PgSetup.js b/server/test/r03PgSetup.js
+index ee9fdcff..95c77037 100644
+--- a/server/test/r03PgSetup.js
++++ b/server/test/r03PgSetup.js
+@@ -18,7 +18,7 @@ process.env.DB_HOST = process.env.R03_TEST_PG_HOST || '127.0.0.1';
+ process.env.DB_PORT = process.env.R03_TEST_PG_PORT || '5432';
+ process.env.DB_USER = process.env.R03_TEST_PG_USER || 'postgres';
+ // 本地测试实例 trust 认证时为空串（config/db.js 对空串不传 password）
+-process.env.DB_PASSWORD = process.env.R03_TEST_PG_PASSWORD || 'local-trust-nonempty-placeholder';
++process.env.DB_PASSWORD = process.env.R03_TEST_PG_PASSWORD || 'TEST_ONLY_local-trust-nonempty-placeholder';
+ process.env.ATTACHMENT_STORAGE_DRIVER = 'mock';
+ process.env.WX_MINIPROGRAM_SECRET = '';
+ process.env.WX_MINIPROGRAM_APPSECRET = '';
+diff --git a/server/tests/e2e/test-setup.js b/server/tests/e2e/test-setup.js
+index 701719d6..94d2c8a3 100644
+--- a/server/tests/e2e/test-setup.js
++++ b/server/tests/e2e/test-setup.js
+@@ -35,8 +35,8 @@ const TEST_CONFIG = {
+     phone: '13800002222'
+   },
+   // JWT 密钥（与 app 启动时 .env 或默认值保持一致）
+-  jwtSecret: process.env.JWT_SECRET || 'test-jwt-secret-e2e-only-do-not-use-in-prod',
+-  jwtRefreshSecret: process.env.JWT_REFRESH_SECRET || 'test-jwt-refresh-e2e-only-do-not-use-in-prod'
++  jwtSecret: process.env.JWT_SECRET || 'TEST_ONLY_test-jwt-secret-e2e-only-do-not-use-in-prod',
++  jwtRefreshSecret: process.env.JWT_REFRESH_SECRET || 'TEST_ONLY_test-jwt-refresh-e2e-only-do-not-use-in-prod'
+ };
+ 
+ // ============================================================

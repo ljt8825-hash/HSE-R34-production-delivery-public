@@ -1,0 +1,112 @@
+{
+  "generatedAt": "2026-12-28T05:51:29.105668+00:00",
+  "compose": [
+    {
+      "file": "deploy/docker-compose.production.yml",
+      "exists": true,
+      "bytes": 6759,
+      "ok": true,
+      "documents": 1,
+      "topLevelKeys": [
+        "networks",
+        "services",
+        "volumes"
+      ]
+    },
+    {
+      "file": "docker-compose.production.yml",
+      "exists": true,
+      "bytes": 4606,
+      "ok": true,
+      "documents": 1,
+      "topLevelKeys": [
+        "networks",
+        "services",
+        "volumes"
+      ]
+    },
+    {
+      "file": "docker-compose.vben.yml",
+      "exists": true,
+      "bytes": 1912,
+      "ok": true,
+      "documents": 1,
+      "topLevelKeys": [
+        "services",
+        "version",
+        "volumes"
+      ]
+    },
+    {
+      "file": "docker-compose.yml",
+      "exists": true,
+      "bytes": 1597,
+      "ok": true,
+      "documents": 1,
+      "topLevelKeys": [
+        "services",
+        "version",
+        "volumes"
+      ]
+    }
+  ],
+  "backupScripts": [
+    {
+      "file": "server/scripts/backup.sh",
+      "bytes": 15755,
+      "envFile": ".env",
+      "bashSyntaxOk": true,
+      "requiredPatterns": {
+        "DB_PASSWORD=\"${DB_PASSWORD:-}\"": true,
+        "if [ -z \"${DB_PASSWORD:-}\" ]; then": true,
+        "export PGPASSWORD=\"$DB_PASSWORD\"": true
+      },
+      "failsClosedEmptyPassword": true,
+      "noPasswordEcho": true,
+      "ok": true
+    },
+    {
+      "file": "server/scripts/restore.sh",
+      "bytes": 17854,
+      "envFile": ".env",
+      "bashSyntaxOk": true,
+      "requiredPatterns": {
+        "DB_PASSWORD=\"${DB_PASSWORD:-}\"": true,
+        "if [ -z \"${DB_PASSWORD:-}\" ]; then": true,
+        "export PGPASSWORD=\"$DB_PASSWORD\"": true
+      },
+      "failsClosedEmptyPassword": true,
+      "noPasswordEcho": true,
+      "ok": true
+    },
+    {
+      "file": "deploy/backup-db.sh",
+      "bytes": 6652,
+      "envFile": ".env.production",
+      "bashSyntaxOk": true,
+      "requiredPatterns": {
+        "DB_PASSWORD=\"${DB_PASSWORD:-}\"": true,
+        "if [ -z \"$DB_PASSWORD\" ] && [ -f \"$ENV_FILE\" ]; then": true,
+        "docker exec -e PGPASSWORD=\"$DB_PASSWORD\"": true
+      },
+      "failsClosedEmptyPassword": true,
+      "noPasswordEcho": true,
+      "ok": true
+    },
+    {
+      "file": "deploy/cron-backup.sh",
+      "bytes": 8644,
+      "envFile": ".env.production",
+      "bashSyntaxOk": true,
+      "requiredPatterns": {
+        "resolve_db_password()": true,
+        "local resolved=\"${DB_PASSWORD:-}\"": true,
+        "docker exec -e PGPASSWORD=\"$db_password\"": true
+      },
+      "failsClosedEmptyPassword": true,
+      "noPasswordEcho": true,
+      "ok": true
+    }
+  ],
+  "allOk": true
+}

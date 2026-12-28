@@ -179,8 +179,8 @@ const url = postgres://user:${DB_PASSWORD}@localhost/db
 module.exports = { changePassword: true, resetPassword: true };
 EOF
 cat > "$ws/server/__r30_benign__.test.js" <<'EOF'
-const password = 'R30_TEST_ONLY_DUMMY_PASSWORD';
-const api_key = 'R30_TEST_ONLY_DUMMY_VALUE';
+const password = 'TEST_ONLY_R30_DUMMY_PASSWORD';
+const api_key = 'TEST_ONLY_R30_DUMMY_VALUE';
 EOF
 mkdir -p "$ws/docs"
 cat > "$ws/docs/__r30_benign__.md" <<'EOF'
@@ -298,8 +298,8 @@ const fields = {
   passwordPolicy: { minLength: 8 },
   password_hash: 'x',
 };
-const testOnlyPassword = 'R31_TEST_ONLY_DUMMY_PASSWORD';
-const testOnlyApiKey = 'R31_TEST_ONLY_DUMMY_API_KEY';
+const testOnlyPassword = 'TEST_ONLY_R31_DUMMY_PASSWORD';
+const testOnlyApiKey = 'TEST_ONLY_R31_DUMMY_API_KEY';
 const userPassword = 'not-a-credential';
 module.exports = { fromEnv, viaTemplate, viaShellRef, fields, testOnlyPassword, testOnlyApiKey };
 EOF
@@ -374,7 +374,7 @@ cat > "$ws/server/r32_benign.js" <<EOF
 const fromEnv = process.env.DB_PASSWORD;
 const viaTemplate = \`\${DB_PASSWORD}\`;
 const viaShellRef = "\$DB_PASSWORD";
-const userPassword = 'R32_TEST_ONLY_DUMMY_PASSWORD';
+const userPassword = 'TEST_ONLY_R32_DUMMY_PASSWORD';
 const password = $r32_neg_user_pw;
 const payload = { password: $r32_neg_req_val };
 const fields = {
@@ -558,6 +558,114 @@ else
   check "secret-scan R34 reverse: clean output recorded" 0 1
 fi
 
+
+# 30. R34-FIX01 WP-A 正向：内嵌 TEST_ONLY/CHANGE_ME/PLACEHOLDER/REDACTED/DO_NOT_USE 不得自动豁免
+fix01_pos_case() {
+  local name="$1" ws_name="$2" rel="$3" content="$4" secret="$5"
+  local ws; ws=$(new_ws "$ws_name")
+  mkdir -p "$(dirname "$ws/$rel")"
+  printf '%s\n' "$content" > "$ws/$rel"
+  bash "$SCAN" secret-scan "$ws" >/dev/null 2>&1; local rc=$?
+  check "secret-scan R34-FIX01 positive: $name" 1 "$rc"
+  grep -qF "$rel" "$ws/security/scans/secret-scan-results.txt" && check "secret-scan R34-FIX01 positive: $name path" 0 0 || check "secret-scan R34-FIX01 positive: $name path" 0 1
+  grep -qF "$secret" "$ws/security/scans/secret-scan-results.txt" && check "secret-scan R34-FIX01 positive: $name plaintext redacted" 0 1 || check "secret-scan R34-FIX01 positive: $name plaintext redacted" 0 0
+}
+
+f01_db_testonly="REAL_DB_PASSWORD_""TEST_ONLY_SUFFIX"
+f01_jwt_changeme="MY_REAL_SECRET_""CHANGE_ME_ABCDEF"
+f01_api_placeholder="REAL_KEY_""PLACEHOLDER_SUFFIX"
+f01_unicode_testonly="真实密码""TEST_ONLY""_日本語Ab12"
+f01_db_redacted="REAL_DB_SECRET_""REDACTED""_9xQ"
+f01_jwt_donotuse="REAL_JWT_SECRET_""DO_NOT_USE""_7kM"
+f01_url_dbpass="RealFix01DbPassUrlSecret123"
+f01_url_apikey="RealFix01ApiKeyUriSecret123"
+f01_url_jwt="RealFix01JwtEndpointSecret123"
+f01_query_secret="RealFix01QuerySecret98765"
+f01_userinfo_pass="RealFix01UserInfoPass987"
+
+fix01_pos_case "DB_PASSWORD embedded TEST_ONLY" f01_pos_db_testonly "server/f01_db_testonly.env" "DB_PASSWORD=\"$f01_db_testonly\"" "$f01_db_testonly"
+fix01_pos_case "JWT_SECRET embedded CHANGE_ME" f01_pos_jwt_changeme "server/f01_jwt_changeme.env" "JWT_SECRET=\"$f01_jwt_changeme\"" "$f01_jwt_changeme"
+fix01_pos_case "API_KEY embedded PLACEHOLDER" f01_pos_api_placeholder "server/f01_api_placeholder.env" "API_KEY=\"$f01_api_placeholder\"" "$f01_api_placeholder"
+fix01_pos_case "Unicode mixed credential embedded TEST_ONLY" f01_pos_unicode_testonly "deploy/f01_unicode_testonly.yaml" "api_key: \"$f01_unicode_testonly\"" "$f01_unicode_testonly"
+fix01_pos_case "DB_PASSWORD embedded REDACTED" f01_pos_db_redacted "server/f01_db_redacted.env" "DB_PASSWORD=\"$f01_db_redacted\"" "$f01_db_redacted"
+fix01_pos_case "JWT_SECRET embedded DO_NOT_USE" f01_pos_jwt_donotuse "server/f01_jwt_donotuse.env" "JWT_SECRET=\"$f01_jwt_donotuse\"" "$f01_jwt_donotuse"
+
+# 31. R34-FIX01 WP-B 正向：敏感字段带 _URL/_URI/_ENDPOINT 后缀不得被跳过；URL 敏感 query/userinfo 仍检出
+fix01_pos_case "Sensitive DB_PASSWORD_URL field with URL value" f01_pos_dbpass_url "server/f01_dbpass_url.env" "DB_PASSWORD_URL=\"https://example.com/secret/$f01_url_dbpass\"" "$f01_url_dbpass"
+fix01_pos_case "Sensitive API_KEY_URI field with URL value" f01_pos_apikey_uri "server/f01_apikey_uri.env" "API_KEY_URI=\"https://example.com/secret/$f01_url_apikey\"" "$f01_url_apikey"
+fix01_pos_case "Sensitive JWT_SECRET_ENDPOINT field with URL value" f01_pos_jwt_endpoint "server/f01_jwt_endpoint.env" "JWT_SECRET_ENDPOINT=\"https://example.com/secret/$f01_url_jwt\"" "$f01_url_jwt"
+fix01_pos_case "Sensitive URL query parameter" f01_pos_url_query "server/f01_url_query.env" "API_BASE_URL=\"https://example.com/api?token=$f01_query_secret\"" "$f01_query_secret"
+fix01_pos_case "URL userinfo password" f01_pos_url_userinfo "server/f01_url_userinfo.env" "SERVICE_URL=\"https://hse_user:$f01_userinfo_pass@example.com/api\"" "$f01_userinfo_pass"
+
+# 32. R34-FIX01 反向：整值占位符、TEST_ONLY_ 前缀夹具、环境变量引用、普通中文文案和普通 URL 字段不得误报
+ws=$(new_ws f01_neg_a)
+mkdir -p "$ws/deploy" "$ws/docs"
+cat > "$ws/server/f01_benign_placeholders.js" <<'EOF'
+const placeholders = {
+  DB_PASSWORD: "CHANGE_ME",
+  JWT_SECRET: "TEST_ONLY",
+  API_KEY: "REDACTED",
+  ACCESS_TOKEN: "PLACEHOLDER",
+  AUTH_TOKEN: "DO_NOT_USE",
+  PRIVATE_KEY: "NOT_A_SECRET",
+};
+const fixture = { API_KEY: "TEST_ONLY_R34_FIX01_FIXTURE", DB_PASSWORD: "TEST_ONLY_中文测试假值", HIST_PASSWORD: "REDACTED_ADMIN_DEFAULT" };
+const fromEnv = process.env.DB_PASSWORD;
+const fromProcess = process.env.JWT_SECRET;
+const viaTemplate = `${DB_PASSWORD}`;
+const viaShellRef = "$DB_PASSWORD";
+module.exports = { placeholders, fixture, fromEnv, fromProcess, viaTemplate, viaShellRef };
+EOF
+cat > "$ws/deploy/f01_benign.env" <<'EOF'
+DB_PASSWORD=CHANGE_ME
+JWT_SECRET=TEST_ONLY
+API_KEY=REDACTED
+ACCESS_TOKEN=PLACEHOLDER
+AUTH_TOKEN=DO_NOT_USE
+PRIVATE_KEY=NOT_A_SECRET
+DB_PASSWORD_URL=${DB_PASSWORD_URL}
+API_KEY_URI=$API_KEY_URI
+JWT_SECRET_ENDPOINT={{ JWT_SECRET_ENDPOINT }}
+EOF
+cat > "$ws/docs/f01_benign_zh.md" <<'EOF'
+# 安全看板使用说明
+普通中文说明：请在系统设置中修改密码，确保账号安全。
+界面文案：密码输入框、保存按钮、返回按钮。
+EOF
+bash "$SCAN" secret-scan "$ws" >/dev/null 2>&1; rc=$?
+check "secret-scan R34-FIX01 reverse WP-A: whole placeholders/TEST_ONLY_ prefix/env refs/Chinese copy no finding" 0 "$rc"
+if [ -f "$ws/security/scans/secret-scan-results.txt" ] && grep -q 'No findings' "$ws/security/scans/secret-scan-results.txt"; then
+  check "secret-scan R34-FIX01 reverse WP-A: clean output recorded" 0 0
+else
+  check "secret-scan R34-FIX01 reverse WP-A: clean output recorded" 0 1
+fi
+
+ws=$(new_ws f01_neg_b)
+mkdir -p "$ws/deploy"
+cat > "$ws/server/f01_benign_urls.js" <<'EOF'
+const API_BASE_URL = "https://api.example.com/v1";
+const SERVICE_URL = "https://service.example.com/api";
+const API_BASE_URL_WITH_REF = "https://api.example.com/v1?token=${API_TOKEN}";
+const DB_PASSWORD_URL = "${DB_PASSWORD_URL}";
+const API_KEY_URI = "$API_KEY_URI";
+const JWT_SECRET_ENDPOINT = "{{ JWT_SECRET_ENDPOINT }}";
+module.exports = { API_BASE_URL, SERVICE_URL, API_BASE_URL_WITH_REF, DB_PASSWORD_URL, API_KEY_URI, JWT_SECRET_ENDPOINT };
+EOF
+cat > "$ws/deploy/f01_benign_urls.env" <<'EOF'
+API_BASE_URL="https://api.example.com/v1"
+SERVICE_URL="https://service.example.com/api"
+API_BASE_URL_WITH_REF="https://api.example.com/v1?token=${API_TOKEN}"
+DB_PASSWORD_URL="${DB_PASSWORD_URL}"
+API_KEY_URI="$API_KEY_URI"
+JWT_SECRET_ENDPOINT="{{ JWT_SECRET_ENDPOINT }}"
+EOF
+bash "$SCAN" secret-scan "$ws" >/dev/null 2>&1; rc=$?
+check "secret-scan R34-FIX01 reverse WP-B: ordinary URL fields/template variables/env refs no finding" 0 "$rc"
+if [ -f "$ws/security/scans/secret-scan-results.txt" ] && grep -q 'No findings' "$ws/security/scans/secret-scan-results.txt"; then
+  check "secret-scan R34-FIX01 reverse WP-B: clean output recorded" 0 0
+else
+  check "secret-scan R34-FIX01 reverse WP-B: clean output recorded" 0 1
+fi
 echo "----"
 echo "coverage_roots=${#REQUIRED_ROOTS[@]}"
 echo "tests: $((PASS + FAIL)), passed: $PASS, failed: $FAIL"

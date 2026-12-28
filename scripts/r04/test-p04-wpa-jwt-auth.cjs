@@ -20,8 +20,8 @@ process.env.DB_PORT = '5432'
 process.env.DB_USER = 'postgres'
 process.env.DB_NAME = 'test_hse_r04_p04_01'
 process.env.DB_PASSWORD = 'TEST_ONLY_p04-test-db-empty-password' // trust 认证下任意非空值即可（测试库 pg_hba 仅 127.0.0.1 trust）
-process.env.JWT_SECRET = 'p04-wpa-test-secret-e2e-only-not-production'
-process.env.JWT_REFRESH_SECRET = 'p04-wpa-test-refresh-secret-e2e-only-not-production'
+process.env.JWT_SECRET = 'TEST_ONLY_p04-wpa-test-secret-e2e-only-not-production'
+process.env.JWT_REFRESH_SECRET = 'TEST_ONLY_p04-wpa-test-refresh-secret-e2e-only-not-production'
 
 const express = serverRequire('express')
 const supertest = serverRequire('supertest')

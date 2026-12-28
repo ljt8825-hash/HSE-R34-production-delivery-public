@@ -18,7 +18,7 @@ process.env.DB_HOST = process.env.R03_TEST_PG_HOST || '127.0.0.1';
 process.env.DB_PORT = process.env.R03_TEST_PG_PORT || '5432';
 process.env.DB_USER = process.env.R03_TEST_PG_USER || 'postgres';
 // 本地测试实例 trust 认证时为空串（config/db.js 对空串不传 password）
-process.env.DB_PASSWORD = process.env.R03_TEST_PG_PASSWORD || 'local-trust-nonempty-placeholder';
+process.env.DB_PASSWORD = process.env.R03_TEST_PG_PASSWORD || 'TEST_ONLY_local-trust-nonempty-placeholder';
 process.env.ATTACHMENT_STORAGE_DRIVER = 'mock';
 process.env.WX_MINIPROGRAM_SECRET = '';
 process.env.WX_MINIPROGRAM_APPSECRET = '';

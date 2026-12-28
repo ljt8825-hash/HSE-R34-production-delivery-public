@@ -15,7 +15,7 @@ const BASE = process.env.R29_BASE_URL || 'http://127.0.0.1:5677';
 const DB_NAME = process.env.DB_NAME || 'test_hse_r27_e2e_01';
 const OUT_DIR = process.env.R29_EVIDENCE_DIR || path.join(process.cwd(), 'evidence', 'r29-pc-hazard-ops');
 const CODE_ROOT = path.resolve(__dirname, '..', '..');
-const PASSWORD = 'R27_Local_E2E_Only#2026';
+const PASSWORD = 'TEST_ONLY_R27_Local_E2E_Only#2026';
 const PNG_1X1 = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
 const PNG_SHA256 = crypto.createHash('sha256').update(PNG_1X1).digest('hex');
 

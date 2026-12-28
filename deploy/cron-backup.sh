@@ -58,8 +58,30 @@ COMPOSE_FILE="$DEPLOY_DIR/docker-compose.production.yml"
 # ============================================================
 #  方案一：docker exec 备份
 # ============================================================
+# R34-FIX01 WP-C: 非空运行环境变量优先；未注入时依次读取 .env.production、.env。
+# 函数本身只返回密码值，不打印、不写入任何文件。
+resolve_db_password() {
+  local resolved="${DB_PASSWORD:-}"
+  if [ -z "$resolved" ] && [ -f "$PROJECT_ROOT/.env.production" ]; then
+    resolved=$(grep -E "^DB_PASSWORD=" "$PROJECT_ROOT/.env.production" | head -1 | cut -d'=' -f2- || true)
+  fi
+  if [ -z "$resolved" ] && [ -f "$PROJECT_ROOT/.env" ]; then
+    resolved=$(grep -E "^DB_PASSWORD=" "$PROJECT_ROOT/.env" | head -1 | cut -d'=' -f2- || true)
+  fi
+  printf '%s' "$resolved"
+}
+
 backup_via_docker_exec() {
   info "使用 docker exec 方式备份数据库..."
+
+  # R34-FIX01 WP-C: 先解析并校验凭据（非空运行环境变量优先，否则回退环境文件）。
+  # 缺少有效密码时必须在任何 docker/数据库工具调用前 fail-closed。
+  local db_password
+  db_password="$(resolve_db_password)"
+  if [ -z "$db_password" ]; then
+    error "DB_PASSWORD 未设置（需在 .env.production 或运行环境中显式注入），拒绝无凭据执行备份"
+    exit 1
+  fi
 
   # 检查 Docker
   if ! command -v docker &>/dev/null; then
@@ -79,21 +101,6 @@ backup_via_docker_exec() {
   # 创建备份目录
   mkdir -p "$BACKUP_DIR"
   local backup_file="$BACKUP_DIR/hse_backup_full_${TIMESTAMP}.sql.gz"
-
-  # 读取数据库密码
-  local db_password=""
-  local env_file="$PROJECT_ROOT/.env.production"
-  if [ -f "$env_file" ]; then
-    db_password=$(grep -E "^DB_PASSWORD=" "$env_file" | head -1 | cut -d'=' -f2- || echo "")
-  elif [ -f "$PROJECT_ROOT/.env" ]; then
-    db_password=$(grep -E "^DB_PASSWORD=" "$PROJECT_ROOT/.env" | head -1 | cut -d'=' -f2- || echo "")
-  fi
-
-  # R34: 数据库备份凭据必须显式提供，禁止静默空密码继续执行
-  if [ -z "$db_password" ]; then
-    error "DB_PASSWORD 未设置（需在 .env.production 或运行环境中显式注入），拒绝无凭据执行备份"
-    exit 1
-  fi
 
   # 执行备份（通过 docker exec + pg_dump + 管道压缩）
   info "开始备份: $backup_file"
@@ -136,6 +143,14 @@ backup_via_docker_exec() {
 # ============================================================
 backup_via_compose_run() {
   info "使用 docker compose run 方式备份数据库..."
+
+  # R34-FIX01 WP-C: 缺少凭据时同样 fail-closed，不继续执行 docker compose run。
+  local db_password
+  db_password="$(resolve_db_password)"
+  if [ -z "$db_password" ]; then
+    error "DB_PASSWORD 未设置（需在 .env.production 或运行环境中显式注入），拒绝无凭据执行备份"
+    exit 1
+  fi
 
   # 检查 docker compose
   if ! docker compose version &>/dev/null; then

@@ -81,9 +81,13 @@ function isPlaceholder(raw, { allowRepeatedToken = false } = {}) {
   // password/secret/token or arbitrary test-prefixed values are credential literals unless
   // another strict placeholder/environment-variable rule matches.
   const upper = s.toUpperCase();
-  // R34: strict placeholder markers only. Do NOT exempt a real credential merely because it
-  // contains broad sample/fake/mock/dummy/example words (e.g. MY_REAL_SECRET_SAMPLE_ABCDEF).
-  if (/(^|[^A-Z0-9])(CHANGE[_-]?ME|PLACEHOLDER|REDACTED|TEST[_-]?ONLY|DO[_-]?NOT[_-]?USE|NOT[_-]?A[_-]?SECRET|E2E[_-]?ONLY|LOCAL[_-]?ONLY)([^A-Z0-9]|$)/.test(upper)) return true;
+  // R34-FIX01 WP-A: placeholder markers must be whole-value matches or explicit anchored prefixes.
+  // An embedded marker (e.g. REAL_PASSWORD_TEST_ONLY_SUFFIX) is NOT a placeholder and must be scanned.
+  // Allowed prefixes are anchored at the start: TEST_ONLY_/test-only- test fixtures, REDACTED_/
+  // PLACEHOLDER_/CHANGE_ME_ configuration templates and the equivalent explicit fixture prefixes.
+  // Broad SAMPLE/FAKE/MOCK/DUMMY/EXAMPLE exemptions remain forbidden.
+  if (/^(?:CHANGE[_-]?ME|PLACEHOLDER|REDACTED|TEST[_-]?ONLY|DO[_-]?NOT[_-]?USE|NOT[_-]?A[_-]?SECRET|E2E[_-]?ONLY|LOCAL[_-]?ONLY)$/i.test(s)) return true;
+  if (/^(?:TEST[_-]ONLY[_-]|REDACTED[_-]|PLACEHOLDER[_-]|CHANGE[_-]ME[_-]|DO[_-]NOT[_-]USE[_-]|NOT[_-]A[_-]SECRET[_-]|E2E[_-]ONLY[_-]|LOCAL[_-]ONLY[_-]|UNIT[_-]TEST[_-]ONLY[_-]|LOCAL[_-]TEST[_-]ONLY[_-])/i.test(s)) return true;
   if (/^(?:YOUR[_-]?[A-Z]|PLEASE[_-]?CHANGE|请填写|你的(?:强|真实|Se|AP)|至少\d+位|任意值即可)/i.test(s)) return true;
   if (/x{3,}|\*\*\*|\.\.\.|<[^>]+>|\{\{[^}]+\}\}/i.test(s)) return true;
   // R32: never exempt an arbitrary UPPER_CASE_WITH_UNDERSCORES literal. Such a value may be a
@@ -221,8 +225,12 @@ function scanLine(line, relFile, lineNo) {
     // itself. Non-credential URL-like fields (e.g. API_BASE_URL/SERVICE_URL) are not matched
     // by KEY_PATTERN; for any matched non-sensitive key keep the URL exemption to avoid noise.
     const isSensitiveKey = /(?:SECRET|PRIVATE_KEY|JWT|API_KEY|APIKEY|ACCESS_TOKEN|AUTH_TOKEN|PASSWORD|PASSWD|TOKEN)/i.test(key);
-    const isUrlField = /(?:^|_)(?:URL|URI|ENDPOINT|ENDPOINTS)$/i.test(key);
-    if (/^https?:\/\//i.test(s) && (isUrlField || !isSensitiveKey)) return true;
+    // R34-FIX01 WP-B: URL suffix must NOT override sensitive credential key detection.
+    // A key like DB_PASSWORD_URL / API_KEY_URI / JWT_SECRET_ENDPOINT still gets scanned for
+    // credential assignments (URL userinfo / sensitive query params are also handled globally).
+    // Only a known non-credential token endpoint config keeps the ordinary URL exemption.
+    const isAllowlistedUrlEndpointConfig = upperKey === 'WPS_TOKEN_URL';
+    if (/^https?:\/\//i.test(s) && (!isSensitiveKey || isAllowlistedUrlEndpointConfig)) return true;
     if (isPlaceholder(s)) return true;
     if (s.toLowerCase() === key.toLowerCase()) return true;
     if (/^(?:ACCESS|REFRESH)_TOKEN_KEY$/.test(upperKey) && /^[a-z][a-z0-9_]*$/.test(s)) return true; // localStorage 键名

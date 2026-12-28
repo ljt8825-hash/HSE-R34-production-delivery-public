@@ -35,7 +35,7 @@ process.env.DB_PORT = '5432'
 process.env.DB_USER = 'postgres'
 process.env.DB_NAME = EXPECTED_DB
 process.env.DB_DATABASE = EXPECTED_DB
-process.env.DB_PASSWORD = 'p06e-local-trust-nonempty-placeholder' // validateEnv 要求非空；trust 认证不校验密码
+process.env.DB_PASSWORD = 'TEST_ONLY_p06e-TEST_ONLY_local-trust-nonempty-placeholder' // validateEnv 要求非空；trust 认证不校验密码
 process.env.JWT_SECRET = 'TEST_ONLY_p06e-wpe-local-test-jwt-secret-0123456789abcdef-not-production'
 process.env.JWT_REFRESH_SECRET = 'TEST_ONLY_p06e-wpe-local-test-refresh-secret-0123456789abcdef-not-production'
 delete process.env.DATABASE_URL

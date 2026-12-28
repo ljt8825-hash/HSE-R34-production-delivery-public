@@ -35,8 +35,8 @@ const TEST_CONFIG = {
     phone: '13800002222'
   },
   // JWT 密钥（与 app 启动时 .env 或默认值保持一致）
-  jwtSecret: process.env.JWT_SECRET || 'test-jwt-secret-e2e-only-do-not-use-in-prod',
-  jwtRefreshSecret: process.env.JWT_REFRESH_SECRET || 'test-jwt-refresh-e2e-only-do-not-use-in-prod'
+  jwtSecret: process.env.JWT_SECRET || 'TEST_ONLY_test-jwt-secret-e2e-only-do-not-use-in-prod',
+  jwtRefreshSecret: process.env.JWT_REFRESH_SECRET || 'TEST_ONLY_test-jwt-refresh-e2e-only-do-not-use-in-prod'
 };
 
 // ============================================================

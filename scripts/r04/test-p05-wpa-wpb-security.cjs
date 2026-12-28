@@ -17,8 +17,8 @@ process.env.DB_PORT = '5432'
 process.env.DB_USER = 'postgres'
 process.env.DB_NAME = 'test_hse_r04_p05_01'
 process.env.DB_PASSWORD = 'TEST_ONLY_p05-test-db-empty-password'
-process.env.JWT_SECRET = 'p05-security-test-secret-e2e-only-not-production'
-process.env.JWT_REFRESH_SECRET = 'p05-security-test-refresh-secret-e2e-only-not-production'
+process.env.JWT_SECRET = 'TEST_ONLY_p05-security-test-secret-e2e-only-not-production'
+process.env.JWT_REFRESH_SECRET = 'TEST_ONLY_p05-security-test-refresh-secret-e2e-only-not-production'
 
 const express = serverRequire('express')
 const supertest = serverRequire('supertest')

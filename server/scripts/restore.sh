@@ -105,7 +105,8 @@ ENV_FILE="$PROJECT_ROOT/.env"
 DB_HOST="127.0.0.1"
 DB_PORT="5432"
 DB_USER="hse_app"
-DB_PASSWORD=""
+# R34-FIX01 WP-C: 非空运行环境变量优先；仅当未注入 DB_PASSWORD 时才从 .env 回退读取。
+DB_PASSWORD="${DB_PASSWORD:-}"
 DB_NAME="safety_dashboard"
 
 if [ -f "$ENV_FILE" ]; then
@@ -115,8 +116,10 @@ if [ -f "$ENV_FILE" ]; then
   [ -n "$_val" ] && DB_PORT="$_val"
   _val=$(grep -E "^DB_USER="     "$ENV_FILE" | head -1 | cut -d'=' -f2- || true)
   [ -n "$_val" ] && DB_USER="$_val"
-  _val=$(grep -E "^DB_PASSWORD=" "$ENV_FILE" | head -1 | cut -d'=' -f2- || true)
-  [ -n "$_val" ] && DB_PASSWORD="$_val"
+  if [ -z "${DB_PASSWORD:-}" ]; then
+    _val=$(grep -E "^DB_PASSWORD=" "$ENV_FILE" | head -1 | cut -d'=' -f2- || true)
+    [ -n "$_val" ] && DB_PASSWORD="$_val"
+  fi
   _val=$(grep -E "^DB_NAME="     "$ENV_FILE" | head -1 | cut -d'=' -f2- || true)
   [ -n "$_val" ] && DB_NAME="$_val"
   log_info "已从 $ENV_FILE 加载数据库配置"

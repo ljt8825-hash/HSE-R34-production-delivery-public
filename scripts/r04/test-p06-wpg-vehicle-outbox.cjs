@@ -31,8 +31,8 @@ process.env.DB_NAME = EXPECTED_DB
 process.env.DB_DATABASE = EXPECTED_DB
 // env 启动校验要求 DB_PASSWORD 非空；本机 PostgreSQL 为 trust 认证会忽略该值（不会触达生产库，G-01 硬断言库名）
 process.env.DB_PASSWORD = 'TEST_ONLY_p06-wpg-test-empty-password'
-process.env.JWT_SECRET = 'p06-wpg-security-test-secret-e2e-only-not-production'
-process.env.JWT_REFRESH_SECRET = 'p06-wpg-security-test-refresh-secret-e2e-only-not-production'
+process.env.JWT_SECRET = 'TEST_ONLY_p06-wpg-security-test-secret-e2e-only-not-production'
+process.env.JWT_REFRESH_SECRET = 'TEST_ONLY_p06-wpg-security-test-refresh-secret-e2e-only-not-production'
 
 const serverRequire = createRequire(path.join(REPO_ROOT, 'server', 'package.json'))
 const express = serverRequire('express')

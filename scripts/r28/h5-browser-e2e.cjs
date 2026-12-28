@@ -15,7 +15,7 @@ const WEB_ROOT = path.resolve(process.env.H5_ROOT || 'grid-mobile-cloudflare/_pa
 const API_TARGET = process.env.R28_BASE_URL || 'http://127.0.0.1:5677';
 const LISTEN_PORT = Number(process.env.H5_BROWSER_PORT || 5688);
 const OUT_DIR = process.env.R28_EVIDENCE_DIR || path.join(process.cwd(), 'evidence', 'r28-h5-browser');
-const PASSWORD = 'R27_Local_E2E_Only#2026';
+const PASSWORD = 'TEST_ONLY_R27_Local_E2E_Only#2026';
 const PNG_1X1 = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
 const PNG_SHA256 = crypto.createHash('sha256').update(PNG_1X1).digest('hex');
 

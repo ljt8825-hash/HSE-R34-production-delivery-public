@@ -940,8 +940,8 @@ check('静态断言 — 只读接口、RBAC 与 PC/H5/小程序消费边界', as
   assertNotInc('server/app.js', "'/api/mobile/hazard'");
 
   // 运行时直接校验矩阵对象（避免格式化/常量声明写法演进造成静态字符串误判），语义仍为 admin/hse_manager 限定
-  process.env.JWT_SECRET = process.env.JWT_SECRET || 'wpf-audit-local-only-jwt';
-  process.env.JWT_REFRESH_SECRET = process.env.JWT_REFRESH_SECRET || 'wpf-audit-local-only-refresh';
+  process.env.JWT_SECRET = process.env.JWT_SECRET || 'TEST_ONLY_wpf-audit-local-only-jwt';
+  process.env.JWT_REFRESH_SECRET = process.env.JWT_REFRESH_SECRET || 'TEST_ONLY_wpf-audit-local-only-refresh';
   const { ROUTE_RBAC_MATRIX } = require(p('server/middleware/routeRbac.js'));
   for (const k of ['hazard/list', 'hazard/:id', 'hazard/transition-audit/:hazardId']) {
     assert.deepStrictEqual(ROUTE_RBAC_MATRIX[k].roles.slice().sort(), ['admin', 'hse_manager'], `routeRbac 矩阵 ${k} 应仅限 admin/hse_manager`);

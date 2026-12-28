@@ -10,7 +10,7 @@ const assert = require('assert');
 
 const BASE = process.env.R28_BASE_URL || 'http://127.0.0.1:5677';
 const OUT_DIR = process.env.R28_EVIDENCE_DIR || path.join(process.cwd(), 'evidence', 'r28-r27-routes');
-const PASSWORD = 'R27_Local_E2E_Only#2026';
+const PASSWORD = 'TEST_ONLY_R27_Local_E2E_Only#2026';
 const HAZARD_ID = Number(process.env.R28_SELF_HAZARD_ID || 4437);
 
 async function http(method, p, { token, json } = {}) {
