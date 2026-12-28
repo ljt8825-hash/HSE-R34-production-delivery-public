@@ -1,0 +1,162 @@
+{
+  "ok": true,
+  "mode": "precheck",
+  "database": "test_r35_migration_20261228",
+  "user": "postgres",
+  "baseIdentityOk": true,
+  "checks": [
+    {
+      "id": "ID-users",
+      "name": "BASE 身份表 public.users(id) 存在且类型合法",
+      "ok": true,
+      "detail": {
+        "table": "public.users",
+        "column": "id",
+        "allowedTypes": [
+          "integer",
+          "bigint"
+        ],
+        "actualType": "integer"
+      }
+    },
+    {
+      "id": "ID-employee",
+      "name": "BASE 身份表 public.employee(id) 存在且类型合法",
+      "ok": true,
+      "detail": {
+        "table": "public.employee",
+        "column": "id",
+        "allowedTypes": [
+          "bigint",
+          "integer"
+        ],
+        "actualType": "bigint"
+      }
+    },
+    {
+      "id": "FILE-059",
+      "name": "受控 R04 基线迁移文件 059_r07_r04_baseline.sql 存在且哈希与契约一致",
+      "ok": true,
+      "detail": {
+        "file": "server/db/migrations/r07/059_r07_r04_baseline.sql",
+        "sha256": "7d3fac62e962fb67a04e365e95f85298ca1dabbe54b86edd05038f6136f631ba",
+        "expectedSha256": "7d3fac62e962fb67a04e365e95f85298ca1dabbe54b86edd05038f6136f631ba"
+      }
+    },
+    {
+      "id": "LEDGER-059",
+      "name": "schema_migrations 中 059（如已入账）哈希与当前基线文件一致（防篡改）",
+      "ok": true,
+      "detail": {
+        "applied": false
+      }
+    },
+    {
+      "id": "R04-COMPAT",
+      "name": "已存在的 r04 基线表列结构可兼容（缺失基线必需列则阻断）",
+      "ok": true,
+      "detail": {
+        "conflicts": []
+      }
+    },
+    {
+      "id": "PLAN-ORDER",
+      "name": "受控计划包含 059 且顺序先于 060/061",
+      "ok": true,
+      "detail": {
+        "selected": [
+          "001",
+          "059",
+          "060",
+          "061"
+        ]
+      }
+    }
+  ],
+  "ledger": {
+    "exists": false,
+    "rows": []
+  },
+  "existingR04Tables": {
+    "r04_grid_inspection_records": {
+      "exists": false,
+      "columns": [],
+      "rowCount": null
+    },
+    "r04_three_violation_records": {
+      "exists": false,
+      "columns": [],
+      "rowCount": null
+    },
+    "r04_hazard_transition_audit": {
+      "exists": false,
+      "columns": [],
+      "rowCount": null
+    },
+    "r04_induction_records": {
+      "exists": false,
+      "columns": [],
+      "rowCount": null
+    }
+  },
+  "plan": {
+    "recommendedDryRunCommand": "node scripts/deploy/db-migrate.cjs --db test_r35_migration_20261228 --with-base --with-r04-baseline --dry-run",
+    "recommendedExecuteCommand": "node scripts/deploy/db-migrate.cjs --db test_r35_migration_20261228 --with-base --with-r04-baseline --report <report.json>",
+    "selectedCount": 4,
+    "selected": [
+      {
+        "version": "001",
+        "name": "001_r03_core_tables.sql",
+        "sha256": "f983bad5ba1cba249d4efa0bdeeae576eaca5d6fd51753b14ee94fbfc3639c01"
+      },
+      {
+        "version": "059",
+        "name": "059_r07_r04_baseline.sql",
+        "sha256": "7d3fac62e962fb67a04e365e95f85298ca1dabbe54b86edd05038f6136f631ba"
+      },
+      {
+        "version": "060",
+        "name": "060_r05_migration_run_log.sql",
+        "sha256": "ec43795247f761c7d01e2f35b33ae82fa22a4a531205062045d31eec001dae75"
+      },
+      {
+        "version": "061",
+        "name": "061_r05_biz_write_support.sql",
+        "sha256": "436a1da42a763cc2bd6f368f15180dbc9c450028548d6732e9288b13b46b98a1"
+      }
+    ],
+    "pending": [
+      {
+        "version": "001",
+        "name": "001_r03_core_tables.sql",
+        "sha256": "f983bad5ba1cba249d4efa0bdeeae576eaca5d6fd51753b14ee94fbfc3639c01"
+      },
+      {
+        "version": "059",
+        "name": "059_r07_r04_baseline.sql",
+        "sha256": "7d3fac62e962fb67a04e365e95f85298ca1dabbe54b86edd05038f6136f631ba"
+      },
+      {
+        "version": "060",
+        "name": "060_r05_migration_run_log.sql",
+        "sha256": "ec43795247f761c7d01e2f35b33ae82fa22a4a531205062045d31eec001dae75"
+      },
+      {
+        "version": "061",
+        "name": "061_r05_biz_write_support.sql",
+        "sha256": "436a1da42a763cc2bd6f368f15180dbc9c450028548d6732e9288b13b46b98a1"
+      }
+    ],
+    "pendingVersions": [
+      "001",
+      "059",
+      "060",
+      "061"
+    ],
+    "alreadyApplied": []
+  },
+  "contractVersion": "R07-WP-A-1.0.0",
+  "mutationPerformed": false,
+  "startedAt": "2026-12-28T07:14:26.061Z",
+  "durationMs": 105
+}
