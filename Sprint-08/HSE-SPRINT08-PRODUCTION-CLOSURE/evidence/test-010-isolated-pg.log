@@ -1,0 +1,15 @@
+ok - isolated PG reachable on 127.0.0.1:55432 (PostgreSQL 17.10)
+ok - repeat: 11 expected indexes exist after first apply (count=11)
+ok - repeat: 010 re-executes cleanly after ledger loss (partial state) (count=11)
+ok - repeat: source ledger unchanged on replay (45->45)
+ok - repeat: ledger restored after replay
+ok - mismatch: same-name different-definition index raises error ([010][INDEX_DEFINITION_MISMATCH] 目标表 public.hazards 已存在同名索引 idx_hazards_township，但完整定义与 010 预期不一致（实际 unique=f primary=f exclusion=f clustered=f replident=f nnd=)
+ok - mismatch: failed 010 transaction rolled back added columns
+ok - mismatch: failed 010 not recorded as applied
+ok - mismatch: rerun succeeds, adds columns/indexes, preserves pre-existing hazards
+ok - unique: non-unique same-name index raises error ([010][INDEX_DEFINITION_MISMATCH] 目标表 public.hazards 已存在同名索引 ux_hazards_client_request_id，但完整定义与 010 预期不一致（实际 unique=f primary=f exclusion=f clustered=f repliden)
+ok - unique: failed migration leaves source ledger unchanged (45->45)
+ok - unique: failed migration not recorded in migration ledger
+ok - unique: rerun succeeds after restoring correct unique index
+summary: total=13 passed=13 failed=0
+test_database=test_sprint08_010_1798513644341_44912
