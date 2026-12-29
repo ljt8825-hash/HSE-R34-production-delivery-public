@@ -1,0 +1,421 @@
+From 52b0b51c78251c0b06f448355f9d40e2106c90e3 Mon Sep 17 00:00:00 2001
+From: Wave2 Local Agent <wave2-local@local.invalid>
+Date: Tue, 29 Dec 2026 12:57:11 +0800
+Subject: [PATCH] chore(sprint09): fail-closed isolated PostgreSQL test target
+ guard
+
+---
+ ...y-no-name-inference.pg.integration.test.js |  2 +-
+ ...t0b-gap1-failclosed-pg.integration.test.js |  2 +-
+ .../r03-pg/r04-t0b-int-fix01-e2e.test.js      |  2 +-
+ .../r03-pg/r04-t0b-pkg1-pg-write.test.js      |  2 +-
+ .../r04-t0b-pkg2-outbox-runtime.test.js       |  4 +-
+ .../r04-t3-schema-status.integration.test.js  |  2 +-
+ .../r04-t5-reconcile-cli.integration.test.js  |  2 +-
+ .../sprint09-test-db-isolation.unit.test.js   | 62 +++++++++++++++++++
+ .../test-governance-config.unit.test.js       |  3 +-
+ server/db/audit/t3-schema-compat-audit.json   |  2 +-
+ server/db/migrations/run-migrations.cjs       |  7 ++-
+ server/scripts/integration-gate.js            | 53 ++++++++++++++++
+ server/scripts/pg-schema-inventory.cjs        |  2 +-
+ server/scripts/r04-legacy-migration.cjs       |  2 +-
+ server/scripts/run-r03-pg-suite.cjs           |  4 +-
+ server/test/fix07-statistics-scope-e2e.js     |  2 +-
+ server/test/r03PgSetup.js                     |  4 +-
+ 17 files changed, 139 insertions(+), 18 deletions(-)
+ create mode 100644 server/__tests__/sprint09-test-db-isolation.unit.test.js
+
+diff --git a/server/__tests__/identity-no-name-inference.pg.integration.test.js b/server/__tests__/identity-no-name-inference.pg.integration.test.js
+index 56e1e6a..e6ff123 100644
+--- a/server/__tests__/identity-no-name-inference.pg.integration.test.js
++++ b/server/__tests__/identity-no-name-inference.pg.integration.test.js
+@@ -95,7 +95,7 @@ beforeAll(async () => {
+   await testConnection();
+   expect(isConnected()).toBe(true);
+ 
+-  client = new Client({ host: '127.0.0.1', port: 5432, user: 'postgres', database: REQUIRED_DB });
++  client = new Client({ host: '127.0.0.1', port: require('../scripts/integration-gate').assertTestPort(process.env.DB_PORT, '测试端口'), user: 'postgres', database: REQUIRED_DB });
+   await client.connect();
+   await assertTestDb(client);
+ 
+diff --git a/server/__tests__/r03-pg/r04-t0b-gap1-failclosed-pg.integration.test.js b/server/__tests__/r03-pg/r04-t0b-gap1-failclosed-pg.integration.test.js
+index 708ceb1..1e68ab9 100644
+--- a/server/__tests__/r03-pg/r04-t0b-gap1-failclosed-pg.integration.test.js
++++ b/server/__tests__/r03-pg/r04-t0b-gap1-failclosed-pg.integration.test.js
+@@ -106,7 +106,7 @@ beforeAll(async () => {
+   }
+   pool = new Pool({
+     host: process.env.DB_HOST || '127.0.0.1',
+-    port: Number(process.env.DB_PORT || 5432),
++    port: require('../../scripts/integration-gate').assertTestPort(process.env.DB_PORT, '测试端口'),
+     user: process.env.DB_USER || 'postgres',
+     database: EXPECTED_DB,
+     max: 6,
+diff --git a/server/__tests__/r03-pg/r04-t0b-int-fix01-e2e.test.js b/server/__tests__/r03-pg/r04-t0b-int-fix01-e2e.test.js
+index a01dae7..67c2835 100644
+--- a/server/__tests__/r03-pg/r04-t0b-int-fix01-e2e.test.js
++++ b/server/__tests__/r03-pg/r04-t0b-int-fix01-e2e.test.js
+@@ -36,7 +36,7 @@ const TARGET_MAP = { activity: { appToken: APP, tableId: TBL, searchField: '幂
+ 
+ const pool = new Pool({
+   host: '127.0.0.1',
+-  port: 5432,
++  port: require('../../scripts/integration-gate').assertTestPort(process.env.DB_PORT, '测试端口'),
+   user: 'postgres',
+   database: EXPECTED_DB,
+   max: 8,
+diff --git a/server/__tests__/r03-pg/r04-t0b-pkg1-pg-write.test.js b/server/__tests__/r03-pg/r04-t0b-pkg1-pg-write.test.js
+index e8e053b..10b81fc 100644
+--- a/server/__tests__/r03-pg/r04-t0b-pkg1-pg-write.test.js
++++ b/server/__tests__/r03-pg/r04-t0b-pkg1-pg-write.test.js
+@@ -28,7 +28,7 @@ const RUN = crypto.randomBytes(4).toString('hex');
+ 
+ const pool = new Pool({
+   host: '127.0.0.1',
+-  port: 5432,
++  port: require('../../scripts/integration-gate').assertTestPort(process.env.DB_PORT, '测试端口'),
+   user: 'postgres',
+   database: EXPECTED_DB,
+   max: 5,
+diff --git a/server/__tests__/r03-pg/r04-t0b-pkg2-outbox-runtime.test.js b/server/__tests__/r03-pg/r04-t0b-pkg2-outbox-runtime.test.js
+index 58f7d07..7fd8a67 100644
+--- a/server/__tests__/r03-pg/r04-t0b-pkg2-outbox-runtime.test.js
++++ b/server/__tests__/r03-pg/r04-t0b-pkg2-outbox-runtime.test.js
+@@ -229,7 +229,7 @@ function makeRuntime(opts) {
+ beforeAll(async () => {
+   mainPool = new Pool({
+     host: process.env.DB_HOST || '127.0.0.1',
+-    port: Number(process.env.DB_PORT || 5432),
++    port: require('../../scripts/integration-gate').assertTestPort(process.env.DB_PORT, '测试端口'),
+     user: process.env.DB_USER || 'postgres',
+     database: EXPECTED_DB,
+     max: 12,
+@@ -237,7 +237,7 @@ beforeAll(async () => {
+   });
+   peerPool = new Pool({
+     host: process.env.DB_HOST || '127.0.0.1',
+-    port: Number(process.env.DB_PORT || 5432),
++    port: require('../../scripts/integration-gate').assertTestPort(process.env.DB_PORT, '测试端口'),
+     user: process.env.DB_USER || 'postgres',
+     database: EXPECTED_DB,
+     max: 12,
+diff --git a/server/__tests__/r03-pg/r04-t3-schema-status.integration.test.js b/server/__tests__/r03-pg/r04-t3-schema-status.integration.test.js
+index 3eeeff6..4eba5f9 100644
+--- a/server/__tests__/r03-pg/r04-t3-schema-status.integration.test.js
++++ b/server/__tests__/r03-pg/r04-t3-schema-status.integration.test.js
+@@ -23,7 +23,7 @@ const TARGET_TABLES = ['employee', 'users', 'employee_assignment', 'hse_org_unit
+ function connectDirectClient() {
+   return new Client({
+     host: '127.0.0.1',
+-    port: 5432,
++    port: require('../../scripts/integration-gate').assertTestPort(process.env.DB_PORT, '测试端口'),
+     user: 'postgres',
+     database: ISOLATED_DB,
+     // trust 认证：绝不传 password（也不使用 r03PgSetup 写入的 DB_PASSWORD 占位值）
+diff --git a/server/__tests__/r03-pg/r04-t5-reconcile-cli.integration.test.js b/server/__tests__/r03-pg/r04-t5-reconcile-cli.integration.test.js
+index c8abb93..b217514 100644
+--- a/server/__tests__/r03-pg/r04-t5-reconcile-cli.integration.test.js
++++ b/server/__tests__/r03-pg/r04-t5-reconcile-cli.integration.test.js
+@@ -161,7 +161,7 @@ beforeAll(async () => {
+   // trust 认证：绝不传 password，也不读取 r03PgSetup 注入的 DB_PASSWORD 占位串
+   client = new Client({
+     host: process.env.R03_TEST_PG_HOST || '127.0.0.1',
+-    port: Number(process.env.R03_TEST_PG_PORT || 5432),
++    port: require('../../scripts/integration-gate').assertTestPort(process.env.DB_PORT || process.env.R03_TEST_PG_PORT, '测试端口'),
+     user: process.env.R03_TEST_PG_USER || 'postgres',
+     database: EXPECTED_DB,
+   });
+diff --git a/server/__tests__/sprint09-test-db-isolation.unit.test.js b/server/__tests__/sprint09-test-db-isolation.unit.test.js
+new file mode 100644
+index 0000000..fef56c8
+--- /dev/null
++++ b/server/__tests__/sprint09-test-db-isolation.unit.test.js
+@@ -0,0 +1,62 @@
++'use strict';
++
++/**
++ * Sprint-09 工作线 A2：隔离测试数据库目标保护（端口必须显式且非默认 5432）。
++ * 仅验证纯函数/连接前失败关闭，不建立任何真实数据库连接。
++ */
++const { spawnSync } = require('child_process');
++const path = require('path');
++const gate = require('../scripts/integration-gate');
++
++const SERVER_DIR = path.join(__dirname, '..');
++const RUN_MIGRATIONS = path.join(SERVER_DIR, 'db', 'migrations', 'run-migrations.cjs');
++
++function cleanEnv(extra = {}) {
++  return {
++    PATH: process.env.PATH,
++    NODE_ENV: 'test',
++    ...extra,
++  };
++}
++
++describe('Sprint-09 测试库端口目标保护（fail-closed）', () => {
++  test('resolveTestPort 拒绝缺失端口，不回落到 5432', () => {
++    expect(() => gate.resolveTestPort({})).toThrow(/未显式设置/);
++  });
++
++  test.each(['5432', '0', '80', '65536', 'abc', '', '   '])('resolveTestPort 拒绝非法/默认端口 %p', (port) => {
++    expect(() => gate.resolveTestPort({ DB_PORT: port })).toThrow(/测试端口/);
++  });
++
++  test('resolveTestPort 拒绝 R03_TEST_PG_PORT 与 DB_PORT 不一致', () => {
++    expect(() => gate.resolveTestPort({ R03_TEST_PG_PORT: '55432', DB_PORT: '55433' })).toThrow(/不一致/);
++  });
++
++  test('resolveTestPort 接受显式非 5432 端口并兼容二者一致', () => {
++    expect(gate.resolveTestPort({ DB_PORT: '55432' })).toBe(55432);
++    expect(gate.resolveTestPort({ R03_TEST_PG_PORT: '55432' })).toBe(55432);
++    expect(gate.resolveTestPort({ R03_TEST_PG_PORT: '55432', DB_PORT: '55432' })).toBe(55432);
++  });
++
++  test('checkIntegrationGate 拒绝显式 5432 端口但保持缺省端口向后兼容', () => {
++    const base = { ALLOW_INTEGRATION_TESTS: 'true', NODE_ENV: 'test', DB_NAME: 'test_hse_sprint09_unit' };
++    expect(gate.checkIntegrationGate(base)).toEqual({ ok: true });
++    expect(gate.checkIntegrationGate({ ...base, DB_PORT: '55432' })).toEqual({ ok: true });
++    expect(gate.checkIntegrationGate({ ...base, DB_PORT: '5432' }).ok).toBe(false);
++    expect(gate.checkIntegrationGate({ ...base, R03_TEST_PG_PORT: '55432', DB_PORT: '55433' }).ok).toBe(false);
++  });
++
++  test('迁移 CLI 在缺失端口或端口为 5432 时于建立连接前失败退出', () => {
++    for (const extra of [{ DB_NAME: 'test_hse_sprint09_guard' }, { DB_NAME: 'test_hse_sprint09_guard', DB_PORT: '5432' }]) {
++      const r = spawnSync(process.execPath, [RUN_MIGRATIONS, '--status'], {
++        cwd: SERVER_DIR,
++        env: cleanEnv(extra),
++        encoding: 'utf8',
++        timeout: 30000,
++        windowsHide: true,
++      });
++      expect(r.status).not.toBe(0);
++      expect(`${r.stdout}\n${r.stderr}`).toMatch(/测试端口|未显式设置/);
++    }
++  });
++});
+\ No newline at end of file
+diff --git a/server/__tests__/test-governance-config.unit.test.js b/server/__tests__/test-governance-config.unit.test.js
+index 7007672..9a9ad4c 100644
+--- a/server/__tests__/test-governance-config.unit.test.js
++++ b/server/__tests__/test-governance-config.unit.test.js
+@@ -192,7 +192,8 @@ async function mapWithConcurrency(items, concurrency, fn) {
+ }
+ 
+ function runProbeFile(absTarget, extraEnv) {
+-  const env = minimalChildEnv({ ...extraEnv, PROBE_TARGET: absTarget });
++  // Sprint-09：隔离执行必须显式提供非 5432 测试端口；夹具默认注入 55432，不改变被测库名/主机断言。
++  const env = minimalChildEnv({ DB_PORT: '55432', ...extraEnv, PROBE_TARGET: absTarget });
+   return runNodeJson(probeScriptPath, env, [], 45000).then((r) => {
+     if (!r.parsed) throw new Error(`probe 未输出 JSON (exit=${r.code}): stderr=${r.stderr.slice(-1500)} | stdoutTail=${r.stdout.slice(-800)}`);
+     return r.parsed;
+diff --git a/server/db/audit/t3-schema-compat-audit.json b/server/db/audit/t3-schema-compat-audit.json
+index 8fe0218..38427dd 100644
+--- a/server/db/audit/t3-schema-compat-audit.json
++++ b/server/db/audit/t3-schema-compat-audit.json
+@@ -66,7 +66,7 @@
+     ]
+   },
+   "summary": {
+-    "scannedJsFiles": 1094,
++    "scannedJsFiles": 1095,
+     "scannedSqlSourceFiles": 189,
+     "totalOccurrences": 3417,
+     "distinctTargetTablesWithReferences": [
+diff --git a/server/db/migrations/run-migrations.cjs b/server/db/migrations/run-migrations.cjs
+index f2e1527..2ce5268 100644
+--- a/server/db/migrations/run-migrations.cjs
++++ b/server/db/migrations/run-migrations.cjs
+@@ -9,8 +9,9 @@
+  *   - 连接后先 SELECT current_database() 二次核对与期望库名完全一致，不一致立即中止（未执行任何业务 SQL）。
+  *
+  * CLI（测试环境）：
+- *   DB_HOST=127.0.0.1 DB_PORT=5432 DB_USER=postgres DB_NAME=test_hse_r03_impl_01 \
++ *   DB_HOST=127.0.0.1 DB_PORT=55432 DB_USER=postgres DB_NAME=test_hse_r03_impl_01 \
+  *     node server/db/migrations/run-migrations.cjs --up
++ *   端口必须显式指定且不得为默认 5432（缺失即失败关闭，不回落默认端口）
+  *   可选：--dry-run（事务内执行后回滚验证） / --down 001（回滚指定版本） / --status
+  */
+ 'use strict';
+@@ -144,9 +145,11 @@ async function main() {
+   const expectedDbName = process.env.MIGRATION_DB_NAME || process.env.DB_NAME;
+   assertSafeTestDatabaseName(expectedDbName);
+   const { Pool } = require('pg');
++  const { resolveTestPort } = require('../../scripts/integration-gate');
++  const testPort = resolveTestPort(process.env);
+   const pool = new Pool({
+     host: process.env.DB_HOST || '127.0.0.1',
+-    port: parseInt(process.env.DB_PORT || '5432', 10),
++    port: testPort,
+     user: process.env.DB_USER || 'postgres',
+     database: expectedDbName,
+     max: 1,
+diff --git a/server/scripts/integration-gate.js b/server/scripts/integration-gate.js
+index 338e192..05e0fbc 100644
+--- a/server/scripts/integration-gate.js
++++ b/server/scripts/integration-gate.js
+@@ -16,8 +16,45 @@
+ 
+ const TEST_DB_NAME_RE = /^test_[a-zA-Z0-9_]+$/;
+ const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost']);
++const DEFAULT_PG_PORT = 5432;
+ const hasOwn = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
+ 
++function isValidTestPort(port) {
++  const text = typeof port === 'number' ? String(port) : port;
++  if (typeof text !== 'string' || !/^\d{1,5}$/.test(text.trim())) return false;
++  const n = Number(text.trim());
++  return Number.isInteger(n) && n >= 1024 && n <= 65535 && n !== DEFAULT_PG_PORT;
++}
++
++function assertTestPort(port, label = '数据库端口') {
++  if (!isValidTestPort(port)) {
++    throw new Error(
++      `${label}必须显式指定且为 1024-65535 的非默认测试端口（禁止回落 5432），当前: ${JSON.stringify(port)}`
++    );
++  }
++  return Number(port);
++}
++
++/**
++ * 解析隔离测试端口：必须显式提供 R03_TEST_PG_PORT 或 DB_PORT，二者同时存在时必须一致。
++ * 缺失、非数字、越界或为 5432 一律抛错，绝不静默回落默认端口。
++ */
++function resolveTestPort(env = process.env) {
++  const hasR03 = isProvided(env, 'R03_TEST_PG_PORT');
++  const hasDb = isProvided(env, 'DB_PORT');
++  const r03Val = hasR03 ? String(env.R03_TEST_PG_PORT).trim() : undefined;
++  const dbVal = hasDb ? String(env.DB_PORT).trim() : undefined;
++  if (!hasR03 && !hasDb) {
++    throw new Error('未显式设置 R03_TEST_PG_PORT 或 DB_PORT，拒绝默认连接 5432 或未知目标');
++  }
++  if (hasR03 && hasDb && r03Val !== dbVal) {
++    throw new Error(
++      `测试端口环境变量不一致：R03_TEST_PG_PORT(${JSON.stringify(r03Val)}) 与 DB_PORT(${JSON.stringify(dbVal)}) 不一致，拒绝运行`
++    );
++  }
++  return assertTestPort(hasR03 ? r03Val : dbVal, '测试端口');
++}
++
+ function isProvided(env, key) {
+   return Boolean(env) && hasOwn(env, key) && env[key] !== undefined && env[key] !== null;
+ }
+@@ -115,6 +152,19 @@ function checkIntegrationGate(env = process.env) {
+     }
+   }
+ 
++  const portEntries = ['R03_TEST_PG_PORT', 'DB_PORT']
++    .filter((key) => isProvided(env, key) && String(env[key]).trim().length > 0)
++    .map((key) => ({ key, value: String(env[key]).trim() }));
++  const distinctPorts = [...new Set(portEntries.map((p) => p.value))];
++  if (distinctPorts.length > 1) {
++    return { ok: false, reason: `测试端口环境变量不一致（${portEntries.map((p) => `${p.key}=${p.value}`).join(', ')}），拒绝运行` };
++  }
++  for (const p of portEntries) {
++    if (!isValidTestPort(p.value)) {
++      return { ok: false, reason: `${p.key} 必须为 1024-65535 的非默认测试端口（禁止 5432），当前: ${p.value}` };
++    }
++  }
++
+   return { ok: true };
+ }
+ 
+@@ -141,6 +191,9 @@ module.exports = {
+   isLoopbackHost,
+   assertLoopbackHost,
+   resolveTestDatabaseName,
++  isValidTestPort,
++  assertTestPort,
++  resolveTestPort,
+   TEST_DB_NAME_RE,
+ };
+ 
+diff --git a/server/scripts/pg-schema-inventory.cjs b/server/scripts/pg-schema-inventory.cjs
+index d66e72f..6a537c0 100644
+--- a/server/scripts/pg-schema-inventory.cjs
++++ b/server/scripts/pg-schema-inventory.cjs
+@@ -100,7 +100,7 @@ async function main() {
+   const { Client } = require('pg');
+   const client = new Client({
+     host: process.env.DB_HOST || '127.0.0.1',
+-    port: Number(process.env.DB_PORT || 5432),
++    port: require('./integration-gate').assertTestPort(process.env.DB_PORT, 'DB_PORT（schema 盘点仅允许显式隔离端口）'),
+     user: process.env.DB_USER || 'postgres',
+     database: dbName,
+     connectionTimeoutMillis: 5000,
+diff --git a/server/scripts/r04-legacy-migration.cjs b/server/scripts/r04-legacy-migration.cjs
+index a0f3b46..298ba6b 100644
+--- a/server/scripts/r04-legacy-migration.cjs
++++ b/server/scripts/r04-legacy-migration.cjs
+@@ -541,7 +541,7 @@ async function main() {
+   const { Pool } = require('pg');
+   const pool = new Pool({
+     host: process.env.DB_HOST || '127.0.0.1',
+-    port: Number(process.env.DB_PORT || 5432),
++    port: require('./integration-gate').assertTestPort(process.env.DB_PORT, 'DB_PORT（历史迁移工具仅允许显式隔离端口）'),
+     user: process.env.DB_USER || 'postgres',
+     database: dbName,
+     connectionTimeoutMillis: 5000,
+diff --git a/server/scripts/run-r03-pg-suite.cjs b/server/scripts/run-r03-pg-suite.cjs
+index 1906e34..2d77e5e 100644
+--- a/server/scripts/run-r03-pg-suite.cjs
++++ b/server/scripts/run-r03-pg-suite.cjs
+@@ -34,11 +34,12 @@ const {
+   isValidTestDbName,
+   assertValidTestDbName,
+   assertLoopbackHost,
++  assertTestPort,
+   checkIntegrationGate,
+ } = require('./integration-gate');
+ 
+ const PG_HOST = '127.0.0.1';
+-const PG_PORT = 5432;
++const PG_PORT = Number(process.env.R03_TEST_PG_PORT || process.env.DB_PORT || 0);
+ const PG_USER = 'postgres';
+ 
+ const GROUPS = Object.freeze([
+@@ -218,6 +219,7 @@ function evaluateManifest(manifest = GROUPS, options = {}) {
+ 
+ function buildGroupChildEnv(db) {
+   assertGroupDbAllowed(db);
++  assertTestPort(PG_PORT, 'r03-pg 套件端口（须显式设置 R03_TEST_PG_PORT 或 DB_PORT，禁止回落 5432）');
+   const env = { ...process.env };
+   for (const k of [
+     'DB_PASSWORD', 'DATABASE_URL', 'PGHOST', 'PGDATABASE', 'PGPASSWORD',
+diff --git a/server/test/fix07-statistics-scope-e2e.js b/server/test/fix07-statistics-scope-e2e.js
+index 31eabd6..a0f578b 100644
+--- a/server/test/fix07-statistics-scope-e2e.js
++++ b/server/test/fix07-statistics-scope-e2e.js
+@@ -61,7 +61,7 @@ function writeEvidence() {
+ 
+ async function main() {
+   // ===== 前置：首条 SQL 断言 current_database() =====
+-  const admin = new Client({ host: '127.0.0.1', port: 5432, user: 'postgres', database: DB_NAME });
++  const admin = new Client({ host: '127.0.0.1', port: require('../scripts/integration-gate').assertTestPort(process.env.DB_PORT, '测试端口'), user: 'postgres', database: DB_NAME });
+   await admin.connect();
+   const firstSql = 'SELECT current_database() AS db, current_user AS usr';
+   const first = await admin.query(firstSql);
+diff --git a/server/test/r03PgSetup.js b/server/test/r03PgSetup.js
+index 099140f..b34946a 100644
+--- a/server/test/r03PgSetup.js
++++ b/server/test/r03PgSetup.js
+@@ -8,7 +8,7 @@ process.env.JWT_SECRET = process.env.JWT_SECRET || 'r03-pg-integration-test-jwt-
+ process.env.JWT_REFRESH_SECRET = process.env.JWT_REFRESH_SECRET || 'r03-pg-integration-test-refresh-secret-fedcba9876543210';
+ process.env.PORT = '0';
+ 
+-const { resolveTestDatabaseName, assertLoopbackHost } = require('../scripts/integration-gate');
++const { resolveTestDatabaseName, assertLoopbackHost, resolveTestPort } = require('../scripts/integration-gate');
+ 
+ const expectedDb = resolveTestDatabaseName(process.env, 'test_hse_r03_impl_01');
+ process.env.R03_TEST_PG_DBNAME = expectedDb;
+@@ -17,7 +17,7 @@ process.env.DB_DATABASE = expectedDb;
+ const host = assertLoopbackHost(process.env.R03_TEST_PG_HOST || process.env.DB_HOST || '127.0.0.1');
+ process.env.R03_TEST_PG_HOST = host;
+ process.env.DB_HOST = host;
+-process.env.DB_PORT = process.env.R03_TEST_PG_PORT || process.env.DB_PORT || '5432';
++process.env.DB_PORT = String(resolveTestPort(process.env));
+ process.env.DB_USER = process.env.R03_TEST_PG_USER || process.env.DB_USER || 'postgres';
+ // 本地测试实例 trust 认证时为空串（config/db.js 对空串不传 password）
+ process.env.DB_PASSWORD = process.env.R03_TEST_PG_PASSWORD || 'local-trust-nonempty-placeholder';
+-- 
+2.54.0.windows.1
+
