@@ -139,10 +139,9 @@
 12. `HSE-SPRINT10-FIX01.zip`（1,644,575 bytes）、`SHA256SUMS`、`FILE_SIZES`
 13. 公开证据仓库上传与逐文件远端核验（已执行）：
    - 仓库：`ljt8825-hash/HSE-R34-production-delivery-public`，目录前缀 `SPRINT10-FIX01`
-   - 包提交 commit：`b7d21d2d98709cfd4cd53f1f89d968c3c0c07a12`（Tree `4d73949ed153790a01018b64f28cca1cea966919`）
-   - 远端核验报告：仓库根 `SPRINT10-FIX01-VERIFICATION.json`（追加提交 `d6928d441e7ff3d795bea4b6307d69bf940582c0`）
+   - 最终包提交 commit/tree/parent 以远端核验文件 `SPRINT10-FIX01-VERIFICATION.json` 的 `commit`、`tree`、`parent` 字段为准（每次上传后由核验脚本回读生成）
    - 核验结果：`files=75, remote=75, allMatch=True, errors=0`；`zipChecked=72, zipErrors=0`；`sha256sumsLines=74, shaErrors=0`；`fileSizesLines=74, sizeErrors=0`；`commitMatchesRef=True`；`commitParent=32f581b8ad9e33f25ba941eea20cefd477b3868c`
-   - 逐文件清单（路径/大小/本地 SHA256/远端 blob SHA256/match）见 `F:\hse-sprint10\delivery\remote-verification-sprint10-fix01.json` 与远端 `SPRINT10-FIX01-VERIFICATION.json`
+   - 逐文件清单（路径/大小/本地 SHA256/远端 blob SHA256/match）见本地 `F:\hse-sprint10\delivery\remote-verification-sprint10-fix01.json` 与远端根 `SPRINT10-FIX01-VERIFICATION.json`
    - 说明：上传成功不等于 ChatGPT 独立验收通过；本交付状态保持 `COMPLETED — WAITING FOR CHATGPT INDEPENDENT ACCEPTANCE`
 
 ## 11. 证据区分声明
