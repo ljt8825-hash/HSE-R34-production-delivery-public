@@ -1,0 +1,45 @@
+2026-12-29 15:51:36.295 [32minfo[39m: [frontend] 未托管 dist，根路径回退重定向至 http://localhost:5173 {"service":"safety-dashboard-server","version":"4.1","env":"development"}
+[warning-center] 定时任务已启动: 每日2点预警扫描, 每小时升级检查
+[DB] PostgreSQL 连接池初始化成功
+[QueryLogger] 查询日志已启用 (慢查询阈值: 500ms)
+2026-12-29 15:51:41.757 [32minfo[39m: HSE 后端服务启动成功 {"service":"safety-dashboard-server","version":"4.1","env":"development","port":"15813"}
+2026-12-29 15:51:42.068 [32minfo[39m: 服务端口: http://localhost:15813 {"service":"safety-dashboard-server","version":"4.1","env":"development"}
+2026-12-29 15:51:42.541 [32minfo[39m: API文档: http://localhost:15813/api/health {"service":"safety-dashboard-server","version":"4.1","env":"development"}
+2026-12-29 15:51:42.803 [32minfo[39m: 静态文件: http://localhost:15813/ {"service":"safety-dashboard-server","version":"4.1","env":"development"}
+[WebSocket] 服务已启动，路径: /ws
+2026-12-29 15:51:43.039 [32minfo[39m: WebSocket 服务: ws://localhost:15813/ws {"service":"safety-dashboard-server","version":"4.1","env":"development"}
+[health-check] ✅ 定时巡检已启用: 0 2 * * * (Asia/Shanghai)
+[assessment-scheduler] ✅ 定时调度已启用:
+    - 周期创建 30 0 1 * * (Asia/Shanghai)
+    - 每日校验 0 2 * * * (Asia/Shanghai)
+    - 网格校验 0 1 * * * (Asia/Shanghai)
+[wps-pull] SCHEDULER_ENABLED 未显式设为 true，调度器未启动（显式双闸，fail-closed）
+[monthly-ledger-import] ✅ 定时调度已启用: 30 1 1 * * (Asia/Shanghai)
+[training-ledger-auto] ✅ 定时调度已启用: 20 3 1 * * (Asia/Shanghai)
+2026-12-29 15:51:56.857 [32mhttp[39m [05f8bb3aacb24238]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"development","method":"GET","url":"/api/health","ip":"::ffff:127.0.0.1","userAgent":"Mozilla/5.0 (Windows NT 10.0; Microsoft Windows 10.0.26300; zh-CN) PowerShell/7.6.4","statusCode":200,"responseTimeMs":18,"contentLength":"139"}
+2026-12-29 15:51:57.131 [32minfo[39m [3b6951bf422244bb]: [Auth/Login] 登录流程开始 {"service":"safety-dashboard-server","version":"4.1","env":"development","ip":"::ffff:127.0.0.1","userAgent":"Mozilla/5.0 (Windows NT 10.0; Microsoft Windows 10.0.26300; zh-CN) PowerShell/7.6.4","db":{"host":"127.0.0.1","port":"55432","user":"postgres","database":"test_hse_sprint11_e2e","passwordConfigured":true,"passwordMasked":"7d7***b52"},"username":"sprint11_admin","passwordProvided":true}
+2026-12-29 15:51:57.333 [34mdebug[39m [3b6951bf422244bb]: [Auth/Login] 开发环境跳过锁定检查 {"service":"safety-dashboard-server","version":"4.1","env":"development","username":"sprint11_admin"}
+2026-12-29 15:51:57.423 [34mdebug[39m [3b6951bf422244bb]: [Auth/Login] 执行 SQL {"service":"safety-dashboard-server","version":"4.1","env":"development","context":"login.findUser","sql":"SELECT id, username, password_hash, real_name, role, department, phone, email, avatar, is_active FROM users WHERE username = $1","params":["sprint11_admin"]}
+2026-12-29 15:51:57.650 [34mdebug[39m [3b6951bf422244bb]: [Auth/Login] 用户查询完成 {"service":"safety-dashboard-server","version":"4.1","env":"development","username":"sprint11_admin","rowCount":1,"user":{"id":5,"username":"sprint11_admin","realName":"Sprint11 Admin","role":"admin","department":null,"phone":null,"email":null,"avatar":false,"isActive":true,"passwordHashPresent":true}}
+2026-12-29 15:51:57.804 [34mdebug[39m [3b6951bf422244bb]: [Auth/Login] 账户状态正常 {"service":"safety-dashboard-server","version":"4.1","env":"development","userId":5,"username":"sprint11_admin"}
+2026-12-29 15:51:58.158 [34mdebug[39m [3b6951bf422244bb]: [Auth/Login] 密码校验完成 {"service":"safety-dashboard-server","version":"4.1","env":"development","username":"sprint11_admin","validPassword":true}
+2026-12-29 15:51:58.225 [34mdebug[39m [3b6951bf422244bb]: [Auth/Login] 执行 SQL {"service":"safety-dashboard-server","version":"4.1","env":"development","context":"recordLoginAttempt","sql":"INSERT INTO login_attempts (username, ip_address, success) VALUES ($1, $2, $3)","params":["sprint11_admin","::ffff:127.0.0.1",true]}
+2026-12-29 15:51:58.412 [34mdebug[39m [3b6951bf422244bb]: [Auth/Login] 登录尝试已记录 {"service":"safety-dashboard-server","version":"4.1","env":"development","username":"sprint11_admin","ipAddress":"::ffff:127.0.0.1","success":true}
+2026-12-29 15:51:58.435 [34mdebug[39m [3b6951bf422244bb]: [Auth/Login] 执行 SQL {"service":"safety-dashboard-server","version":"4.1","env":"development","context":"cleanupLoginAttempts","sql":"DELETE FROM login_attempts WHERE attempt_time < NOW() - INTERVAL '1 day'","params":[]}
+2026-12-29 15:51:58.652 [34mdebug[39m [3b6951bf422244bb]: [Auth/Login] 过期登录记录清理完成 {"service":"safety-dashboard-server","version":"4.1","env":"development","rowCount":0}
+2026-12-29 15:51:58.846 [34mdebug[39m [3b6951bf422244bb]: [Auth/Login] 执行 SQL {"service":"safety-dashboard-server","version":"4.1","env":"development","context":"login.updateLastLogin","sql":"UPDATE users SET last_login_at = NOW() WHERE id = $1","params":[5]}
+2026-12-29 15:51:59.201 [34mdebug[39m [3b6951bf422244bb]: [Auth/Login] 最后登录时间已更新 {"service":"safety-dashboard-server","version":"4.1","env":"development","userId":5}
+2026-12-29 15:51:59.429 [34mdebug[39m [3b6951bf422244bb]: [Auth/Login] Token Payload 已准备 {"service":"safety-dashboard-server","version":"4.1","env":"development","id":5,"username":"sprint11_admin","role":"admin","realName":"Sprint11 Admin"}
+2026-12-29 15:51:59.445 [32minfo[39m [3b6951bf422244bb]: [Auth/Login] Token 生成完成 {"service":"safety-dashboard-server","version":"4.1","env":"development","accessToken":{"type":"access","generated":true,"length":313,"jti":"d72085fc-f8e5-4fad-8009-cd38865af9a0","exp":1798573919,"iat":1798530719},"refreshToken":{"type":"refresh","generated":true,"length":315,"jti":"1c905236-78aa-433c-a35d-6185347ed567","exp":1799135519,"iat":1798530719},"jwtSecretConfigured":true,"jwtRefreshSecretConfigured":true}
+2026-12-29 15:52:06.613 [32minfo[39m [3b6951bf422244bb]: [Auth/Login] 登录流程成功 {"service":"safety-dashboard-server","version":"4.1","env":"development","user":{"id":5,"username":"sprint11_admin","realName":"Sprint11 Admin","role":"admin","department":null,"phone":null,"email":null,"avatar":null},"durationMs":9483}
+2026-12-29 15:52:06.791 [32mhttp[39m [3b6951bf422244bb]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"development","method":"POST","url":"/api/auth/login","ip":"::ffff:127.0.0.1","userAgent":"Mozilla/5.0 (Windows NT 10.0; Microsoft Windows 10.0.26300; zh-CN) PowerShell/7.6.4","statusCode":200,"responseTimeMs":9677,"contentLength":"-"}
+[Violations] 数据库表已就绪
+2026-12-29 15:52:07.305 [32mhttp[39m [015e9f91a31f411b]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"development","method":"GET","url":"/api/violations/2","ip":"::ffff:127.0.0.1","userAgent":"Mozilla/5.0 (Windows NT 10.0; Microsoft Windows 10.0.26300; zh-CN) PowerShell/7.6.4","statusCode":200,"responseTimeMs":296,"contentLength":"-"}
+2026-12-29 15:52:07.419 [32mhttp[39m [dfbaa981b52f472f]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"development","method":"GET","url":"/api/violations/3","ip":"::ffff:127.0.0.1","userAgent":"Mozilla/5.0 (Windows NT 10.0; Microsoft Windows 10.0.26300; zh-CN) PowerShell/7.6.4","statusCode":200,"responseTimeMs":13,"contentLength":"-"}
+2026-12-29 15:57:33.728 [32mhttp[39m [9e8edad51a4a4ca8]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"development","method":"GET","url":"/api/health","ip":"::ffff:127.0.0.1","userAgent":"Mozilla/5.0 (Windows NT 10.0; Microsoft Windows 10.0.26300; zh-CN) PowerShell/7.6.4","statusCode":200,"responseTimeMs":1,"contentLength":"140"}
+[warning-center] Cron: 触发每小时升级检查任务
+[warning-center] 开始定时升级检查...
+[warning-center] 定时升级检查完成，共升级 0 条预警
+[warning-center] Cron: 触发每小时升级检查任务
+[warning-center] 开始定时升级检查...
+[warning-center] 定时升级检查完成，共升级 0 条预警

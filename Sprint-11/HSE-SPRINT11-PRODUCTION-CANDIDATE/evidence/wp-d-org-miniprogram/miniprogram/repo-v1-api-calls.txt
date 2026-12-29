@@ -1,0 +1,74 @@
+api\client.ts:5: * - 仅放行 Express `/api/mobile/v1/*`；旧 Worker 路径（非 v1 的 `/api/mobile/*`）、绝对 URL、`..` 路径穿越一律本地拒绝，
+api\client.ts:8: * - 附件上传固定走 Express `/api/mobile/v1/attachments`（201 视为成功），不再使用旧 `/api/mobile/upload`。
+api\client.ts:57: ? '公共业务请求入口禁止调用旧 Worker 接口（仅允许 /api/mobile/v1/*）'
+api\client.ts:58: : '公共业务请求入口仅允许 /api/mobile/v1/* 路径'
+api\client.ts:112: const V1_ATTACHMENT_PATH = '/api/mobile/v1/attachments'
+api\client.ts:139: * 上传私有附件到 Express /api/mobile/v1/attachments（HTTP 201 + body.success 判定）。
+api\mobileV1.ts:95: const res = await request<ApiBody<WechatLoginResult>>('/api/wechat-auth/login', {
+api\mobileV1.ts:108: const res = await request<ApiBody<WechatLoginResult>>('/api/wechat-auth/bind', {
+api\mobileV1.ts:121: const res = await request<ApiBody<WechatRefreshResult>>('/api/wechat-auth/refresh', {
+api\mobileV1.ts:133: const res = await request<ApiBody<{ unbound: boolean }>>('/api/wechat-auth/unbind', {
+api\mobileV1.ts:148: const res = await request<MeEnvelope>('/api/mobile/v1/me', { method: 'GET' })
+api\mobileV1.ts:164: * 将 /api/mobile/v1/me 合并到 Employee 快照（非破坏性合并）：
+api\mobileV1.ts:227: * - 调用 Express POST /api/auth/logout（body 带 refreshToken 同时吊销 access/refresh jti）；
+api\mobileV1.ts:241: const res = await request<any>('/api/auth/logout', {
+pages\check\check.ts:50: const res = await apiGet<PatrolMeta>('/api/mobile/v1/patrol/meta')
+pages\check\check.ts:70: const res = await apiGet<any>('/api/mobile/v1/summary')
+pages\check\check.ts:141: const res = await apiPost<any>('/api/mobile/v1/patrol/submit', body)
+pages\confirm\confirm.ts:70: const res = await apiPost<any>('/api/mobile/v1/patrol/submit', body)
+pages\detail\detail.ts:63: const res = await request<any>('/api/mobile/v1/patrol/records?id=' + encodeURIComponent(id))
+pages\detail\detail.ts:134: const res = await apiPost<any>('/api/mobile/v1/patrol/attach', { record_id: id, kind: 'rectify', photo_tokens: tokens })
+pages\hazard\assign\assign.ts:55: const res = await apiGet<any>('/api/mobile/v1/hazard/detail?id=' + encodeURIComponent(this.data.id))
+pages\hazard\assign\assign.ts:81: const path = '/api/mobile/v1/hazard/assignable' + (q ? '?q=' + encodeURIComponent(q) : '')
+pages\hazard\assign\assign.ts:130: const res = await apiPost<any>('/api/mobile/v1/hazard/assign', {
+pages\hazard\detail\detail.ts:79: const res = await apiGet<any>('/api/mobile/v1/hazard/detail?id=' + encodeURIComponent(this.data.id))
+pages\hazard\detail\detail.ts:154: const res = await apiPost<any>('/api/mobile/v1/hazard/review', {
+pages\hazard\form\form.ts:97: const res = await apiPost<any>('/api/mobile/v1/hazard/ai-fill', {
+pages\hazard\form\form.ts:192: const res = await apiPost<any>('/api/mobile/v1/hazard/submit', body)
+pages\hazard\list\list.ts:72: const path = '/api/mobile/v1/hazard/list' + (scope === 'all' ? '?scope=all' : '')
+pages\hazard\rectify\rectify.ts:40: const res = await apiGet<any>('/api/mobile/v1/hazard/detail?id=' + encodeURIComponent(this.data.id))
+pages\hazard\rectify\rectify.ts:75: const res = await apiPost<any>('/api/mobile/v1/hazard/rectify', {
+pages\hazard\review\review.ts:65: const res = await apiGet<any>('/api/mobile/v1/hazard/list?scope=all')
+pages\hazard\todos\todos.ts:63: const res = await apiGet<any>('/api/mobile/v1/hazard/todos')
+pages\home\home.ts:135: apiGet<any>('/api/mobile/v1/summary'),
+pages\home\home.ts:136: apiGet<any>('/api/mobile/v1/inbox'),
+pages\me\me.ts:47: const res = await request<any>('/api/mobile/v1/inbox')
+pages\me\me.ts:71: const res = await request<MeResp>('/api/mobile/v1/me')
+pages\password\password.ts:58: const res = await request<PwdResp>('/api/mobile/v1/account/password', {
+pages\person\person.ts:74: const res = await apiGet<any>('/api/mobile/v1/org/subordinates')
+pages\person\person.ts:110: const res = await apiGet<any>('/api/mobile/v1/org/subordinates?under=' + encodeURIComponent(name))
+pages\person\person.ts:130: const res = await apiGet<any>('/api/mobile/v1/org/subordinates')
+pages\person\person.ts:165: const res = await apiGet<any>('/api/mobile/v1/roster?q=' + encodeURIComponent(q) + '&limit=50')
+pages\records\records.ts:106: const res = await request<any>('/api/mobile/v1/patrol/records?' + params.join('&'))
+pages\records\records.ts:134: const res = await request<any>('/api/mobile/v1/dispatched')
+pages\records\records.ts:157: const res = await request<any>('/api/mobile/v1/inbox')
+pages\rectify\rectify.ts:69: ? await apiPost<any>('/api/mobile/v1/assign/complete', {
+pages\rectify\rectify.ts:74: : await apiPost<any>('/api/mobile/v1/patrol/attach', {
+pages\rectify\rectify.ts:100: const res = await apiGet<any>('/api/mobile/v1/org/subordinates')
+pages\rectify\rectify.ts:129: const res = await apiPost<any>('/api/mobile/v1/assign', {
+pages\stat\stat.ts:88: '/api/mobile/v1/patrol/records?offset=' + this.offset + '&limit=' + this.limit + '&month=' + monthStr(new Date()),
+pages\stat\stat.ts:102: const res = await apiGet<any>('/api/mobile/v1/dispatched')
+pages\stat\stat.ts:117: const res = await apiGet<any>('/api/mobile/v1/inbox')
+pages\training\admins\admins.ts:73: const res = await apiPost<any>('/api/mobile/v1/training/list', {
+pages\training\detail\detail.ts:76: const res = await apiPost<any>('/api/mobile/v1/training/detail', {
+pages\training\detail\detail.ts:217: const res = await apiPost<any>('/api/mobile/v1/training/review', {
+pages\training\form\form.ts:141: const res = await apiPost<any>('/api/mobile/v1/training/detail', { kind: 'daily', recordId })
+pages\training\form\form.ts:388: const res = await apiPost<any>('/api/mobile/v1/training/submit', payload)
+pages\training\home\home.ts:106: apiPost<any>('/api/mobile/v1/training/summary', { month: this.data.month }),
+pages\training\home\home.ts:107: apiPost<any>('/api/mobile/v1/training/todos', {}),
+pages\training\inspect\inspect.ts:82: const res = await apiPost<any>('/api/mobile/v1/training/inspect/candidates', { month: this.data.month })
+pages\training\inspect\inspect.ts:196: const res = await apiPost<any>('/api/mobile/v1/training/submit', {
+pages\training\list\list.ts:94: const res = await apiPost<any>('/api/mobile/v1/training/list', payload)
+pages\training\onboard\onboard.ts:86: const res = await apiPost<any>('/api/mobile/v1/training/onboard/candidates', { month: this.data.month })
+pages\training\onboard\onboard.ts:103: const res = await apiPost<any>('/api/mobile/v1/training/detail', { kind: 'onboard', recordId })
+pages\training\onboard\onboard.ts:216: const res = await apiPost<any>('/api/mobile/v1/training/onboard/submit', {
+pages\training\todos\todos.ts:43: const res = await apiPost<any>('/api/mobile/v1/training/todos', {})
+pages\training\towns\towns.ts:56: const res = await apiPost<any>('/api/mobile/v1/training/summary', { month: this.data.month })
+pages\vio\vio.ts:20: const res = await apiGet<any>('/api/mobile/v1/patrol/meta')
+utils\api.ts:7: * - T1～T5 统一业务请求公共入口为 api/client.ts（mobileApiGet / mobileApiPost / mobileApiRequest），仅放行 /api/mobile/v1/*。
+utils\request.ts:14: const REFRESH_PATH = '/api/wechat-auth/refresh'
+utils\request.ts:40: * 用于「密码校验失败也返回 401」的接口（如 /api/wechat-auth/unbind 密码错误返回 401 BAD_CREDENTIALS），避免输错密码被误登出。
+utils\request.ts:341: url: buildApiUrl('/api/mobile/v1/attachments'),
+utils\request.ts:372: * 统一附件上传：走 Express /api/mobile/v1/attachments（PG 元数据 + 私有 COS/mock 存储），
+utils\request.ts:405: * 统一附件授权下载：先经 Express /api/mobile/v1/attachments/:id/url 获取短时签名 URL（后端做业务权限校验），
+utils\request.ts:413: url: buildApiUrl('/api/mobile/v1/attachments/' + id + '/url'),

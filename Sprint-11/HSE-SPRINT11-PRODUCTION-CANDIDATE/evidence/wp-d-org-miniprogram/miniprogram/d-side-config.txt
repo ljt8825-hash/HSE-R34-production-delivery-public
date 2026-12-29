@@ -1,0 +1,31 @@
+D 盘小程序只读配置核对（D:\WeChatProjects\miniprogram-1，未做任何写操作）
+
+project.config.json:
+- appid: wx95fb0d2562b4e5a3
+- miniprogramRoot: miniprogram/
+- compileType: miniprogram
+- libVersion: 2.32.3
+- setting: useCompilerPlugins [typescript, less]; es6=false; minifyWXSS=true; minifyWXML=true
+- simulatorType: wechat
+
+project.private.config.json:
+- urlCheck: false
+
+miniprogram/utils/config.ts:
+- API_BASE = 'https://njbkxxhpt.cn'
+- APP_VERSION = '1.0.0'
+- MAX_PHOTOS = 3
+
+miniprogram/utils/request.ts:
+- 上传: wx.uploadFile -> API_BASE + '/api/mobile/upload' (name=file), 成功判定 body.success && body.file_token
+- 下载: wx.downloadFile -> API_BASE + '/api/mobile/photo?ft=' + encodeURIComponent(fileToken)
+- 鉴权头: Authorization: Bearer <session.token>
+
+密钥/域名扫描:
+- 源码与配置未发现内嵌 appsecret / AccessKey / 生产口令；除 njbkxxhpt.cn 外无其他后端域名。
+- 命中 password 仅为页面输入变量 oldPassword/newPassword/confirmPassword 与会话标志位。
+
+仓库 v1 对照（F:\hse-sprint11\worktrees\wp-d-org-miniprogram\miniprogram\miniprogram\utils\config.ts）:
+- MP_BUILD_CONFIG.env=local, productionEnabled=false
+- localApiBase=http://127.0.0.1:3000, testApiBase=http://127.0.0.1:3100, productionApiBase=https://njbkxxhpt.cn
+- fail-closed: env/基址/主机/envVersion 不符一律抛错；生产须 release + HTTPS + 白名单主机

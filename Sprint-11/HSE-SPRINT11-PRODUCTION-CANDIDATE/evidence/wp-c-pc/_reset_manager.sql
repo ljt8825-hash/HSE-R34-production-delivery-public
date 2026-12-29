@@ -1,0 +1,1 @@
+UPDATE users SET password_hash='$2b$10$eW/qte7KAcYL1Btyy9/QQ.bT3/2NBIjYzBKRzsCDxGU01tRecxV62', is_active=true, is_deleted=false, is_locked=false, failed_attempts=0 WHERE username='sprint10_manager';

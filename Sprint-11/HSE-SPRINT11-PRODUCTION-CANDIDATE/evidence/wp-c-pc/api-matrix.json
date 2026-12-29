@@ -1,0 +1,137 @@
+[
+  {
+    "caseId": "HEALTH",
+    "layer": "backend",
+    "method": "GET",
+    "path": "/api/health",
+    "who": "anonymous",
+    "status": 200,
+    "summary": "健康检查 code=0 status=ok"
+  },
+  {
+    "caseId": "LOGIN-ADMIN",
+    "layer": "auth",
+    "method": "POST",
+    "path": "/api/auth/login",
+    "who": "admin",
+    "status": 200,
+    "summary": "admin 登录成功，返回 access/refresh token"
+  },
+  {
+    "caseId": "LOGIN-MANAGER",
+    "layer": "auth",
+    "method": "POST",
+    "path": "/api/auth/login",
+    "who": "hse_manager",
+    "status": 200,
+    "summary": "hse_manager 登录成功"
+  },
+  {
+    "caseId": "LOGIN-BAD-PW",
+    "layer": "auth",
+    "method": "POST",
+    "path": "/api/auth/login",
+    "who": "admin",
+    "status": 401,
+    "summary": "错误口令 401 用户名或密码错误"
+  },
+  {
+    "caseId": "USERS-ADMIN",
+    "layer": "permission",
+    "method": "GET",
+    "path": "/api/core/users",
+    "who": "admin",
+    "status": 200,
+    "summary": "admin 可读用户列表"
+  },
+  {
+    "caseId": "USERS-MANAGER-403",
+    "layer": "permission",
+    "method": "GET",
+    "path": "/api/core/users",
+    "who": "hse_manager",
+    "status": 403,
+    "summary": "hse_manager 403 权限不足"
+  },
+  {
+    "caseId": "ROLES-ADMIN",
+    "layer": "permission",
+    "method": "GET",
+    "path": "/api/core/roles",
+    "who": "admin",
+    "status": 200,
+    "summary": "admin 可读角色列表"
+  },
+  {
+    "caseId": "ROLES-MANAGER",
+    "layer": "permission",
+    "method": "GET",
+    "path": "/api/core/roles",
+    "who": "hse_manager",
+    "status": 200,
+    "summary": "hse_manager 可读角色列表（只读）"
+  },
+  {
+    "caseId": "NO-TOKEN-401",
+    "layer": "auth",
+    "method": "GET",
+    "path": "/api/core/users",
+    "who": "anonymous",
+    "status": 401,
+    "summary": "无 token 401 未提供认证令牌"
+  },
+  {
+    "caseId": "BAD-TOKEN-401",
+    "layer": "auth",
+    "method": "GET",
+    "path": "/api/core/users",
+    "who": "anonymous",
+    "status": 401,
+    "summary": "坏 token 401 无效的令牌"
+  },
+  {
+    "caseId": "TOKEN-REFRESH",
+    "layer": "auth",
+    "method": "POST",
+    "path": "/api/auth/refresh",
+    "who": "hse_manager",
+    "status": 200,
+    "summary": "refresh 换取新 access token"
+  },
+  {
+    "caseId": "HAZARDS-LIST",
+    "layer": "hazard",
+    "method": "GET",
+    "path": "/api/hazards",
+    "who": "admin",
+    "status": 200,
+    "summary": "隐患列表 count=2"
+  },
+  {
+    "caseId": "ACCIDENTS-LIST",
+    "layer": "accident",
+    "method": "GET",
+    "path": "/api/accidents",
+    "who": "admin",
+    "status": 200,
+    "summary": "事故列表 count=1"
+  },
+  {
+    "caseId": "VIOLATIONS-LIST",
+    "layer": "violation",
+    "method": "GET",
+    "path": "/api/violations",
+    "who": "admin",
+    "status": 200,
+    "summary": "三违列表 count=1"
+  },
+  {
+    "caseId": "MENUS-TREE",
+    "layer": "menu",
+    "method": "GET",
+    "path": "/api/core/menus",
+    "who": "admin",
+    "status": 500,
+    "summary": "菜单树 500（dump 库 menus 缺 is_deleted 列，后端报错 column \"is_deleted\" does not exist）"
+  }
+]

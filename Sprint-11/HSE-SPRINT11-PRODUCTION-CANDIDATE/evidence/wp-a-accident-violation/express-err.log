@@ -1,0 +1,28 @@
+[FATAL] import.js: PYTHON_PATH 环境变量未设置，智能导入功能不可用
+[慢查询] 587ms | SELECT 1 FROM token_blacklist WHERE token_jti = $1 LIMIT 1 | 参数: ["61974f1c-1937-41d0-9a01-9f8a6bb8e3bf"]
+[查询错误] 105ms | INSERT INTO hse_assessment_event_log (event_type, event_key, payload, status, related_cycle_id)
+       VALUES ($1, $2, $3, 'processing', $4)
+       RETURNING * | 错误: relation "hse_assessment_event_log" does not exist
+[assessment-event] 事件日志表不可用，降级处理: relation "hse_assessment_event_log" does not exist
+[慢查询] 1225ms | INSERT INTO sys_operation_log
+        (user_id, username, action, module, description, ip_address, user_agent, status_code, detail, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW()) | 参数: [5,"sprint11_admin","create","accidents","创建事故记录","::ffff:127.0.0.1",null,200,null]
+[慢查询] 645ms | SELECT * FROM hse_assessment_cycle
+     WHERE start_time <= $1 AND end_time >= $1
+       AND status IN ('in_progress','pending_review','reviewed')
+       AND is_deleted = FALSE
+     ORDER BY id DESC LIMIT 1 | 参数: ["2026-12-29T07:38:52.992Z"]
+[ERROR] 不支持的文件类型: .txt，支持的类型: .pdf, .doc, .docx Error: 不支持的文件类型: .txt，支持的类型: .pdf, .doc, .docx
+    at F:\hse-sprint11\worktrees\wp-a-accident-violation\server\middleware\upload.js:378:17
+    at wrappedFileFilter (F:\hse-fix07-test\worktrees\fix07\server\node_modules\multer\index.js:44:7)
+    at Multipart.<anonymous> (F:\hse-fix07-test\worktrees\fix07\server\node_modules\multer\lib\make-middleware.js:109:7)
+    at Multipart.emit (node:events:519:28)
+    at HeaderParser.cb (F:\hse-fix07-test\worktrees\fix07\server\node_modules\busboy\lib\types\multipart.js:358:14)
+    at HeaderParser.push (F:\hse-fix07-test\worktrees\fix07\server\node_modules\busboy\lib\types\multipart.js:162:20)
+    at SBMH.ssCb [as _cb] (F:\hse-fix07-test\worktrees\fix07\server\node_modules\busboy\lib\types\multipart.js:394:37)
+    at feed (F:\hse-fix07-test\worktrees\fix07\server\node_modules\streamsearch\lib\sbmh.js:219:14)
+    at SBMH.push (F:\hse-fix07-test\worktrees\fix07\server\node_modules\streamsearch\lib\sbmh.js:104:16)
+    at Multipart._write (F:\hse-fix07-test\worktrees\fix07\server\node_modules\busboy\lib\types\multipart.js:567:19)
+[慢查询] 5120ms | INSERT INTO sys_operation_log
+        (user_id, username, action, module, description, ip_address, user_agent, status_code, detail, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW()) | 参数: [8,"sprint11_employee","login","auth","用户登录","::ffff:127.0.0.1","Mozilla/5.0 (Windows NT 10.0; Microsoft Windows 10.0.26300; zh-CN) PowerShell/7.6.4",200,null]

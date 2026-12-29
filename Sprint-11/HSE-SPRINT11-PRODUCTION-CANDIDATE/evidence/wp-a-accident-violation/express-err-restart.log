@@ -1,0 +1,57 @@
+[FATAL] import.js: PYTHON_PATH 环境变量未设置，智能导入功能不可用
+[慢查询] 559ms | INSERT INTO sys_operation_log
+        (user_id, username, action, module, description, ip_address, user_agent, status_code, detail, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW()) | 参数: [5,"sprint11_admin","login","auth","用户登录","::ffff:127.0.0.1","Mozilla/5.0 (Windows NT 10.0; Microsoft Windows 10.0.26300; zh-CN) PowerShell/7.6.4",200,null]
+[查询错误] 2ms | SELECT v.employee_id, v.name, v.position_name, v.org_name,
+            e.employment_relation
+       FROM v_employee_org_full v
+       JOIN employee e ON e.id = v.employee_id
+      WHERE v.employee_id = $1
+        AND v.is_current = TRUE AND v.relation_status = 'active' AND v.is_deleted = FALSE
+      LIMIT 1 | 错误: column e.employment_relation does not exist
+[violation-checker-scope] 检查人组织行查询失败: column e.employment_relation does not exist
+[Violation] hseEventSync.syncViolation 未实现，跳过事件同步（不影响三违记录本身）
+[查询错误] 111ms | INSERT INTO hse_assessment_event_log (event_type, event_key, payload, status, related_cycle_id)
+       VALUES ($1, $2, $3, 'processing', $4)
+       RETURNING * | 错误: relation "hse_assessment_event_log" does not exist
+[assessment-event] 事件日志表不可用，降级处理: relation "hse_assessment_event_log" does not exist
+[慢查询] 8965ms | INSERT INTO sys_operation_log
+        (user_id, username, action, module, description, ip_address, user_agent, status_code, detail, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW()) | 参数: [5,"sprint11_admin","rectify","violations","整改三违记录 ID=2","::ffff:127.0.0.1",null,200,null]
+[查询错误] 250ms | INSERT INTO hse_assessment_event_log (event_type, event_key, payload, status, related_cycle_id)
+       VALUES ($1, $2, $3, 'processing', $4)
+       RETURNING * | 错误: relation "hse_assessment_event_log" does not exist
+[assessment-event] 事件日志表不可用，降级处理: relation "hse_assessment_event_log" does not exist
+[查询错误] 2ms | SELECT v.employee_id, v.name, v.position_name, v.org_name,
+            e.employment_relation
+       FROM v_employee_org_full v
+       JOIN employee e ON e.id = v.employee_id
+      WHERE v.employee_id = $1
+        AND v.is_current = TRUE AND v.relation_status = 'active' AND v.is_deleted = FALSE
+      LIMIT 1 | 错误: column e.employment_relation does not exist
+[violation-checker-scope] 检查人组织行查询失败: column e.employment_relation does not exist
+[Violation] hseEventSync.syncViolation 未实现，跳过事件同步（不影响三违记录本身）
+[查询错误] 259ms | INSERT INTO hse_assessment_event_log (event_type, event_key, payload, status, related_cycle_id)
+       VALUES ($1, $2, $3, 'processing', $4)
+       RETURNING * | 错误: relation "hse_assessment_event_log" does not exist
+[assessment-event] 事件日志表不可用，降级处理: relation "hse_assessment_event_log" does not exist
+[查询错误] 1ms | SELECT max_deduct FROM hse_assessment_category_limit
+        WHERE category = $1 AND target_role = $2
+        LIMIT 1 | 错误: column "target_role" does not exist
+[查询错误] 2ms | INSERT INTO hse_assessment_score
+      (target_id, cycle_id, metric_id, metric_code, raw_value, raw_value_desc,
+       deduction_total, original_score, final_score, is_auto, is_manual,
+       review_status, calc_time, remark)
+     VALUES ($1,$2, NULL, 'AUTO_TOTAL_SNAPSHOT', $3, '自动考核扣分明细汇总',
+       0, 100, 100, TRUE, FALSE, 'pending', NOW(), '由评分引擎按扣分明细自动重算')
+     RETURNING id | 错误: null value in column "metric_id" of relation "hse_assessment_score" violates not-null constraint
+[assessment-event] VIOLATION_CREATED 处理失败: null value in column "metric_id" of relation "hse_assessment_score" violates not-null constraint
+[查询错误] 365ms | INSERT INTO hse_assessment_event_log (event_type, event_key, payload, status, related_cycle_id)
+       VALUES ($1, $2, $3, 'processing', $4)
+       RETURNING * | 错误: relation "hse_assessment_event_log" does not exist
+[assessment-event] 事件日志表不可用，降级处理: relation "hse_assessment_event_log" does not exist
+[慢查询] 3792ms | SELECT * FROM hse_assessment_cycle
+     WHERE start_time <= $1 AND end_time >= $1
+       AND status IN ('in_progress','pending_review','reviewed')
+       AND is_deleted = FALSE
+     ORDER BY id DESC LIMIT 1 | 参数: ["2026-12-29T07:51:27.071Z"]

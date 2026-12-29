@@ -1,0 +1,27 @@
+# 迁移链清点（只读，本 worktree 基线 797b607）
+
+## 分组计数
+- sql/*.sql = 15
+- server/sql/*.sql = 132
+- server/sql/pending-approval/*.sql = 2
+- server/db/migrations/*.sql (正式账本) = 7
+- tools/ningjin_hse_schema.sql, tools/import_schema.sql, scripts/import_schema.sql（历史/MySQL 残留，未入正式账本）
+
+## 正式账本迁移（run-migrations.cjs 跟踪，schema_migrations 账本）
+- 001_r03_core_tables.sql  sha256=f983bad5ba1cba249d4efa0bdeeae576eaca5d6fd51753b14ee94fbfc3639c01  12392B
+- 005_r04_t0b_pkg4_attachment_gc.sql  sha256=5d3812e5655c5fa4e90478aab4b3e729de7c4120cf80e2a04e792917806daf63  2618B
+- 006_r04_dual_deploy_audit_table.sql  sha256=8855c74be3bb716876823cfa7a2512ab40dc0229757e696c05697bd60c718fb9  1348B
+- 007_r04_legacy_migration_ledger.sql  sha256=a81289efdfab25062fda9ac6b8ac630900998f789beb782ad283000fa4fe4431  2958B
+- 008_r04_legacy_batch_partial_status.sql  sha256=ba7da4ea825056e7d20608ac0abc1655b36d9a4d095943fe5dac563795f82f5f  407B
+- 009_r04_legacy_batch_status_width.sql  sha256=f8031813aefa5e8a9d15ffe93ca46cd43b9882bc688d5647b01c4f1b9e7eef04  219B
+- 010_r04_mobile_v1_operations.sql  sha256=e081c317b0e6dbec66dc86d8c57e917b1d50c1d306c30c10cc182e2c52218c4b  39843B
+
+## 正式账本执行器行为（run-migrations.cjs）
+- 跟踪正则：^\d{3}_[a-z0-9_]+\.sql；逐版本单事务、pg_advisory_xact_lock(781003001)、账本 SHA256 校验、失败回滚该事务。
+- 账本表：public.schema_migrations(version PK, name, sha256, execution_ms, applied_at)。
+- fail-closed：目标库名必须 ^test_.+ 且不等于 safety_dashboard；连接后 SELECT current_database() 二次核对；端口不得回落 5432。
+- 回滚目录：server/db/migrations/rollback/*_down.sql。
+
+## BASE 依赖（正式账本内）
+- 001_r03_core_tables.sql 引用 public.users(id)、public.employee(id)（FK 目标）；005/006/007/008/009/010 未再引用 BASE 身份表。
+- BASE users/employee 权威 DDL 未随仓库提供（见 search-evidence.md §2.1）。

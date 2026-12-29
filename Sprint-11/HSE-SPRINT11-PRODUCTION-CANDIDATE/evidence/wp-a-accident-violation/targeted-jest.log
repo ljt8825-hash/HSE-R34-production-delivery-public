@@ -1,0 +1,94 @@
+PASS __tests__/w2-b-violation-identity.unit.test.js (9.447 s)
+  √ W2-B02 静态 SQL：不再按姓名关联违规人/主管/岗位 (39 ms)
+  √ W2-B02 创建：显式外键无效返回校验错误且不 INSERT (6 ms)
+  √ W2-B02 创建：checkerScope 不可解析时 inspector 强制 null，纯姓名不反查 violator_id (12 ms)
+  √ W2-B02 创建：显式 violatorId 核验通过才落键并按 id_card 解析 (11 ms)
+
+PASS __tests__/accidentBusinessClosure.unit.test.js (10.684 s)
+  A02 调查字段映射
+    √ formatRow 输出调查负责人/调查过程/原因分析 (11 ms)
+  A03/A04 整改状态映射
+    √ DB 中文状态映射为 API 英文枚举 (1 ms)
+    √ formatRectification 复用历史列并输出统一结构 (1 ms)
+
+PASS __tests__/accidentCloseMemory02.unit.test.js (10.7 s)
+  accidentClose 内存模式
+    √ 内存模式（数据库未连接）调查缺失 → 拒绝结案 (17 ms)
+    √ 内存模式非法ID → 参数错误（不触达结案流程） (4 ms)
+
+PASS __tests__/lineC-accident-schema-degradation.unit.test.js (10.714 s)
+  LINE C · 整改实施情况缺列编码
+    √ 无原 remark 时写入标记并可解码 (7 ms)
+    √ 保留原 remark 并追加标记，解码取最后一条 (1 ms)
+    √ 普通备注不会被误判为标记 (1 ms)
+    √ 损坏的标记行被忽略而不是抛错 (1 ms)
+  LINE C · 整改验证结果缺列编码
+    √ 验证结果可往返解码 (1 ms)
+    √ 非本模块写入的 verify_result 原样保留语义 (3 ms)
+  LINE C · formatRectification 缺列回退
+    √ 缺 implement_note/submitted_at 时从 remark 标记解码 (19 ms)
+    √ 缺 verified_by/verify_note/verified_at 时从 verify_result 标记解码 (6 ms)
+    √ 真实列存在时优先使用真实列，不被标记覆盖 (1 ms)
+  LINE C · 缺列时详情仍可安全格式化
+    √ accidents 行没有 investigator/investigation_process 时不抛错且调查状态为 missing (4 ms)
+
+PASS __tests__/accidentInvestigationCloseGuard02.unit.test.js (10.723 s)
+  assessInvestigationCompleteness 字段口径
+    √ 摘要证据要求调查负责人/调查过程/原因分析三项 (28 ms)
+    √ 结构化证据要求调查负责人/调查日期/调查过程/调查发现/调查结论五项 (1 ms)
+  assessInvestigationCompleteness 判定
+    √ 无调查摘要、无结构化调查记录 → missing (1 ms)
+    √ 仅填写调查负责人 → partial，且明确指出缺少项 (1 ms)
+    √ 调查摘要缺少必要字段 → partial (2 ms)
+    √ 历史摘要三项完整且无结构化记录 → complete（兼容历史数据） (1 ms)
+    √ 结构化调查记录不完整 → partial（即使摘要完整也不得绕过台账） (2 ms)
+    √ 结构化调查记录已删除 → 不计入完整调查
+    √ 存在完整有效结构化记录 → complete（摘要为空也成立） (1 ms)
+    √ 空结构化记录不得当作完整证据 (1 ms)
+    √ 前端传入的 investigationStatus/filled 结论字段不参与判定
+    √ 驼峰摘要字段（内存模式）兼容 (1 ms)
+    √ computeInvestigationStatus 仍保持摘要口径（列表展示兼容） (1 ms)
+
+PASS __tests__/accidentInvestigation02.unit.test.js (10.734 s)
+  computeInvestigationStatus 调查完整性
+    √ 三项齐全 → complete (34 ms)
+    √ 部分填写 → partial (1 ms)
+    √ 全部为空 → missing
+    √ 兼容驼峰字段（内存模式） (2 ms)
+  formatRow 输出调查状态
+    √ 详情字段包含 investigationStatus / filled / total (3 ms)
+  accidentUpdateInvestigation 校验
+    √ 未提供任何调查字段 → validation-error，且不触达数据库 (1 ms)
+    √ 提供空字符串 → validation-error（不得清空历史调查证据）
+  createAccidentInvestigation 结构化调查记录
+    √ 调查负责人为空 → validation-error (1 ms)
+    √ 调查日期格式不合法 → validation-error (1 ms)
+    √ 事故ID非法 → validation-error
+  mapInvestigationRow 输出契约
+    √ 蛇形字段转为驼峰且保留调查证据字段 (1 ms)
+
+PASS __tests__/accidentFix01.unit.test.js (10.918 s)
+  A-FIX-01 运行时 DDL 移除
+    √ 业务服务中不存在 CREATE TABLE / ALTER TABLE / 启动建表 IIFE (21 ms)
+    √ 结构校验只读 information_schema (2 ms)
+  A-FIX-01/03 requireSchema + formatRow
+    √ 缺表/缺列返回 schema-not-ready 描述符并列出缺口 (1765 ms)
+    √ 表/列齐全时返回 null（就绪） (137 ms)
+    √ formatRow 年度以 accident_date 为准（历史 year 列不覆盖） (99 ms)
+
+PASS __tests__/employee-violations-lookup.unit.test.js (11.245 s)
+  employeeService 违章查询（去 violations 错表 + 去姓名推断）
+    √ 同名 2 名员工各自查询违章：仅查 violation_records WHERE violator_id = $1 AND is_deleted = false，零串档 (15 ms)
+    √ 模拟库中无旧 violations 表：档案详情（profile）与违章列表接口返回 HTTP 200 正常数据而非 42P01 500 (42 ms)
+    √ 员工存在但历史违章记录缺失/为 0：返回合法空态与 0 计数，不报错 (10 ms)
+    √ 员工不存在 / 已软删：明确拒绝或空态，不自动创建也不关联他人 (2 ms)
+    √ 跨乡镇权限边界：service 层与 HTTP 接口双重校验拒绝跨单位访问，本单位可正常读取 (21 ms)
+  employeeService 子源异常隔离（B10-S2：不静默伪装 0、不吞权限错误）
+    √ 其他统计子源（如 hazards）42P01 失败：profile 仍正常返回，violationCount 准确，失败项标 null 并列入 degradedSources (1 ms)
+    √ 违章列表查询本身失败：抛受控 SOURCE_QUERY_FAILED，绝不静默返回伪 0 总数 (1 ms)
+    √ 权限错误（403）在列表与档案统计中绝不吞掉 (2 ms)
+
+Test Suites: 8 passed, 8 total
+Tests:       56 passed, 56 total
+Snapshots:   0 total
+Time:        12.199 s, estimated 21 s

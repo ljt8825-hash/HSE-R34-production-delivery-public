@@ -1,0 +1,664 @@
+diff --git a/deploy/tests/sprint11/app-health-probe.cjs b/deploy/tests/sprint11/app-health-probe.cjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..593d8bc740413a3deebe16f78f50da9ad01cdd03
+--- /dev/null
++++ b/deploy/tests/sprint11/app-health-probe.cjs
+@@ -0,0 +1,62 @@
++#!/usr/bin/env node
++/**
++ * Sprint-11 WP-E 发布门禁 — 隔离 Express 健康探测（只读 HTTP，不执行业务写操作）
++ *
++ * 用法：
++ *   node deploy/tests/sprint11/app-health-probe.cjs --base http://127.0.0.1:15814 --timeout-ms 30000 --out health.json
++ *
++ * 探测：
++ *   GET /api/health  → 记录 HTTP 状态码与响应体；
++ *   退出码：200/3xx → 0；503/4xx/网络错误 → 1；参数错误 → 2。
++ */
++'use strict';
++
++const fs = require('fs');
++const path = require('path');
++
++async function main() {
++  const args = process.argv.slice(2);
++  const get = (k, dflt) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : dflt; };
++  const base = String(get('--base', 'http://127.0.0.1:15814')).replace(/\/+$/, '');
++  const timeoutMs = Number(get('--timeout-ms', '30000'));
++  const outFile = get('--out', null);
++
++  const started = Date.now();
++  const result = { startedAt: new Date().toISOString(), base, checks: [] };
++  let lastErr = null;
++
++  for (let waited = 0; waited < timeoutMs; waited += 2000) {
++    try {
++      const ctrl = new AbortController();
++      const t = setTimeout(() => ctrl.abort(), 5000);
++      const res = await fetch(`${base}/api/health`, { signal: ctrl.signal });
++      clearTimeout(t);
++      let body = null;
++      const text = await res.text();
++      try { body = JSON.parse(text); } catch { body = text.slice(0, 300); }
++      const record = { at: new Date().toISOString(), httpStatus: res.status, body };
++      result.checks.push(record);
++      if (res.ok) {
++        result.ok = true;
++        result.elapsedMs = Date.now() - started;
++        if (outFile) { fs.mkdirSync(path.dirname(path.resolve(outFile)), { recursive: true }); fs.writeFileSync(path.resolve(outFile), JSON.stringify(result, null, 2)); }
++        console.log(JSON.stringify({ ok: true, httpStatus: res.status, elapsedMs: result.elapsedMs }));
++        return;
++      }
++      lastErr = `HTTP ${res.status}`;
++    } catch (err) {
++      lastErr = String(err && err.message || err);
++      result.checks.push({ at: new Date().toISOString(), error: lastErr });
++    }
++    await new Promise((r) => setTimeout(r, 2000));
++  }
++
++  result.ok = false;
++  result.lastError = lastErr;
++  result.elapsedMs = Date.now() - started;
++  if (outFile) { fs.mkdirSync(path.dirname(path.resolve(outFile)), { recursive: true }); fs.writeFileSync(path.resolve(outFile), JSON.stringify(result, null, 2)); }
++  console.log(JSON.stringify({ ok: false, lastError: lastErr, elapsedMs: result.elapsedMs }));
++  process.exit(1);
++}
++
++main().catch((err) => { console.error(err.message || err); process.exit(2); });
+diff --git a/deploy/tests/sprint11/app-release-launch.cjs b/deploy/tests/sprint11/app-release-launch.cjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..da39fc912952f6bdce1e2a4e245440cc5cfd5714
+--- /dev/null
++++ b/deploy/tests/sprint11/app-release-launch.cjs
+@@ -0,0 +1,92 @@
++#!/usr/bin/env node
++/**
++ * Sprint-11 WP-E 发布门禁 — 隔离原生 Node 发布启动器（不使用 Docker，NODE_ENV=test 模式）
++ *
++ * 复刻 F:\hse-fix08-preview\express\run-express.cjs 已验证的隔离预演方式：
++ *   - NODE_ENV=test：app.js 不自动启动生产调度器 / Outbox 常驻逻辑，仅导出 express 实例；
++ *   - 先做隔离库身份校验（current_database / 端口必须与期望一致）；
++ *   - 由本启动器显式 listen 在 127.0.0.1:<port>；
++ *   - 注入隔离合成密钥（非真实生产秘密），飞书/WPS/AI 同步关闭，附件存储 mock。
++ *
++ * 用法：
++ *   node deploy/tests/sprint11/app-release-launch.cjs \
++ *     --release release-a --port 15814 --db-name test_hse_sprint11_gate \
++ *     --db-port 55432 --worktree <worktree 根>
++ *
++ * 退出：启动失败 exit 1；成功后常驻运行，收到 SIGTERM/SIGINT 优雅退出。
++ */
++'use strict';
++
++const http = require('http');
++const path = require('path');
++
++function arg(name, dflt) {
++  const i = process.argv.indexOf(name);
++  return i >= 0 ? process.argv[i + 1] : dflt;
++}
++
++const release = arg('--release', 'release-a');
++const port = Number(arg('--port', '15814'));
++const dbName = arg('--db-name', 'test_hse_sprint11_gate');
++const dbPort = Number(arg('--db-port', '55432'));
++const worktree = arg('--worktree', process.env.WPT_WORKTREE || process.cwd());
++
++process.env.NODE_ENV = 'test';
++process.env.PORT = String(port);
++process.env.DB_HOST = '127.0.0.1';
++process.env.DB_PORT = String(dbPort);
++process.env.DB_USER = 'postgres';
++process.env.DB_NAME = dbName;
++process.env.DB_DATABASE = dbName;
++process.env.DB_PASSWORD = 'sprint11isolatedonlypass00000000000000';
++process.env.POSTGRES_PASSWORD = 'sprint11isolatedonlypass00000000000000';
++process.env.JWT_SECRET = 'sprint11isolatedjwtsecret0000000000000000000000000000';
++process.env.JWT_REFRESH_SECRET = 'sprint11isolatedrefreshsecret000000000000000000000000';
++process.env.FEISHU_SYNC_ENABLED = 'false';
++process.env.WPS_GRID_SYNC = 'false';
++process.env.AI_PROVIDER = 'none';
++process.env.ATTACHMENT_STORAGE = 'mock';
++
++const serverDir = path.join(worktree, 'server');
++let app;
++let pool;
++try {
++  app = require(path.join(serverDir, 'app.js'));
++  ({ pool } = require(path.join(serverDir, 'config', 'db.js')));
++} catch (err) {
++  console.error(`[${release}] APP_LOAD_FAILED`, err && err.message);
++  process.exit(1);
++}
++
++(async () => {
++  let identity = null;
++  try {
++    const r = await pool.query(
++      'SELECT current_database() AS db, current_user AS usr, inet_server_port() AS port'
++    );
++    identity = r.rows[0];
++    if (identity.db !== dbName || Number(identity.port) !== dbPort) {
++      throw new Error(`隔离库身份校验失败: 期望 ${dbName}@${dbPort}, 实际 ${identity.db}@${identity.port}`);
++    }
++  } catch (err) {
++    console.error(`[${release}] DB_IDENTITY_CHECK_FAILED`, err && err.message);
++    process.exit(1);
++  }
++
++  const server = http.createServer(app);
++  server.listen(port, '127.0.0.1', () => {
++    console.log(`[${release}] EXPRESS_READY http://127.0.0.1:${port} db=${identity.db} pid=${process.pid}`);
++  });
++
++  const shutdown = async () => {
++    server.close(async () => {
++      await pool.end().catch(() => {});
++      process.exit(0);
++    });
++  };
++  process.on('SIGINT', shutdown);
++  process.on('SIGTERM', shutdown);
++})().catch((err) => {
++  console.error(`[${release}] START_FAILED`, err && err.message);
++  process.exit(1);
++});
+diff --git a/deploy/tests/sprint11/db-compare.cjs b/deploy/tests/sprint11/db-compare.cjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..d0fd17a1565cdcfa7886a6e44d8cb325dfc1cfc1
+--- /dev/null
++++ b/deploy/tests/sprint11/db-compare.cjs
+@@ -0,0 +1,45 @@
++#!/usr/bin/env node
++/**
++ * Sprint-11 WP-E 发布门禁 — 两份数据库指纹比对
++ *
++ * 用法：
++ *   node deploy/tests/sprint11/db-compare.cjs --source source.json --target restore.json
++ * 退出码：0 = 完全一致；1 = 存在差异（缺失表/行数/校验和）；2 = 参数或文件错误。
++ */
++'use strict';
++
++const fs = require('fs');
++
++function main() {
++  const args = process.argv.slice(2);
++  const srcIdx = args.indexOf('--source');
++  const tgtIdx = args.indexOf('--target');
++  if (srcIdx < 0 || tgtIdx < 0) { console.error('需要 --source 与 --target'); process.exit(2); }
++  const src = JSON.parse(fs.readFileSync(args[srcIdx + 1], 'utf8'));
++  const tgt = JSON.parse(fs.readFileSync(args[tgtIdx + 1], 'utf8'));
++
++  const srcMap = new Map(src.tables.map((t) => [t.table, t]));
++  const tgtMap = new Map(tgt.tables.map((t) => [t.table, t]));
++
++  const onlyInSource = [...srcMap.keys()].filter((k) => !tgtMap.has(k));
++  const onlyInTarget = [...tgtMap.keys()].filter((k) => !srcMap.has(k));
++  const rowDiff = [];
++  const checksumDiff = [];
++  for (const k of srcMap.keys()) {
++    if (!tgtMap.has(k)) continue;
++    const s = srcMap.get(k); const t = tgtMap.get(k);
++    if (s.count !== t.count) rowDiff.push({ table: k, source: s.count, target: t.count });
++    if ((s.checksum || null) !== (t.checksum || null)) checksumDiff.push({ table: k, source: s.checksum, target: t.checksum });
++  }
++
++  const report = {
++    source: { db: src.source.database, tableCount: src.tableCount, totalRows: src.totalRows },
++    target: { db: tgt.source.database, tableCount: tgt.tableCount, totalRows: tgt.totalRows },
++    onlyInSource, onlyInTarget, rowDiff, checksumDiff,
++    identical: onlyInSource.length === 0 && onlyInTarget.length === 0 && rowDiff.length === 0 && checksumDiff.length === 0,
++  };
++  console.log(JSON.stringify(report, null, 2));
++  process.exit(report.identical ? 0 : 1);
++}
++
++main().catch((err) => { console.error(err.message || err); process.exit(2); });
+diff --git a/deploy/tests/sprint11/db-fingerprint.cjs b/deploy/tests/sprint11/db-fingerprint.cjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..807b2b6c926d28e2cfce96bc355c346f64d4ea1d
+--- /dev/null
++++ b/deploy/tests/sprint11/db-fingerprint.cjs
+@@ -0,0 +1,119 @@
++#!/usr/bin/env node
++/**
++ * Sprint-11 WP-E 发布门禁 — 隔离库指纹采集（只读）
++ *
++ * 用途：对指定隔离 PostgreSQL 库采集 public schema 基线表的行数与行级校验和，
++ *       输出 JSON 指纹，供备份前/恢复后逐表比对。
++ *
++ * fail-closed 守卫（在建立任何业务查询前校验）：
++ *   - DB_HOST 必须为回环地址（127.0.0.1 / localhost）；
++ *   - DB_PORT 必须显式提供且不得为 5432；
++ *   - DB_NAME 必须匹配 ^test_[a-zA-Z0-9_]+$ 且不等于 safety_dashboard；
++ *   - 连接后 SELECT current_database() 二次核对库名一致。
++ *
++ * 用法：
++ *   DB_HOST=127.0.0.1 DB_PORT=55432 DB_USER=postgres DB_NAME=test_hse_sprint11_gate \
++ *     node deploy/tests/sprint11/db-fingerprint.cjs --out fingerprint.json
++ */
++'use strict';
++
++const fs = require('fs');
++const path = require('path');
++const { Pool } = require('pg');
++
++const LOOPBACK = new Set(['127.0.0.1', 'localhost']);
++const DEFAULT_PORT = 5432;
++
++function fail(msg) {
++  console.error('[fingerprint][fail-closed] ' + msg);
++  process.exit(2);
++}
++
++function assertSafeEnv(env) {
++  const host = String(env.DB_HOST || '127.0.0.1');
++  if (!LOOPBACK.has(host)) fail(`DB_HOST 非回环地址，拒绝: ${JSON.stringify(host)}`);
++  const portRaw = env.DB_PORT;
++  if (portRaw === undefined || portRaw === null || String(portRaw).trim() === '') {
++    fail('DB_PORT 未显式提供，拒绝回落 5432');
++  }
++  const port = Number(portRaw);
++  if (!Number.isInteger(port) || port < 1024 || port > 65535 || port === DEFAULT_PORT) {
++    fail(`DB_PORT 非法（必须 1024-65535 且非 5432）: ${JSON.stringify(portRaw)}`);
++  }
++  const db = String(env.DB_NAME || env.DB_DATABASE || '');
++  if (!/^test_[a-zA-Z0-9_]+$/.test(db) || db === 'safety_dashboard') {
++    fail(`目标库名不允许（仅专用测试库 test_*）: ${JSON.stringify(db)}`);
++  }
++  return { host, port, db };
++}
++
++async function main() {
++  const args = process.argv.slice(2);
++  const outIdx = args.indexOf('--out');
++  const outFile = outIdx >= 0 ? args[outIdx + 1] : null;
++  if (!outFile) fail('必须提供 --out <fingerprint.json>');
++
++  const { host, port, db } = assertSafeEnv(process.env);
++
++  const pool = new Pool({
++    host, port, user: process.env.DB_USER || 'postgres', database: db,
++    max: 1, connectionTimeoutMillis: 5000,
++  });
++  const client = await pool.connect();
++  try {
++    const identity = await client.query(
++      'SELECT current_database() AS db_name, current_user AS db_user, inet_server_addr()::text AS addr, inet_server_port() AS server_port'
++    );
++    if (identity.rows[0].db_name !== db) {
++      fail(`连接库名(${identity.rows[0].db_name})与期望(${db})不一致，已中止`);
++    }
++
++    const tables = (await client.query(
++      `SELECT table_name FROM information_schema.tables
++        WHERE table_schema='public' AND table_type='BASE TABLE'
++        ORDER BY table_name`
++    )).rows.map((r) => r.table_name);
++
++    const tablesOut = [];
++    for (const table of tables) {
++      const safe = '"' + table.replace(/"/g, '""') + '"';
++      let count = 0;
++      let checksum = null;
++      try {
++        const c = await client.query(`SELECT count(*)::int AS n FROM ${safe}`);
++        count = c.rows[0].n;
++        if (count > 0) {
++          // 行级校验和：对全表文本行做 md5 聚合（文本表示，用于跨库一致性比对，不做加密用途）
++          const h = await client.query(
++            `SELECT md5(string_agg(md5(row_to_json(t)::text), '|' ORDER BY t.ctid::text)) AS agg
++               FROM ${safe} t`
++          );
++          checksum = h.rows[0].agg;
++        }
++      } catch (err) {
++        tablesOut.push({ table, count, checksum: null, error: String(err.message) });
++        continue;
++      }
++      tablesOut.push({ table, count, checksum });
++    }
++
++    const fingerprint = {
++      generatedAt: new Date().toISOString(),
++      source: { host, port, database: db, user: identity.rows[0].db_user, serverAddr: identity.rows[0].addr },
++      tableCount: tablesOut.length,
++      totalRows: tablesOut.reduce((s, t) => s + t.count, 0),
++      tables: tablesOut,
++    };
++
++    fs.mkdirSync(path.dirname(path.resolve(outFile)), { recursive: true });
++    fs.writeFileSync(path.resolve(outFile), JSON.stringify(fingerprint, null, 2));
++    console.log(JSON.stringify({
++      ok: true, db, tableCount: tablesOut.length, totalRows: fingerprint.totalRows, outFile,
++    }));
++  } finally {
++    client.release();
++    await pool.end();
++  }
++}
++
++main().catch((err) => { console.error(err.message || err); process.exit(1); });
+diff --git a/deploy/tests/sprint11/migration-roundtrip.cjs b/deploy/tests/sprint11/migration-roundtrip.cjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..6d54bc901c2a485f152144d1deff279bb005f925
+--- /dev/null
++++ b/deploy/tests/sprint11/migration-roundtrip.cjs
+@@ -0,0 +1,117 @@
++#!/usr/bin/env node
++/**
++ * Sprint-11 WP-E 发布门禁 — 数据库迁移 up → down → up 隔离实测（fail-closed）
++ *
++ * 在专用隔离测试库上实际执行：
++ *   1) up   ：按 run-migrations.cjs 账本应用全部迁移；
++ *   2) down  ：逐条回滚指定版本（默认 010）；
++ *   3) up   ：再次应用，验证幂等、账本一致、结构恢复；
++ *   4) 负向：非 test_* 库名 / 5432 端口必须在连接前被拒绝（不执行任何 DDL）。
++ *
++ * 环境（必须显式提供，fail-closed）：
++ *   DB_HOST=127.0.0.1 DB_PORT=55432 DB_USER=postgres
++ *   DB_NAME=test_hse_sprint11_mig
++ *
++ * 输出：JSON 结果到 stdout；过程明细写入 --out 指定证据文件。
++ */
++'use strict';
++
++const fs = require('fs');
++const path = require('path');
++const { Pool } = require('pg');
++
++const LOOPBACK = new Set(['127.0.0.1', 'localhost']);
++
++function fail(msg) { console.error('[migration-roundtrip][fail-closed] ' + msg); process.exit(2); }
++
++function assertSafeTarget(env) {
++  const host = String(env.DB_HOST || '127.0.0.1');
++  if (!LOOPBACK.has(host)) fail(`DB_HOST 非回环: ${JSON.stringify(host)}`);
++  const portRaw = env.DB_PORT;
++  if (portRaw === undefined || String(portRaw).trim() === '') fail('DB_PORT 未显式提供');
++  const port = Number(portRaw);
++  if (!Number.isInteger(port) || port < 1024 || port > 65535 || port === 5432) fail(`DB_PORT 非法: ${JSON.stringify(portRaw)}`);
++  const db = String(env.DB_NAME || '');
++  if (!/^test_[a-zA-Z0-9_]+$/.test(db) || db === 'safety_dashboard') fail(`目标库名不允许: ${JSON.stringify(db)}`);
++  return { host, port, db };
++}
++
++async function tableExists(client, table) {
++  const r = await client.query(
++    `SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name=$1`, [table]);
++  return r.rows.length > 0;
++}
++
++async function main() {
++  const args = process.argv.slice(2);
++  const outIdx = args.indexOf('--out');
++  const outFile = outIdx >= 0 ? args[outIdx + 1] : null;
++  const downVersion = (args.indexOf('--down-version') >= 0) ? args[args.indexOf('--down-version') + 1] : '010';
++
++  const target = assertSafeTarget(process.env);
++  const runner = require('../../../server/db/migrations/run-migrations.cjs');
++
++  const pool = new Pool({
++    host: target.host, port: target.port, user: process.env.DB_USER || 'postgres',
++    database: target.db, max: 1, connectionTimeoutMillis: 5000,
++  });
++  const evidence = { startedAt: new Date().toISOString(), target, steps: [] };
++
++  const client = await pool.connect();
++  try {
++    const id = await client.query('SELECT current_database() db, current_user usr');
++    if (id.rows[0].db !== target.db) fail(`连接库名不一致: ${id.rows[0].db}`);
++    evidence.identity = id.rows[0];
++
++    // 1) up
++    const up1 = await runner.applyUp(client, { expectedDbName: target.db });
++    evidence.steps.push({ step: 'up-1', result: up1 });
++
++    // 记录 up 后账本与关键结构
++    const ledgerAfterUp = (await client.query('SELECT version, name FROM public.schema_migrations ORDER BY version')).rows;
++    evidence.ledgerAfterUp = ledgerAfterUp;
++
++    // 2) down 指定版本
++    const down = await runner.applyDown(client, { version: downVersion, expectedDbName: target.db });
++    evidence.steps.push({ step: `down-${downVersion}`, result: down });
++    const ledgerAfterDown = (await client.query('SELECT version, name FROM public.schema_migrations ORDER BY version')).rows;
++    evidence.ledgerAfterDown = ledgerAfterDown;
++
++    // 3) up 再次（幂等）
++    const up2 = await runner.applyUp(client, { expectedDbName: target.db });
++    evidence.steps.push({ step: 'up-2-reapply', result: up2 });
++    const ledgerFinal = (await client.query('SELECT version, name FROM public.schema_migrations ORDER BY version')).rows;
++    evidence.ledgerFinal = ledgerFinal;
++
++    // 结构一致性：up 与再次 up 后账本集合必须相同
++    const a = new Set(ledgerAfterUp.map((r) => r.version));
++    const b = new Set(ledgerFinal.map((r) => r.version));
++    evidence.ledgerRestored = a.size === b.size && [...a].every((v) => b.has(v));
++
++    evidence.ok = evidence.ledgerRestored;
++  } finally {
++    client.release();
++    await pool.end();
++  }
++
++  if (outFile) {
++    fs.mkdirSync(path.dirname(path.resolve(outFile)), { recursive: true });
++    fs.writeFileSync(path.resolve(outFile), JSON.stringify(evidence, null, 2));
++  }
++  console.log(JSON.stringify({ ok: evidence.ok, db: target.db, steps: evidence.steps.map((s) => s.step), ledgerRestored: evidence.ledgerRestored }));
++  if (!evidence.ok) process.exit(1);
++}
++
++main().catch((err) => {
++  console.error(err.message || err);
++  // 即使中途失败（如 down 触发失败关闭补偿模式），也把已采集的账本/步骤落盘，便于证据留档。
++  try {
++    const i = process.argv.indexOf('--out');
++    const outFile = i >= 0 ? process.argv[i + 1] : null;
++    if (outFile) {
++      fs.mkdirSync(path.dirname(path.resolve(outFile)), { recursive: true });
++      fs.writeFileSync(path.resolve(outFile), JSON.stringify({ failed: true, error: String(err && err.message || err) }, null, 2));
++    }
++  } catch (_) { /* 忽略证据写盘异常 */ }
++  process.exit(1);
++});
+diff --git a/server/db/audit/t3-schema-compat-audit.json b/server/db/audit/t3-schema-compat-audit.json
+index db031ef5d701f3cea32d7e15945769f527066007..6b672d1ae901c9d6631595b844e6e35eb7277071 100644
+--- a/server/db/audit/t3-schema-compat-audit.json
++++ b/server/db/audit/t3-schema-compat-audit.json
+@@ -67,7 +67,7 @@
+   },
+   "summary": {
+     "scannedJsFiles": 1098,
+-    "scannedSqlSourceFiles": 193,
++    "scannedSqlSourceFiles": 195,
+     "totalOccurrences": 3419,
+     "distinctTargetTablesWithReferences": [
+       "employee",
+@@ -45858,7 +45858,7 @@
+       "server/sql",
+       "sql"
+     ],
+-    "scannedSqlFileCount": 164,
++    "scannedSqlFileCount": 166,
+     "scannedSqlFiles": [
+       "server/db/migrations/001_r03_core_tables.sql",
+       "server/db/migrations/005_r04_t0b_pkg4_attachment_gc.sql",
+@@ -45971,6 +45971,8 @@
+       "server/sql/hse_workflow_v43_migration.sql",
+       "server/sql/pending-approval/20261201_accident_closure_schema.sql",
+       "server/sql/pending-approval/20261204_hazard_inspection_link.sql",
++      "server/sql/pending-approval/20261229_accident_aux_tables.sql",
++      "server/sql/pending-approval/rollback/20261229_accident_aux_tables_rollback.sql",
+       "server/sql/performance_indexes.sql",
+       "server/sql/personnel_insurance_employee_id_migration.sql",
+       "server/sql/personnel_insurance_preflight_check.sql",
+diff --git a/server/sql/pending-approval/20261229_accident_aux_tables.sql b/server/sql/pending-approval/20261229_accident_aux_tables.sql
+new file mode 100644
+index 0000000000000000000000000000000000000000..e27a6bcb736870091a0ff1349d652202f7f2fa83
+--- /dev/null
++++ b/server/sql/pending-approval/20261229_accident_aux_tables.sql
+@@ -0,0 +1,124 @@
++-- ============================================================
++-- 待审批候选迁移（PENDING APPROVAL）— Sprint-11 WP-A 事故附属表结构补齐
++-- 任务：HSE-SPRINT11-WP-A-ACCIDENT-VIOLATION / A1
++--
++-- 背景：事故业务接口（services/accidentService.js）在 PostgreSQL 模式下要求
++--   accidents + accident_attachments + accident_versions + accident_rectifications
++--   四张核心表齐全；缺表时 GET /api/accidents 等接口返回 503 SCHEMA_NOT_READY，
++--   不静默降级。既有候选 20261201_accident_closure_schema.sql 只补 accidents /
++--   accident_rectifications 的新列与索引，假定三张附属台账表已存在；本迁移补齐
++--   该前置条件所引用的附属表本身（附件 / 版本履历 / 调查台账）。
++--
++-- 状态：EXTERNAL_APPROVAL_REQUIRED。本文件在隔离库 test_hse_sprint11_e2e 验证 apply→
++--   rollback→apply；生产执行须走独立审批 + 留痕 + 验收，AI 不在生产运行。
++-- 幂等：CREATE TABLE IF NOT EXISTS / ADD COLUMN IF NOT EXISTS / CREATE INDEX IF NOT EXISTS，
++--   可重复执行；不修改历史列类型/语义、不删除、不回填业务数据。
++-- 事务：单事务内完成；任何结构缺失即整体回滚，不产生半套结构。
++-- ============================================================
++
++BEGIN;
++
++-- 1) accident_attachments：事故附件元数据（附件对象由对象存储/本地文件承载，
++--    本表只存元数据与业务关联；与 services/accidentService.js 的 INSERT/SELECT 列对齐）。
++CREATE TABLE IF NOT EXISTS accident_attachments (
++  id              BIGSERIAL PRIMARY KEY,
++  accident_id     BIGINT NOT NULL,
++  filename        VARCHAR(255) NOT NULL,
++  original_name   VARCHAR(255) NOT NULL,
++  file_type       VARCHAR(64)  NOT NULL DEFAULT 'document',
++  file_size       BIGINT       NOT NULL DEFAULT 0,
++  file_url        VARCHAR(512) NOT NULL,
++  version         VARCHAR(32)  NOT NULL DEFAULT '1.0',
++  uploaded_by     VARCHAR(64),
++  is_latest       BOOLEAN      NOT NULL DEFAULT TRUE,
++  is_deleted      BOOLEAN      NOT NULL DEFAULT FALSE,
++  created_at      TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
++  updated_at      TIMESTAMPTZ  NOT NULL DEFAULT NOW()
++);
++
++-- 2) accident_versions：事故版本履历（创建/更新/状态流转的快照与审计回读）。
++CREATE TABLE IF NOT EXISTS accident_versions (
++  id              BIGSERIAL PRIMARY KEY,
++  accident_id     BIGINT NOT NULL,
++  version         VARCHAR(32) NOT NULL,
++  change_type     VARCHAR(32) NOT NULL DEFAULT 'update',
++  change_summary  TEXT,
++  changed_by      VARCHAR(64),
++  snapshot        JSONB,
++  created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
++);
++
++-- 3) accident_rectifications：事故整改措施（若 20261201 候选已建则本段不生效，
++--    仅继续补列；结构对齐 accidentService 整改-验证闭环读写列）。
++CREATE TABLE IF NOT EXISTS accident_rectifications (
++  id                  BIGSERIAL PRIMARY KEY,
++  accident_id         BIGINT NOT NULL,
++  measure             TEXT NOT NULL,
++  responsible_team    VARCHAR(255),
++  responsible_person  VARCHAR(128),
++  deadline            DATE,
++  status              VARCHAR(32) NOT NULL DEFAULT '待整改',
++  remark              TEXT,
++  verify_result       TEXT,
++  is_deleted          BOOLEAN NOT NULL DEFAULT FALSE,
++  created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
++  updated_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
++);
++
++-- 4) accident_investigations：事故结构化调查台账（可选证据链；缺失时读路径按既有
++--    降级返回空列表，不阻断主流程；存在时以其为结案完整性判定的权威证据）。
++CREATE TABLE IF NOT EXISTS accident_investigations (
++  id              BIGSERIAL PRIMARY KEY,
++  accident_id     BIGINT NOT NULL,
++  investigator    VARCHAR(255) NOT NULL,
++  investigate_date DATE NOT NULL,
++  process_detail  TEXT,
++  findings       TEXT,
++  conclusion     TEXT,
++  remark         TEXT,
++  is_deleted     BOOLEAN NOT NULL DEFAULT FALSE,
++  created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
++  updated_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
++);
++
++-- 5) accidents 调查摘要列 / 6) accident_rectifications 整改-验证闭环列
++--    （与 20261201 候选一致；IF NOT EXISTS 保证重复执行安全；主表缺失时跳过，不报错）。
++DO $$
++BEGIN
++  IF to_regclass('accidents') IS NOT NULL THEN
++    ALTER TABLE accidents ADD COLUMN IF NOT EXISTS investigator VARCHAR(64);
++    ALTER TABLE accidents ADD COLUMN IF NOT EXISTS investigation_process TEXT;
++  END IF;
++  IF to_regclass('accident_rectifications') IS NOT NULL THEN
++    ALTER TABLE accident_rectifications ADD COLUMN IF NOT EXISTS implement_note TEXT;
++    ALTER TABLE accident_rectifications ADD COLUMN IF NOT EXISTS submitted_at TIMESTAMPTZ;
++    ALTER TABLE accident_rectifications ADD COLUMN IF NOT EXISTS verified_by VARCHAR(64);
++    ALTER TABLE accident_rectifications ADD COLUMN IF NOT EXISTS verify_note TEXT;
++    ALTER TABLE accident_rectifications ADD COLUMN IF NOT EXISTS verified_at TIMESTAMPTZ;
++  END IF;
++END $$;
++
++-- 7) 索引（性能项，不改变接口契约）。用 to_regclass 保护，避免表尚未存在时直接报错。
++DO $$
++BEGIN
++  IF to_regclass('accident_attachments') IS NOT NULL THEN
++    CREATE INDEX IF NOT EXISTS idx_accident_attachments_accident
++      ON accident_attachments(accident_id);
++    CREATE INDEX IF NOT EXISTS idx_accident_attachments_latest
++      ON accident_attachments(accident_id, is_latest) WHERE is_deleted = FALSE;
++  END IF;
++  IF to_regclass('accident_versions') IS NOT NULL THEN
++    CREATE INDEX IF NOT EXISTS idx_accident_versions_accident
++      ON accident_versions(accident_id);
++  END IF;
++  IF to_regclass('accident_rectifications') IS NOT NULL THEN
++    CREATE INDEX IF NOT EXISTS idx_accident_rectifications_accident
++      ON accident_rectifications(accident_id) WHERE is_deleted = FALSE;
++  END IF;
++  IF to_regclass('accident_investigations') IS NOT NULL THEN
++    CREATE INDEX IF NOT EXISTS idx_accident_investigations_accident
++      ON accident_investigations(accident_id);
++  END IF;
++END $$;
++
++COMMIT;
+diff --git a/server/sql/pending-approval/rollback/20261229_accident_aux_tables_rollback.sql b/server/sql/pending-approval/rollback/20261229_accident_aux_tables_rollback.sql
+new file mode 100644
+index 0000000000000000000000000000000000000000..1ead242c6cee29158e35a65d5af0abe8cecaa88f
+--- /dev/null
++++ b/server/sql/pending-approval/rollback/20261229_accident_aux_tables_rollback.sql
+@@ -0,0 +1,32 @@
++-- ============================================================
++-- 回滚候选：20261229_accident_aux_tables.sql（Sprint-11 WP-A 事故附属表）
++-- 任务：HSE-SPRINT11-WP-A-ACCIDENT-VIOLATION / A1
++--
++-- 适用范围：仅隔离库 test_hse_sprint11_e2e 验证用。生产回滚须由 DBA 按工单执行，
++--   先确认事故附件/版本/调查台账无在途业务数据，再由人工授权运行。
++--
++-- 可逆性说明：
++--   - 本回滚删除本迁移新建的附属台账表 accident_attachments / accident_versions /
++--     accident_investigations 及其索引；
++--   - accident_rectifications 属事故业务台账，回滚不删除（避免丢失整改记录），
++--     仅保留其新增列；accidents.investigator / investigation_process 为可空摘要列，
++--     回滚亦不删除（避免破坏历史行读取）。如需彻底清理这两类列，须单独评估后执行。
++--   - 回滚前请先备份 accident_attachments / accident_versions / accident_investigations。
++-- 幂等：DROP IF EXISTS 可重复执行；不触碰 accidents 主表与既有业务数据。
++-- ============================================================
++
++BEGIN;
++
++-- 1) 索引（先于表删除，避免孤儿索引）。
++DROP INDEX IF EXISTS idx_accident_investigations_accident;
++DROP INDEX IF EXISTS idx_accident_rectifications_accident;
++DROP INDEX IF EXISTS idx_accident_versions_accident;
++DROP INDEX IF EXISTS idx_accident_attachments_latest;
++DROP INDEX IF EXISTS idx_accident_attachments_accident;
++
++-- 2) 附属台账表（仅在无业务数据或已备份的前提下由授权执行）。
++DROP TABLE IF EXISTS accident_investigations;
++DROP TABLE IF EXISTS accident_versions;
++DROP TABLE IF EXISTS accident_attachments;
++
++COMMIT;

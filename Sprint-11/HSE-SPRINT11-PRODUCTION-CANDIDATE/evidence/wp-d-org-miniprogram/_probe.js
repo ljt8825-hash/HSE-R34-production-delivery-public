@@ -1,0 +1,1 @@
+const http=require('http');const s=http.createServer((q,r)=>{r.end('ok')});s.listen(15813,'127.0.0.1',()=>{console.log('LISTENING 15813');setTimeout(()=>s.close(),2000)});s.on('error',e=>{console.error('BIND_FAIL',e.code,e.message);process.exit(1)});

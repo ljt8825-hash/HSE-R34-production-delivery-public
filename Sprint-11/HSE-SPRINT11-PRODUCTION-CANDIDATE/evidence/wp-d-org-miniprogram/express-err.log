@@ -1,0 +1,12 @@
+[FATAL] import.js: PYTHON_PATH 环境变量未设置，智能导入功能不可用
+[MaterialPrice] 数据库表初始化失败: Connection terminated due to connection timeout
+[file-records] 表初始化跳过: Connection terminated due to connection timeout
+[慢查询] 2107ms | SELECT id, username, password_hash, real_name, role, department, phone, email, avatar, is_active FROM users WHERE username = $1 | 参数: ["wpd11_nobind_wx"]
+[查询错误] 1ms | SELECT ev.name AS name,
+            CASE WHEN ev.org_type = 'town_center'
+                 THEN regexp_replace(ev.org_name, '作业中心$', '乡镇作业中心')
+                 ELSE ev.org_name END AS dept_name
+     FROM v_employee_current ev
+     JOIN employee e ON e.id = ev.employee_id AND e.is_deleted = false
+     WHERE e.employment_relation IN ('正式员工', '辞职', '死亡') | 错误: column e.employment_relation does not exist
+[gridRecordList] column e.employment_relation does not exist

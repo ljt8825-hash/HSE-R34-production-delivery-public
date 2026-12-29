@@ -1,0 +1,57 @@
+commit 14f7a4c6fc54cc1d67bf9cc3b1259b250f5fb919
+Author:     Wave2 Local Agent <wave2-local@local.invalid>
+AuthorDate: Tue Dec 29 16:05:50 2026 +0800
+Commit:     Wave2 Local Agent <wave2-local@local.invalid>
+CommitDate: Tue Dec 29 16:05:50 2026 +0800
+
+    chore(sprint11): regenerate t3 schema compatibility audit after sprint11 migrations and gate scripts
+
+commit 5153ff69ce08e08ec636fe6f524b28551b67924b
+Merge: 2788fc0 295b211
+Author:     Wave2 Local Agent <wave2-local@local.invalid>
+AuthorDate: Tue Dec 29 16:02:39 2026 +0800
+Commit:     Wave2 Local Agent <wave2-local@local.invalid>
+CommitDate: Tue Dec 29 16:02:39 2026 +0800
+
+    merge(sprint11): integrate WP-E release gate verification scripts (295b211e)
+
+commit 2788fc0b2a648e73f487c863fa802ec0df49d1ed
+Merge: b34725f e045735
+Author:     Wave2 Local Agent <wave2-local@local.invalid>
+AuthorDate: Tue Dec 29 16:02:34 2026 +0800
+Commit:     Wave2 Local Agent <wave2-local@local.invalid>
+CommitDate: Tue Dec 29 16:02:34 2026 +0800
+
+    merge(sprint11): integrate WP-A accident auxiliary tables migration + rollback (e045735d)
+
+commit e045735dccb9ed7ab0cab2d0a8619b14d03f292b
+Author:     Wave2 Local Agent <wave2-local@local.invalid>
+AuthorDate: Tue Dec 29 15:55:49 2026 +0800
+Commit:     Wave2 Local Agent <wave2-local@local.invalid>
+CommitDate: Tue Dec 29 15:55:49 2026 +0800
+
+    fix(sprint11): add accident aux tables candidate migration + rollback for closure schema
+    
+    -补齐 accident_attachments / accident_versions / accident_investigations 附属台账表，
+      解除 GET /api/accidents 503 SCHEMA_NOT_READY（缺附件/版本/调查台账）
+    - 幂等 IF NOT EXISTS，隔离库 test_hse_sprint11_e2e 实测 apply→rollback→apply 全通过
+    - 回滚保留 accident_rectifications 与 accidents 摘要列，避免丢失整改/历史证据
+
+commit 295b211e60120180569f0601c1e771db0f845a12
+Author:     Wave2 Local Agent <wave2-local@local.invalid>
+AuthorDate: Tue Dec 29 15:05:31 2026 +0800
+Commit:     Wave2 Local Agent <wave2-local@local.invalid>
+CommitDate: Tue Dec 29 15:05:31 2026 +0800
+
+    test(sprint11-wp-e): isolated backup/restore/rollback gates - fingerprint, migration roundtrip, native release launch probes
+    
+    Adds WP-E release-gate isolated test harness: DB fingerprint/compare, migration up/down/up roundtrip with fail-closed guards, native-node release launcher and health probe. Evidence and report produced outside repo.
+
+commit b34725fa1b3232ee0b76e157d38d3b4259a6450f
+Merge: 797b607 32f581b
+Author:     Wave2 Local Agent <wave2-local@local.invalid>
+AuthorDate: Tue Dec 29 14:27:47 2026 +0800
+Commit:     Wave2 Local Agent <wave2-local@local.invalid>
+CommitDate: Tue Dec 29 14:27:47 2026 +0800
+
+    merge(sprint11): sync Sprint-10 candidate branch tip 32f581b (fixup03 CLI safety + t3 audit refresh)

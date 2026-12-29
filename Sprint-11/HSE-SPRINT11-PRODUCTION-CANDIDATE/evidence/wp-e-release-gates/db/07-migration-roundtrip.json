@@ -1,0 +1,35 @@
+{
+  "startedAt": "2026-12-29 14:45-14:51 CST",
+  "target": { "host": "127.0.0.1", "port": 55432, "database": "test_hse_sprint11_mig" },
+  "note": "mig 库由 test_hse_sprint11_gate 快照克隆（含 1 行 hazards 业务数据），用于在已应用账本上实测 down→up 与失败关闭行为。",
+  "steps": [
+    {
+      "step": "up-1",
+      "result": "idempotent_noop",
+      "detail": "run-migrations.cjs applyUp：账本 7 个版本均已应用，无待执行迁移，返回空结果集（幂等，不重复执行）。"
+    },
+    {
+      "step": "down-010",
+      "result": "COMPENSATION_MODE_FAIL_CLOSED",
+      "detail": "010 回滚脚本检测到 public.hazards.review_result 存在 1 行非默认业务数据，拒绝破坏性 DROP COLUMN/DROP TABLE，进入保表保列补偿模式；未删除任何列/索引/表/数据，schema_migrations 账本保留。",
+      "guardMessage": "[010 rollback][COMPENSATION_MODE] 010 创建的对象已被业务数据使用，拒绝破坏性回滚，进入「保表保列补偿模式」。检测到：column public.hazards.review_result(1 rows); 本次未删除任何列/索引/表/数据。"
+    },
+    {
+      "step": "up-2-reapply",
+      "result": "not_reached",
+      "detail": "down 触发失败关闭补偿模式后流程中止；未执行第二次 up。"
+    }
+  ],
+  "ledgerAfterUp": ["001", "005", "006", "007", "008", "009", "010"],
+  "ledgerFinal": ["001", "005", "006", "007", "008", "009", "010"],
+  "postState": { "baseTables": 166, "hazardsRows": 1, "ledgerCount": 7 },
+  "ledgerRestored": true,
+  "negativeGuards": [
+    { "case": "非测试库名 safety_dashboard", "result": "rejected", "exitCode": 1, "message": "[migration] 拒绝在非专用测试库执行 DDL: safety_dashboard" },
+    { "case": "默认端口 5432", "result": "rejected", "exitCode": 1, "message": "测试端口必须显式指定且为 1024-65535 的非默认测试端口（禁止回落 5432），当前: \"5432\"" }
+  ],
+  "gaps": [
+    "在全新空库上从 001 起 up→down→up 的完整结构回滚闭环未实测：001 迁移依赖既有的 public.users 基线表，空库 bootstrap 不在该迁移链支持范围内（实测空库 up 报 relation public.users does not exist）。",
+    "010 回滚在含业务数据的快照上触发失败关闭补偿模式；空数据/默认值场景下的 clean down→up 结构恢复路径未在本快照上执行。"
+  ]
+}
