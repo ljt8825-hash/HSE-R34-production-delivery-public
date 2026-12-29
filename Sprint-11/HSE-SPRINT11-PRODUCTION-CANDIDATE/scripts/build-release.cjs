@@ -21,12 +21,12 @@ fs.mkdirSync(REL, { recursive: true });
 const docs = fs.readdirSync(DELIV).filter((f) => /^SPRINT11-.*\.md$/.test(f)).sort();
 for (const f of docs) copyFile(path.join(DELIV, f), path.join(REL, f));
 
-// -------- logs --------
-const logFiles = fs.readdirSync(LOGS).filter((f) => /\.(log|json|txt)$/.test(f));
+// -------- logs (frozen list; upload/verify logs stay outside the package) --------
+const logFiles = ['cleanup-processes.log','jest-full-sprint11-final.log','jest-full-sprint11.log','pc-build-naive.log','pc-pnpm-install.log','pc-vite-dev.log','pc-vite-dev2.log','push-sprint10-branch.log','push-sprint11-branch.log','push-sprint11-gh-api.json'];
 for (const f of logFiles) copyFile(path.join(LOGS, f), path.join(REL, 'logs', f));
 
-// -------- tools/scripts --------
-const toolFiles = fs.readdirSync(TOOLS).filter((f) => /\.(cjs|js|ps1)$/.test(f));
+// -------- tools/scripts (frozen list) --------
+const toolFiles = ['build-release.cjs','pc-ui-01.cjs','pc-ui-02-login-page.cjs','pc-ui-03-login.cjs','pc-ui-04-nav.cjs','pc-ui-05-retry.cjs','pc-ui-06-reload.cjs','pc-ui-07-goto.cjs','pc-ui-08-logout.cjs','pc-ui-eval.cjs','push-sprint11-via-gh-api.cjs'];
 for (const f of toolFiles) copyFile(path.join(TOOLS, f), path.join(REL, 'scripts', f));
 
 // -------- evidence: copy with redaction; skip *.dump and *.pid --------

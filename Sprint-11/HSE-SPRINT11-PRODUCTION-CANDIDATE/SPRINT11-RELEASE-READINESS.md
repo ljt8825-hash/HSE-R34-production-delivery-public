@@ -31,7 +31,7 @@
 | G8 备份与恢复 | pg_dump → restore 新库逐表行数+行级 md5 identical | **PASS** | `SPRINT11-BACKUP-RESTORE-ROLLBACK.md` §DB |
 | G9 迁移/应用回滚 | 迁移 up 幂等、down fail-closed；原生 Node 两版本发布/回滚预演；Compose 编排 | **PASS_WITH_GAPS（Compose NOT_RUN）** | `SPRINT11-BACKUP-RESTORE-ROLLBACK.md` §迁移回滚、§应用回滚 |
 | G10 秘密/配置/日志/COS | 强制 JWT/Refresh/DB_PASSWORD、弱默认拒绝、不输出秘密；配置隔离；日志 requestId；COS fail-closed | **PASS_WITH_GAPS** | `SPRINT11-BACKUP-RESTORE-ROLLBACK.md` |
-| G11 交付包完整性 | 11 文档+补丁+证据+SHA256SUMS；公开仓库 `Sprint-11/` 逐文件回读 | **见 §5** | `SHA256SUMS`、`remote-verify.json` |
+| G11 交付包完整性 | 11 文档+补丁+证据+SHA256SUMS；公开仓库 `Sprint-11/` 逐文件回读 | **PASS**（见 §8） | `SHA256SUMS`、`remote-verify.json` |
 
 ## 3. 正式发布前必须满足的条件（准出清单）
 
@@ -84,3 +84,19 @@
 - 本 Sprint 未连接生产数据库/腾讯云，未部署、未切流、未改生产配置；未修改 `main`、PR #7；未覆盖 Sprint-08/09/10 历史证据。
 - 所有 PASS 均来自隔离库/隔离 Express/本地构建/真实浏览器（本地 dev 后端）实测；`EXTERNAL_BLOCKED`、`NOT_RUN` 不计 PASS。
 - 上传公开仓库成功、自测通过均**不等于** ChatGPT 独立验收通过，更不等于生产 READY。
+## 8. 交付包与公开仓库上传回读（最终）
+
+| 项目 | 值 |
+|---|---|
+| 公开仓库 | `ljt8825-hash/HSE-R34-production-delivery-public`（只追加一条提交，未改写既有历史） |
+| 远端目录 | `Sprint-11/HSE-SPRINT11-PRODUCTION-CANDIDATE/**`、`Sprint-11/HSE-SPRINT11-PRODUCTION-CANDIDATE.zip`、`Sprint-11/HSE-SPRINT11-PRODUCTION-CANDIDATE.zip.sha256` |
+| 上传方式 | GitHub Git Data API（`base_tree` = 仓库 main 当前 tree；逐个创建 blob → 创建 tree → 创建 commit（parent=原 main）→ `PATCH refs/heads/main` `force=false`），因本机直连 github.com 443 的 git push 被网络阻断 |
+| 远端文件总数 | **244**（发布目录 242 个文件，含 `SHA256SUMS`；另加 ZIP 与 `.zip.sha256`） |
+| 上传结果 | 见 `F:\hse-sprint11\upload-result.json`（`new_commit`、`new_tree`、`base_commit`、`manifest` 244 项） |
+| 逐文件回读 | 244/244 **match**（`F:\hse-sprint11\remote-verify.json`：`total=244, mismatch=0, all_match=true`）。其中 241 个文本/二进制证据文件与 `.zip.sha256` 经 contents API base64 解码后与本地逐字节比对大小与 SHA256；ZIP（约 2.45 MB，超过 contents API 1MB base64 返回上限）经 contents API 原始媒体类型（`Accept: application/vnd.github.raw`）回读完整字节并比对大小与 SHA256 一致（`upload-tmp/remote-zip-readback.zip`，`magic=PK`） |
+| 脱敏 | 公开副本中 14 个文件已脱敏（13 个合成 JWT 响应文件 + `launch-express.ps1` 的合成测试密钥赋值）；7 个 `.pid` 与 1 个隔离库 `.dump` 未纳入公开包，均在 `REDACTION-NOTES.md` 列明原文件 SHA256 与原因 |
+| 秘密扫描 | 对发布目录全量文本扫描 9 类模式：`hit_count=0`（`F:\hse-sprint11\release\secret-scan-result.txt`） |
+| 包校验 | `SHA256SUMS` 241 行逐文件校验 `bad=0`；ZIP 的 SHA256 写在 `HSE-SPRINT11-PRODUCTION-CANDIDATE.zip.sha256`（格式 `<sha256>  <filename>`） |
+| 边界 | 未触碰 `ljt8825-hash/HSE` 的 `main` 与 PR #7；未覆盖 Sprint-08/09/10 公开证据；上传成功 ≠ ChatGPT 独立验收通过 ≠ 生产 READY |
+
+> 备注：本文件中的“公开仓库上传提交 SHA”未写死（避免文档内嵌自身 ZIP 的哈希循环依赖），以 `F:\hse-sprint11\upload-result.json` 的 `new_commit` / `F:\hse-sprint11\remote-verify.json` 的 `commit` 字段为准；两者在上传后由脚本自动写入并与远端 `gh api repos/ljt8825-hash/HSE-R34-production-delivery-public/git/ref/heads/main` 一致。
