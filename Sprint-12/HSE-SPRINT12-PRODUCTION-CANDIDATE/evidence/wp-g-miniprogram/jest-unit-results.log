@@ -1,0 +1,121 @@
+  console.warn
+    [mobileV1Attachments] 附件接口内部异常: Error
+
+    [0m [90m 29 |[39m   }
+     [90m 30 |[39m   [90m// 内部异常仅记录服务端诊断元信息（不输出 SQL/密钥原文，不向前端泄露内部细节）[39m
+    [31m[1m>[22m[39m[90m 31 |[39m   console[33m.[39mwarn([32m'[mobileV1Attachments] 附件接口内部异常:'[39m[33m,[39m err [33m&&[39m err[33m.[39mname [33m?[39m err[33m.[39mname [33m:[39m [32m'Error'[39m[33m,[39m err [33m&&[39m err[33m.[39mcode [33m?[39m err[33m.[39mcode [33m:[39m [32m''[39m)[33m;[39m
+     [90m    |[39m           [31m[1m^[22m[39m
+     [90m 32 |[39m   [36mreturn[39m res[33m.[39mstatus([35m500[39m)[33m.[39mjson({
+     [90m 33 |[39m     [33m...[39merror([35m500[39m[33m,[39m [32m'服务器内部错误'[39m)[33m,[39m
+     [90m 34 |[39m     errorCode[33m:[39m [32m'INTERNAL_SERVER_ERROR'[39m[33m,[39m[0m
+
+      at warn (routes/mobileV1Attachments.js:31:11)
+      at sendRouteError (routes/mobileV1Attachments.js:80:14)
+
+PASS __tests__/sprint07-fix05-miniprogram-contract-audit.unit.test.js
+  FIX05 WP-B 接口契约：动态路径/参数消费/业务语义/门禁
+    √ 动态路径：模板字符串 + encodeURIComponent + 函数参数 → 精确映射到 Express :id 与 Service (29 ms)
+    √ 动态路径：多段路径参数 + 对象属性来源 → 多段分别映射且全部消费 (22 ms)
+    √ 动态路径：路径参数名不一致（客户端 attachmentId / Express :id）→ path_param_name_mismatch 且阻断 (17 ms)
+    √ 路径参数未进入 Service（handler 不读取 req.params）→ path_param_not_consumed 且阻断 (14 ms)
+    √ handler 丢弃业务参数（对象字面量未转发 id）→ handler_parameter_dropped 且阻断 (14 ms)
+    √ 参数进入 Service 但未被实际业务消费（只读不用）→ service_parameter_not_consumed 且阻断 (16 ms)
+    √ handler 覆盖业务参数 → handler_parameter_overwritten 且阻断 (8 ms)
+    √ 客户端 action / 服务端 result 不一致 → action 未被消费，阻断 cutover_ready (7 ms)
+    √ 动态路径无法静态解析（函数调用表达式）→ DYNAMIC_UNRESOLVED，不默认 PASS (10 ms)
+    √ 真实仓库：56 个 v1 调用全部方法+路径+动态参数+业务参数消费匹配，cutover_ready=true 且无未解决业务问题 (374 ms)
+  FIX05 WP-B B3：hazard/review 业务语义与权限状态守卫（真实 Service）
+    √ action=pass 真实触发“通过”闭环更新（且优先于旧 result 字段） (3 ms)
+    √ action=reject 无原因 → 400 REJECT_REASON_REQUIRED，零 UPDATE (1 ms)
+    √ action=reject 带原因 → 退回待整改；action 优先于旧 result=通过 (1 ms)
+    √ 旧 result 字段保持向后兼容（result=通过） (1 ms)
+    √ 非待验收状态 → 409 INVALID_STATE，不能借 action 绕过状态守卫
+    √ 无审核权限（非安环/非特权角色）→ 403 HAZARD_REVIEW_FORBIDDEN，不能借 action 绕过权限
+
+PASS __tests__/r03-attachments.unit.test.js
+  attachmentStorage — MockAttachmentStorage
+    √ put/get/delete 语义正确，delete 幂等 (6 ms)
+    √ getSignedUrl 生成带 Expires/Signature 的 URL，不含 secret，TTL 封顶 600 秒且记录到 calls (3 ms)
+    √ failNext 仅让下一次指定方法抛错一次 (43 ms)
+  attachmentStorage — COS XML 签名 / 配置 / 工厂
+    √ signCosAuthorization 固定 nowSec 可复现、40 位 hex、不同 method/key 不同签名、不含 secretKey (2 ms)
+    √ 缺 COS 凭证时构造不崩、首次调用 fail-closed 抛错（不回退 mock、不泄露密钥） (9 ms)
+    √ 对象键拒绝路径穿越（/ 开头、..、反斜杠） (6 ms)
+    √ CosXmlStorage.getSignedUrl 生成正确域名路径与签名参数，不含 SecretKey 且有效期 ≤600s (1 ms)
+    √ CosXmlStorage 通过 https.request 完成 put/get/delete（mock https，零网络） (3 ms)
+    √ CosXmlStorage 非 2xx 响应脱敏拒绝（不泄露 secretKey） (1 ms)
+    √ createStorageFromEnv 驱动选择：生产禁 mock，默认 cos 且惰性校验 (3 ms)
+  validateImageBuffer / buildObjectKey
+    √ 合法 JPG（.jpg/.jpeg）与 PNG 通过并返回规范元数据 (3 ms)
+    √ 空文件 / 非 Buffer 拒绝 400 ATTACHMENT_INVALID_TYPE (1 ms)
+    √ 超 5MB 抛 413 ATTACHMENT_TOO_LARGE (2 ms)
+    √ 伪造扩展名（MZ/脚本伪装 .jpg）与三重不一致全部拒绝 (2 ms)
+    √ buildObjectKey 格式规范且不包含用户输入，env 非法拒绝 (9 ms)
+  uploadAttachment — 上传、staging 元数据与补偿删除
+    √ 上传 JPG/PNG 成功进入 staging，object_key 不含原文件名，返回字符串 ID 与 600s 预览签名 URL (5 ms)
+    √ 非法文件（伪造扩展名、魔数不符、超 5MB、空文件、非法槽位）在 storage.put 之前即拒绝 (3 ms)
+    √ DB INSERT 失败 → 补偿 storage.delete 删除对象，原错误上抛并挂 orphanObjectKey (2 ms)
+    √ DB INSERT 失败且补偿删除也失败 → 记录 console.error 但仍抛原 DB 错误并保留 orphanObjectKey (3 ms)
+  bindAttachments / getAttachmentDownloadUrl — 绑定与越权防护
+    √ staging 仅上传者本人可见/可绑定，他人读取与绑定均 403 (4 ms)
+    √ 绑定参数校验：重复 ID / 非法 ID / 非法业务类型 / 不存在附件 / 非法槽位 (2 ms)
+    √ 绑定到 training_activity 成功（仅在传入 client 上 query、不 COMMIT），绑定后按业务关系与权限放行 (51 ms)
+    √ 无效/不存在 ID 与 deleted/orphan 状态返回 400/404 且响应中无 url 字段 (36 ms)
+    √ employee_induction / patrol / hazard 默认可见性收敛与 visibilityChecker 优先级 (7 ms)
+  路由 mobileV1Attachments — POST / 与默认导出安全性
+    √ 模块加载/默认导出 router 不因缺 COS 环境变量崩溃，也不触库
+    √ POST / 上传 JPG/PNG 成功返回 201，multipart 表单 slot 生效 (41 ms)
+    √ POST / 超 5MB 经 multer 或 buffer 校验返回 413 且绝不 put；伪造图片返回 400 且不 put (73 ms)
+    √ POST / 非 ContractError 内部错误返回 500 通用文案，不回传 SQL/堆栈/密钥 (79 ms)
+  cleanupOrphanAttachments — 孤立附件清理
+    √ 仅清理超期 staging（删 COS + 标记 orphan），不动新 staging 与 bound，单行失败继续 (8 ms)
+
+PASS __tests__/fixup01-miniprogram-env-isolation.unit.test.js
+  FIXUP01 WP-A 小程序 API 环境隔离
+    √ 默认构建环境为 local，API_BASE 指向本机回环地址，绝不是生产域名（devtools/mock develop 运行时） (104 ms)
+    √ 环境配置解析 fail-closed：未知环境、缺失基址、运行时版本缺失/不匹配、生产未显式启用均抛错 (82 ms)
+    √ local/test 禁止生产域名与任何公网地址（localApiBase/testApiBase 与生产域名/子域/公网 IP 全部拒绝） (50 ms)
+    √ 运行时环境未知或缺失时模块加载即抛错（fail-closed），不会生成可用 API_BASE (63 ms)
+    √ 统一 URL 构建只允许站内 /api/ 路径：拒绝绝对外链、协议相对、路径穿越、反斜杠与非 api 路径 (49 ms)
+    √ 附件短时下载 URL 校验：local 仅允许回环/私网 Mock COS，拒绝生产域名与公网地址 (23 ms)
+    √ 源码级统一入口：request/client 不再直接拼接 API_BASE，全部登录/刷新/绑定/业务/上传/下载走 buildApiUrl；prod 域名仅存在于 production 配置常量 (3 ms)
+    √ 真实请求入口：request 使用当前环境（local）发送 URL；外部绝对路径在发出 wx.request 前即被拒绝 (138 ms)
+
+PASS __tests__/fix01-idempotency-fingerprint.unit.test.js
+  FIX01 WP-D 任务书 D3：幂等键绑定规范化请求内容
+    √ D3-1 同用户同键同内容重放成功返回原记录（含 Date 型日期列与字符串 bigint），仅 1 行业务、1 条 Outbox、绑定 1 次 (19 ms)
+    √ D3-2 同用户同键变更任一业务字段（month/activityKind/stateCode/noReason/trainingCategory/week/trainDate/remark/hireDateSnapshot）一律 409 且回滚 (23 ms)
+    √ D3-3 同用户同键变更 town、submitterDept（服务端部门变化）、subjectEmployeeId 均 409；伪造快照串不影响幂等 (14 ms)
+    √ D3-4 跨用户使用相同幂等键（无论内容是否相同）均 409 且不泄露原记录 id/bizUuid/recordNo，附件不被绑走 (7 ms)
+    √ D3-5 服务端规范化后等价的请求不误判 409（省略 town vs 显式 town、ID 字符串/数字、多余字段） (6 ms)
+    √ D3-6 不同附件集合一律 409（省略/新增/替换/改槽位）；相同附件集合顺序不同或等价写法幂等成功 (22 ms)
+    √ D3-7 并发 6 路完全相同内容同键：全部成功、仅 1 个非 replay，业务表 1 行、Outbox 1 条、只绑 1 次附件 (9 ms)
+    √ D3-8 并发同键不同内容：两两互异请求恰好 1 成功其余全 409；两组内容并发落库仅 1 行且同组幂等、异组 409 (16 ms)
+    √ D3-9 23505 兜底分支同样核对归属与指纹：同内容幂等成功，不同内容或不同附件 409，跨用户 409 不泄露 (9 ms)
+    √ D3-10 事务失败与冲突严格 ROLLBACK 无 COMMIT：业务/Outbox/附件绑定无残留，回滚后同键可重试成功 (53 ms)
+  FIX01 WP-D 纯函数 computeRequestFingerprint / canonicalizeForFingerprint
+    √ 返回 64 位 sha256 hex，属性插入顺序无关，canonicalizeForFingerprint 输出固定顺序数组 (1 ms)
+    √ 规范化对称：数字/字符串 ID、Date/YYYY-MM-DD 日期、null/undefined、字符串 trim 等价 (1 ms)
+    √ 对 FINGERPRINT_FIELDS 中每个业务字段单独扰动均改变指纹（字段敏感） (9 ms)
+  FIX01 WP-D 路由层 HTTP 状态码与响应契约
+    √ 同键同内容 HTTP 201（重放 idempotentReplay=true）；同键不同内容 HTTP 409 errorCode=CLIENT_REQUEST_ID_CONFLICT 且不泄露 (81 ms)
+
+PASS __tests__/r03-closure-wechat-auth.unit.test.js
+  HSE-R03-CLOSURE-01 WP-B 微信绑定身份与移动端认证闭环（纯内存）
+    √ 1. 未绑定微信的 Vben PC JWT / H5 同构 JWT 访问 /me、/menus、/activities、/attachments 全部 401 WECHAT_BINDING_REQUIRED，不冒用他人绑定 (339 ms)
+    √ 2. 精确公开白名单不扩大：匿名 unbind/admin/unbind/非白名单方法与路径 401，精确 3 条白名单可匿名到达路由 (62 ms)
+    √ 3. 合法绑定可访问 /me、/menus，/activities 与 /attachments 通过身份守卫；/login 只刷 last_login_at 不刷 bound_at (142 ms)
+    √ 4. 解绑后旧 access/refresh 立即失效：未主动拉黑 refresh jti 时仍因非 active 绑定 401 WECHAT_BINDING_REVOKED (232 ms)
+    √ 5. 解绑后重绑刷新 bound_at：旧 access/refresh（jti 未拉黑）仍 401，新 token 可用且 refresh 可正常轮换 (273 ms)
+    √ 6. 秒级精度边界与缺失 iat：与 bound_at 同秒 token 放行，早于整秒 1 秒及无 iat token 一律 401 (111 ms)
+    √ 7. users.is_active=false 员工/账号停用：/mobile/v1 403、/wechat-auth/login 403、/refresh 403 (110 ms)
+    √ 8. 员工软删（is_deleted=true）与 users.employee_id 置空：移动端与登录/刷新均 fail-closed 拒绝 (118 ms)
+    √ 9. 账号锁定：近 15 分钟失败 ≥5 时 /mobile/v1、/login、/refresh 全 423 ACCOUNT_LOCKED；窗口过后自动恢复；guard 兼容无 req.user.username (582 ms)
+    √ 10. 绑定员工快照与 users.employee_id 不一致：/mobile/v1、/login、/refresh 拒绝（409 EMPLOYEE_MISMATCH）并写安全审计 (107 ms)
+    √ 11. 管理员解绑（/admin/unbind）与重绑（/bind）写审计记录：含操作者、目标、原因与 OpenID 脱敏哈希，不泄露密码/token (193 ms)
+
+Test Suites: 5 passed, 5 total
+Tests:       78 passed, 78 total
+Snapshots:   0 total
+Time:        4.145 s, estimated 78 s
+Ran all test suites within paths "__tests__/sprint07-fix05-miniprogram-contract-audit.unit.test.js", "__tests__/r03-closure-wechat-auth.unit.test.js", "__tests__/fix01-idempotency-fingerprint.unit.test.js", "__tests__/r03-attachments.unit.test.js", "__tests__/fixup01-miniprogram-env-isolation.unit.test.js".

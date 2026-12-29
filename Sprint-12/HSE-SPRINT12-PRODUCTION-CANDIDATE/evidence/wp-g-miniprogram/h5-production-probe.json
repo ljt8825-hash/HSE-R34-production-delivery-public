@@ -1,0 +1,32 @@
+{
+  "probe_time": "2026-12-29",
+  "method": "只读 HTTP GET/POST 空体探测（未写入任何业务数据）",
+  "pages_entry": "https://grid1ns.dpdns.org",
+  "check_html": {
+    "url": "https://grid1ns.dpdns.org/check.html",
+    "http_status": 200,
+    "body_length": 106838,
+    "hse_build_label": "2026-12-23.192",
+    "note": "生产 H5 静态页可达；仓库 frontend/version.json 记录本地 build=2026-10-21.130，线上边缘版本为 2026-12-23.192"
+  },
+  "api_boundary": [
+    {
+      "endpoint": "POST /api/mobile/auth/password",
+      "via": "H5 同源 /api -> Cloudflare Worker（旧 Feishu 链路）",
+      "http_status": 401,
+      "interpretation": "旧 Worker 在线，空体/未授权被拒绝；与 deploy-all.sh verify 期望 401 一致"
+    },
+    {
+      "endpoint": "POST /api/mobile/v1/me",
+      "via": "H5 同源 /api",
+      "http_status": 404,
+      "interpretation": "新 Express v1 端点尚未在生产 H5 边缘（Worker/Pages）放开；当前 H5 边缘不路由 v1"
+    }
+  ],
+  "frontend_calls": {
+    "legacy_prefix": "/api/mobile/*（非 v1），含 /api/mobile/upload、/api/mobile/photo?ft=、/api/mobile/me、/api/mobile/patrol/submit、/api/mobile/roster 等",
+    "v1_prefix": "H5 前端未调用 /api/mobile/v1/* 或 /api/wechat-auth/*",
+    "auth_model": "旧 H5 会话（/api/mobile/auth/login、/api/mobile/auth/password），非 wx.login code 绑定"
+  },
+  "host_side_verification": "NOT_RUN: 生产 H5 主机未在本轮可达范围内；/opt/h5-mobile 仅在仓库文档/部署脚本中核对，未在主机实证"
+}

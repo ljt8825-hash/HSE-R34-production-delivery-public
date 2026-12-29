@@ -1,0 +1,35 @@
+[FATAL] import.js: PYTHON_PATH 环境变量未设置，智能导入功能不可用
+[MaterialPrice] 数据库表初始化失败: Connection terminated due to connection timeout
+[file-records] 表初始化跳过: Connection terminated due to connection timeout
+[查询错误] 2ms | SELECT v.employee_id, v.name, v.position_name, v.org_name,
+            e.employment_relation
+       FROM v_employee_org_full v
+       JOIN employee e ON e.id = v.employee_id
+      WHERE v.employee_id = $1
+        AND v.is_current = TRUE AND v.relation_status = 'active' AND v.is_deleted = FALSE
+      LIMIT 1 | 错误: column e.employment_relation does not exist
+[violation-checker-scope] 检查人组织行查询失败: column e.employment_relation does not exist
+[Violation] hseEventSync.syncViolation 未实现，跳过事件同步（不影响三违记录本身）
+[查询错误] 1ms | SELECT DISTINCT town FROM hse_sanwei_score_monthly WHERE month = $1 AND is_deleted = FALSE | 错误: relation "hse_sanwei_score_monthly" does not exist
+[rule-engine] 对象1 重算失败: relation "hse_sanwei_score_monthly" does not exist
+[Violation] hseEventSync.syncViolation 未实现，跳过事件同步（不影响三违记录本身）
+[查询错误] 5013ms | INSERT INTO sys_operation_log
+        (user_id, username, action, module, description, ip_address, user_agent, status_code, detail, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW()) | 错误: timeout exceeded when trying to connect
+[Audit] 写入审计日志失败: timeout exceeded when trying to connect
+[查询错误] 5432ms | INSERT INTO hse_assessment_event_log (event_type, event_key, payload, status, related_cycle_id)
+       VALUES ($1, $2, $3, 'processing', $4)
+       RETURNING * | 错误: Connection terminated due to connection timeout
+[assessment-event] 事件日志表不可用，降级处理: Connection terminated due to connection timeout
+[查询错误] 5004ms | SELECT * FROM hse_assessment_cycle
+     WHERE start_time <= $1 AND end_time >= $1
+       AND status IN ('in_progress','pending_review','reviewed')
+       AND is_deleted = FALSE
+     ORDER BY id DESC LIMIT 1 | 错误: Connection terminated due to connection timeout
+[assessment-event] VIOLATION_CREATED 处理失败: Connection terminated due to connection timeout
+[慢查询] 24086ms | INSERT INTO sys_operation_log
+        (user_id, username, action, module, description, ip_address, user_agent, status_code, detail, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW()) | 参数: [5,"sprint12_admin","create","violations","创建三违记录","::ffff:127.0.0.1",null,200,null]
+[Violation] hseEventSync.syncViolation 未实现，跳过事件同步（不影响三违记录本身）
+[查询错误] 573ms | SELECT DISTINCT town FROM hse_sanwei_score_monthly WHERE month = $1 AND is_deleted = FALSE | 错误: relation "hse_sanwei_score_monthly" does not exist
+[rule-engine] 对象1 重算失败: relation "hse_sanwei_score_monthly" does not exist

@@ -1,0 +1,108 @@
+================================================================================
+Sprint-12 WP-B 迁移链收口 — 交接给 WP-C（三违考核）/ WP-D（PC）/ WP-E（跨组织）
+生成时间：2026-12-29  分支：sprint12/wp-b-migration
+状态：候选链 PENDING APPROVAL（隔离库 v2 已验证全链往返，生产执行须独立审批）
+================================================================================
+
+【重要】WP-C 原 b2da76c 两个候选文件已退役：
+  - 20261229_wpc_assessment_chain_candidate.sql
+  - 20261229_wpc_sanwei_ledger_candidate.sql
+  结构已全部并入本链 01/02，原文件不得再独立应用（避免重复建表/重复加列/双唯一约束）。
+  WP-C/D/E 一律以本 HANDOFF 的 01/02 链为准。
+
+一、候选链文件（worktree 内绝对路径）
+--------------------------------------------------------------------------------
+Up 顺序（先 01 后 02）：
+  01: F:\hse-sprint12\worktrees\wp-b-migration\server\sql\pending-approval\20261229_sprint12_schema_drift.sql
+  02: F:\hse-sprint12\worktrees\wp-b-migration\server\sql\pending-approval\20261229_sprint12_schema_drift_02_assessment_tables.sql
+
+Down 顺序（逆序：先 02 后 01）：
+  down02: F:\hse-sprint12\worktrees\wp-b-migration\server\sql\pending-approval\rollback\20261229_sprint12_schema_drift_02_assessment_tables_rollback.sql
+  down01: F:\hse-sprint12\worktrees\wp-b-migration\server\sql\pending-approval\rollback\20261229_sprint12_schema_drift_rollback.sql
+
+往返核验脚本：
+  F:\hse-sprint12\worktrees\wp-b-migration\deploy\tests\sprint12\wp-b-migration-roundtrip.cjs
+
+覆盖对象：
+  01: menus.is_deleted；employee.employment_relation / leave_date；
+      category_limit.target_role + 复合唯一索引；score.metric_id 可空；event_log 表/索引/禁删触发器。
+  02: hse_assessment_metric_rule 规则层脚手架（4 索引 + updated_at 触发器）；
+      hse_sanwei_score_monthly 月度台账脚手架；category_limit 运行期列
+      deduct_target/sort_order/rule_count/rule_names/rule_items。
+
+二、适用库与前置条件
+--------------------------------------------------------------------------------
+隔离 PG：127.0.0.1:55432，user=postgres，trust（无密码）。
+当前有效隔离库：test_hse_sprint12_mig_v2（基线 dump 恢复 + 01/02 链）。
+前置：基线库已由 F:\hse-sprint10\evidence\test_hse_sprint10_e2e.dump 恢复；02 依赖 01 已应用。
+不创建/修改 BASE 身份表 public.users、public.employee 的主键、唯一约束、权限或 RLS；
+不回填业务评分/扣分数据。
+
+三、应用顺序命令（PowerShell 7，fail-closed，ON_ERROR_STOP=1）
+--------------------------------------------------------------------------------
+$env:PGPASSWORD='[REDACTED_SYNTHETIC_TEST_VALUE]'
+$psql = 'D:\PostgreSQL\17\bin\psql.exe'
+
+# Up 01
+& $psql -h 127.0.0.1 -p 55432 -U postgres -d <你的库名> -v ON_ERROR_STOP=1 `
+  -f 'F:\hse-sprint12\worktrees\wp-b-migration\server\sql\pending-approval\20261229_sprint12_schema_drift.sql'
+# Up 02
+& $psql -h 127.0.0.1 -p 55432 -U postgres -d <你的库名> -v ON_ERROR_STOP=1 `
+  -f 'F:\hse-sprint12\worktrees\wp-b-migration\server\sql\pending-approval\20261229_sprint12_schema_drift_02_assessment_tables.sql'
+
+# Down（逆序）：先 down02，再 down01
+& $psql -h 127.0.0.1 -p 55432 -U postgres -d <你的库名> -v ON_ERROR_STOP=1 `
+  -f '...\rollback\20261229_sprint12_schema_drift_02_assessment_tables_rollback.sql'
+& $psql -h 127.0.0.1 -p 55432 -U postgres -d <你的库名> -v ON_ERROR_STOP=1 `
+  -f '...\rollback\20261229_sprint12_schema_drift_rollback.sql'
+
+# 往返自动核验（up01→02→幂等→down02→01→up01→02，11 项结构检查）
+cd F:\hse-sprint12\worktrees\wp-b-migration\server
+$env:NODE_ENV='test'; $env:DB_HOST='127.0.0.1'; $env:DB_PORT='55432'
+$env:DB_USER='postgres'; $env:DB_NAME='<你的库名>'
+node ..\deploy\tests\sprint12\wp-b-migration-roundtrip.cjs --phase roundtrip --out <证据.json>
+
+四、验收要点（SQL 直查，不依赖接口）
+--------------------------------------------------------------------------------
+-- menus / employee
+SELECT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_name='menus' AND column_name='is_deleted');
+SELECT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_name='employee' AND column_name='employment_relation');
+SELECT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_name='employee' AND column_name='leave_date');
+-- category_limit 岗位套分
+SELECT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_name='hse_assessment_category_limit' AND column_name='target_role');
+-- 复合唯一索引必须恰好 1 个（2 列 unique）
+SELECT count(*) FROM pg_index ix JOIN pg_class t ON t.oid=ix.indrelid JOIN pg_namespace n ON n.oid=t.relnamespace
+ WHERE n.nspname='public' AND t.relname='hse_assessment_category_limit' AND ix.indisunique
+   AND array_length(ix.indkey::int[],1)=2;  -- 期望 1
+-- score 快照行可空
+SELECT is_nullable FROM information_schema.columns WHERE table_name='hse_assessment_score' AND column_name='metric_id';  -- YES
+-- 02 脚手架
+SELECT EXISTS(SELECT 1 FROM information_schema.tables WHERE table_name='hse_assessment_metric_rule');
+SELECT EXISTS(SELECT 1 FROM information_schema.tables WHERE table_name='hse_sanwei_score_monthly');
+SELECT EXISTS(SELECT 1 FROM information_schema.tables WHERE table_name='hse_assessment_event_log');
+
+WP-C 就绪性探测（事务内回滚，不留测试数据）：
+  F:\hse-sprint12\evidence\wp-b-migration\verify-assessment-readiness-v2.sql
+
+五、修复后快照（供其他 WP 复核恢复）
+--------------------------------------------------------------------------------
+Dump：F:\hse-sprint12\evidence\wp-b-migration\test_hse_sprint12_mig_v2_after.dump
+  （-Fc，1,070,056 字节；176 表；三张脚手架表 0 行）
+恢复：
+  createdb -h 127.0.0.1 -p 55432 -U postgres -T template0 <新库名>
+  pg_restore -h 127.0.0.1 -p 55432 -U postgres -d <新库名> --no-owner --no-privileges `
+    F:\hse-sprint12\evidence\wp-b-migration\test_hse_sprint12_mig_v2_after.dump
+注：v1 快照 test_hse_sprint12_mig_after.dump 为历史备查，复核请用 v2 快照。
+
+六、Down 失败条件与不可逆点
+--------------------------------------------------------------------------------
+- 恢复 score.metric_id NOT NULL 时，若存在 metric_id IS NULL 的快照行，ALTER 失败回滚；
+  须先人工归档/清除 NULL 行。
+- 删列/删脚手架表不可逆；生产回滚前必须备份；set_updated_at() 共享函数不随 down02 删除。
+
+七、仍未闭环 / 外部依赖
+--------------------------------------------------------------------------------
+- 正式账本空库阻断：001 依赖 BASE public.users / public.employee，权威 DDL 未交付（分类 A）。
+- 权威完整 PG DDL + 确定顺序纳入账本；MySQL 脚本转换；file_records/violation_records 顺序契约。
+- 本链尚未入 schema_migrations 账本；审批通过后由 DBA/发布流程登记版本号与文件 SHA256。
+================================================================================

@@ -1,0 +1,38 @@
+隔离环境契约验证记录（Sprint-12 WP-G）
+执行时间：2026-12-29；Windows 本机。隔离范围，未连 5432/腾讯云/生产库，未碰 G:\hse-dashboard。
+
+## 1. 隔离库
+- PG：127.0.0.1:55432（trust），二进制 D:\PostgreSQL\17\bin
+- 库名：test_hse_sprint12_mp（自建；由模板 dump F:\hse-sprint10\evidence\test_hse_sprint10_e2e.dump pg_restore）
+- 测试账号：sprint10_admin（id=2, employee_id=1, role=admin）；口令在隔离库内重置为合成值 admin123，bcrypt 哈希仅落隔离库。
+- 测试绑定：wechat_user_bindings 插入一条 active 绑定（appid wx95fb0d2562b4e5a3, user_id=2, employee_id=1, openid=test-openid-sp12-admin），仅供隔离守卫通过。
+
+## 2. 隔离服务
+- 完整 Express（app.js）在本环境启动阻塞：模块加载链中某无关业务路由/服务在顶层同步阻塞，server.listen 未到达；stdout/stderr 无报错（unhandled rejection 被吞）。已定位到与小程序相关的目标路由（auth/wechatAuth/mobileV1）均可正常 require。
+- 因此改用最小 harness（_harness.cjs）：仅挂载 authMiddleware、/api/auth、/api/wechat-auth、/api/mobile/v1、errorHandler，复用 worktree server 源码与隔离库；监听 127.0.0.1:15826。
+- 环境变量（server/.env，已 gitignore，合成随机密钥；FEISHU_SYNC_ENABLED=false、OUTBOX_IN_PROCESS_WORKER_ENABLED=false、WPS 未配置）：
+  - DB_PORT=55432, DB_NAME=test_hse_sprint12_mp
+  - ATTACHMENT_STORAGE_DRIVER=mock, COS_MOCK_BASE_URL=http://127.0.0.1:15826
+- 附件签名 URL 为 mock 驱动生成（回环 host，600s 有效）；生产应为私有 COS 预签名域名。
+
+## 3. 实测 HTTP 契约（_probe_http.cjs / _probe_attach.cjs）
+- 未带 token GET /api/mobile/v1/me → 401 未提供认证令牌
+- 非法 token GET /api/mobile/v1/me → 401 无效的令牌
+- POST /api/wechat-auth/login {code:''} → 400 请提供有效的微信登录凭证 code
+- POST /api/wechat-auth/bind {} → 400 绑定参数不合法
+- POST /api/wechat-auth/refresh {refreshToken:'bad'} → 401 刷新令牌无效
+- POST /api/auth/login（PC 账号换 JWT，隔离库）→ 200
+- GET /api/mobile/v1/me（带 token）→ 200：返回 user/employee/bound/personas/permissions/menus
+- GET /api/mobile/v1/menus → 200
+- GET /api/mobile/v1/hazard/list → 200（空列表）
+- GET /api/mobile/v1/inbox → 200（空）
+- GET /api/mobile/v1/summary → 500 INTERNAL_SERVER_ERROR（原因：模板 dump 旧 schema，grid_inspection_records 缺 is_deleted 列；详见 http-contract-results.json 与 harness 日志）
+- POST /api/mobile/v1/attachments/（1x1 PNG, slot=scene）→ 201：attachmentId=1, status=staging, previewUrl 签名 600s, sha256
+- GET /api/mobile/v1/attachments/1/url → 200：签名 URL + expiresInSeconds=600 + mimeType/sha256
+- GET /api/mobile/v1/attachments/999999/url → 404 ATTACHMENT_NOT_FOUND
+- 附件上传无 token → 401
+
+## 4. 未实测项
+- 真实 wx.login code 换取 token：NOT_RUN。离线环境无法访问微信 code2Session 上游；仅验证了空 code 的 400 校验契约。
+- 活动批次同 clientRequestId 重复提交幂等：未做 live 双发；由后端单元测试 fix01-idempotency-fingerprint 覆盖（见 jest-unit-results.log）。
+- /api/mobile/v1/summary：隔离模板 schema 漂移导致 500；需用最新迁移库复跑，当前不计为后端契约缺陷。

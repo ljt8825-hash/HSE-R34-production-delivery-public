@@ -1,0 +1,40 @@
+=== 隐患按 responsible_dept_id 聚合 ===
+ responsible_dept_id | total | open_cnt | closed_cnt 
+---------------------+-------+----------+------------
+                     |     5 |        4 |          1
+                  20 |     2 |        1 |          1
+                  21 |     3 |        3 |          0
+(3 rows)
+
+=== 隐患明细（归属/状态/指派）===
+ id |   status   | responsible_dept_id | submitter_employee_id | assigned_to_employee_id | review_result |                    description                     
+----+------------+---------------------+-----------------------+-------------------------+---------------+----------------------------------------------------
+  1 | closed     |                     |                       |                         | pass          | Sprint10 隔离PG闭环测试隐患
+  2 | 已闭环     |                  20 |                       |                       7 | 通过          | WPD12 township A isolation hazard (cross-org case)
+  3 | 待整改     |                  21 |                       |                       9 |               | WPD12 township B isolation hazard (cross-org case)
+  4 | discovered |                     |                       |                         |               | WPD12 matrix create wpd12_admin
+  5 | discovered |                     |                       |                         |               | WPD12 matrix create wpd12_manager
+  6 | discovered |                     |                       |                         |               | WPD12 matrix create wpd12_orgA_admin
+  7 | discovered |                  20 |                       |                         |               | WPD12 matrix create wpd12_orgA_emp
+  8 | discovered |                     |                       |                         |               | WPD12 matrix create wpd12_orgB_admin
+  9 | discovered |                  21 |                       |                         |               | WPD12 matrix create wpd12_orgB_emp
+ 10 | discovered |                  21 |                       |                         |               | WPD12 matrix create wpd12_nobind_wx
+(10 rows)
+
+=== 账号-员工-组织-微信绑定关系 ===
+ id |     username     |       role       | employee_id |      emp_name      | org_unit_id |  org_name   | wx_active 
+----+------------------+------------------+-------------+--------------------+-------------+-------------+-----------
+  1 | admin            | admin            |             |                    |             |             |         0
+  2 | sprint10_admin   | admin            |           1 | Sprint10 Admin     |             |             |         0
+  4 | sprint10_manager | hse_manager      |           2 | Sprint10 Manager   |             |             |         0
+  5 | wpd12_admin      | admin            |           3 | WP D12 管理员      |             |             |         1
+  6 | wpd12_manager    | hse_manager      |           4 | WP D12 安环经理    |             |             |         1
+  7 | wpd12_inspector  | grid_inspector   |           5 | WP D12 网格巡查    |          20 | WPD12 乡镇A |         1
+  8 | wpd12_orgA_admin | township_manager |           6 | WP D12 乡镇A负责人 |          20 | WPD12 乡镇A |         1
+  9 | wpd12_orgA_emp   | production       |           7 | WP D12 乡镇A员工   |          20 | WPD12 乡镇A |         1
+ 10 | wpd12_orgB_admin | township_manager |           8 | WP D12 乡镇B负责人 |          21 | WPD12 乡镇B |         1
+ 11 | wpd12_orgB_emp   | production       |           9 | WP D12 乡镇B员工   |          21 | WPD12 乡镇B |         1
+ 12 | wpd12_nobind_wx  | production       |          10 | WP D12 无微信绑定  |          21 | WPD12 乡镇B |         0
+ 13 | wpd12_nobind     | production       |             |                    |             |             |         0
+(12 rows)
+

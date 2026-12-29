@@ -1,0 +1,24 @@
+H5 主机侧只读核对记录（Sprint-12 WP-G）
+执行时间：2026-12-29
+环境：云主机 env_id=vm（Linux，在线）；全程只读：ls / readlink / grep / 配置读取，未 systemctl restart、未写文件、未连库写入。
+
+## 1. 目标路径核对
+- /opt 目录：drwxr-xr-x 1 root root 4096 Dec 29 18:38 /opt（仅根目录）
+- /opt/h5-mobile：ls: cannot access '/opt/h5-mobile': No such file or directory
+- readlink -f /opt/h5-mobile：解析到 /opt/h5-mobile（路径不存在）
+- /var/www：app/ 与 html/
+  - /var/www/app/static：仅 agent-infra 沙箱前端资源（swagger-ui-dist、xterm、clipboard、favicon），非 HSE H5 构建产物
+  - /var/www/html：nginx 默认 debian 占位页 index.nginx-debian.html
+- /srv：空目录
+
+## 2. Web 服务与配置
+- nginx：sites-enabled 仅 default -> /etc/nginx/sites-available/default；root /var/www/html；server_name _；无 hse/h5-mobile 站点。
+- conf.d：空。
+- 另一套 nginx：master /opt/gem/nginx.conf（user nobody root）；grep root/proxy/location/h5/mobile/hse 仅命中配置头，无 HSE H5 站点。
+- caddy：caddy run --config /etc/mcp-vm/Caddyfile；配置为 browser_proxy / business_proxy 反代（沙箱平台链路），无 hse/h5-mobile 站点。
+- 监听端口（只读 ss -ltnp）：8080 caddy、8091 python-server(沙箱 MCP)、8079/8081/18080/18081 沙箱链路、80/443 127.0.0.2 gem nginx、5900 Xvnc、9222 chrome、10000 mcp_vm_server；未见独立 HSE H5 站点进程。
+
+## 3. 结论
+- 本在线 VM 是 agent-infra 沙箱主机，不是 HSE 生产 Web/H5 主机；/opt/h5-mobile 在该主机上不存在。
+- 仓库只读证据（grid-mobile-cloudflare）：H5 为 Cloudflare Pages 静态前端，自定义入口 grid1ns.dpdns.org，Pages 回退 grid-mobile-cloudflare.pages.dev；API 经同源 /api 反代到 Cloudflare Worker（旧 Feishu 链路）。
+- 主机侧部署状态：未实证（未在生产 H5 主机上核对）；以上为仓库部署脚本/配置口径，非主机实证。

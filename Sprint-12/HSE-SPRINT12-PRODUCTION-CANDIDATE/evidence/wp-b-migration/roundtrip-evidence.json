@@ -1,0 +1,68 @@
+{
+  "startedAt": "2026-12-29T10:27:44.404Z",
+  "target": {
+    "host": "127.0.0.1",
+    "port": 55432,
+    "db": "test_hse_sprint12_mig"
+  },
+  "phase": "roundtrip",
+  "steps": [
+    {
+      "step": "up-1",
+      "status": "applied"
+    },
+    {
+      "step": "up-2-idempotent",
+      "status": "applied"
+    },
+    {
+      "step": "down-1",
+      "status": "rolled_back"
+    },
+    {
+      "step": "up-3-restore",
+      "status": "applied"
+    }
+  ],
+  "identity": {
+    "db": "test_hse_sprint12_mig",
+    "usr": "postgres"
+  },
+  "afterUp": {
+    "menus.is_deleted": true,
+    "employee.employment_relation": true,
+    "employee.leave_date": true,
+    "category_limit.target_role": true,
+    "score.metric_id_nullable": true,
+    "event_log.table": true,
+    "event_log.trigger": true
+  },
+  "afterUpIdempotent": {
+    "menus.is_deleted": true,
+    "employee.employment_relation": true,
+    "employee.leave_date": true,
+    "category_limit.target_role": true,
+    "score.metric_id_nullable": true,
+    "event_log.table": true,
+    "event_log.trigger": true
+  },
+  "afterDown": {
+    "menus.is_deleted": false,
+    "employee.employment_relation": false,
+    "employee.leave_date": false,
+    "category_limit.target_role": false,
+    "score.metric_id_nullable": false,
+    "event_log.table": false,
+    "event_log.trigger": false
+  },
+  "afterUpRestored": {
+    "menus.is_deleted": true,
+    "employee.employment_relation": true,
+    "employee.leave_date": true,
+    "category_limit.target_role": true,
+    "score.metric_id_nullable": true,
+    "event_log.table": true,
+    "event_log.trigger": true
+  },
+  "ok": true
+}

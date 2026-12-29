@@ -1,0 +1,29 @@
+微信开发者工具核对记录（Sprint-12 WP-G）
+执行时间：2026-12-29；Windows 本机 DESKTOP-FOO62V3。
+
+## 1. 工具安装与登录态（实测）
+- 安装路径：C:\Program Files (x86)\Tencent\微信web开发者工具\
+- CLI：C:\Program Files (x86)\Tencent\微信web开发者工具\cli.bat
+- 版本：微信开发者工具 2.02.2609250（注册表与日志 [2.02.2609250] 一致）
+- `cli islogin`：返回 {"login":true}（IDE 已登录，登录账号对 AppID wx95fb0d2562b4e5a3 有权限）
+- IDE HTTP 服务端口：127.0.0.1:40410（CLI 自动拉起）
+
+## 2. 项目来源与边界
+- 打开对象：F:\hse-sprint12\evidence\wp-g-miniprogram\mp-preview（仓库 v1 基线的只读副本，未写 D 盘 D:\WeChatProjects\miniprogram-1）
+- 复制来源：F:\hse-sprint12\worktrees\wp-g-miniprogram\miniprogram
+- project.config.json：appid wx95fb0d2562b4e5a3，miniprogramRoot miniprogram/，libVersion 2.32.3，编译插件 typescript/less
+- project.private.config.json：urlCheck=false（开发态）
+
+## 3. CLI 编译/预览结果（实测）
+- `cli open --project <mp-preview>`：√ open
+- `cli preview --qr-format base64 --qr-output preview-qr.txt --info-output preview-info.json`：√ preview
+  - 包体 TOTAL：313.4 KB（320876 字节）
+  - 命中 AppID：wx95fb0d2562b4e5a3
+  - 产物：preview-qr.txt（JPEG 二维码，46747 字节）、preview-info.json（size.total=320876）
+- 日志：devtools-weapp-log.log（WeappLog 18:35:46-18:37:34 会话）
+  - 未发现 TypeScript/LESS/模块解析级编译错误；仅见 IDE 内部 worker 退出、pageframe webview 未在本会话加载、markDevLaunchEnd 计时未命中（内部计时/渲染相关，非小程序源码错误）。
+
+## 4. 未实测项与原因（NOT_RUN，不伪造截图/日志）
+- 模拟器运行时：NOT_RUN。CLI open/preview 期间 pageframe webview 退出早于加载完成（日志 981 行 "webview (pid undefined) exit before load success"）；本会话为无头/后台会话，GUI 自动化对子代理不可用（omni_device_use 返回 UNSUPPORTED_CAPABILITY: Computer Use is only available to MainAgent），无法截屏读取模拟器控制台。
+- 真机联调：NOT_RUN。本轮无接入真机，未扫码运行预览二维码；真机登录(wx.login code)、员工绑定、附件上传/下载、巡查/隐患/培训全流程未在真机验证。
+- 结论：开发者工具「可安装/可登录/可编译打包」实测通过；「模拟器运行时行为」与「真机请求链路」NOT_RUN。

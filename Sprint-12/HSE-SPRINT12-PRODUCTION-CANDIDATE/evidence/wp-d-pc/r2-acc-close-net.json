@@ -1,0 +1,22 @@
+{
+  "accident_id": 3,
+  "session": "admin/admin123 (browser CDP 5190 -> proxy 15823)",
+  "captured_at": "2026-12-29",
+  "responses": [
+    { "method": "POST", "url": "/api/accidents/3/investigations", "status": 200, "note": "新增结构化调查记录（5 项齐全），抽屉回显 调查完整性 完整 3/3" },
+    { "method": "PUT", "url": "/api/accidents/3", "status": 200, "note": "开始调查：status reported -> investigating（调查中）" },
+    { "method": "PUT", "url": "/api/accidents/3", "status": 200, "note": "开始处理：status investigating -> processing（处理中）" },
+    { "method": "POST", "url": "/api/accidents/3/close", "status": 200, "note": "结案：status -> 已结案；后端守卫通过（调查完整 + 整改措施已通过）" }
+  ],
+  "db_readback": {
+    "accidents.status": "已结案",
+    "accidents.close_date": "2026-12-29",
+    "accident_investigations": 1,
+    "investigation.investigator": "管理员",
+    "investigation.investigate_date": "2026-12-29",
+    "accident_versions_tail": "事故结案（调查证据完整且整改措施全部验证通过）",
+    "op_log_close_action": "close",
+    "op_log_close_username": "admin"
+  },
+  "note": "net 摘要由浏览器会话内 c.net 响应 + psql 回读交叉核对生成；close 接口 200 与 DB 已结案一致。"
+}

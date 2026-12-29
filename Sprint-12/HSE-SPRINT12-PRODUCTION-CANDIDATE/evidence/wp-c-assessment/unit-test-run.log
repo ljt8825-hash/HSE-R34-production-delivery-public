@@ -1,0 +1,95 @@
+PASS __tests__/assessmentTargetIntegration.unit.test.js (42.025 s)
+  GET /goals 目标来源接入
+    √ 无生效版本：targetValue=null / targetStatus=unconfigured / completionRate=null，contractVersion=null (33 ms)
+    √ 有生效版本：已确认指标目标值来自配置（三违 30 覆盖兜底 50），事故起数=显式 0 合法 (2 ms)
+    √ 九项完成度算法与原冻结口径等价（配置值=原默认值时逐条一致） (5 ms)
+  GET /overview 目标来源接入
+    √ 无生效版本：targets 全部标记 unconfigured，targetVersion=null，三违目标完成率=null（不以兜底伪装） (3 ms)
+    √ 有生效版本：confirmed 键覆盖 targets，violationTargetRate 按配置目标计算 (2 ms)
+
+  console.log
+    [Violations] 数据库表已就绪
+
+      at log (services/violationService.js:180:13)
+
+  console.warn
+    [Violation] hseEventSync.syncViolation 未实现，跳过事件同步（不影响三违记录本身）
+
+    [0m [90m 1007 |[39m     })[33m;[39m
+     [90m 1008 |[39m   } [36melse[39m {
+    [31m[1m>[22m[39m[90m 1009 |[39m     console[33m.[39mwarn([32m'[Violation] hseEventSync.syncViolation 未实现，跳过事件同步（不影响三违记录本身）'[39m)[33m;[39m
+     [90m      |[39m             [31m[1m^[22m[39m
+     [90m 1010 |[39m   }
+     [90m 1011 |[39m
+     [90m 1012 |[39m   [90m// 月度自动考核：触发三违扣分（个人 + 直属上级传导）[39m[0m
+
+      at Object.warn [as create] (services/violationService.js:1009:13)
+      at Object.<anonymous> (__tests__/w2-b-violation-identity.unit.test.js:63:13)
+
+  console.warn
+    [Violation] hseEventSync.syncViolation 未实现，跳过事件同步（不影响三违记录本身）
+
+    [0m [90m 1007 |[39m     })[33m;[39m
+     [90m 1008 |[39m   } [36melse[39m {
+    [31m[1m>[22m[39m[90m 1009 |[39m     console[33m.[39mwarn([32m'[Violation] hseEventSync.syncViolation 未实现，跳过事件同步（不影响三违记录本身）'[39m)[33m;[39m
+     [90m      |[39m             [31m[1m^[22m[39m
+     [90m 1010 |[39m   }
+     [90m 1011 |[39m
+     [90m 1012 |[39m   [90m// 月度自动考核：触发三违扣分（个人 + 直属上级传导）[39m[0m
+
+      at Object.warn [as create] (services/violationService.js:1009:13)
+      at Object.<anonymous> (__tests__/w2-b-violation-identity.unit.test.js:79:13)
+
+PASS __tests__/w2-b-violation-identity.unit.test.js (42.555 s)
+  √ W2-B02 静态 SQL：不再按姓名关联违规人/主管/岗位 (12 ms)
+  √ W2-B02 创建：显式外键无效返回校验错误且不 INSERT (130 ms)
+  √ W2-B02 创建：checkerScope 不可解析时 inspector 强制 null，纯姓名不反查 violator_id (36 ms)
+  √ W2-B02 创建：显式 violatorId 核验通过才落键并按 id_card 解析 (22 ms)
+
+  console.error
+    [employeeService] 档案统计子源查询降级: { empId: 101, source: 'hazard', code: '42P01' }
+
+    [0m [90m 353 |[39m       [36mif[39m (err [33m&&[39m (err[33m.[39mstatusCode [33m===[39m [35m403[39m [33m||[39m err[33m.[39mstatus [33m===[39m [35m403[39m [33m||[39m err[33m.[39mcode [33m===[39m [35m403[39m [33m||[39m err[33m.[39mcode [33m===[39m [32m'403'[39m [33m||[39m err[33m.[39mcode [33m===[39m [32m'42501'[39m)) [36mthrow[39m err[33m;[39m
+     [90m 354 |[39m       degradedSources[33m.[39mpush(key)[33m;[39m
+    [31m[1m>[22m[39m[90m 355 |[39m       console[33m.[39merror([32m'[employeeService] 档案统计子源查询降级:'[39m[33m,[39m { empId[33m,[39m source[33m:[39m key[33m,[39m code[33m:[39m err [33m&&[39m err[33m.[39mcode })[33m;[39m
+     [90m     |[39m               [31m[1m^[22m[39m
+     [90m 356 |[39m       [36mreturn[39m { key[33m,[39m value[33m:[39m [36mnull[39m[33m,[39m failed[33m:[39m [36mtrue[39m }[33m;[39m
+     [90m 357 |[39m     }
+     [90m 358 |[39m   }[33m;[39m[0m
+
+      at error (services/employeeService.js:355:15)
+          at async Promise.all (index 0)
+      at Object.getEmployeeProfile (services/employeeService.js:359:37)
+      at Object.<anonymous> (__tests__/employee-violations-lookup.unit.test.js:236:15)
+
+  console.error
+    [employeeService] 关联业务列表查询失败: { empId: 101, table: 'violation_records', code: '42P01' }
+
+    [0m [90m 418 |[39m   } [36mcatch[39m (err) {
+     [90m 419 |[39m     [36mif[39m (err [33m&&[39m (err[33m.[39mstatusCode [33m===[39m [35m403[39m [33m||[39m err[33m.[39mstatus [33m===[39m [35m403[39m [33m||[39m err[33m.[39mcode [33m===[39m [35m403[39m [33m||[39m err[33m.[39mcode [33m===[39m [32m'403'[39m [33m||[39m err[33m.[39mcode [33m===[39m [32m'42501'[39m)) [36mthrow[39m err[33m;[39m
+    [31m[1m>[22m[39m[90m 420 |[39m     console[33m.[39merror([32m'[employeeService] 关联业务列表查询失败:'[39m[33m,[39m { empId[33m,[39m table[33m,[39m code[33m:[39m err [33m&&[39m err[33m.[39mcode })[33m;[39m
+     [90m     |[39m             [31m[1m^[22m[39m
+     [90m 421 |[39m     [36mthrow[39m [33mObject[39m[33m.[39massign([36mnew[39m [33mError[39m([32m'关联业务数据查询失败，请稍后重试'[39m)[33m,[39m {
+     [90m 422 |[39m       code[33m:[39m [32m'SOURCE_QUERY_FAILED'[39m[33m,[39m
+     [90m 423 |[39m       statusCode[33m:[39m [35m503[39m[33m,[39m[0m
+
+      at error (services/employeeService.js:420:13)
+      at Object.<anonymous> (__tests__/employee-violations-lookup.unit.test.js:245:5)
+
+PASS __tests__/employee-violations-lookup.unit.test.js (91.23 s)
+  employeeService 违章查询（去 violations 错表 + 去姓名推断）
+    √ 同名 2 名员工各自查询违章：仅查 violation_records WHERE violator_id = $1 AND is_deleted = false，零串档 (15 ms)
+    √ 模拟库中无旧 violations 表：档案详情（profile）与违章列表接口返回 HTTP 200 正常数据而非 42P01 500 (60 ms)
+    √ 员工存在但历史违章记录缺失/为 0：返回合法空态与 0 计数，不报错 (27 ms)
+    √ 员工不存在 / 已软删：明确拒绝或空态，不自动创建也不关联他人 (3 ms)
+    √ 跨乡镇权限边界：service 层与 HTTP 接口双重校验拒绝跨单位访问，本单位可正常读取 (29 ms)
+  employeeService 子源异常隔离（B10-S2：不静默伪装 0、不吞权限错误）
+    √ 其他统计子源（如 hazards）42P01 失败：profile 仍正常返回，violationCount 准确，失败项标 null 并列入 degradedSources (128 ms)
+    √ 违章列表查询本身失败：抛受控 SOURCE_QUERY_FAILED，绝不静默返回伪 0 总数 (17 ms)
+    √ 权限错误（403）在列表与档案统计中绝不吞掉 (1 ms)
+
+Test Suites: 3 passed, 3 total
+Tests:       17 passed, 17 total
+Snapshots:   0 total
+Time:        110.661 s
+Ran all test suites matching assessmentTargetIntegration.unit.test.js|w2-b-violation-identity.unit.test.js|employee-violations-lookup.unit.test.js.

@@ -1,0 +1,32 @@
+ tables 
+--------
+    173
+(1 row)
+
+                                        Table "public.menus"
+   Column   |            Type             | Collation | Nullable |              Default              
+------------+-----------------------------+-----------+----------+-----------------------------------
+ id         | bigint                      |           | not null | nextval('menus_id_seq'::regclass)
+ parent_id  | bigint                      |           |          | 
+ name       | character varying(100)      |           | not null | 
+ path       | character varying(255)      |           |          | 
+ component  | character varying(255)      |           |          | 
+ icon       | character varying(100)      |           |          | 
+ permission | character varying(100)      |           |          | 
+ type       | character varying(20)       |           | not null | 'menu'::character varying
+ sort_order | integer                     |           |          | 0
+ is_active  | boolean                     |           | not null | true
+ hidden     | boolean                     |           | not null | false
+ keep_alive | boolean                     |           | not null | false
+ redirect   | character varying(255)      |           |          | 
+ created_at | timestamp without time zone |           | not null | CURRENT_TIMESTAMP
+ updated_at | timestamp without time zone |           | not null | CURRENT_TIMESTAMP
+Indexes:
+    "menus_pkey" PRIMARY KEY, btree (id)
+    "idx_menus_active" btree (is_active)
+    "idx_menus_parent" btree (parent_id)
+    "idx_menus_permission" btree (permission)
+    "idx_menus_type" btree (type)
+Referenced by:
+    TABLE "role_menu" CONSTRAINT "role_menu_menu_id_fkey" FOREIGN KEY (menu_id) REFERENCES menus(id) ON DELETE CASCADE
+
