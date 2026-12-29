@@ -1,0 +1,69 @@
+[CONFIG] 以下推荐变量未设置，将使用默认值: CORS_ORIGINS
+[FATAL] import.js: PYTHON_PATH 环境变量未设置，智能导入功能不可用
+[MaterialPrice] 数据库表初始化失败: Connection terminated due to connection timeout
+[file-records] 表初始化跳过: Connection terminated due to connection timeout
+[慢查询] 693ms | SELECT 1 FROM token_blacklist WHERE token_jti = $1 LIMIT 1 | 参数: ["4d990525-938d-4a8a-a43b-3688fa946ce6"]
+[慢查询] 1147ms | SELECT COUNT(*)::int AS total FROM hazards WHERE is_deleted = false AND status = 'discovered'
+[慢查询] 1789ms | SELECT COUNT(*)::int AS total FROM hazards WHERE is_deleted = false AND status = 'processing'
+[慢查询] 2498ms | SELECT COUNT(*)::int AS total FROM hazards WHERE is_deleted = false AND status = 'pending_review'
+[慢查询] 3276ms | SELECT COUNT(*)::int AS total FROM hazards WHERE is_deleted = false AND status = 'closed'
+[慢查询] 2390ms | SELECT id, username, role, real_name, is_active FROM users WHERE id = $1 | 参数: [2]
+[慢查询] 810ms | ALTER TABLE violation_records ADD COLUMN IF NOT EXISTS grid_level VARCHAR(64)
+[慢查询] 1331ms | SELECT * FROM notifications WHERE user_id = $1 AND is_read = $2 ORDER BY created_at DESC LIMIT $3 OFFSET $4 | 参数: [2,false,5,0]
+[慢查询] 1490ms | SELECT DISTINCT grid_level FROM violation_records WHERE is_deleted = false AND grid_level IS NOT NULL AND grid_level != '' ORDER BY grid_level
+[慢查询] 1913ms | SELECT DISTINCT area_team FROM violation_records WHERE is_deleted = false AND area_team IS NOT NULL AND area_team != '' ORDER BY area_team
+[慢查询] 1189ms | ALTER TABLE violation_records ADD COLUMN IF NOT EXISTS position VARCHAR(64)
+[慢查询] 3122ms | SELECT COUNT(*)::int AS count FROM notifications WHERE user_id = $1 AND is_read = false | 参数: [2]
+[慢查询] 895ms | ALTER TABLE violation_records ADD COLUMN IF NOT EXISTS violator_gender VARCHAR(16)
+[慢查询] 520ms | SELECT COUNT(*) as total FROM users u 
+[慢查询] 545ms | SELECT integration_status, deduct_score FROM hse_assessment_rule WHERE rule_code = 'GRIDVIOL001' LIMIT 1
+[慢查询] 1407ms | SELECT COUNT(*)::int AS total FROM hazards WHERE is_deleted = false
+[慢查询] 1062ms | 
+    SELECT ou.org_name AS department_name, COUNT(*)::int AS total
+    FROM hazards h
+    LEFT JOIN hse_org_unit ou ON h.responsible_id = (
+      SELECT ear.org_unit_id FROM employee_assignment ear
+      WHERE ear.employee_id = h.responsible_id AND ear.is_current = true LIMIT 1
+    )
+    WHERE h.is_deleted = false AND h.responsible_id IS NOT NULL
+    GROUP BY ou.org_name
+    ORDER BY total DESC
+    LIMIT 20
+  
+[慢查询] 6239ms | SELECT table_name, column_name
+       FROM information_schema.columns
+      WHERE table_schema = ANY (current_schemas(false))
+        AND table_name = ANY ($1::text[]) | 参数: [["accidents","accident_attachments","accident_versions","accident_investigations","accident_rectifications"]]
+[慢查询] 5058ms | SELECT COUNT(*)::int AS total FROM accidents WHERE accidents.is_deleted = false
+[慢查询] 1677ms | SELECT accidents.*, sup.id AS handler_supervisor_id, sup.name AS handler_supervisor_name
+       FROM accidents
+       LEFT JOIN employee_assignment ea ON accidents.handler_id = ea.employee_id AND ea.is_primary = true AND ea.is_current = true AND ea.is_deleted = false
+       LEFT JOIN employee sup ON ea.supervisor_id = sup.id AND sup.is_deleted = false
+        WHERE accidents.is_deleted = false ORDER BY accidents.accident_date DESC, accidents.id DESC LIMIT $1 OFFSET $2 | 参数: [10,0]
+[慢查询] 697ms | 
+        SELECT r.status, COUNT(*)::int AS count
+        FROM accident_rectifications r
+        JOIN accidents a ON a.id = r.accident_id AND a.is_deleted = false
+        WHERE r.is_deleted = false
+        GROUP BY r.status
+      
+[慢查询] 1113ms | SELECT integration_status, deduct_score FROM hse_assessment_rule WHERE rule_code = 'GRIDVIOL001' LIMIT 1
+[慢查询] 709ms | SELECT COUNT(*) FROM violation_records v LEFT JOIN LATERAL (
+       SELECT count(*)::int AS deduction_count,
+              COALESCE(sum(COALESCE(d.confirmed_score, d.suggested_score)), 0)::numeric AS deduction_total_score
+         FROM hse_assessment_deduction d
+        WHERE d.source_table = 'violation_records' AND d.source_id = v.id AND d.is_deleted = false
+     ) dd ON true WHERE is_deleted = false
+[慢查询] 1393ms | SELECT v.*,
+      dd.deduction_count,
+      dd.deduction_total_score,
+      CASE
+    WHEN v.is_deleted THEN 'revoked'
+    WHEN v.source_type IS NULL THEN 'history'
+    WHEN COALESCE(dd.deduction_count, 0) > 0 THEN 'deducted'
+    WHEN v.check_source IN ('self', 'township') THEN 'no_deduct'
+    WHEN v.check_source = 'company' AND v.violator_id IS NULL THEN 'unresolved'
+    WHEN v.check_source = 'company' AND v.violator_id IS NOT NULL AND FALSE THEN 'pending_deduct'
+    ELSE 'pending_review'
+  END ... | 参数: [10,0]
+[慢查询] 1214ms | SELECT COUNT(*) as total FROM roles WHERE is_deleted = false

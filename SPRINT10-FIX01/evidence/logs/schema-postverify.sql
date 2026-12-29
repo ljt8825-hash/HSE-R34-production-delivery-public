@@ -1,0 +1,13 @@
+select 'ledger_count='||count(*) from sprint10_migration_ledger;
+select 'event_log='||(to_regclass('public.hse_assessment_event_log') is not null)::text;
+select 'assessment_rule='||(to_regclass('public.hse_assessment_rule') is not null)::text;
+select 'rule_detail='||(to_regclass('public.hse_rule_detail') is not null)::text;
+select 'assessment_target='||(to_regclass('public.hse_assessment_target') is not null)::text;
+select 'event_trigger='||count(*) from pg_trigger where tgname='trg_prevent_event_delete' and tgrelid='public.hse_assessment_event_log'::regclass;
+select 'rule_integration_status='||count(*) from information_schema.columns where table_name='hse_assessment_rule' and column_name='integration_status';
+select 'rule_last_assessed_count='||count(*) from information_schema.columns where table_name='hse_assessment_rule' and column_name='last_assessed_count';
+select 'hazards_checker_fixer='||count(*) from information_schema.columns where table_name='hazards' and column_name in ('checker_id','fixer_id');
+select 'accidents_handler='||count(*) from information_schema.columns where table_name='accidents' and column_name in ('handler_id','accident_no','involved_person_role');
+select 'violations_source_type='||count(*) from information_schema.columns where table_name='violation_records' and column_name='source_type';
+select 'employee_employment_relation='||count(*) from information_schema.columns where table_name='employee' and column_name='employment_relation';
+select 'event_log_rows='||count(*) from hse_assessment_event_log;

@@ -1,0 +1,645 @@
+diff --git a/server/__tests__/r04-sprint10-migration-manifest.unit.test.js b/server/__tests__/r04-sprint10-migration-manifest.unit.test.js
+new file mode 100644
+index 0000000..c1020ce
+--- /dev/null
++++ b/server/__tests__/r04-sprint10-migration-manifest.unit.test.js
+@@ -0,0 +1,107 @@
++'use strict';
++
++const fs = require('fs');
++const os = require('os');
++const path = require('path');
++const {
++  loadManifest,
++  validateManifestObject,
++  stripOuterTransaction,
++  assertSafeTestDatabaseName,
++} = require('../db/migrations/run-sprint10-migrations.cjs');
++
++function makeManifest(entries) {
++  return {
++    schemaVersion: 'TEST',
++    ledgerTable: 'public.sprint10_migration_ledger',
++    prerequisiteLedger: { requiredVersions: ['001', '005', '006', '007', '008', '009', '010'] },
++    entries,
++  };
++}
++
++function entry(order, id, extra = {}) {
++  return {
++    order,
++    id,
++    file: `m${order}.sql`,
++    sha256: 'a'.repeat(64),
++    dependsOn: order > 1 ? [`m${order - 1}`] : ['r03:001'],
++    idempotency: 'idempotent',
++    rollbackPolicy: 'rollback',
++    authoritySource: 'candidate',
++    authorityStatus: 'pending',
++    ...extra,
++  };
++}
++
++describe('Sprint-10 FIX01 显式迁移清单与执行器纯函数', () => {
++  test('候选仓库 manifest 可加载且 11 个条目连续有序并校验 SHA256', () => {
++    const manifest = loadManifest();
++    expect(manifest.schemaVersion).toBe('SPRINT10-FIX01-1.0.0');
++    expect(manifest.entries).toHaveLength(11);
++    expect(manifest.entries.map((e) => e.order)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
++    const auto = manifest.entries.find((e) => e.id === 'assessment.auto_init_event_log');
++    const rule = manifest.entries.find((e) => e.id === 'assessment.rule_engine_tables');
++    const base = manifest.entries.find((e) => e.id === 'assessment.base_tables');
++    expect(base.order).toBeLessThan(auto.order);
++    expect(auto.order).toBeLessThan(rule.order);
++    expect(auto.dependsOn).toContain('assessment.base_tables');
++    expect(rule.dependsOn).toContain('assessment.base_tables');
++  });
++
++  test('manifest 条目顺序必须从 1 连续递增', () => {
++    const m = makeManifest([entry(2, 'a')]);
++    expect(() => validateManifestObject(m, { readFile: () => 'select 1' })).toThrow(/连续递增/);
++  });
++
++  test('依赖必须位于当前条目之前', () => {
++    const m = makeManifest([entry(1, 'a', { dependsOn: ['b'] }), entry(2, 'b')]);
++    expect(() => validateManifestObject(m, { readFile: () => 'select 1' })).toThrow(/不在其之前/);
++  });
++
++  test('文件 SHA256 不一致时 fail-closed', () => {
++    const m = makeManifest([entry(1, 'a')]);
++    expect(() => validateManifestObject(m, { readFile: () => 'tampered sql' })).toThrow(/SHA256/);
++  });
++
++  test('禁止字典序之外的未知 r03 前置依赖', () => {
++    const m = makeManifest([entry(1, 'a', { dependsOn: ['r03:999'] })]);
++    expect(() => validateManifestObject(m, { readFile: () => 'select 1' })).toThrow(/未知基础迁移/);
++  });
++
++  test('stripOuterTransaction 去除文件外层 BEGIN/COMMIT 且保留正文', () => {
++    const sql = '-- comment\nBEGIN;\nCREATE TABLE t(id int);\nCOMMIT;\n';
++    const r = stripOuterTransaction(sql);
++    expect(r.hadOuterTransaction).toBe(true);
++    expect(r.body).toContain('CREATE TABLE t(id int);');
++    expect(r.body).not.toMatch(/^\s*BEGIN\s*;/im);
++    expect(r.body).not.toMatch(/COMMIT\s*;\s*$/i);
++  });
++
++  test('stripOuterTransaction 对外层事务不成对 fail-closed', () => {
++    expect(() => stripOuterTransaction('BEGIN;\nSELECT 1;')).toThrow(/不成对/);
++  });
++
++  test('stripOuterTransaction 对嵌套事务控制 fail-closed', () => {
++    expect(() => stripOuterTransaction('BEGIN;\nSELECT 1;\nBEGIN;\nCOMMIT;\nCOMMIT;')).toThrow(/嵌套事务/);
++  });
++
++  test('仅允许 test_* / *_test 测试库名', () => {
++    expect(() => assertSafeTestDatabaseName('test_hse_fix01')).not.toThrow();
++    expect(() => assertSafeTestDatabaseName('hse_test')).not.toThrow();
++    expect(() => assertSafeTestDatabaseName('safety_dashboard')).toThrow(/拒绝/);
++    expect(() => assertSafeTestDatabaseName('prod_db')).toThrow(/拒绝/);
++    expect(() => assertSafeTestDatabaseName('')).toThrow(/未显式指定/);
++  });
++
++  test('临时目录清单路径越界拒绝', () => {
++    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sprint10-manifest-'));
++    fs.writeFileSync(path.join(dir, 'm1.sql'), 'select 1;');
++    const sha = require('crypto').createHash('sha256').update('select 1;').digest('hex');
++    const manifest = makeManifest([entry(1, 'a', { file: '../outside.sql', sha256: sha })]);
++    const mp = path.join(dir, 'm.json');
++    fs.writeFileSync(mp, JSON.stringify(manifest));
++    expect(() => loadManifest(mp, dir)).toThrow(/仓库内相对路径|越界|SHA256/);
++    fs.rmSync(dir, { recursive: true, force: true });
++  });
++});
+\ No newline at end of file
+diff --git a/server/db/audit/t3-schema-compat-audit.json b/server/db/audit/t3-schema-compat-audit.json
+index db031ef..1ef1391 100644
+--- a/server/db/audit/t3-schema-compat-audit.json
++++ b/server/db/audit/t3-schema-compat-audit.json
+@@ -66,7 +66,7 @@
+     ]
+   },
+   "summary": {
+-    "scannedJsFiles": 1098,
++    "scannedJsFiles": 1100,
+     "scannedSqlSourceFiles": 193,
+     "totalOccurrences": 3419,
+     "distinctTargetTablesWithReferences": [
+diff --git a/server/db/migrations/run-sprint10-migrations.cjs b/server/db/migrations/run-sprint10-migrations.cjs
+new file mode 100644
+index 0000000..5ef686d
+--- /dev/null
++++ b/server/db/migrations/run-sprint10-migrations.cjs
+@@ -0,0 +1,326 @@
++#!/usr/bin/env node
++/**
++ * Sprint-10 FIX01 显式有序迁移执行器（测试库专用，fail-closed）。
++ *
++ * 设计目标：
++ *   1. 只按 sprint10-migration-manifest.json 的 order 执行，禁止 readdir 字典序遍历；
++ *   2. 每个条目固定 SHA256，账本内容不一致立即中止；
++ *   3. 先校验 schema_migrations 的 001/005-010 已应用，再校验清单依赖关系；
++ *   4. 单文件失败立即 ROLLBACK 并停止后续条目，不写账本；
++ *   5. 仅允许 test_* / *_test 库且端口必须显式非 5432，绝不读取 server/.env。
++ *
++ * CLI（仅隔离测试环境）：
++ *   DB_HOST=127.0.0.1 DB_PORT=55432 DB_USER=postgres DB_NAME=test_hse_fix01 \
++ *     node server/db/migrations/run-sprint10-migrations.cjs --up
++ *   可选：--dry-run（全链事务内执行后回滚） / --status / --verify-manifest
++ */
++'use strict';
++
++const fs = require('fs');
++const path = require('path');
++const crypto = require('crypto');
++
++const REPO_ROOT = path.resolve(__dirname, '../../..');
++const DEFAULT_MANIFEST = path.join(__dirname, 'sprint10-migration-manifest.json');
++const LEDGER_TABLE = 'public.sprint10_migration_ledger';
++const LEDGER_DDL = `
++CREATE TABLE IF NOT EXISTS public.sprint10_migration_ledger (
++  id               varchar(128) PRIMARY KEY,
++  order_no         integer NOT NULL UNIQUE,
++  file             varchar(255) NOT NULL,
++  sha256           char(64) NOT NULL,
++  authority_source text NOT NULL,
++  execution_ms     integer NOT NULL DEFAULT 0,
++  applied_at       timestamptz NOT NULL DEFAULT now()
++)`;
++const MIGRATION_LOCK_KEY = 781003002;
++
++function sha256(text) {
++  return crypto.createHash('sha256').update(text).digest('hex');
++}
++
++function assertSafeTestDatabaseName(dbName) {
++  if (!dbName || typeof dbName !== 'string') {
++    throw new Error('[sprint10-migration] 未显式指定目标数据库名，拒绝执行');
++  }
++  if (!/^(test_.+|.+_test)$/.test(dbName) || dbName === 'safety_dashboard') {
++    throw new Error(`[sprint10-migration] 拒绝在非专用测试库执行 DDL: ${dbName}`);
++  }
++}
++
++function stripOuterTransaction(sql) {
++  const original = String(sql || '').replace(/^\uFEFF/, '');
++  const lines = original.split(/\r?\n/);
++  let beginIdx = -1;
++  let commitIdx = -1;
++  for (let i = 0; i < lines.length; i += 1) {
++    const t = lines[i].trim();
++    if (t.startsWith('--') || t === '') continue;
++    if (/^BEGIN\s*;\s*$/i.test(t)) { beginIdx = i; break; }
++  }
++  for (let i = lines.length - 1; i >= 0; i -= 1) {
++    const t = lines[i].trim();
++    if (t.startsWith('--') || t === '') continue;
++    if (/^COMMIT\s*;\s*$/i.test(t)) commitIdx = i;
++    break;
++  }
++  if (beginIdx === -1 && commitIdx === -1) {
++    if (/\b(?:BEGIN|COMMIT|ROLLBACK)\s*;/i.test(original)) {
++      throw new Error('[sprint10-migration] SQL 外层事务控制不成对或未按独立行书写，拒绝执行');
++    }
++    return { body: original, hadOuterTransaction: false };
++  }
++  if (beginIdx === -1 || commitIdx === -1 || commitIdx <= beginIdx) {
++    throw new Error('[sprint10-migration] SQL 外层事务控制不成对，拒绝执行');
++  }
++  const body = lines.filter((_, idx) => idx !== beginIdx && idx !== commitIdx).join('\n');
++  if (/\b(?:BEGIN|COMMIT|ROLLBACK)\s*;/i.test(body.replace(/--[^\n]*/g, ''))) {
++    throw new Error('[sprint10-migration] SQL 存在嵌套事务控制语句，拒绝执行');
++  }
++  return { body, hadOuterTransaction: true };
++}
++
++function validateManifestObject(manifest, { readFile = (rel) => fs.readFileSync(path.resolve(REPO_ROOT, rel), 'utf8') } = {}) {
++  if (!manifest || typeof manifest !== 'object') throw new Error('[sprint10-migration] manifest 不是对象');
++  if (manifest.ledgerTable !== LEDGER_TABLE) {
++    throw new Error(`[sprint10-migration] manifest ledgerTable 必须为 ${LEDGER_TABLE}`);
++  }
++  if (!Array.isArray(manifest.entries) || manifest.entries.length === 0) {
++    throw new Error('[sprint10-migration] manifest entries 为空');
++  }
++  const prereqVersions = new Set((manifest.prerequisiteLedger && manifest.prerequisiteLedger.requiredVersions) || []);
++  const ids = new Set();
++  const files = new Set();
++  let previousOrder = 0;
++  for (const e of manifest.entries) {
++    if (!Number.isInteger(e.order) || e.order !== previousOrder + 1) {
++      throw new Error(`[sprint10-migration] 条目顺序必须从 1 连续递增，异常 order=${e.order}`);
++    }
++    previousOrder = e.order;
++    if (!e.id || ids.has(e.id)) throw new Error(`[sprint10-migration] 条目 id 缺失或重复: ${e.id}`);
++    if (!e.file || files.has(e.file)) throw new Error(`[sprint10-migration] 条目 file 缺失或重复: ${e.file}`);
++    if (path.isAbsolute(e.file) || e.file.split(/[\\/]/).includes('..')) {
++      throw new Error(`[sprint10-migration] 条目 file 必须为仓库内相对路径: ${e.file}`);
++    }
++    if (!/^[a-f0-9]{64}$/.test(e.sha256 || '')) {
++      throw new Error(`[sprint10-migration] 条目 ${e.id} 缺少合法 sha256`);
++    }
++    for (const dep of e.dependsOn || []) {
++      if (dep.startsWith('r03:')) {
++        if (!prereqVersions.has(dep.slice(4))) {
++          throw new Error(`[sprint10-migration] 条目 ${e.id} 依赖未知基础迁移 ${dep}`);
++        }
++      } else if (!ids.has(dep)) {
++        throw new Error(`[sprint10-migration] 条目 ${e.id} 依赖 ${dep} 不在其之前或不存在`);
++      }
++    }
++    for (const field of ['idempotency', 'rollbackPolicy', 'authoritySource', 'authorityStatus']) {
++      if (!e[field] || typeof e[field] !== 'string') {
++        throw new Error(`[sprint10-migration] 条目 ${e.id} 缺少字段 ${field}`);
++      }
++    }
++    const sql = readFile(e.file);
++    const actual = sha256(sql);
++    if (actual !== e.sha256) {
++      throw new Error(`[sprint10-migration] 条目 ${e.id} 文件 SHA256(${actual}) 与清单(${e.sha256})不一致，拒绝执行`);
++    }
++    ids.add(e.id);
++    files.add(e.file);
++  }
++  return manifest;
++}
++
++function loadManifest(manifestPath = DEFAULT_MANIFEST, repoRoot = REPO_ROOT) {
++  const raw = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
++  const root = path.resolve(repoRoot);
++  return validateManifestObject(raw, {
++    readFile: (rel) => {
++      const abs = path.resolve(root, rel);
++      if (!abs.startsWith(root + path.sep)) throw new Error(`[sprint10-migration] 文件越界: ${rel}`);
++      return fs.readFileSync(abs, 'utf8');
++    },
++  });
++}
++
++async function assertConnectedTestDatabase(client, expectedDbName) {
++  assertSafeTestDatabaseName(expectedDbName);
++  const r = await client.query(
++    'SELECT current_database() AS db_name, current_user AS db_user, inet_server_addr()::text AS server_addr, inet_server_port() AS server_port'
++  );
++  const row = r.rows[0];
++  if (row.db_name !== expectedDbName) {
++    throw new Error(`[sprint10-migration] 连接库名(${row.db_name})与期望测试库(${expectedDbName})不一致，已中止`);
++  }
++  if (Number(row.server_port) === 5432) {
++    throw new Error('[sprint10-migration] 连接端口为默认 5432，拒绝执行');
++  }
++  return row;
++}
++
++async function checkPrerequisiteLedger(client, manifest) {
++  const required = (manifest.prerequisiteLedger && manifest.prerequisiteLedger.requiredVersions) || [];
++  if (required.length === 0) return;
++  const exists = await client.query("SELECT to_regclass('public.schema_migrations') AS reg");
++  if (!exists.rows[0].reg) {
++    throw new Error('[sprint10-migration] 缺少 public.schema_migrations 账本，请先执行 run-migrations.cjs --up');
++  }
++  const rows = (await client.query('SELECT version FROM public.schema_migrations')).rows;
++  const applied = new Set(rows.map((r) => r.version));
++  const missing = required.filter((v) => !applied.has(v));
++  if (missing.length > 0) {
++    throw new Error(`[sprint10-migration] schema_migrations 缺少前置版本: ${missing.join(',')}`);
++  }
++}
++
++async function applyManifest(client, { expectedDbName, manifestPath = DEFAULT_MANIFEST, repoRoot = REPO_ROOT, dryRun = false } = {}) {
++  await assertConnectedTestDatabase(client, expectedDbName);
++  const manifest = loadManifest(manifestPath, repoRoot);
++  await checkPrerequisiteLedger(client, manifest);
++  await client.query(LEDGER_DDL);
++
++  const manifestById = new Map(manifest.entries.map((e) => [e.id, e]));
++  const ledgerRows = (await client.query(
++    `SELECT id, order_no, file, sha256 FROM ${LEDGER_TABLE} ORDER BY order_no`
++  )).rows;
++  for (let i = 0; i < ledgerRows.length; i += 1) {
++    const row = ledgerRows[i];
++    const entry = manifestById.get(row.id);
++    if (!entry) throw new Error(`[sprint10-migration] 账本存在清单外条目 ${row.id}，拒绝继续`);
++    if (row.order_no !== entry.order || row.file !== entry.file || row.sha256 !== entry.sha256) {
++      throw new Error(`[sprint10-migration] 账本条目 ${row.id} 与清单不一致，拒绝继续`);
++    }
++    if (row.order_no !== i + 1) {
++      throw new Error(`[sprint10-migration] 账本顺序不连续，异常 order_no=${row.order_no}`);
++    }
++  }
++  const applied = new Set(ledgerRows.map((r) => r.id));
++  const pending = manifest.entries.filter((e) => !applied.has(e.id));
++  const available = new Set(applied);
++
++  let pendingFiles = [];
++  for (const entry of pending) {
++    const missingDep = (entry.dependsOn || []).find((dep) => !dep.startsWith('r03:') && !available.has(dep));
++    if (missingDep) throw new Error(`[sprint10-migration] 条目 ${entry.id} 依赖 ${missingDep} 尚未应用，拒绝执行`);
++    const sql = fs.readFileSync(path.resolve(repoRoot, entry.file), 'utf8');
++    pendingFiles.push({ ...entry, sqlBody: stripOuterTransaction(sql).body });
++    available.add(entry.id);
++  }
++
++  const results = [];
++  if (dryRun) {
++    await client.query('BEGIN');
++    try {
++      await client.query(`SELECT pg_advisory_xact_lock(${MIGRATION_LOCK_KEY})`);
++      for (const m of pendingFiles) {
++        const started = Date.now();
++        await client.query(m.sqlBody);
++        await client.query(
++          `INSERT INTO ${LEDGER_TABLE} (id, order_no, file, sha256, authority_source, execution_ms) VALUES ($1,$2,$3,$4,$5,$6)`,
++          [m.id, m.order, m.file, m.sha256, m.authoritySource, Date.now() - started]
++        );
++        results.push({ order: m.order, id: m.id, status: 'dry_run_rolled_back' });
++      }
++      await client.query('ROLLBACK');
++    } catch (err) {
++      await client.query('ROLLBACK').catch(() => {});
++      throw err;
++    }
++    return { manifest: manifest.schemaVersion, appliedCount: ledgerRows.length, results };
++  }
++
++  for (const m of pendingFiles) {
++    const started = Date.now();
++    await client.query('BEGIN');
++    try {
++      await client.query(`SELECT pg_advisory_xact_lock(${MIGRATION_LOCK_KEY})`);
++      await client.query(m.sqlBody);
++      await client.query(
++        `INSERT INTO ${LEDGER_TABLE} (id, order_no, file, sha256, authority_source, execution_ms) VALUES ($1,$2,$3,$4,$5,$6)`,
++        [m.id, m.order, m.file, m.sha256, m.authoritySource, Date.now() - started]
++      );
++      await client.query('COMMIT');
++      results.push({ order: m.order, id: m.id, status: 'applied', sha256: m.sha256, executionMs: Date.now() - started });
++    } catch (err) {
++      await client.query('ROLLBACK').catch(() => {});
++      throw new Error(`[sprint10-migration] order=${m.order} id=${m.id} 执行失败并已回滚，停止后续迁移: ${err.message}`);
++    }
++  }
++  return { manifest: manifest.schemaVersion, appliedCount: ledgerRows.length, results };
++}
++
++async function getStatus(client, { expectedDbName, manifestPath = DEFAULT_MANIFEST, repoRoot = REPO_ROOT } = {}) {
++  await assertConnectedTestDatabase(client, expectedDbName);
++  const manifest = loadManifest(manifestPath, repoRoot);
++  await client.query(LEDGER_DDL);
++  const ledger = (await client.query(
++    `SELECT id, order_no, file, sha256, authority_source, execution_ms, applied_at FROM ${LEDGER_TABLE} ORDER BY order_no`
++  )).rows;
++  const ledgerById = new Map(ledger.map((r) => [r.id, r]));
++  return {
++    manifest: manifest.schemaVersion,
++    entries: manifest.entries.map((e) => ({
++      order: e.order,
++      id: e.id,
++      file: e.file,
++      sha256: e.sha256,
++      authorityStatus: e.authorityStatus,
++      applied: ledgerById.has(e.id) && ledgerById.get(e.id).sha256 === e.sha256,
++    })),
++    ledger,
++  };
++}
++
++async function main() {
++  const args = process.argv.slice(2);
++  const manifestPath = process.env.SPRINT10_MANIFEST_PATH || DEFAULT_MANIFEST;
++  if (args.includes('--verify-manifest')) {
++    const m = loadManifest(manifestPath);
++    console.log(JSON.stringify({ manifest: m.schemaVersion, entries: m.entries.length, verified: true }, null, 2));
++    return;
++  }
++  const expectedDbName = process.env.MIGRATION_DB_NAME || process.env.DB_NAME;
++  assertSafeTestDatabaseName(expectedDbName);
++  const { Pool } = require('pg');
++  const { resolveTestPort } = require('../../scripts/integration-gate');
++  const pool = new Pool({
++    host: process.env.DB_HOST || '127.0.0.1',
++    port: resolveTestPort(process.env),
++    user: process.env.DB_USER || 'postgres',
++    password: process.env.DB_PASSWORD,
++    database: expectedDbName,
++    max: 1,
++    connectionTimeoutMillis: 5000,
++  });
++  const client = await pool.connect();
++  try {
++    if (args.includes('--status')) {
++      const s = await getStatus(client, { expectedDbName, manifestPath });
++      console.log(JSON.stringify(s, null, 2));
++    } else {
++      const r = await applyManifest(client, { expectedDbName, manifestPath, dryRun: args.includes('--dry-run') });
++      console.log(JSON.stringify(r, null, 2));
++    }
++  } finally {
++    client.release();
++    await pool.end();
++  }
++}
++
++if (require.main === module) {
++  main().catch((err) => {
++    console.error(err.message || err);
++    process.exit(1);
++  });
++}
++
++module.exports = {
++  DEFAULT_MANIFEST,
++  LEDGER_TABLE,
++  assertSafeTestDatabaseName,
++  stripOuterTransaction,
++  validateManifestObject,
++  loadManifest,
++  checkPrerequisiteLedger,
++  applyManifest,
++  getStatus,
++};
+\ No newline at end of file
+diff --git a/server/db/migrations/sprint10-migration-manifest.json b/server/db/migrations/sprint10-migration-manifest.json
+new file mode 100644
+index 0000000..1994447
+--- /dev/null
++++ b/server/db/migrations/sprint10-migration-manifest.json
+@@ -0,0 +1,178 @@
++{
++  "schemaVersion": "SPRINT10-FIX01-1.0.0",
++  "baseline": {
++    "branch": "integration/hse-sprint10-production-candidate",
++    "head": "32f581b8ad9e33f25ba941eea20cefd477b3868c",
++    "tree": "e9743593f1178a16850dad955fc2a4c8156e54d7"
++  },
++  "ledgerTable": "public.sprint10_migration_ledger",
++  "executionPolicy": "EXPLICIT_MANIFEST_ORDER_ONLY_FAIL_FAST_NO_LEXICAL_DIRECTORY_SCAN",
++  "productionExecution": "EXTERNAL_APPROVAL_REQUIRED_DBA_AND_DUAL_BASE_SIGNOFF",
++  "prerequisiteLedger": {
++    "table": "public.schema_migrations",
++    "requiredVersions": ["001", "005", "006", "007", "008", "009", "010"],
++    "note": "由 server/db/migrations/run-migrations.cjs 管理；本清单不重复执行这些文件，只校验其账本处于已应用状态后，再执行下列补充迁移。"
++  },
++  "relationshipToExistingMigrations": {
++    "server/db/migrations/001,005-010": "基础核心迁移，由 schema_migrations 账本管理，必须先全部应用。",
++    "sql/sprint10_*.sql": "Sprint-10 主体代码补列，未包含在 001,005-010 中，由本清单按固定顺序执行并写入 sprint10_migration_ledger。",
++    "server/sql/sprint10d2_assessment_init.sql": "考核基础表（cycle/target/metric/score/deduction/audit）定义，必须先于 auto_init 与 rule_engine 执行。",
++    "server/sql/sprint_assessment_auto_init.sql": "依赖 hse_assessment_metric（由 sprint10d2 创建）和 hse_assessment_event_log 候选权威 DDL；必须在 sprint10d2 之后执行。",
++    "server/sql/sprint_assessment_rule_engine_tables.sql": "依赖 set_updated_at()/hse_assessment_target（由 sprint10d2 定义/创建），不得在 sprint10d2 之前按字典序执行。"
++  },
++  "entries": [
++    {
++      "order": 1,
++      "id": "sprint10.hazard_core_columns",
++      "file": "sql/sprint10_hazard_core_columns.sql",
++      "sha256": "694cf5ccdc4c983f6ecca997461687a32a7807f19e7b1b195ef86ddff4cced43",
++      "dependsOn": ["r03:001", "r03:005"],
++      "idempotency": "IDEMPOTENT_ADD_COLUMN_IF_NOT_EXISTS_AND_CREATE_INDEX_IF_NOT_EXISTS",
++      "rollbackPolicy": "ROLLBACK_DECLARED_COLUMNS_AND_INDEXES_ONLY_AFTER_DBA_BACKUP_AND_IMPACT_REVIEW; DO_NOT_DROP_DATA_IN_PLACE",
++      "authoritySource": "candidate-HEAD:32f581b8ad9e33f25ba941eea20cefd477b3868c:sql/sprint10_hazard_core_columns.sql",
++      "authorityStatus": "CANDIDATE_REPO_DEFINITION_PENDING_DUAL_BASE_CONFIRMATION"
++    },
++    {
++      "order": 2,
++      "id": "sprint10.accident_core_columns",
++      "file": "sql/sprint10_accident_core_columns.sql",
++      "sha256": "e2d0d980cbfaaa1951c142b21fa98dc090980edaa0468243e741bcf61bc3f565",
++      "dependsOn": ["r03:001", "r03:005", "sprint10.hazard_core_columns"],
++      "idempotency": "IDEMPOTENT_ADD_COLUMN_IF_NOT_EXISTS_AND_CREATE_INDEX_IF_NOT_EXISTS",
++      "rollbackPolicy": "ROLLBACK_DECLARED_COLUMNS_AND_INDEXES_ONLY_AFTER_DBA_BACKUP_AND_IMPACT_REVIEW; DO_NOT_DROP_DATA_IN_PLACE",
++      "authoritySource": "candidate-HEAD:32f581b8ad9e33f25ba941eea20cefd477b3868c:sql/sprint10_accident_core_columns.sql",
++      "authorityStatus": "CANDIDATE_REPO_DEFINITION_PENDING_DUAL_BASE_CONFIRMATION"
++    },
++    {
++      "order": 3,
++      "id": "sprint10.sys_operation_log_columns",
++      "file": "sql/sprint10_sys_operation_log_columns.sql",
++      "sha256": "a27d593ddc8df4f09d7b8fcbde71833562151633d90e45036dfa718f4a2c0fa4",
++      "dependsOn": ["r03:006"],
++      "idempotency": "IDEMPOTENT_ADD_COLUMN_IF_NOT_EXISTS_AND_CONDITIONAL_BACKFILL",
++      "rollbackPolicy": "ROLLBACK_DECLARED_COLUMNS_AND_INDEXES_ONLY_AFTER_DBA_BACKUP_AND_IMPACT_REVIEW; BACKFILL_IS_NOT_REVERSED_IN_PLACE",
++      "authoritySource": "candidate-HEAD:32f581b8ad9e33f25ba941eea20cefd477b3868c:sql/sprint10_sys_operation_log_columns.sql",
++      "authorityStatus": "CANDIDATE_REPO_DEFINITION_PENDING_DUAL_BASE_CONFIRMATION"
++    },
++    {
++      "order": 4,
++      "id": "sprint10.violation_records_source_type",
++      "file": "sql/sprint10_violation_records_source_type.sql",
++      "sha256": "7cbaadb38f46fad19bc88db36688864d2fc46a093551639e01e49c5ad84fcabb",
++      "dependsOn": ["r03:001"],
++      "idempotency": "IDEMPOTENT_ADD_COLUMN_IF_NOT_EXISTS_AND_CREATE_INDEX_IF_NOT_EXISTS",
++      "rollbackPolicy": "ROLLBACK_DECLARED_COLUMN_AND_INDEX_ONLY_AFTER_DBA_BACKUP_AND_IMPACT_REVIEW; DO_NOT_DROP_DATA_IN_PLACE",
++      "authoritySource": "candidate-HEAD:32f581b8ad9e33f25ba941eea20cefd477b3868c:sql/sprint10_violation_records_source_type.sql",
++      "authorityStatus": "CANDIDATE_REPO_DEFINITION_PENDING_DUAL_BASE_CONFIRMATION"
++    },
++    {
++      "order": 5,
++      "id": "assessment.base_tables",
++      "file": "server/sql/sprint10d2_assessment_init.sql",
++      "sha256": "9a9af889da9a8846a1f5569003473dc5a92fe4285d01050759e10a486140e694",
++      "dependsOn": ["r03:001", "r03:005", "r03:006", "r03:007"],
++      "idempotency": "IDEMPOTENT_CREATE_TABLE_IF_NOT_EXISTS_AND_CREATE_OR_REPLACE_FUNCTION",
++      "rollbackPolicy": "ROLLBACK_IN_REVERSE_DEPENDENCY_ORDER_ONLY_AFTER_DBA_BACKUP; ASSESSMENT_TABLES_MAY_CONTAIN_AUDIT_DATA_AND_MUST_NOT_BE_DROPPED_WITHOUT_APPROVAL",
++      "authoritySource": "candidate-HEAD:32f581b8ad9e33f25ba941eea20cefd477b3868c:server/sql/sprint10d2_assessment_init.sql",
++      "authorityStatus": "CANDIDATE_REPO_DEFINITION_PENDING_DUAL_BASE_CONFIRMATION"
++    },
++    {
++      "order": 6,
++      "id": "assessment.auto_init_event_log",
++      "file": "server/sql/sprint_assessment_auto_init.sql",
++      "sha256": "f1beeb7d027a8a0ce9f46c14d989b89eac5460b9216bd50068ec4482c1733cbe",
++      "dependsOn": ["assessment.base_tables"],
++      "idempotency": "IDEMPOTENT_CREATE_TABLE_IF_NOT_EXISTS_AND_ON_CONFLICT_METRIC_UPSERT",
++      "rollbackPolicy": "EVENT_LOG_IS_APPEND_ONLY_AND_DELETE_PROTECTED_BY_TRIGGER; NO_IN_PLACE_DELETE_ROLLBACK; RESTORE_FROM_DBA_BACKUP_ONLY",
++      "authoritySource": "candidate-HEAD:32f581b8ad9e33f25ba941eea20cefd477b3868c:server/sql/sprint_assessment_auto_init.sql",
++      "authorityStatus": "CANDIDATE_REPO_DEFINITION_PENDING_DUAL_BASE_CONFIRMATION"
++    },
++    {
++      "order": 7,
++      "id": "assessment.rule_engine_tables",
++      "file": "server/sql/sprint_assessment_rule_engine_tables.sql",
++      "sha256": "88d5d3b39561711db1e4a127872eef5ebac70449bf0af179d8c5f4e5a51b1f6c",
++      "dependsOn": ["assessment.base_tables", "assessment.auto_init_event_log"],
++      "idempotency": "IDEMPOTENT_CREATE_TABLE_IF_NOT_EXISTS_AND_CREATE_INDEX_IF_NOT_EXISTS",
++      "rollbackPolicy": "ROLLBACK_DECLARED_RULE_ENGINE_TABLES_AND_INDEXES_ONLY_AFTER_DBA_BACKUP; RULE_CONFIGURATION_DATA_MUST_BE_EXPORTED_FIRST",
++      "authoritySource": "candidate-HEAD:32f581b8ad9e33f25ba941eea20cefd477b3868c:server/sql/sprint_assessment_rule_engine_tables.sql",
++      "authorityStatus": "CANDIDATE_REPO_DEFINITION_PENDING_DUAL_BASE_CONFIRMATION"
++    },
++    {
++      "order": 8,
++      "id": "assessment.rule_seed",
++      "file": "server/sql/sprint_assessment_rule_migration_seed.sql",
++      "sha256": "eee0fc5aa4833f08271ac725580ca773824e6333ad568fcc20d3f63b9481f6e7",
++      "dependsOn": ["assessment.rule_engine_tables", "assessment.auto_init_event_log"],
++      "idempotency": "CONDITIONAL_REPEATABLE_UPSERT_AND_CHILD_REBUILD_IN_BUSINESS_TRANSACTION",
++      "rollbackPolicy": "RESTORE_RULE_TABLES_FROM_DBA_BACKUP_OR_PHASE2_BACKUP_TABLE; DO_NOT_BLIND_DELETE_SEEDED_AUDIT_ROWS",
++      "authoritySource": "candidate-HEAD:32f581b8ad9e33f25ba941eea20cefd477b3868c:server/sql/sprint_assessment_rule_migration_seed.sql",
++      "authorityStatus": "CANDIDATE_REPO_DEFINITION_PENDING_DUAL_BASE_CONFIRMATION"
++    },
++    {
++      "order": 9,
++      "id": "assessment.phase0_observability",
++      "file": "server/sql/sprint_rule_engine_phase0_observability.sql",
++      "sha256": "a741922be73acbcd72cf4603944c93265d4b9bf6142551e65a0ba8e51b9f4518",
++      "dependsOn": ["assessment.rule_engine_tables", "assessment.rule_seed"],
++      "idempotency": "IDEMPOTENT_ADD_COLUMN_IF_NOT_EXISTS_AND_CONDITIONAL_UPDATE",
++      "rollbackPolicy": "ROLLBACK_ONLY_AFTER_DBA_BACKUP; OBSERVABILITY_COLUMNS_ARE_APPEND_ONLY_AND_MAY_BE_RETAINED_ON_APP_ROLLBACK",
++      "authoritySource": "candidate-HEAD:32f581b8ad9e33f25ba941eea20cefd477b3868c:server/sql/sprint_rule_engine_phase0_observability.sql",
++      "authorityStatus": "CANDIDATE_REPO_DEFINITION_PENDING_DUAL_BASE_CONFIRMATION"
++    },
++    {
++      "order": 10,
++      "id": "assessment.phase15_assessed_count",
++      "file": "server/sql/sprint_rule_engine_phase15_assessed_count.sql",
++      "sha256": "e030b7e11a112345349e2ef1c48e2695e529592e80c86f4994d559669bdf2c2e",
++      "dependsOn": ["assessment.phase0_observability"],
++      "idempotency": "IDEMPOTENT_ADD_COLUMN_IF_NOT_EXISTS",
++      "rollbackPolicy": "ROLLBACK_ONLY_AFTER_DBA_BACKUP; OBSERVABILITY_COLUMNS_ARE_APPEND_ONLY_AND_MAY_BE_RETAINED_ON_APP_ROLLBACK",
++      "authoritySource": "candidate-HEAD:32f581b8ad9e33f25ba941eea20cefd477b3868c:server/sql/sprint_rule_engine_phase15_assessed_count.sql",
++      "authorityStatus": "CANDIDATE_REPO_DEFINITION_PENDING_DUAL_BASE_CONFIRMATION"
++    },
++    {
++      "order": 11,
++      "id": "assessment.phase2_violation_adapter",
++      "file": "server/sql/sprint_rule_engine_phase2_violation_adapter.sql",
++      "sha256": "af7b73cb43b50102388043ef334efab6a6268d3ee98e59c707a7addd397d9732",
++      "dependsOn": ["assessment.phase0_observability", "assessment.phase15_assessed_count", "assessment.rule_seed"],
++      "idempotency": "CONDITIONAL_REPEATABLE_UPDATE_AND_BACKUP_TABLE_IF_NOT_EXISTS",
++      "rollbackPolicy": "RESTORE_hse_assessment_rule_FROM_hse_assessment_rule_bak_phase2_20260830_AFTER_DBA_APPROVAL; DO_NOT_DROP_BACKUP_TABLE",
++      "authoritySource": "candidate-HEAD:32f581b8ad9e33f25ba941eea20cefd477b3868c:server/sql/sprint_rule_engine_phase2_violation_adapter.sql",
++      "authorityStatus": "CANDIDATE_REPO_DEFINITION_PENDING_DUAL_BASE_CONFIRMATION"
++    }
++  ],
++  "externalBlockedObjects": [
++    {
++      "object": "public.employee.employment_relation",
++      "status": "EXTERNAL_APPROVAL_REQUIRED",
++      "reason": "仓库中无版本化迁移/建表定义；仅存在 ad-hoc 运行时 ALTER TABLE 脚本 server/scripts/import-employment-relation.cjs（varchar(40)）及代码/测试引用，权威定义须由 DBA 与双底座提供方确认。",
++      "owner": "双底座提供方 + DBA"
++    },
++    {
++      "object": "public.employee.leave_date/public.employee.direct_supervisor",
++      "status": "EXTERNAL_APPROVAL_REQUIRED",
++      "reason": "与 employment_relation 同由 ad-hoc 脚本创建，缺少版本化权威 DDL。",
++      "owner": "双底座提供方 + DBA"
++    },
++    {
++      "object": "public.accident_attachments",
++      "status": "EXTERNAL_APPROVAL_REQUIRED",
++      "reason": "Sprint-10 隔离测试仅使用 evidence/test-fixture-accident-tables.sql 临时夹具，无权威 DDL；代码依赖字段与索引要求见 SCHEMA-COMPATIBILITY-REPORT.md。",
++      "owner": "双底座提供方 + DBA"
++    },
++    {
++      "object": "public.accident_versions",
++      "status": "EXTERNAL_APPROVAL_REQUIRED",
++      "reason": "同上，仅本机 fixture，不可标为权威。",
++      "owner": "双底座提供方 + DBA"
++    },
++    {
++      "object": "public.accident_investigations",
++      "status": "EXTERNAL_APPROVAL_REQUIRED",
++      "reason": "同上，仅本机 fixture；pending-approval 事故闭环脚本只补列/索引，不创建该三张辅助表。",
++      "owner": "双底座提供方 + DBA"
++    }
++  ]
++}
+\ No newline at end of file

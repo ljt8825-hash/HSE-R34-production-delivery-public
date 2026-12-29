@@ -1,0 +1,40 @@
+'use strict';
+const { chromium } = require('G:/hse-dashboard/安全看板vben/node_modules/.pnpm/playwright-core@1.61.1/node_modules/playwright-core');
+async function login(page, user, pass) {
+  await page.goto('http://127.0.0.1:5173/#/auth/login', { waitUntil: 'domcontentloaded' });
+  await page.waitForTimeout(4000);
+  await page.fill('input[name="username"]', user);
+  await page.fill('input[name="password"]', pass);
+  const box = await page.locator('[name="captcha-action"]').boundingBox();
+  const parent = await page.locator('[name="captcha"]').boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(parent.x + parent.width + 20, box.y + box.height / 2, { steps: 20 });
+  await page.mouse.up();
+  await page.waitForTimeout(800);
+  await page.locator('button:has-text("登录")').first().click();
+  await page.waitForTimeout(7000);
+}
+(async () => {
+  const browser = await chromium.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true });
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await ctx.newPage();
+  const reqs = [];
+  page.on('response', (r) => { if (r.url().includes('/api/')) reqs.push(`${r.status()} ${r.request().method()} ${r.url().replace('http://127.0.0.1:5173','')}`); });
+  console.log('=== MANAGER ===');
+  await login(page, 'sprint10_manager', 'Fix01Test#2026');
+  console.log('URL', page.url());
+  console.log('MENU', (await page.locator('body').innerText()).replace(/\s+/g, ' ').slice(0, 900));
+  await page.goto('http://127.0.0.1:5173/#/system/users', { waitUntil: 'domcontentloaded' });
+  await page.waitForTimeout(4000);
+  console.log('MANAGER_USERS_PAGE', (await page.locator('body').innerText()).replace(/\s+/g, ' ').slice(0, 500));
+  await page.screenshot({ path: 'F:/hse-sprint10/evidence-fix01/browser-manager-users.png', fullPage: true });
+  await page.goto('http://127.0.0.1:5173/#/hazards/list', { waitUntil: 'domcontentloaded' });
+  await page.waitForTimeout(3500);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForTimeout(4000);
+  const hz = (await page.locator('body').innerText()).replace(/\s+/g, ' ');
+  console.log('REFRESH_HAZARD_PERSIST', hz.includes('Sprint10 隔离PG闭环测试隐患'), hz.slice(0, 260));
+  console.log('API_LAST', reqs.slice(-10).join('\n'));
+  await browser.close();
+})().catch((e) => { console.error(e); process.exit(1); });
