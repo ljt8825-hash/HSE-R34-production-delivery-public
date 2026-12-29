@@ -1,0 +1,138 @@
+From df821d396156e460ea20ac9ecc1107665945c193 Mon Sep 17 00:00:00 2001
+From: Wave2 Local Agent <wave2-local@local.invalid>
+Date: Tue, 29 Dec 2026 19:20:38 +0800
+Subject: [PATCH] fix(sprint10-fix02): align PC route, hazard, accident and
+ violation forms with candidate API
+
+---
+ server/routes/vben-compat.js                      | 10 +++++-----
+ .../apps/web-antd/src/router/routes/index.ts"     |  1 +
+ .../apps/web-antd/src/views/accidents/index.vue"  |  5 +++++
+ .../apps/web-antd/src/views/hazards/index.vue"    |  2 +-
+ .../apps/web-antd/src/views/violations/index.vue" | 15 ++++++++++++++-
+ 5 files changed, 26 insertions(+), 7 deletions(-)
+
+diff --git a/server/routes/vben-compat.js b/server/routes/vben-compat.js
+index acafe2e..12c3e16 100644
+--- a/server/routes/vben-compat.js
++++ b/server/routes/vben-compat.js
+@@ -22,11 +22,11 @@ const router = express.Router();
+ // 角色 → 默认首页（与前端 src/router/access-home.ts ROLE_HOME_CANDIDATES 保持一致；
+ // 前端守卫仍会在登录/刷新时按实际可访问路由兜底，后端只提供首选项）
+ const ROLE_HOME_PATHS = {
+-  admin: '/overview/safety-overview',
+-  hse_manager: '/overview/safety-overview',
+-  group_admin: '/overview/safety-overview',
+-  township_manager: '/overview/safety-overview',
+-  viewer: '/overview/safety-overview',
++  admin: '/overview/cockpit',
++  hse_manager: '/overview/cockpit',
++  group_admin: '/overview/cockpit',
++  township_manager: '/overview/cockpit',
++  viewer: '/overview/cockpit',
+   production: '/inspection/tasks',
+   grid_inspector: '/site/grid/mgmt',
+ };
+diff --git "a/\345\256\211\345\205\250\347\234\213\346\235\277vben/apps/web-antd/src/router/routes/index.ts" "b/\345\256\211\345\205\250\347\234\213\346\235\277vben/apps/web-antd/src/router/routes/index.ts"
+index 6ef2d2c..cacbb21 100644
+--- "a/\345\256\211\345\205\250\347\234\213\346\235\277vben/apps/web-antd/src/router/routes/index.ts"
++++ "b/\345\256\211\345\205\250\347\234\213\346\235\277vben/apps/web-antd/src/router/routes/index.ts"
+@@ -19,6 +19,7 @@ const dynamicRouteFiles = import.meta.glob([
+   './modules/hse-workflow.ts',
+   './modules/hse-employee-profile-detail.ts',
+   './modules/hse-violations.ts',
++  './modules/hse-accidents.ts',
+ ], {
+   eager: true,
+ });
+diff --git "a/\345\256\211\345\205\250\347\234\213\346\235\277vben/apps/web-antd/src/views/accidents/index.vue" "b/\345\256\211\345\205\250\347\234\213\346\235\277vben/apps/web-antd/src/views/accidents/index.vue"
+index c612c6a..7c36e3b 100644
+--- "a/\345\256\211\345\205\250\347\234\213\346\235\277vben/apps/web-antd/src/views/accidents/index.vue"
++++ "b/\345\256\211\345\205\250\347\234\213\346\235\277vben/apps/web-antd/src/views/accidents/index.vue"
+@@ -1202,6 +1202,11 @@ async function handleSave() {
+       location: accidentForm.location,
+       occurredAt:
+         accidentForm.occurredAt?.toISOString() || new Date().toISOString(),
++      accident_date:
++        accidentForm.occurredAt?.format('YYYY-MM-DD') ||
++        new Date().toISOString().slice(0, 10),
++      accident_type: accidentForm.type,
++      loss_amount: accidentForm.economicLoss ?? 0,
+       reporter: accidentForm.reporter,
+       handler: accidentForm.handler,
+       casualties: accidentForm.casualties,
+diff --git "a/\345\256\211\345\205\250\347\234\213\346\235\277vben/apps/web-antd/src/views/hazards/index.vue" "b/\345\256\211\345\205\250\347\234\213\346\235\277vben/apps/web-antd/src/views/hazards/index.vue"
+index 6cb808d..3801962 100644
+--- "a/\345\256\211\345\205\250\347\234\213\346\235\277vben/apps/web-antd/src/views/hazards/index.vue"
++++ "b/\345\256\211\345\205\250\347\234\213\346\235\277vben/apps/web-antd/src/views/hazards/index.vue"
+@@ -1340,7 +1340,7 @@ async function handleSave() {
+       finderId: hazardForm.finderId,
+       responsibleId: hazardForm.responsibleId,
+       correctorId: hazardForm.correctorId,
+-      reviewerId: hazardForm.reviewerId,
++      ...(editingHazard.value ? { reviewerId: hazardForm.reviewerId } : {}),
+       hazardType: hazardForm.hazardType,
+       riskLevel: hazardForm.riskLevel,
+       location: hazardForm.location,
+diff --git "a/\345\256\211\345\205\250\347\234\213\346\235\277vben/apps/web-antd/src/views/violations/index.vue" "b/\345\256\211\345\205\250\347\234\213\346\235\277vben/apps/web-antd/src/views/violations/index.vue"
+index 92f7c5c..6fc94b5 100644
+--- "a/\345\256\211\345\205\250\347\234\213\346\235\277vben/apps/web-antd/src/views/violations/index.vue"
++++ "b/\345\256\211\345\205\250\347\234\213\346\235\277vben/apps/web-antd/src/views/violations/index.vue"
+@@ -274,6 +274,15 @@
+               <DatePicker v-model:value="violationForm.violationDate" style="width: 100%" />
+             </FormItem>
+           </Col>
++          <Col :span="12">
++            <FormItem label="查处来源" name="checkSource" required>
++              <Select v-model:value="violationForm.checkSource" placeholder="请选择" style="width: 100%">
++                <SelectOption value="company">公司查处</SelectOption>
++                <SelectOption value="township">乡镇查处</SelectOption>
++                <SelectOption value="self">自查自纠</SelectOption>
++              </Select>
++            </FormItem>
++          </Col>
+           <Col :span="12">
+             <FormItem label="违章人员" name="violatorId">
+               <EmployeeSelector v-model:value="violationForm.violatorId" placeholder="选择违章人员" />
+@@ -645,6 +654,7 @@ const violationForm = reactive({
+   violationType: '',
+   violationLevel: '',
+   riskLevel: '中',
++  checkSource: 'company',
+   description: '',
+   location: '',
+   violationDate: undefined as Dayjs | undefined,
+@@ -935,6 +945,7 @@ function handleCreate() {
+     violationType: '',
+     violationLevel: '',
+     riskLevel: '中',
++    checkSource: 'company',
+     description: '',
+     location: '',
+     violationDate: dayjs(),
+@@ -960,6 +971,7 @@ function handleEdit(record: ViolationApi.ViolationItem) {
+     violationType: record.violationType,
+     violationLevel: record.violationLevel,
+     riskLevel: record.riskLevel || '中',
++    checkSource: (record as any).checkSource || (record as any).check_source || 'company',
+     description: record.description,
+     location: record.location || '',
+     violationDate: record.violationDate ? dayjs(record.violationDate) : null,
+@@ -1015,6 +1027,7 @@ async function handleSave() {
+       violationType: violationForm.violationType,
+       violationLevel: violationForm.violationLevel,
+       riskLevel: violationForm.riskLevel,
++      checkSource: violationForm.checkSource,
+       description: violationForm.description,
+       location: violationForm.location,
+       violationDate: violationForm.violationDate?.format('YYYY-MM-DD'),
+@@ -1223,4 +1236,4 @@ onMounted(async () => {
+     font-size: 12px;
+   }
+ }
+-</style>
+\ No newline at end of file
++</style>
+-- 
+2.54.0.windows.1
+
