@@ -1,0 +1,1525 @@
+diff --git a/server/__tests__/fix08-wp-g-fixes.unit.test.js b/server/__tests__/fix08-wp-g-fixes.unit.test.js
+new file mode 100644
+index 0000000..8683187
+--- /dev/null
++++ b/server/__tests__/fix08-wp-g-fixes.unit.test.js
+@@ -0,0 +1,77 @@
++'use strict';
++
++/**
++ * FIX08 WP-G 专项回归测试：
++ * 1) MockAttachmentStorage 支持 COS_MOCK_BASE_URL（本机回环地址），不改变默认 mock-cos.local，生产禁 mock；
++ * 2) r04 历史迁移保留作废记录状态（voided / 已作废），未知状态 fail-closed 且不写业务表。
++ */
++const { createStorageFromEnv, MockAttachmentStorage } = require('../services/attachmentStorage');
++const { applyFormalActivity } = require('../scripts/r04-legacy-migration');
++
++describe('FIX08 WP-G attachmentStorage COS_MOCK_BASE_URL', () => {
++  test('mock driver honors explicit COS_MOCK_BASE_URL loopback', async () => {
++    const storage = createStorageFromEnv({
++      NODE_ENV: 'development',
++      ATTACHMENT_STORAGE_DRIVER: 'mock',
++      COS_BUCKET: 'fix08-mock-bucket',
++      COS_MOCK_BASE_URL: 'http://127.0.0.1:9000',
++    });
++    expect(storage).toBeInstanceOf(MockAttachmentStorage);
++    const url = await storage.getSignedUrl({ bucket: 'fix08-mock-bucket', key: 'training_activity/a.jpg', expiresInSeconds: 60 });
++    expect(url.startsWith('http://127.0.0.1:9000/fix08-mock-bucket/training_activity/a.jpg?')).toBe(true);
++  });
++
++  test('mock driver default base URL unchanged and production refuses mock', () => {
++    const storage = createStorageFromEnv({ NODE_ENV: 'test', ATTACHMENT_STORAGE_DRIVER: 'mock' });
++    expect(storage.baseUrl).toBe('https://mock-cos.local');
++    expect(() => createStorageFromEnv({ NODE_ENV: 'production', ATTACHMENT_STORAGE_DRIVER: 'mock' })).toThrow('生产环境默认禁止启用 mock 附件存储驱动');
++  });
++});
++
++describe('FIX08 WP-G legacy migration record_status preservation', () => {
++  function fakeClient(capture) {
++    return {
++      query: jest.fn(async (sql, params) => {
++        if (/FROM public\.employee/.test(sql)) return { rows: [{ id: 11, employee_code: 'E001', name: '测试员工', department: '宁津镇' }] };
++        if (/INSERT INTO public\.training_activity_records/.test(sql)) { capture.insertSql = sql; capture.insertParams = params; return { rows: [{ id: 321 }] }; }
++        if (/UPDATE public\.legacy_migration_records/.test(sql)) return { rows: [] };
++        return { rows: [] };
++      }),
++    };
++  }
++  function item(payload, legacyId = 'legacy-1') {
++    return { source: 'h5', entity: 'activity', legacyId, normalized: { payload } };
++  }
++  const base = { clientRequestId: 'r1', activityKind: 'daily_training', stateCode: 'uploaded', month: '2026-11', town: '宁津镇', employeeCode: 'E001' };
++
++  test.each([['voided'], ['已作废']])('preserves historical voided status %s', async (recordStatus) => {
++    const cap = {};
++    const res = await applyFormalActivity(fakeClient(cap), { batchId: 'b1', v: item({ ...base, recordStatus }), lineNo: 1 });
++    expect(res).toMatchObject({ ok: true, pgId: 321, recordStatus: 'voided' });
++    expect(cap.insertParams[cap.insertParams.length - 1]).toBe('voided');
++    expect(cap.insertSql).toContain('ON CONFLICT (client_request_id) DO NOTHING');
++    expect(cap.insertSql).not.toContain('record_status = EXCLUDED.record_status');
++  });
++
++  test('defaults active on first import and accepts explicit active', async () => {
++    for (const payload of [base, { ...base, recordStatus: 'active' }]) {
++      const cap = {};
++      const res = await applyFormalActivity(fakeClient(cap), { batchId: 'b1', v: item(payload), lineNo: 1 });
++      expect(res.ok).toBe(true);
++      expect(cap.insertParams[cap.insertParams.length - 1]).toBe('active');
++    }
++  });
++
++  test('missing status on first import is distinguishable from explicit active', async () => {
++    const cap = {};
++    const res = await applyFormalActivity(fakeClient(cap), { batchId: 'b1', v: item(base), lineNo: 1 });
++    expect(res).toMatchObject({ ok: true, recordStatus: 'active', decision: 'IMPORTED_ACTIVE_MISSING_STATUS' });
++  });
++
++  test('unknown recordStatus fails closed before any insert', async () => {
++    const cap = {};
++    const res = await applyFormalActivity(fakeClient(cap), { batchId: 'b1', v: item({ ...base, recordStatus: 'archived' }), lineNo: 1 });
++    expect(res).toMatchObject({ ok: false, code: 'INVALID_RECORD_STATUS' });
++    expect(cap.insertSql).toBeUndefined();
++  });
++});
+\ No newline at end of file
+diff --git a/server/__tests__/fixup03-void-activity-cli-security.unit.test.js b/server/__tests__/fixup03-void-activity-cli-security.unit.test.js
+new file mode 100644
+index 0000000..d63c1b9
+--- /dev/null
++++ b/server/__tests__/fixup03-void-activity-cli-security.unit.test.js
+@@ -0,0 +1,78 @@
++'use strict';
++
++const { parseArgs, parseAllowedHosts, resolveTargetConfig, safeErrorMessage } = require('../scripts/void-activity.cjs');
++
++const baseLocal = { baseRaw: 'http://127.0.0.1:3000', envRaw: 'local', confirmProduction: false };
++const baseProd = {
++  baseRaw: 'https://admin.example.com', envRaw: 'production',
++  allowedHostsRaw: 'admin.example.com,backup.example.com', confirmProduction: true,
++};
++
++describe('FIXUP03 受控 CLI 目标地址安全限制', () => {
++  test('local/test 允许 loopback 的 http/https（127.0.0.1、localhost、[::1]）', () => {
++    for (const envRaw of ['local', 'test']) {
++      for (const baseRaw of ['http://127.0.0.1:3000', 'http://localhost:3100/', 'https://[::1]:3443']) {
++        const r = resolveTargetConfig({ baseRaw, envRaw, confirmProduction: false });
++        expect(r.env).toBe(envRaw);
++        expect(r.isLoopback).toBe(true);
++        expect(r.origin).toBe(new URL(baseRaw).origin);
++      }
++    }
++  });
++
++  test('local/test 拒绝非 loopback、生产域名、带凭据/query/hash/非根路径', () => {
++    const badBases = [
++      'https://njbkxxhpt.cn', 'https://api.njbkxxhpt.cn', 'http://192.168.1.10:3000',
++      'https://admin.example.com', 'http://127.0.0.1:3000/admin', 'http://127.0.0.1:3000/?x=1',
++      'http://127.0.0.1:3000/#x', 'http://user:pass@127.0.0.1:3000', 'ftp://127.0.0.1:3000',
++    ];
++    for (const envRaw of ['local', 'test']) {
++      for (const baseRaw of badBases) {
++        expect(() => resolveTargetConfig({ baseRaw, envRaw, confirmProduction: true })).toThrow();
++      }
++    }
++  });
++
++  test('环境不明、缺失或未知时 fail-closed', () => {
++    expect(() => resolveTargetConfig({ ...baseLocal, envRaw: '' })).toThrow(/HSE_ADMIN_ENV/);
++    expect(() => resolveTargetConfig({ ...baseLocal, envRaw: 'staging' })).toThrow(/HSE_ADMIN_ENV/);
++    expect(() => resolveTargetConfig({ ...baseLocal, baseRaw: '' })).toThrow(/HSE_ADMIN_API_BASE/);
++  });
++
++  test('production 必须同时满足 env=production、HTTPS、精确白名单、--confirm-production', () => {
++    expect(resolveTargetConfig(baseProd)).toMatchObject({ env: 'production', hostname: 'admin.example.com', origin: 'https://admin.example.com' });
++    expect(() => resolveTargetConfig({ ...baseProd, confirmProduction: false })).toThrow(/confirm-production/);
++    expect(() => resolveTargetConfig({ ...baseProd, baseRaw: 'http://admin.example.com' })).toThrow(/HTTPS/);
++    expect(() => resolveTargetConfig({ ...baseProd, allowedHostsRaw: '' })).toThrow(/HSE_ADMIN_API_ALLOWED_HOSTS/);
++    expect(() => resolveTargetConfig({ ...baseProd, allowedHostsRaw: 'other.example.com' })).toThrow(/未登记/);
++    expect(() => resolveTargetConfig({ ...baseProd, baseRaw: 'https://sub.admin.example.com' })).toThrow(/未登记/);
++  });
++
++  test('白名单禁止通配符、IP 段、IP 字面量、协议/端口/路径/空白', () => {
++    for (const raw of ['*.example.com', 'admin.*.com', '10.0.0.0/8', '10.0.0.1', 'https://admin.example.com', 'admin.example.com:443', 'admin.example.com/path', ' admin.example.com , bad host ']) {
++      expect(() => parseAllowedHosts(raw)).toThrow(/非法或不受支持/);
++      expect(() => resolveTargetConfig({ ...baseProd, allowedHostsRaw: raw })).toThrow(/非法或不受支持/);
++    }
++  });
++
++  test('白名单大小写/空白归一化与精确匹配', () => {
++    expect([...parseAllowedHosts(' Admin.Example.COM , backup.example.com ')]).toEqual(['admin.example.com', 'backup.example.com']);
++    expect(resolveTargetConfig({ ...baseProd, baseRaw: 'https://ADMIN.example.com', allowedHostsRaw: 'admin.example.com' }).hostname).toBe('admin.example.com');
++  });
++
++  test('parseArgs 仅识别显式 --confirm-production，参数缺失不产生误确认', () => {
++    expect(parseArgs(['--id', '12', '--reason', '测试'])).toMatchObject({ id: '12', reason: '测试', confirmProduction: false });
++    expect(parseArgs(['--id', '12', '--confirm-production']).confirmProduction).toBe(true);
++  });
++
++  test('错误输出脱敏，不回显凭据/令牌', () => {
++    const redirectErr = safeErrorMessage(Object.assign(new Error('redirect'), {}));
++    expect(redirectErr).toContain('重定向');
++    const undiciRedirect = new TypeError('fetch failed');
++    undiciRedirect.cause = new Error('unexpected redirect');
++    expect(safeErrorMessage(undiciRedirect)).toContain('重定向');
++    expect(safeErrorMessage(Object.assign(new Error('boom'), { name: 'TimeoutError' }))).toContain('超时');
++    expect(safeErrorMessage(new Error('connect ECONNREFUSED http://user:secret@host'))).not.toContain('secret');
++    expect(safeErrorMessage(new Error('connect ECONNREFUSED http://user:secret@host'))).toBe('网络请求失败或响应非法');
++  });
++});
+\ No newline at end of file
+diff --git a/server/__tests__/r03-pg/r04-t3-schema-status.integration.test.js b/server/__tests__/r03-pg/r04-t3-schema-status.integration.test.js
+index 4eba5f9..7514597 100644
+--- a/server/__tests__/r03-pg/r04-t3-schema-status.integration.test.js
++++ b/server/__tests__/r03-pg/r04-t3-schema-status.integration.test.js
+@@ -52,7 +52,7 @@ async function snapshotAllPublicTables(client) {
+ function runStatusChild(extraArgs) {
+   return spawnSync(
+     process.execPath,
+-    ['scripts/check-t3-schema-status.cjs', ...extraArgs],
++    ['scripts/check-t3-schema-status.cjs', '--port', String(require('../../scripts/integration-gate').resolveTestPort(process.env)), ...extraArgs],
+     {
+       cwd: SERVER_DIR,
+       env: {
+diff --git a/server/__tests__/r03-pg/r04-t5-reconcile-cli.integration.test.js b/server/__tests__/r03-pg/r04-t5-reconcile-cli.integration.test.js
+index b217514..3a6ff22 100644
+--- a/server/__tests__/r03-pg/r04-t5-reconcile-cli.integration.test.js
++++ b/server/__tests__/r03-pg/r04-t5-reconcile-cli.integration.test.js
+@@ -136,7 +136,7 @@ function runCliChild(extraArgs = []) {
+       '--host',
+       '127.0.0.1',
+       '--port',
+-      '5432',
++      String(require('../../scripts/integration-gate').resolveTestPort(process.env)),
+       '--user',
+       'postgres',
+       ...extraArgs,
+@@ -161,7 +161,7 @@ beforeAll(async () => {
+   // trust 认证：绝不传 password，也不读取 r03PgSetup 注入的 DB_PASSWORD 占位串
+   client = new Client({
+     host: process.env.R03_TEST_PG_HOST || '127.0.0.1',
+-    port: require('../../scripts/integration-gate').assertTestPort(process.env.DB_PORT || process.env.R03_TEST_PG_PORT, '测试端口'),
++    port: require('../../scripts/integration-gate').resolveTestPort(process.env),
+     user: process.env.R03_TEST_PG_USER || 'postgres',
+     database: EXPECTED_DB,
+   });
+diff --git a/server/__tests__/r04-t3-schema-compat-audit.unit.test.js b/server/__tests__/r04-t3-schema-compat-audit.unit.test.js
+index 5ef1dd7..ec61304 100644
+--- a/server/__tests__/r04-t3-schema-compat-audit.unit.test.js
++++ b/server/__tests__/r04-t3-schema-compat-audit.unit.test.js
+@@ -471,7 +471,7 @@ describe('check-t3-schema-status --status 连接前拒绝与只读约束（spy c
+     });
+ 
+     const res = await runStatus(
+-      { status: true, db: 'test_unit_mock', expectDb: 'test_unit_mock' },
++      { status: true, db: 'test_unit_mock', expectDb: 'test_unit_mock', port: 55432 },
+       { clientFactory }
+     );
+     expect(res.exitCode).toBe(0);
+diff --git a/server/__tests__/r04-t5-reconcile-cli.unit.test.js b/server/__tests__/r04-t5-reconcile-cli.unit.test.js
+index f47afa1..93d9270 100644
+--- a/server/__tests__/r04-t5-reconcile-cli.unit.test.js
++++ b/server/__tests__/r04-t5-reconcile-cli.unit.test.js
+@@ -280,6 +280,18 @@ describe('连接前强制数据库名校验（fail-closed）', () => {
+     expect(parsed.connected).toBe(false);
+   });
+ 
++  test('子进程 --db test_x --port 5432：连接前拒绝且 exit 2', () => {
++    const r = spawnSync(process.execPath, [CLI_PATH, '--db', TEST_DB, '--port', '5432'], {
++      cwd: SERVER_DIR,
++      encoding: 'utf8',
++    });
++    expect(r.status).toBe(2);
++    const parsed = JSON.parse(r.stdout);
++    expect(parsed.ok).toBe(false);
++    expect(parsed.connected).toBe(false);
++    expect(r.stderr).toMatch(/5432|端口/);
++  });
++
+   test('子进程 --help 输出到 stderr，stdout 保持为空且退出码 0', () => {
+     const r = spawnSync(process.execPath, [CLI_PATH, '--help'], {
+       cwd: SERVER_DIR,
+@@ -302,7 +314,7 @@ describe('只读对账主流程（注入 mock queryable）', () => {
+     const stderr = createCapture();
+ 
+     const exitCode = await runCli(
+-      ['--db', TEST_DB, '--host', '127.0.0.1', '--port', '5432', '--user', 'postgres', '--json'],
++      ['--db', TEST_DB, '--host', '127.0.0.1', '--port', '55432', '--user', 'postgres', '--json'],
+       { clientFactory, stdout, stderr }
+     );
+ 
+@@ -311,7 +323,7 @@ describe('只读对账主流程（注入 mock queryable）', () => {
+     const clientCfg = clientFactory.mock.calls[0][0];
+     expect(clientCfg).toMatchObject({
+       host: '127.0.0.1',
+-      port: 5432,
++      port: 55432,
+       user: 'postgres',
+       database: TEST_DB,
+       connectionTimeoutMillis: 15000,
+@@ -399,7 +411,7 @@ describe('只读对账主流程（注入 mock queryable）', () => {
+ 
+     const stdout = createCapture();
+     const stderr = createCapture();
+-    const exitCode = await runCli(['--db', TEST_DB], {
++    const exitCode = await runCli(['--db', TEST_DB, '--port', '55432'], {
+       clientFactory: () => client,
+       stdout,
+       stderr,
+@@ -421,7 +433,7 @@ describe('只读对账主流程（注入 mock queryable）', () => {
+     const stdout = createCapture();
+     const stderr = createCapture();
+ 
+-    const exitCode = await runCli(['--db', TEST_DB], { clientFactory, stdout, stderr });
++    const exitCode = await runCli(['--db', TEST_DB, '--port', '55432'], { clientFactory, stdout, stderr });
+     expect(exitCode).toBe(3);
+     expect(scanReconciliationDiffs).not.toHaveBeenCalled();
+     expect(client.end).toHaveBeenCalledTimes(1);
+@@ -435,7 +447,7 @@ describe('只读对账主流程（注入 mock queryable）', () => {
+     const stdout = createCapture();
+     const stderr = createCapture();
+ 
+-    const exitCode = await runCli(['--db', TEST_DB], {
++    const exitCode = await runCli(['--db', TEST_DB, '--port', '55432'], {
+       clientFactory: () => client,
+       stdout,
+       stderr,
+diff --git a/server/controllers/violationController.js b/server/controllers/violationController.js
+index c2883e8..3a868bd 100644
+--- a/server/controllers/violationController.js
++++ b/server/controllers/violationController.js
+@@ -45,6 +45,7 @@ async function run(req, res, fn) {
+   try {
+     respond(req, res, await fn());
+   } catch (err) {
++    console.error('[violations] 请求处理异常', { code: err && err.code, message: err && err.message });
+     res.json(error(-1, '操作失败，请稍后重试'));
+   }
+ }
+diff --git a/server/db/audit/t3-schema-compat-audit.json b/server/db/audit/t3-schema-compat-audit.json
+index 38427dd..db031ef 100644
+--- a/server/db/audit/t3-schema-compat-audit.json
++++ b/server/db/audit/t3-schema-compat-audit.json
+@@ -66,9 +66,9 @@
+     ]
+   },
+   "summary": {
+-    "scannedJsFiles": 1095,
+-    "scannedSqlSourceFiles": 189,
+-    "totalOccurrences": 3417,
++    "scannedJsFiles": 1098,
++    "scannedSqlSourceFiles": 193,
++    "totalOccurrences": 3419,
+     "distinctTargetTablesWithReferences": [
+       "employee",
+       "employee_assignment",
+@@ -82,11 +82,11 @@
+     ],
+     "tables": {
+       "employee": {
+-        "totalOccurrences": 712,
++        "totalOccurrences": 713,
+         "columnReferences": 138,
+         "tableReferences": 309,
+-        "joinReferences": 265,
+-        "runtimeStaticOccurrences": 424,
++        "joinReferences": 266,
++        "runtimeStaticOccurrences": 425,
+         "runtimeDynamicOccurrences": 49,
+         "testOnlyOccurrences": 239,
+         "distinctColumnsReferenced": [
+@@ -232,11 +232,11 @@
+         ]
+       },
+       "users": {
+-        "totalOccurrences": 332,
++        "totalOccurrences": 333,
+         "columnReferences": 78,
+-        "tableReferences": 250,
++        "tableReferences": 251,
+         "joinReferences": 4,
+-        "runtimeStaticOccurrences": 162,
++        "runtimeStaticOccurrences": 163,
+         "runtimeDynamicOccurrences": 15,
+         "testOnlyOccurrences": 155,
+         "distinctColumnsReferenced": [
+@@ -1821,6 +1821,19 @@
+       "area": "routes",
+       "clause": "FROM"
+     },
++    {
++      "table": "employee",
++      "column": null,
++      "file": "server/routes/training/main.js",
++      "line": 64,
++      "refType": "join",
++      "codeCategory": "runtime-static",
++      "attribution": "explicit-qualified",
++      "sqlSnippet": "SELECT e.id, e.employee_code, e.name FROM public.users u JOIN public.employee e ON e.id = u.employee_id WHERE u.id = $1 AND u.is_active = true AND COALESCE(e.is_deleted, false) = false LIMIT 1",
++      "sourceKind": "js-string-literal",
++      "area": "routes",
++      "clause": "JOIN"
++    },
+     {
+       "table": "employee",
+       "column": null,
+@@ -4068,7 +4081,7 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/scripts/verify-inspection-hazard-concurrency.js",
+-      "line": 48,
++      "line": 51,
+       "refType": "table",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -4081,7 +4094,7 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/scripts/verify-inspection-hazard-persistence.js",
+-      "line": 51,
++      "line": 54,
+       "refType": "table",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -42434,7 +42447,7 @@
+       "refType": "table",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+-      "sqlSnippet": "INSERT INTO users(username, real_name, password, email, phone, department, role, employee_id, employee_no) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id, username, real_name, email, phone, department, role, is_active, created_at",
++      "sqlSnippet": "INSERT INTO users(username, real_name, password_hash, email, phone, department, role, employee_id, employee_no) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id, username, real_name, email, phone, department, role, is_active, created_at",
+       "sourceKind": "js-string-literal",
+       "area": "routes",
+       "clause": "INSERT"
+@@ -42460,7 +42473,7 @@
+       "refType": "table",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+-      "sqlSnippet": "UPDATE users SET password=$1, updated_at=CURRENT_TIMESTAMP WHERE id=$2",
++      "sqlSnippet": "UPDATE users SET password_hash=$1, updated_at=CURRENT_TIMESTAMP WHERE id=$2",
+       "sourceKind": "js-string-literal",
+       "area": "routes",
+       "clause": "UPDATE"
+@@ -42557,6 +42570,19 @@
+       "area": "routes",
+       "clause": "FROM"
+     },
++    {
++      "table": "users",
++      "column": null,
++      "file": "server/routes/training/main.js",
++      "line": 64,
++      "refType": "table",
++      "codeCategory": "runtime-static",
++      "attribution": "explicit-qualified",
++      "sqlSnippet": "SELECT e.id, e.employee_code, e.name FROM public.users u JOIN public.employee e ON e.id = u.employee_id WHERE u.id = $1 AND u.is_active = true AND COALESCE(e.is_deleted, false) = false LIMIT 1",
++      "sourceKind": "js-string-literal",
++      "area": "routes",
++      "clause": "FROM"
++    },
+     {
+       "table": "users",
+       "column": null,
+@@ -43387,7 +43413,7 @@
+       "table": "users",
+       "column": null,
+       "file": "server/scripts/r04-legacy-migration.cjs",
+-      "line": 220,
++      "line": 309,
+       "refType": "table",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -43831,7 +43857,7 @@
+       "table": "users",
+       "column": null,
+       "file": "sql/auth_schema.sql",
+-      "line": 57,
++      "line": 64,
+       "refType": "table",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -43844,7 +43870,7 @@
+       "table": "users",
+       "column": null,
+       "file": "sql/migrate_rbac.sql",
+-      "line": 254,
++      "line": 257,
+       "refType": "table",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -44550,7 +44576,7 @@
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "single-table-unqualified",
+-      "sqlSnippet": "INSERT INTO users(username, real_name, password, email, phone, department, role, employee_id, employee_no) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id, username, real_name, email, phone, department, role, is_active, created_at",
++      "sqlSnippet": "INSERT INTO users(username, real_name, password_hash, email, phone, department, role, employee_id, employee_no) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id, username, real_name, email, phone, department, role, is_active, created_at",
+       "sourceKind": "js-string-literal",
+       "area": "routes",
+       "clause": "INSERT"
+@@ -44563,7 +44589,7 @@
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "single-table-unqualified",
+-      "sqlSnippet": "INSERT INTO users(username, real_name, password, email, phone, department, role, employee_id, employee_no) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id, username, real_name, email, phone, department, role, is_active, created_at",
++      "sqlSnippet": "INSERT INTO users(username, real_name, password_hash, email, phone, department, role, employee_id, employee_no) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id, username, real_name, email, phone, department, role, is_active, created_at",
+       "sourceKind": "js-string-literal",
+       "area": "routes",
+       "clause": "RETURNING"
+@@ -44793,7 +44819,7 @@
+       "table": "users",
+       "column": "department",
+       "file": "sql/auth_schema.sql",
+-      "line": 57,
++      "line": 64,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "single-table-unqualified",
+@@ -45189,7 +45215,7 @@
+       "objectName": "emp",
+       "property": "department",
+       "file": "server/scripts/r04-legacy-migration.cjs",
+-      "line": 185,
++      "line": 276,
+       "kind": "js-property-access",
+       "codeCategory": "runtime-static",
+       "note": "JS 属性读取（非直接 SQL 列名）；可能来自 SQL 输出别名、SELECT 子查询别名或内存对象，需结合对应 SQL 判定物理列。",
+@@ -45832,7 +45858,7 @@
+       "server/sql",
+       "sql"
+     ],
+-    "scannedSqlFileCount": 160,
++    "scannedSqlFileCount": 164,
+     "scannedSqlFiles": [
+       "server/db/migrations/001_r03_core_tables.sql",
+       "server/db/migrations/005_r04_t0b_pkg4_attachment_gc.sql",
+@@ -45991,6 +46017,10 @@
+       "sql/migrate_notifications.sql",
+       "sql/migrate_rbac.sql",
+       "sql/migrate_workflow.sql",
++      "sql/sprint10_accident_core_columns.sql",
++      "sql/sprint10_hazard_core_columns.sql",
++      "sql/sprint10_sys_operation_log_columns.sql",
++      "sql/sprint10_violation_records_source_type.sql",
+       "sql/unified_schema.sql",
+       "sql/v2_document_tables.sql",
+       "sql/v2_seed_data.sql"
+@@ -47287,7 +47317,7 @@
+             "isIfNotExists": true
+           }
+         ],
+-        "alterTableStatementsCount": 5,
++        "alterTableStatementsCount": 10,
+         "columns": {
+           "avatar": {
+             "guaranteedByVersionedSql": true,
+@@ -47380,7 +47410,8 @@
+           "employee_id": {
+             "guaranteedByVersionedSql": true,
+             "creatingOrAlteringFiles": [
+-              "server/sql/20260910_grid_inspection_identity_chain_phase0.sql"
++              "server/sql/20260910_grid_inspection_identity_chain_phase0.sql",
++              "sql/auth_schema.sql"
+             ],
+             "creatingOrAlteringOccurrences": [
+               {
+@@ -47389,6 +47420,57 @@
+                 "line": 15,
+                 "statementLine": 14,
+                 "snippet": "ADD COLUMN IF NOT EXISTS employee_id bigint NULL"
++              },
++              {
++                "action": "ADD_COLUMN",
++                "file": "sql/auth_schema.sql",
++                "line": 30,
++                "statementLine": 30,
++                "snippet": "ADD COLUMN IF NOT EXISTS employee_id BIGINT NULL"
++              }
++            ],
++            "createTableColumnFound": false,
++            "addColumnFound": true,
++            "tableCreateStatementFound": true,
++            "referencedInCode": false,
++            "runtimeReferencedInJsSql": false,
++            "productionVerified": false,
++            "inferredFromLocalTestDb": false
++          },
++          "employee_no": {
++            "guaranteedByVersionedSql": true,
++            "creatingOrAlteringFiles": [
++              "sql/auth_schema.sql"
++            ],
++            "creatingOrAlteringOccurrences": [
++              {
++                "action": "ADD_COLUMN",
++                "file": "sql/auth_schema.sql",
++                "line": 31,
++                "statementLine": 31,
++                "snippet": "ADD COLUMN IF NOT EXISTS employee_no VARCHAR(64)"
++              }
++            ],
++            "createTableColumnFound": false,
++            "addColumnFound": true,
++            "tableCreateStatementFound": true,
++            "referencedInCode": false,
++            "runtimeReferencedInJsSql": false,
++            "productionVerified": false,
++            "inferredFromLocalTestDb": false
++          },
++          "failed_attempts": {
++            "guaranteedByVersionedSql": true,
++            "creatingOrAlteringFiles": [
++              "sql/auth_schema.sql"
++            ],
++            "creatingOrAlteringOccurrences": [
++              {
++                "action": "ADD_COLUMN",
++                "file": "sql/auth_schema.sql",
++                "line": 29,
++                "statementLine": 29,
++                "snippet": "ADD COLUMN IF NOT EXISTS failed_attempts INTEGER NOT NULL DEFAULT 0"
+               }
+             ],
+             "createTableColumnFound": false,
+@@ -47443,6 +47525,50 @@
+             "productionVerified": false,
+             "inferredFromLocalTestDb": false
+           },
++          "is_deleted": {
++            "guaranteedByVersionedSql": true,
++            "creatingOrAlteringFiles": [
++              "sql/auth_schema.sql"
++            ],
++            "creatingOrAlteringOccurrences": [
++              {
++                "action": "ADD_COLUMN",
++                "file": "sql/auth_schema.sql",
++                "line": 27,
++                "statementLine": 27,
++                "snippet": "ADD COLUMN IF NOT EXISTS is_deleted BOOLEAN NOT NULL DEFAULT false"
++              }
++            ],
++            "createTableColumnFound": false,
++            "addColumnFound": true,
++            "tableCreateStatementFound": true,
++            "referencedInCode": false,
++            "runtimeReferencedInJsSql": false,
++            "productionVerified": false,
++            "inferredFromLocalTestDb": false
++          },
++          "is_locked": {
++            "guaranteedByVersionedSql": true,
++            "creatingOrAlteringFiles": [
++              "sql/auth_schema.sql"
++            ],
++            "creatingOrAlteringOccurrences": [
++              {
++                "action": "ADD_COLUMN",
++                "file": "sql/auth_schema.sql",
++                "line": 28,
++                "statementLine": 28,
++                "snippet": "ADD COLUMN IF NOT EXISTS is_locked BOOLEAN NOT NULL DEFAULT false"
++              }
++            ],
++            "createTableColumnFound": false,
++            "addColumnFound": true,
++            "tableCreateStatementFound": true,
++            "referencedInCode": false,
++            "runtimeReferencedInJsSql": false,
++            "productionVerified": false,
++            "inferredFromLocalTestDb": false
++          },
+           "last_login_at": {
+             "guaranteedByVersionedSql": true,
+             "creatingOrAlteringFiles": [
+diff --git a/server/routes/system-mgmt.js b/server/routes/system-mgmt.js
+index 18ae17f..9b60f9f 100644
+--- a/server/routes/system-mgmt.js
++++ b/server/routes/system-mgmt.js
+@@ -129,7 +129,7 @@ router.post('/users', adminOnly, async (req, res) => {
+     }
+     const hash = bcrypt.hashSync(b.password, 10);
+     const r = await pool.query(
+-      'INSERT INTO users(username, real_name, password, email, phone, department, role, employee_id, employee_no) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id, username, real_name, email, phone, department, role, is_active, created_at',
++      'INSERT INTO users(username, real_name, password_hash, email, phone, department, role, employee_id, employee_no) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id, username, real_name, email, phone, department, role, is_active, created_at',
+       [b.username, b.real_name, hash, b.email, b.phone, b.department, b.role, b.employee_id, b.employee_no]
+     );
+     res.json(success(r.rows[0], '创建成功'));
+@@ -160,7 +160,7 @@ router.put('/users/:id/reset-password', adminOnly, async (req, res) => {
+       if (u) { u.password = hash; u.updated_at = nowISO(); }
+       return res.json(success(null, '重置密码(内存)'));
+     }
+-    await pool.query('UPDATE users SET password=$1, updated_at=CURRENT_TIMESTAMP WHERE id=$2', [hash, id]);
++    await pool.query('UPDATE users SET password_hash=$1, updated_at=CURRENT_TIMESTAMP WHERE id=$2', [hash, id]);
+     res.json(success(null, '重置密码成功'));
+   } catch (e) { res.json(error(-1, e.message)); }
+ });
+diff --git a/server/routes/training/main.js b/server/routes/training/main.js
+index dcafd58..51c27ba 100644
+--- a/server/routes/training/main.js
++++ b/server/routes/training/main.js
+@@ -18,11 +18,14 @@ const multer = require('multer');
+ const router = express.Router();
+ 
+ const { uploadDocument } = require('../../middleware/upload');
+-const { requireRole } = require('../../middleware/auth');
++const { requireRole, getPermissionsForRole } = require('../../middleware/auth');
+ const { validateBody } = require('../../middleware/validate');
+ const { createTrainingPlanSchema } = require('../../schemas/training');
+ const { createTrainingSubRoute } = require('../../services/trainingShared');
+ const controller = require('../../controllers/trainingController');
++const { success, error } = require('../../middleware/response');
++const { hasAnyPermission } = require('../../constants/r03Contracts');
++const { voidActivityWithOutbox } = require('../../services/activityService');
+ 
+ // 月度培训台账导入专属 multer（与原实现一致：独立临时目录 + 磁盘存储 + 50MB 上限）
+ const _ledgerTmpDir = path.join(os.tmpdir(), 'hse-training-ledger');
+@@ -49,6 +52,48 @@ router.post('/records', requireRole('admin', 'hse_manager', 'production'), contr
+ router.put('/records/:id', requireRole('admin', 'hse_manager', 'production'), controller.updateRecord);
+ router.delete('/records/:id', requireRole('admin', 'hse_manager'), controller.deleteRecord);
+ 
++// ============================================================
++// FIXUP02 WP-D：PC 管理端最小作废入口（复用同一 Express 权限/事务/Outbox/审计链路）
++// 说明：小程序培训作废页面列入上线后迭代；管理端必须有不绕过权限与事务的可用入口。
++// ============================================================
++router.post('/activities/:id/void', requireRole('admin', 'hse_manager'), async (req, res) => {
++  try {
++    const db = require('../../config/db').pool;
++    const empRes = await db.query(
++      `SELECT e.id, e.employee_code, e.name
++         FROM public.users u JOIN public.employee e ON e.id = u.employee_id
++        WHERE u.id = $1 AND u.is_active = true AND COALESCE(e.is_deleted, false) = false
++        LIMIT 1`,
++      [req.user.id]
++    );
++    const emp = empRes.rows && empRes.rows[0];
++    if (!emp) {
++      return res.status(403).json({ ...error(403, '当前账号未绑定有效员工身份，禁止作废'), errorCode: 'EMPLOYEE_NOT_BOUND' });
++    }
++    const permissions = getPermissionsForRole(req.user.role);
++    if (!hasAnyPermission(permissions, ['hse:mobile:activity:review'])) {
++      return res.status(403).json({ ...error(403, '缺少活动审核权限（hse:mobile:activity:review）'), errorCode: 'FORBIDDEN' });
++    }
++    const body = req.body || {};
++    const result = await voidActivityWithOutbox({
++      dbPool: db,
++      actor: {
++        userId: req.user.id, username: req.user.username, role: req.user.role, permissions,
++        employeeId: Number(emp.id), employeeCode: emp.employee_code, employeeName: emp.name,
++      },
++      activityId: req.params.id,
++      voidReason: body.voidReason !== undefined ? body.voidReason : body.reason,
++    });
++    return res.status(200).json(success(result, '作废成功'));
++  } catch (err) {
++    const status = Number.isInteger(err && err.httpStatus) && err.httpStatus >= 400 && err.httpStatus <= 599 ? err.httpStatus : 500;
++    return res.status(status).json({
++      ...error(status, status === 500 ? '服务器内部错误' : err.message),
++      errorCode: (err && err.errorCode) || 'ACTIVITY_VOID_FAILED',
++    });
++  }
++});
++
+ // ============================================================
+ // 子路由工厂：/ledger、/new-employees、/driver、/taihang（帮带四类培训实体 CRUD）
+ // ============================================================
+diff --git a/server/scripts/check-outbox-reconciliation.cjs b/server/scripts/check-outbox-reconciliation.cjs
+index 3b6bacc..ac3b6fd 100644
+--- a/server/scripts/check-outbox-reconciliation.cjs
++++ b/server/scripts/check-outbox-reconciliation.cjs
+@@ -20,11 +20,11 @@
+  */
+ 
+ const { scanReconciliationDiffs } = require('../services/outboxReconciliationService');
++const { isValidTestPort, resolveTestPort } = require('./integration-gate');
+ 
+ const TEST_DB_RE = /^test_[a-zA-Z0-9_]+$/;
+ const FORBIDDEN_DB_NAMES = new Set(['safety_dashboard']);
+ const DEFAULT_HOST = '127.0.0.1';
+-const DEFAULT_PORT = 5432;
+ const DEFAULT_USER = 'postgres';
+ const DEFAULT_TIMEOUT_MS = 15000;
+ const DEFAULT_DETAIL_LIMIT = 1000;
+@@ -126,7 +126,7 @@ const HELP_LINES = Object.freeze([
+   '  --db <name>          目标测试库名，必须匹配 ^test_[a-zA-Z0-9_]+$ 且不为 safety_dashboard（无默认值）',
+   '可选:',
+   '  --host <host>        默认 127.0.0.1',
+-  '  --port <port>        默认 5432',
++  '  --port <port>        必填；1024..65535 且不得为 5432（无默认值，拒绝回落 5432）',
+   '  --user <user>        默认 postgres',
+   '  --password <pwd>     默认不传（仅显式指定时传给客户端）',
+   '  --timeout-ms <ms>    连接超时毫秒数，默认 15000',
+@@ -146,7 +146,7 @@ function parseArgs(argv) {
+     json: false,
+     db: undefined,
+     host: DEFAULT_HOST,
+-    port: String(DEFAULT_PORT),
++    port: undefined,
+     user: DEFAULT_USER,
+     password: undefined,
+     timeoutMs: String(DEFAULT_TIMEOUT_MS),
+@@ -204,8 +204,8 @@ function parseArgs(argv) {
+ 
+   if (opts.port !== undefined && opts.port !== null) {
+     const portStr = String(opts.port);
+-    if (!/^\d+$/.test(portStr) || Number(portStr) < 1 || Number(portStr) > 65535) {
+-      argErrors.push(`--port 必须为 1..65535 的整数: ${portStr}`);
++    if (!isValidTestPort(portStr)) {
++      argErrors.push(`--port 必须为 1024..65535 且不得为默认 5432: ${portStr}`);
+     }
+   }
+   if (opts.timeoutMs !== undefined && opts.timeoutMs !== null) {
+@@ -299,7 +299,7 @@ async function runReconciliationCheck(rawOptions = {}, deps = {}) {
+   const opts = {
+     db: rawOptions.db,
+     host: rawOptions.host || DEFAULT_HOST,
+-    port: rawOptions.port === undefined ? DEFAULT_PORT : rawOptions.port,
++    port: rawOptions.port,
+     user: rawOptions.user || DEFAULT_USER,
+     password: rawOptions.password,
+     timeoutMs: rawOptions.timeoutMs === undefined ? DEFAULT_TIMEOUT_MS : rawOptions.timeoutMs,
+@@ -323,11 +323,16 @@ async function runReconciliationCheck(rawOptions = {}, deps = {}) {
+     };
+   }
+ 
+-  const portNum = Number(opts.port);
+   const timeoutNum = Number(opts.timeoutMs);
+   const paramErrors = [];
+-  if (!Number.isInteger(portNum) || portNum < 1 || portNum > 65535) {
+-    paramErrors.push(`port 非法: ${opts.port}`);
++  let portNum;
++  try {
++    if (opts.port === undefined || opts.port === null || opts.port === '') {
++      throw new Error('必须显式传入 --port（1024..65535 且不得为默认 5432），拒绝回落默认端口');
++    }
++    portNum = resolveTestPort({ DB_PORT: String(opts.port) });
++  } catch (err) {
++    paramErrors.push(err && err.message ? err.message : 'port 未显式提供或非法');
+   }
+   if (!Number.isInteger(timeoutNum) || timeoutNum <= 0) {
+     paramErrors.push(`timeoutMs 非法: ${opts.timeoutMs}`);
+diff --git a/server/scripts/check-t3-schema-status.cjs b/server/scripts/check-t3-schema-status.cjs
+index 6aa7abf..5d29999 100644
+--- a/server/scripts/check-t3-schema-status.cjs
++++ b/server/scripts/check-t3-schema-status.cjs
+@@ -56,7 +56,7 @@ function parseArgs(argv) {
+     db: undefined,
+     expectDb: undefined,
+     host: '127.0.0.1',
+-    port: 5432,
++    port: undefined,
+     user: 'postgres',
+   };
+   const errors = [];
+@@ -132,9 +132,9 @@ function validateStatusOptions(opts) {
+       message: '--expect-db (' + opts.expectDb + ') 与 --db (' + opts.db + ') 不一致，拒绝连接',
+     };
+   }
+-  const portNum = Number(opts.port == null ? 5432 : opts.port);
+-  if (!Number.isInteger(portNum) || portNum < 1 || portNum > 65535) {
+-    return { ok: false, code: 'INVALID_PORT', message: '--port 必须是 1..65535 的整数' };
++  const portNum = Number(opts.port);
++  if (opts.port === undefined || opts.port === null || opts.port === '' || !Number.isInteger(portNum) || portNum < 1024 || portNum > 65535 || portNum === 5432) {
++    return { ok: false, code: 'INVALID_PORT', message: '--port 必须显式指定为 1024..65535 且不得为默认 5432' };
+   }
+   return { ok: true };
+ }
+@@ -179,7 +179,6 @@ function quoteIdent(name) {
+ async function runStatus(options, deps = {}) {
+   const opts = {
+     host: '127.0.0.1',
+-    port: 5432,
+     user: 'postgres',
+     ...options,
+   };
+@@ -200,7 +199,7 @@ async function runStatus(options, deps = {}) {
+ 
+   const config = {
+     host: opts.host || '127.0.0.1',
+-    port: Number(opts.port || 5432),
++    port: Number(opts.port),
+     user: opts.user || 'postgres',
+     database: opts.db,
+     connectionTimeoutMillis: 5000,
+diff --git a/server/scripts/r04-legacy-migration.cjs b/server/scripts/r04-legacy-migration.cjs
+index 298ba6b..6db5eaa 100644
+--- a/server/scripts/r04-legacy-migration.cjs
++++ b/server/scripts/r04-legacy-migration.cjs
+@@ -152,49 +152,138 @@ async function applyFormalActivity(client, { batchId, v, lineNo }) {
+     return { ok: false, code: 'EMPLOYEE_MAP_NOT_FOUND', message: `未找到有效员工 employee_code=${p.employeeCode}，禁止按姓名推断` };
+   }
+   const emp = empRes.rows[0];
++  // FIXUP02 WP-B：迁移状态三态解析（显式作废 / 显式有效 / 来源缺失）。
++  // 未知状态 fail-closed；来源缺失不再被当作“显式 active”覆盖正式库已有状态。
++  const legacyStatusRaw = p.recordStatus ?? p.record_status ?? p.legacyStatus ?? p.status;
++  const hasLegacyStatus = legacyStatusRaw !== undefined && legacyStatusRaw !== null && String(legacyStatusRaw).trim() !== '';
++  const legacyStatus = hasLegacyStatus ? String(legacyStatusRaw).trim().toLowerCase() : '';
++  let sourceRecordStatus = 'unspecified';
++  if (hasLegacyStatus) {
++    if (['voided', '已作废'].includes(legacyStatus)) sourceRecordStatus = 'voided';
++    else if (['active', 'valid', '有效'].includes(legacyStatus)) sourceRecordStatus = 'active';
++    else {
++      return { ok: false, code: 'INVALID_RECORD_STATUS', message: `不支持的 recordStatus=${legacyStatusRaw}，拒绝迁移以避免改变历史状态` };
++    }
++  }
+   const legacyKey = `${v.source}:${v.entity}:${v.legacyId}`;
+   if (legacyKey.length > 56) {
+     return { ok: false, code: 'LEGACY_KEY_TOO_LONG', message: 'legacy client_request_id 超过 64 字符' };
+   }
+   const clientRequestId = `legacy:${legacyKey}`;
+   const recordNo = `LEG-${sha256(legacyKey).slice(0, 20)}`;
++  // 同一 legacy 业务主键并发迁移时按事务级 advisory lock 串行化，避免两次运行同时判定为“不存在”后重复建行/重复事件。
++  await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [clientRequestId]);
++  const existingRes = await client.query(
++    `SELECT id, record_status, sync_revision FROM public.training_activity_records
++      WHERE client_request_id = $1 FOR UPDATE`,
++    [clientRequestId]
++  );
++  const existing = existingRes.rows && existingRes.rows[0];
++
++  const markLedgerMapped = async (pgId) => {
++    await client.query(
++      `UPDATE public.legacy_migration_records
++       SET status='mapped', target_table='training_activity_records', target_pg_id=$3, updated_at=now()
++       WHERE source=$1 AND entity=$2 AND legacy_id=$4`,
++      [v.source, v.entity, Number(pgId), v.legacyId]
++    );
++  };
++
++  const auditStatusDecision = async ({ action, event, previousStatus, targetStatus, pgId }) => {
++    // sys_operation_log 为正式审计表；按 legacyKey + 生命周期事件去重，重复迁移/新批次重放不产生重复审计。
++    const detail = {
++      legacyKey, legacyId: v.legacyId, source: v.source, entity: v.entity, batchId,
++      sourceRecordStatus, previousStatus, targetStatus, pgId: Number(pgId), event,
++    };
++    await client.query(
++      `INSERT INTO public.sys_operation_log (user_id, username, action, module, description, detail)
++       SELECT 0, 'legacy-migration', $1::varchar(50), 'legacy_migration', $2::text, $3::jsonb
++       WHERE NOT EXISTS (
++         SELECT 1 FROM public.sys_operation_log
++          WHERE module = 'legacy_migration' AND action = $1::varchar(50)
++            AND detail->>'legacyKey' = $4::text AND detail->>'event' = $5::text
++       )`,
++      [action, `legacy migration ${event}: ${legacyKey}`, JSON.stringify(detail), legacyKey, event]
++    );
++  };
++
++  if (existing) {
++    const existingStatus = String(existing.record_status);
++    // 更新策略：历史迁移对已存在业务记录“只允许单向 active -> voided”，绝不覆盖业务字段，绝不把 voided 复活为 active。
++    if (existingStatus === 'voided') {
++      if (sourceRecordStatus === 'active') {
++        await auditStatusDecision({ action: 'legacy_migration_status_preserved', event: 'preserved_voided_on_explicit_active', previousStatus: 'voided', targetStatus: 'voided', pgId: existing.id });
++        await markLedgerMapped(existing.id);
++        return { ok: true, pgId: Number(existing.id), clientRequestId, recordStatus: 'voided', statusChanged: false, decision: 'PRESERVED_VOIDED_OVERRIDES_EXPLICIT_ACTIVE' };
++      }
++      if (sourceRecordStatus === 'unspecified') {
++        await auditStatusDecision({ action: 'legacy_migration_status_preserved', event: 'preserved_voided_on_missing_status', previousStatus: 'voided', targetStatus: 'voided', pgId: existing.id });
++        await markLedgerMapped(existing.id);
++        return { ok: true, pgId: Number(existing.id), clientRequestId, recordStatus: 'voided', statusChanged: false, decision: 'PRESERVED_VOIDED_ON_MISSING_STATUS' };
++      }
++      // existing voided + source voided：幂等，不改业务行、不重复审计/Outbox。
++      await markLedgerMapped(existing.id);
++      return { ok: true, pgId: Number(existing.id), clientRequestId, recordStatus: 'voided', statusChanged: false, decision: 'UNCHANGED_VOIDED' };
++    }
++    if (sourceRecordStatus === 'voided') {
++      const updated = await client.query(
++        `UPDATE public.training_activity_records
++            SET record_status = 'voided', sync_revision = sync_revision + 1, updated_at = now()
++          WHERE id = $1 AND record_status = 'active'
++          RETURNING id, record_status, sync_revision, biz_uuid, record_no, activity_kind`,
++        [Number(existing.id)]
++      );
++      const row = updated.rows && updated.rows[0];
++      if (!row) throw new Error(`MIGRATION_CONCURRENT_STATUS_CONFLICT id=${existing.id}`);
++      const syncRevision = Number(row.sync_revision);
++      const outboxRes = await client.query(
++        `INSERT INTO public.pg_sync_outbox
++           (aggregate_type, aggregate_id, sync_revision, event_type, payload)
++         VALUES ('activity', $1, $2, 'void', $3::jsonb)
++         ON CONFLICT DO NOTHING
++         RETURNING id`,
++        [Number(row.id), syncRevision, JSON.stringify({
++          aggregateType: 'activity', bizUuid: row.biz_uuid, recordNo: row.record_no,
++          activityKind: row.activity_kind, recordStatus: 'voided', syncRevision,
++          voidReason: 'legacy_backfill_explicit_voided',
++        })]
++      );
++      await auditStatusDecision({ action: 'legacy_migration_status_change', event: 'active_to_voided', previousStatus: 'active', targetStatus: 'voided', pgId: row.id });
++      await markLedgerMapped(row.id);
++      return {
++        ok: true, pgId: Number(row.id), clientRequestId, recordStatus: 'voided', statusChanged: true,
++        decision: 'VOIDED_FROM_EXPLICIT_LEGACY', syncRevision, outboxId: outboxRes.rows && outboxRes.rows[0] ? outboxRes.rows[0].id : null,
++      };
++    }
++    // existing active + 来源显式 active / 缺失状态：不覆盖正式业务字段与迁移批次归属，保持幂等。
++    await markLedgerMapped(existing.id);
++    return { ok: true, pgId: Number(existing.id), clientRequestId, recordStatus: 'active', statusChanged: false, decision: 'UNCHANGED_ACTIVE' };
++  }
++
++  // 正式库不存在的历史记录：仅首次导入。来源缺失状态时仅对新行默认 active，来源明确 voided 时直接为 voided。
++  const recordStatus = sourceRecordStatus === 'voided' ? 'voided' : 'active';
+   const inserted = await client.query(
+     `INSERT INTO public.training_activity_records
+        (record_no, batch_no, activity_kind, training_category, state_code, no_reason,
+         submitter_employee_id, submitter_name, submitter_dept, submitter_role_label,
+         town, month, review_status, record_status, client_request_id, remark, migration_batch_id)
+-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'pending','active',$13,$14,$15)
+-     ON CONFLICT (client_request_id) DO UPDATE SET
+-       batch_no = EXCLUDED.batch_no,
+-       activity_kind = EXCLUDED.activity_kind,
+-       state_code = EXCLUDED.state_code,
+-       no_reason = EXCLUDED.no_reason,
+-       submitter_employee_id = EXCLUDED.submitter_employee_id,
+-       submitter_name = EXCLUDED.submitter_name,
+-       submitter_dept = EXCLUDED.submitter_dept,
+-       submitter_role_label = EXCLUDED.submitter_role_label,
+-       town = EXCLUDED.town,
+-       month = EXCLUDED.month,
+-       remark = EXCLUDED.remark,
+-       migration_batch_id = EXCLUDED.migration_batch_id,
+-       updated_at = now()
+-     RETURNING id`,
++     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'pending',$16,$13,$14,$15)
++     ON CONFLICT (client_request_id) DO NOTHING
++     RETURNING id, record_status, sync_revision`,
+     [
+       recordNo, String(batchId).slice(0, 32), String(p.activityKind), p.trainingCategory || null,
+       String(p.stateCode), p.stateCode === 'not_held' ? String(p.noReason).slice(0, 100) : null,
+       emp.id, emp.name, emp.department || 'legacy-import', p.roleLabel || null,
+       String(p.town), String(p.month), clientRequestId,
+-      p.remark ? String(p.remark).slice(0, 200) : `migrated from ${legacyKey}`, batchId,
++      p.remark ? String(p.remark).slice(0, 200) : `migrated from ${legacyKey}`, batchId, recordStatus,
+     ]
+   );
+-  const pgId = Number(inserted.rows[0].id);
+-  await client.query(
+-    `UPDATE public.legacy_migration_records
+-     SET status='mapped', target_table='training_activity_records', target_pg_id=$3, updated_at=now()
+-     WHERE source=$1 AND entity=$2 AND legacy_id=$4`,
+-    [v.source, v.entity, pgId, v.legacyId]
+-  );
+-  return { ok: true, pgId, clientRequestId };
++  const insertedRow = inserted.rows && inserted.rows[0];
++  if (!insertedRow) return { ok: false, code: 'MIGRATION_CONCURRENT_CONFLICT', message: `并发创建冲突，请重试: ${clientRequestId}` };
++  const pgId = Number(insertedRow.id);
++  await auditStatusDecision({ action: 'legacy_migration_import', event: `imported_${recordStatus}`, previousStatus: null, targetStatus: recordStatus, pgId });
++  await markLedgerMapped(pgId);
++  return { ok: true, pgId, clientRequestId, recordStatus, statusChanged: false, decision: sourceRecordStatus === 'voided' ? 'IMPORTED_VOIDED' : (sourceRecordStatus === 'unspecified' ? 'IMPORTED_ACTIVE_MISSING_STATUS' : 'IMPORTED_ACTIVE') };
+ }
+ 
+ /** 正式附件元数据写入：仅当父业务记录已映射到正式表时写入 biz_attachments(staging)，不伪造 bound/COS 对象。 */
+@@ -580,4 +669,4 @@ async function main() {
+ if (require.main === module) {
+   main().catch((err) => { console.error(err.code ? `[${err.code}] ${err.message}` : (err.message || err)); process.exit(1); });
+ }
+-module.exports = { normalizeRecord, parseJsonl, runMigration, buildReconcile, buildExpected, assertSafeDb };
+\ No newline at end of file
++module.exports = { normalizeRecord, parseJsonl, runMigration, buildReconcile, buildExpected, assertSafeDb, applyFormalActivity };
+\ No newline at end of file
+diff --git a/server/scripts/run-r03-pg-suite.cjs b/server/scripts/run-r03-pg-suite.cjs
+index 2d77e5e..1bef954 100644
+--- a/server/scripts/run-r03-pg-suite.cjs
++++ b/server/scripts/run-r03-pg-suite.cjs
+@@ -34,12 +34,11 @@ const {
+   isValidTestDbName,
+   assertValidTestDbName,
+   assertLoopbackHost,
+-  assertTestPort,
++  resolveTestPort,
+   checkIntegrationGate,
+ } = require('./integration-gate');
+ 
+ const PG_HOST = '127.0.0.1';
+-const PG_PORT = Number(process.env.R03_TEST_PG_PORT || process.env.DB_PORT || 0);
+ const PG_USER = 'postgres';
+ 
+ const GROUPS = Object.freeze([
+@@ -219,7 +218,7 @@ function evaluateManifest(manifest = GROUPS, options = {}) {
+ 
+ function buildGroupChildEnv(db) {
+   assertGroupDbAllowed(db);
+-  assertTestPort(PG_PORT, 'r03-pg 套件端口（须显式设置 R03_TEST_PG_PORT 或 DB_PORT，禁止回落 5432）');
++  const suitePort = resolveTestPort(process.env);
+   const env = { ...process.env };
+   for (const k of [
+     'DB_PASSWORD', 'DATABASE_URL', 'PGHOST', 'PGDATABASE', 'PGPASSWORD',
+@@ -230,13 +229,13 @@ function buildGroupChildEnv(db) {
+     NODE_ENV: 'test',
+     ALLOW_INTEGRATION_TESTS: 'true',
+     DB_HOST: PG_HOST,
+-    DB_PORT: String(PG_PORT),
++    DB_PORT: String(suitePort),
+     DB_USER: PG_USER,
+     DB_NAME: db,
+     DB_DATABASE: db,
+     R03_TEST_PG_DBNAME: db,
+     R03_TEST_PG_HOST: PG_HOST,
+-    R03_TEST_PG_PORT: String(PG_PORT),
++    R03_TEST_PG_PORT: String(suitePort),
+     R03_TEST_PG_USER: PG_USER,
+     FEISHU_SYNC_ENABLED: 'false',
+     ATTACHMENT_STORAGE_DRIVER: 'mock',
+@@ -563,7 +562,7 @@ async function runGroup(group, options) {
+   const { Client } = require('pg');
+   const client = new Client({
+     host: PG_HOST,
+-    port: PG_PORT,
++    port: resolveTestPort(process.env),
+     user: PG_USER,
+     database: group.db,
+     connectionTimeoutMillis: 8000,
+diff --git a/server/scripts/verify-inspection-hazard-concurrency.js b/server/scripts/verify-inspection-hazard-concurrency.js
+index 6d14f47..4bda2bb 100644
+--- a/server/scripts/verify-inspection-hazard-concurrency.js
++++ b/server/scripts/verify-inspection-hazard-concurrency.js
+@@ -18,6 +18,9 @@
+ 
+ const path = require('path');
+ require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
++const { resolveTestPort } = require('./integration-gate');
++const TEST_DB_PORT = resolveTestPort(process.env);
++process.env.DB_PORT = String(TEST_DB_PORT);
+ 
+ const { Pool } = require('pg');
+ const { pool, testConnection, isConnected } = require('../config/db');
+@@ -115,7 +118,7 @@ const reqOutOrg = { user: { id: 951, username: 'ff_prod', role: 'production' },
+     // 新连接验证（跨连接仍可见）
+     const freshPool = new Pool({
+       host: process.env.DB_HOST || '127.0.0.1',
+-      port: parseInt(process.env.DB_PORT, 10) || 5432,
++      port: TEST_DB_PORT,
+       user: process.env.DB_USER || 'postgres',
+       database: DB_NAME,
+       ...(process.env.DB_PASSWORD ? { password: process.env.DB_PASSWORD } : {}),
+diff --git a/server/scripts/verify-inspection-hazard-persistence.js b/server/scripts/verify-inspection-hazard-persistence.js
+index 67867cd..4c777ca 100644
+--- a/server/scripts/verify-inspection-hazard-persistence.js
++++ b/server/scripts/verify-inspection-hazard-persistence.js
+@@ -21,6 +21,9 @@
+ 
+ const path = require('path');
+ require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
++const { resolveTestPort } = require('./integration-gate');
++const TEST_DB_PORT = resolveTestPort(process.env);
++process.env.DB_PORT = String(TEST_DB_PORT);
+ 
+ const { Pool } = require('pg');
+ const { pool, testConnection, isConnected } = require('../config/db');
+@@ -118,7 +121,7 @@ const reqOutOrg = { user: { id: 950, username: 'c_prod_b', role: 'production' },
+     bridge.__resetSchemaCache();
+     const freshPool = new Pool({
+       host: process.env.DB_HOST || '127.0.0.1',
+-      port: parseInt(process.env.DB_PORT, 10) || 5432,
++      port: TEST_DB_PORT,
+       user: process.env.DB_USER || 'postgres',
+       database: DB_NAME,
+       ...(process.env.DB_PASSWORD ? { password: process.env.DB_PASSWORD } : {}),
+diff --git a/server/scripts/verify-w5-runtime.js b/server/scripts/verify-w5-runtime.js
+index 33b9305..1300a8d 100644
+--- a/server/scripts/verify-w5-runtime.js
++++ b/server/scripts/verify-w5-runtime.js
+@@ -19,6 +19,9 @@ const crypto = require('crypto');
+ const jwt = require('jsonwebtoken');
+ const { Pool } = require('pg');
+ require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
++const { resolveTestPort } = require('./integration-gate');
++const TEST_DB_PORT = resolveTestPort(process.env);
++process.env.DB_PORT = String(TEST_DB_PORT);
+ 
+ const BASE = process.env.D_LINE_BASE || 'http://127.0.0.1:5887';
+ const SECRET = process.env.D_LINE_JWT_SECRET || 'd-line-local-test-secret-0123456789';
+@@ -301,7 +304,7 @@ async function phase2(db) {
+ (async () => {
+   const db = new Pool({
+     host: process.env.DB_HOST || '127.0.0.1',
+-    port: parseInt(process.env.DB_PORT, 10) || 5432,
++    port: TEST_DB_PORT,
+     user: process.env.DB_USER || 'postgres',
+     database: DB_NAME,
+     ...(process.env.DB_PASSWORD ? { password: process.env.DB_PASSWORD } : {}),
+diff --git a/server/scripts/void-activity.cjs b/server/scripts/void-activity.cjs
+new file mode 100644
+index 0000000..ae434c2
+--- /dev/null
++++ b/server/scripts/void-activity.cjs
+@@ -0,0 +1,188 @@
++#!/usr/bin/env node
++'use strict';
++
++/**
++ * FIXUP03 WP-B：PC 管理端最小可用的培训活动作废入口（受控 CLI）。
++ * 仅通过 Express 正式 API 操作：POST /api/auth/login -> POST /api/training/activities/:id/void，
++ * 不直连 PostgreSQL、不绕过角色/权限/事务/Outbox/审计。
++ *
++ * 目标地址安全边界（fail-closed）：
++ * - HSE_ADMIN_API_BASE 必须显式设置，且只能是纯 origin（无凭据/query/hash/非根路径）；
++ * - HSE_ADMIN_ENV 必须显式设置为 local / test / production；
++ * - local/test 仅允许 loopback（127.0.0.1 / localhost / [::1]）；
++ * - production 必须同时满足：HSE_ADMIN_ENV=production、HTTPS、
++ *   hostname 精确命中 HSE_ADMIN_API_ALLOWED_HOSTS（禁止通配符/IP 段）、显式 --confirm-production；
++ * - 请求禁止跟随重定向，统一设置超时；输出不包含密码、token、Authorization。
++ *
++ * 用法（PowerShell，本机/测试示例）：
++ *   $env:HSE_ADMIN_API_BASE='http://127.0.0.1:3000'
++ *   $env:HSE_ADMIN_ENV='local'
++ *   $env:HSE_ADMIN_USERNAME='<hse_manager 或 admin 账号>'
++ *   $env:HSE_ADMIN_PASSWORD='<密码，仅通过环境变量传入>'
++ *   node scripts/void-activity.cjs --id <activityId> --reason '<作废原因>'
++ */
++const REQUEST_TIMEOUT_MS = 15000;
++const ALLOWED_ENVS = new Set(['local', 'test', 'production']);
++const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1']);
++
++function configError(message) {
++  const err = new Error(message);
++  err.code = 'CLI_CONFIG_ERROR';
++  return err;
++}
++
++function parseArgs(argv) {
++  const out = { confirmProduction: false };
++  for (let i = 0; i < argv.length; i += 1) {
++    if (argv[i] === '--id') out.id = argv[++i];
++    else if (argv[i] === '--reason') out.reason = argv[++i];
++    else if (argv[i] === '--confirm-production') out.confirmProduction = true;
++    else if (argv[i] === '--help' || argv[i] === '-h') out.help = true;
++  }
++  return out;
++}
++
++function normalizeHostname(hostname) {
++  const h = String(hostname || '').trim().toLowerCase();
++  if (h.startsWith('[') && h.endsWith(']')) return h.slice(1, -1);
++  return h;
++}
++
++function parseAllowedHosts(raw) {
++  if (!raw || !String(raw).trim()) throw configError('production 必须设置 HSE_ADMIN_API_ALLOWED_HOSTS（hostname 精确白名单）');
++  const hosts = String(raw).split(',').map((item) => item.trim().toLowerCase()).filter(Boolean);
++  if (hosts.length === 0) throw configError('HSE_ADMIN_API_ALLOWED_HOSTS 不能为空');
++  const validHostname = /^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
++  for (const host of hosts) {
++    // 禁止通配符、CIDR/IP 段、协议、端口、路径、空白和 IP 字面量；只接受精确 DNS hostname。
++    if (/[*\/\\:?#@\s]/.test(host) || /^\d{1,3}(?:\.\d{1,3}){3}$/.test(host) || !validHostname.test(host)) {
++      throw configError(`HSE_ADMIN_API_ALLOWED_HOSTS 含非法或不受支持的条目: ${host}`);
++    }
++  }
++  return new Set(hosts);
++}
++
++function resolveTargetConfig({ baseRaw, envRaw, allowedHostsRaw, confirmProduction }) {
++  if (!baseRaw || !String(baseRaw).trim()) throw configError('必须显式设置 HSE_ADMIN_API_BASE，禁止默认连接任何环境');
++  const env = String(envRaw || '').trim().toLowerCase();
++  if (!ALLOWED_ENVS.has(env)) throw configError('必须显式设置 HSE_ADMIN_ENV 为 local / test / production');
++
++  const raw = String(baseRaw).trim();
++  if (/[?#]/.test(raw)) throw configError('HSE_ADMIN_API_BASE 不得包含 query 或 hash');
++  let url;
++  try { url = new URL(raw); } catch (_) { throw configError('HSE_ADMIN_API_BASE 不是合法 URL'); }
++  if (!['http:', 'https:'].includes(url.protocol)) throw configError('HSE_ADMIN_API_BASE 仅支持 http/https');
++  if (url.username || url.password) throw configError('HSE_ADMIN_API_BASE 不得包含用户名或密码');
++  if (url.pathname !== '/') throw configError('HSE_ADMIN_API_BASE 只接受纯 origin，不得包含非根路径');
++
++  const hostname = normalizeHostname(url.hostname);
++  const isLoopback = LOOPBACK_HOSTS.has(hostname);
++  if (env === 'local' || env === 'test') {
++    if (!isLoopback) throw configError(`${env} 环境仅允许 loopback 目标（127.0.0.1 / localhost / [::1]），拒绝 ${hostname}`);
++    return { env, hostname, origin: url.origin, isLoopback: true };
++  }
++
++  // production：HTTPS + 显式确认 + 精确 hostname 白名单；任何一项缺失/不匹配都 fail-closed。
++  if (confirmProduction !== true) throw configError('production 目标必须显式传入 --confirm-production');
++  if (url.protocol !== 'https:') throw configError('production 目标必须使用 HTTPS');
++  const allowedHosts = parseAllowedHosts(allowedHostsRaw);
++  if (!allowedHosts.has(hostname)) throw configError(`production 目标未登记在 HSE_ADMIN_API_ALLOWED_HOSTS: ${hostname}`);
++  return { env, hostname, origin: url.origin, isLoopback };
++}
++
++async function requestJson(url, options) {
++  const res = await fetch(url, {
++    ...options,
++    redirect: 'error',
++    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
++  });
++  let body = null;
++  try { body = await res.json(); } catch (_) {}
++  return { status: res.status, body };
++}
++
++function safeErrorMessage(err) {
++  if (err && err.code === 'CLI_CONFIG_ERROR') return err.message;
++  if (err && (err.name === 'TimeoutError' || err.name === 'AbortError')) return '请求超时，已终止';
++  if (err && (err.message === 'redirect' || (err.cause && /redirect/i.test(String(err.cause.message || ''))))) {
++    return '目标响应发生重定向，已拒绝跟随';
++  }
++  return '网络请求失败或响应非法';
++}
++
++async function main() {
++  const args = parseArgs(process.argv.slice(2));
++  if (args.help) {
++    console.log('node scripts/void-activity.cjs --id <id> [--reason <reason>] [--confirm-production]');
++    console.log('env: HSE_ADMIN_API_BASE, HSE_ADMIN_ENV=local|test|production, HSE_ADMIN_USERNAME, HSE_ADMIN_PASSWORD, HSE_ADMIN_API_ALLOWED_HOSTS(production必填)');
++    return;
++  }
++  if (!args.id || !/^[1-9]\d*$/.test(String(args.id))) {
++    console.error('必须提供正整数 --id');
++    process.exit(1);
++  }
++  let target;
++  try {
++    target = resolveTargetConfig({
++      baseRaw: process.env.HSE_ADMIN_API_BASE,
++      envRaw: process.env.HSE_ADMIN_ENV,
++      allowedHostsRaw: process.env.HSE_ADMIN_API_ALLOWED_HOSTS,
++      confirmProduction: args.confirmProduction,
++    });
++  } catch (err) {
++    console.error(safeErrorMessage(err));
++    process.exit(1);
++  }
++  const username = process.env.HSE_ADMIN_USERNAME;
++  const password = process.env.HSE_ADMIN_PASSWORD;
++  if (!username || !password) {
++    console.error('必须通过环境变量提供 HSE_ADMIN_USERNAME 与 HSE_ADMIN_PASSWORD');
++    process.exit(1);
++  }
++
++  try {
++    const login = await requestJson(`${target.origin}/api/auth/login`, {
++      method: 'POST', headers: { 'Content-Type': 'application/json' },
++      body: JSON.stringify({ username, password }),
++    });
++    const token = login.body && login.body.data && (login.body.data.token || login.body.data.accessToken);
++    if (login.status !== 200 || !token) {
++      console.error(`登录失败（HTTP ${login.status}），不输出凭据或令牌`);
++      process.exit(1);
++    }
++    const reason = args.reason ? String(args.reason).trim().slice(0, 200) : undefined;
++    const voidRes = await requestJson(`${target.origin}/api/training/activities/${args.id}/void`, {
++      method: 'POST',
++      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
++      body: JSON.stringify(reason ? { voidReason: reason } : {}),
++    });
++    const sanitized = {
++      target: { env: target.env, host: target.hostname },
++      httpStatus: voidRes.status,
++      code: voidRes.body && voidRes.body.code,
++      message: voidRes.body && voidRes.body.message,
++      errorCode: voidRes.body && voidRes.body.errorCode,
++      data: voidRes.body && voidRes.body.data ? {
++        id: voidRes.body.data.id, recordStatus: voidRes.body.data.row && voidRes.body.data.row.record_status,
++        syncRevision: voidRes.body.data.syncRevision, outbox: voidRes.body.data.outbox,
++      } : undefined,
++    };
++    console.log(JSON.stringify(sanitized, null, 2));
++    process.exit(voidRes.status >= 200 && voidRes.status < 300 ? 0 : 1);
++  } catch (err) {
++    console.error(`执行失败：${safeErrorMessage(err)}`);
++    process.exit(1);
++  }
++}
++
++if (require.main === module) {
++  main();
++}
++
++module.exports = {
++  REQUEST_TIMEOUT_MS,
++  parseArgs,
++  parseAllowedHosts,
++  resolveTargetConfig,
++  safeErrorMessage,
++};
+\ No newline at end of file
+diff --git a/server/services/attachmentStorage.js b/server/services/attachmentStorage.js
+index 6a95827..3d20f7a 100644
+--- a/server/services/attachmentStorage.js
++++ b/server/services/attachmentStorage.js
+@@ -368,7 +368,10 @@ function createStorageFromEnv(env = process.env) {
+     if (source.NODE_ENV === 'production' && source.ALLOW_MOCK_STORAGE_IN_PROD !== 'true') {
+       throw new Error('生产环境默认禁止启用 mock 附件存储驱动');
+     }
+-    return new MockAttachmentStorage({ bucket: source.COS_BUCKET || 'test-private-bucket' });
++    return new MockAttachmentStorage({
++      bucket: source.COS_BUCKET || 'test-private-bucket',
++      ...(source.COS_MOCK_BASE_URL ? { baseUrl: source.COS_MOCK_BASE_URL } : {}),
++    });
+   }
+   if (driver === 'cos') {
+     return new CosXmlStorage({ env: source });
+diff --git a/sql/auth_schema.sql b/sql/auth_schema.sql
+index 2ed873d..eef9043 100644
+--- a/sql/auth_schema.sql
++++ b/sql/auth_schema.sql
+@@ -23,6 +23,13 @@ CREATE TABLE IF NOT EXISTS users (
+ COMMENT ON TABLE users IS '系统用户表';
+ COMMENT ON COLUMN users.role IS '角色：admin / manager / viewer';
+ 
++-- 主体系统用户/角色管理及移动端身份解析依赖的列（幂等补齐；不覆盖既有列）
++ALTER TABLE users ADD COLUMN IF NOT EXISTS is_deleted BOOLEAN NOT NULL DEFAULT false;
++ALTER TABLE users ADD COLUMN IF NOT EXISTS is_locked BOOLEAN NOT NULL DEFAULT false;
++ALTER TABLE users ADD COLUMN IF NOT EXISTS failed_attempts INTEGER NOT NULL DEFAULT 0;
++ALTER TABLE users ADD COLUMN IF NOT EXISTS employee_id BIGINT NULL;
++ALTER TABLE users ADD COLUMN IF NOT EXISTS employee_no VARCHAR(64);
++
+ -- 2. Token 黑名单表（用于登出和改密场景）
+ CREATE TABLE IF NOT EXISTS token_blacklist (
+     id SERIAL PRIMARY KEY,
+diff --git a/sql/migrate_rbac.sql b/sql/migrate_rbac.sql
+index 8db5c20..93868ee 100644
+--- a/sql/migrate_rbac.sql
++++ b/sql/migrate_rbac.sql
+@@ -21,10 +21,13 @@ CREATE TABLE IF NOT EXISTS roles (
+     description     VARCHAR(500),
+     sort_order      INTEGER       DEFAULT 0,
+     is_active       BOOLEAN       NOT NULL DEFAULT true,
++    is_deleted      BOOLEAN       NOT NULL DEFAULT false,
+     created_at      TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+     updated_at      TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP
+ );
+ 
++ALTER TABLE roles ADD COLUMN IF NOT EXISTS is_deleted BOOLEAN NOT NULL DEFAULT false;
++
+ COMMENT ON TABLE  roles IS '角色表';
+ COMMENT ON COLUMN roles.id IS '主键';
+ COMMENT ON COLUMN roles.code IS '角色编码（唯一标识，如 admin/manager/viewer）';
+@@ -147,7 +150,7 @@ INSERT INTO menus (parent_id, name, path, component, icon, permission, type, sor
+ -- 6.3 系统管理子菜单
+ INSERT INTO menus (parent_id, name, path, component, icon, permission, type, sort_order, is_active, hidden, keep_alive) VALUES
+ ((SELECT id FROM menus WHERE path = '/system' LIMIT 1), '角色管理', '/system/role', 'features/system/views/RoleManageView.vue', NULL, 'system:role', 'menu', 1, true, false, true),
+-((SELECT id FROM menus WHERE path = '/system' LIMIT 1), '菜单管理', '/system/menu', 'features/system/views/MenuManageView.vue', NULL, 'system:menu', 1, true, false, true),
++((SELECT id FROM menus WHERE path = '/system' LIMIT 1), '菜单管理', '/system/menu', 'features/system/views/MenuManageView.vue', NULL, 'system:menu', 'menu', 1, true, false, true),
+ ((SELECT id FROM menus WHERE path = '/system' LIMIT 1), '审计日志', '/system/audit', 'features/audit/views/AuditLogView.vue', NULL, 'audit:view', 'menu', 3, true, false, true),
+ ((SELECT id FROM menus WHERE path = '/system' LIMIT 1), '系统日志', '/system/log', 'features/system/views/SystemLogView.vue', NULL, 'system:log', 'menu', 4, true, false, false);
+ 
+diff --git a/sql/sprint10_accident_core_columns.sql b/sql/sprint10_accident_core_columns.sql
+new file mode 100644
+index 0000000..9f1281c
+--- /dev/null
++++ b/sql/sprint10_accident_core_columns.sql
+@@ -0,0 +1,36 @@
++-- ============================================================================
++-- Sprint-10 A2 主体系统迁移补齐：accidents 主体代码依赖但正式迁移链缺失的列
++-- 依据：server/services/accidentService.js 创建/列表/更新 SQL、server/schemas/accidents.js、
++--       server/routes/accidents.js.bak-pre-v68 的历史运行时补列语句。
++-- 生产执行需独立审批；本文件仅用于受控迁移链和隔离环境验证。
++-- ============================================================================
++BEGIN;
++
++ALTER TABLE public.accidents
++  ADD COLUMN IF NOT EXISTS handler_id INTEGER,
++  ADD COLUMN IF NOT EXISTS accident_no VARCHAR(64),
++  ADD COLUMN IF NOT EXISTS involved_person_role VARCHAR(32),
++  ADD COLUMN IF NOT EXISTS responsibility_team_id BIGINT,
++  ADD COLUMN IF NOT EXISTS responsibility_team VARCHAR(100),
++  ADD COLUMN IF NOT EXISTS accident_category VARCHAR(32),
++  ADD COLUMN IF NOT EXISTS accident_nature VARCHAR(100),
++  ADD COLUMN IF NOT EXISTS accident_nature_level3 VARCHAR(100),
++  ADD COLUMN IF NOT EXISTS party_dept VARCHAR(100),
++  ADD COLUMN IF NOT EXISTS party_dept_id BIGINT,
++  ADD COLUMN IF NOT EXISTS party_supervisor VARCHAR(200),
++  ADD COLUMN IF NOT EXISTS party_supervisor_id BIGINT,
++  ADD COLUMN IF NOT EXISTS report_group BOOLEAN DEFAULT FALSE,
++  ADD COLUMN IF NOT EXISTS rectification_deadline_days INT DEFAULT 30,
++  ADD COLUMN IF NOT EXISTS related_hazard_id BIGINT,
++  ADD COLUMN IF NOT EXISTS related_emergency_id BIGINT,
++  ADD COLUMN IF NOT EXISTS casualties INT DEFAULT 0,
++  ADD COLUMN IF NOT EXISTS injuries INT DEFAULT 0;
++
++CREATE INDEX IF NOT EXISTS idx_accidents_handler_id
++  ON public.accidents (handler_id);
++
++CREATE UNIQUE INDEX IF NOT EXISTS ux_accidents_accident_no
++  ON public.accidents (accident_no)
++  WHERE accident_no IS NOT NULL AND is_deleted = false;
++
++COMMIT;
+\ No newline at end of file
+diff --git a/sql/sprint10_hazard_core_columns.sql b/sql/sprint10_hazard_core_columns.sql
+new file mode 100644
+index 0000000..8cfb9ed
+--- /dev/null
++++ b/sql/sprint10_hazard_core_columns.sql
+@@ -0,0 +1,28 @@
++-- ============================================================================
++-- Sprint-10 A2/A3 主体系统迁移补齐：hazards 主体代码依赖但正式迁移链缺失的列
++-- 说明：仅补齐主体系统代码和既有 W4 迁移已经引用的列，不新建权威 Schema/表。
++-- 生产执行需独立审批；本文件仅用于受控迁移链和隔离环境验证。
++-- ============================================================================
++BEGIN;
++
++ALTER TABLE public.hazards
++  ADD COLUMN IF NOT EXISTS responsible_dept_id BIGINT,
++  ADD COLUMN IF NOT EXISTS hazard_source VARCHAR(64),
++  ADD COLUMN IF NOT EXISTS hazard_record_id BIGINT,
++  ADD COLUMN IF NOT EXISTS inspection_record_id BIGINT,
++  ADD COLUMN IF NOT EXISTS checker_id BIGINT,
++  ADD COLUMN IF NOT EXISTS fixer_id BIGINT;
++
++CREATE INDEX IF NOT EXISTS idx_hazards_responsible_dept_id
++  ON public.hazards (responsible_dept_id)
++  WHERE is_deleted = false;
++
++CREATE INDEX IF NOT EXISTS idx_hazards_hazard_record_id
++  ON public.hazards (hazard_record_id)
++  WHERE hazard_record_id IS NOT NULL AND is_deleted = false;
++
++CREATE INDEX IF NOT EXISTS idx_hazards_inspection_record_id
++  ON public.hazards (inspection_record_id)
++  WHERE inspection_record_id IS NOT NULL AND is_deleted = false;
++
++COMMIT;
+\ No newline at end of file
+diff --git a/sql/sprint10_sys_operation_log_columns.sql b/sql/sprint10_sys_operation_log_columns.sql
+new file mode 100644
+index 0000000..b661689
+--- /dev/null
++++ b/sql/sprint10_sys_operation_log_columns.sql
+@@ -0,0 +1,25 @@
++-- ============================================================================
++-- Sprint-10 A2/A3 主体系统迁移补齐：sys_operation_log 业务写入依赖但旧库缺失的列
++-- 依据：server/db/migrations/006_r04_dual_deploy_audit_table.sql 与 hazardService 审计写入。
++-- 生产执行需独立审批；不删除、不覆盖既有列和数据。
++-- ============================================================================
++BEGIN;
++
++ALTER TABLE public.sys_operation_log
++  ADD COLUMN IF NOT EXISTS user_id INTEGER,
++  ADD COLUMN IF NOT EXISTS username VARCHAR(100) NOT NULL DEFAULT '',
++  ADD COLUMN IF NOT EXISTS description TEXT,
++  ADD COLUMN IF NOT EXISTS ip_address VARCHAR(50),
++  ADD COLUMN IF NOT EXISTS user_agent VARCHAR(500),
++  ADD COLUMN IF NOT EXISTS status_code INTEGER DEFAULT 200;
++
++UPDATE public.sys_operation_log
++   SET username = operator
++ WHERE (username IS NULL OR username = '')
++   AND operator IS NOT NULL;
++
++CREATE INDEX IF NOT EXISTS idx_operation_log_user_id ON public.sys_operation_log(user_id);
++CREATE INDEX IF NOT EXISTS idx_operation_log_created_at ON public.sys_operation_log(created_at DESC);
++CREATE INDEX IF NOT EXISTS idx_operation_log_user_action ON public.sys_operation_log(user_id, action);
++
++COMMIT;
+\ No newline at end of file
+diff --git a/sql/sprint10_violation_records_source_type.sql b/sql/sprint10_violation_records_source_type.sql
+new file mode 100644
+index 0000000..9cf94ca
+--- /dev/null
++++ b/sql/sprint10_violation_records_source_type.sql
+@@ -0,0 +1,15 @@
++-- ============================================================================
++-- Sprint-10 A4 主体系统迁移补齐：violation_records.source_type
++-- 依据：violationService 的列表/状态推导/来源筛选直接引用该列，旧迁移链未定义。
++-- 生产执行需独立审批；幂等、不覆盖既有数据。
++-- ============================================================================
++BEGIN;
++
++ALTER TABLE public.violation_records
++  ADD COLUMN IF NOT EXISTS source_type VARCHAR(32);
++
++CREATE INDEX IF NOT EXISTS idx_violation_records_source_type
++  ON public.violation_records (source_type)
++  WHERE source_type IS NOT NULL;
++
++COMMIT;
+\ No newline at end of file

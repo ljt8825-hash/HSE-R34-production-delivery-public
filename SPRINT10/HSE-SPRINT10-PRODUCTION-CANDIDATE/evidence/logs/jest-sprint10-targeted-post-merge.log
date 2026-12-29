@@ -1,0 +1,454 @@
+PASS __tests__/fix08-wp-g-fixes.unit.test.js (12.83 s)
+  FIX08 WP-G attachmentStorage COS_MOCK_BASE_URL
+    √ mock driver honors explicit COS_MOCK_BASE_URL loopback (4 ms)
+    √ mock driver default base URL unchanged and production refuses mock (25 ms)
+  FIX08 WP-G legacy migration record_status preservation
+    √ preserves historical voided status voided (3 ms)
+    √ preserves historical voided status 已作废 (1 ms)
+    √ defaults active on first import and accepts explicit active (1 ms)
+    √ missing status on first import is distinguishable from explicit active (1 ms)
+    √ unknown recordStatus fails closed before any insert
+
+FAIL __tests__/r04-t3-schema-compat-audit.unit.test.js (21.896 s)
+  T3 静态审计 JSON 确定性再生成与结构
+    × committed JSON 与 buildAudit()/generateAudit() 实时生成结果 deepStrictEqual，且无时间戳 (18131 ms)
+    × CLI 默认 stdout 精确输出 JSON.stringify(result, null, 2)，--out 文件字节一致 (2127 ms)
+    √ occurrences 结构、refType/codeCategory 枚举与排序规则正确，含 runtime-static 与 test-only (994 ms)
+  attachmentService.js / activityService.js 的 employee/users SQL 引用与精确行号
+    √ server/services/attachmentService.js 捕获 employee.department 与 users.department 且行号落在正确 SQL 语句上 (2 ms)
+    √ server/services/activityService.js 捕获 employee.department 与 users.department 且行号落在正确 SQL 语句上 (2 ms)
+    √ 两个重点服务中所有涉及 employee/users 的直接 SQL 查询及其列均被完整列出 (1 ms)
+  migrationGuarantees 与入职日期候选列结论
+    √ migrationGuarantees 字段结构完整，productionVerified/inferredFromLocalTestDb 恒 false (16 ms)
+    √ R03 001 与 005 迁移文件不创建/不修改四张目标表（四表标记全 false） (1 ms)
+    √ employee.department 迁移保证结论与真实扫描结果一致（当前扫描为无 CREATE/ADD 保证）
+    √ 入职日期候选列区分 employee 物理列与 training_activity_records 快照列
+  静态扫描器合成用例：别名归属、动态 SQL、test-only 与注释排除
+    √ 带别名多行模板 SQL：explicit-qualified 行号精确，单表动态列位为 runtime-dynamic (1 ms)
+    √ 多表语句未限定裸列名不做归属，注释中的 SQL 不捕获，测试路径为 test-only (1 ms)
+  check-t3-schema-status --status 连接前拒绝与只读约束（spy clientFactory，零真实连接）
+    √ 非合规库名 safety_dashboard 在连接前拒绝：exitCode=2 且 clientFactory 0 调用 (2 ms)
+    √ 非合规库名 hse_prod 在连接前拒绝：exitCode=2 且 clientFactory 0 调用
+    √ 非合规库名 prod_db 在连接前拒绝：exitCode=2 且 clientFactory 0 调用
+    √ 非合规库名 test-bad-char 在连接前拒绝：exitCode=2 且 clientFactory 0 调用
+    √ 非合规库名 test_bad-dash 在连接前拒绝：exitCode=2 且 clientFactory 0 调用
+    √ 未传 --db 时即使设置 process.env.DB_NAME 也不兜底，clientFactory 0 调用 (1 ms)
+    √ --expect-db 与 --db 不一致在连接前拒绝（含 main 输出纯 JSON）
+    √ 子进程运行 --db safety_dashboard：exit 2 且 stdout JSON.parse 成功 (212 ms)
+    √ 合法 test_ 库名使用 mock client 全流程：仅 SELECT（外加 BEGIN/ROLLBACK）、ROLLBACK 与 end，且不传 password (12 ms)
+  生产只读 SQL 草案纯 SELECT 安全校验
+    √ 文件头含醒目未授权禁执行声明，去注释后每条语句仅 BEGIN/ROLLBACK/SELECT 且无写操作关键字 (3 ms)
+
+  ● T3 静态审计 JSON 确定性再生成与结构 › committed JSON 与 buildAudit()/generateAudit() 实时生成结果 deepStrictEqual，且无时间戳
+
+    expect(received).toEqual(expected) // deep equality
+
+    - Expected  - 12
+    + Received  + 39
+
+    @@ -1554,11 +1554,11 @@
+          "scannedDirectories": Array [
+            "server/db/migrations",
+            "server/sql",
+            "sql",
+          ],
+    -     "scannedSqlFileCount": 163,
+    +     "scannedSqlFileCount": 164,
+          "scannedSqlFiles": Array [
+            "server/db/migrations/001_r03_core_tables.sql",
+            "server/db/migrations/005_r04_t0b_pkg4_attachment_gc.sql",
+            "server/db/migrations/006_r04_dual_deploy_audit_table.sql",
+            "server/db/migrations/007_r04_legacy_migration_ledger.sql",
+    @@ -1713,10 +1713,11 @@
+            "sql/migrate_indexes_optimization.sql",
+            "sql/migrate_multi_tenant.sql",
+            "sql/migrate_notifications.sql",
+            "sql/migrate_rbac.sql",
+            "sql/migrate_workflow.sql",
+    +       "sql/sprint10_accident_core_columns.sql",
+            "sql/sprint10_hazard_core_columns.sql",
+            "sql/sprint10_sys_operation_log_columns.sql",
+            "sql/sprint10_violation_records_source_type.sql",
+            "sql/unified_schema.sql",
+            "sql/v2_document_tables.sql",
+    @@ -5024,10 +5025,23 @@
+            "sourceKind": "js-string-literal",
+            "sqlSnippet": "SELECT COUNT(*) as total FROM employee WHERE COALESCE(is_deleted,false)=FALSE AND employment_relation='正式员工'",
+            "table": "employee",
+          },
+          Object {
+    +       "area": "routes",
+    +       "attribution": "explicit-qualified",
+    +       "clause": "JOIN",
+    +       "codeCategory": "runtime-static",
+    +       "column": null,
+    +       "file": "server/routes/training/main.js",
+    +       "line": 64,
+    +       "refType": "join",
+    +       "sourceKind": "js-string-literal",
+    +       "sqlSnippet": "SELECT e.id, e.employee_code, e.name FROM public.users u JOIN public.employee e ON e.id = u.employee_id WHERE u.id = $1 AND u.is_active = true AND COALESCE(e.is_deleted, false) = false LIMIT 1",
+    +       "table": "employee",
+    +     },
+    +     Object {
+            "area": "scripts",
+            "attribution": "explicit-qualified",
+            "clause": "FROM",
+            "codeCategory": "runtime-static",
+            "column": null,
+    @@ -45765,10 +45779,23 @@
+            "area": "routes",
+            "attribution": "explicit-qualified",
+            "clause": "FROM",
+            "codeCategory": "runtime-static",
+            "column": null,
+    +       "file": "server/routes/training/main.js",
+    +       "line": 64,
+    +       "refType": "table",
+    +       "sourceKind": "js-string-literal",
+    +       "sqlSnippet": "SELECT e.id, e.employee_code, e.name FROM public.users u JOIN public.employee e ON e.id = u.employee_id WHERE u.id = $1 AND u.is_active = true AND COALESCE(e.is_deleted, false) = false LIMIT 1",
+    +       "table": "users",
+    +     },
+    +     Object {
+    +       "area": "routes",
+    +       "attribution": "explicit-qualified",
+    +       "clause": "FROM",
+    +       "codeCategory": "runtime-static",
+    +       "column": null,
+            "file": "server/routes/users.js",
+            "line": 99,
+            "refType": "table",
+            "sourceKind": "js-string-literal",
+            "sqlSnippet": "SELECT id FROM users WHERE role = 'admin' AND is_active = true AND id <> ALL($1::int[]) FOR UPDATE",
+    @@ -46592,11 +46619,11 @@
+            "attribution": "explicit-qualified",
+            "clause": "FROM",
+            "codeCategory": "runtime-static",
+            "column": null,
+            "file": "server/scripts/r04-legacy-migration.cjs",
+    -       "line": 220,
+    +       "line": 309,
+            "refType": "table",
+            "sourceKind": "js-string-literal",
+            "sqlSnippet": "SELECT id FROM public.users WHERE username=$1 LIMIT 1",
+            "table": "users",
+          },
+    @@ -48236,11 +48263,11 @@
+          },
+          Object {
+            "codeCategory": "runtime-static",
+            "file": "server/scripts/r04-legacy-migration.cjs",
+            "kind": "js-property-access",
+    -       "line": 185,
+    +       "line": 276,
+            "lineText": "emp.id, emp.name, emp.department || 'legacy-import', p.roleLabel || null,",
+            "note": "JS 属性读取（非直接 SQL 列名）；可能来自 SQL 输出别名、SELECT 子查询别名或内存对象，需结合对应 SQL 判定物理列。",
+            "objectName": "emp",
+            "property": "department",
+          },
+    @@ -49041,38 +49068,38 @@
+            "over_age_personnel",
+            "personnel",
+            "training_activity_records",
+            "users",
+          ],
+    -     "scannedJsFiles": 1095,
+    -     "scannedSqlSourceFiles": 192,
+    +     "scannedJsFiles": 1097,
+    +     "scannedSqlSourceFiles": 193,
+          "tables": Object {
+            "employee": Object {
+              "columnReferences": 138,
+              "distinctColumnsReferenced": Array [
+                "department",
+                "employee_code",
+                "id",
+                "is_deleted",
+                "name",
+              ],
+    -         "joinReferences": 265,
+    +         "joinReferences": 266,
+              "runtimeDynamicOccurrences": 49,
+              "runtimeJsSqlReferencedColumns": Array [
+                "department",
+                "employee_code",
+                "id",
+                "is_deleted",
+                "name",
+              ],
+    -         "runtimeStaticOccurrences": 424,
+    +         "runtimeStaticOccurrences": 425,
+              "tableReferences": 309,
+              "testOnlyOccurrences": 239,
+              "testOnlyReferencedColumns": Array [
+                "department",
+              ],
+    -         "totalOccurrences": 712,
+    +         "totalOccurrences": 713,
+            },
+            "employee_assignment": Object {
+              "columnReferences": 1057,
+              "distinctColumnsReferenced": Array [
+                "created_at",
+    @@ -49206,20 +49233,20 @@
+              "runtimeDynamicOccurrences": 15,
+              "runtimeJsSqlReferencedColumns": Array [
+                "department",
+                "id",
+              ],
+    -         "runtimeStaticOccurrences": 162,
+    -         "tableReferences": 250,
+    +         "runtimeStaticOccurrences": 163,
+    +         "tableReferences": 251,
+              "testOnlyOccurrences": 155,
+              "testOnlyReferencedColumns": Array [
+                "department",
+              ],
+    -         "totalOccurrences": 332,
+    +         "totalOccurrences": 333,
+            },
+          },
+    -     "totalOccurrences": 3417,
+    +     "totalOccurrences": 3419,
+        },
+        "targetTables": Array [
+          "employee",
+          "employee_assignment",
+          "hse_org_unit",
+
+      52 |     const viaAlias = generateAudit({ rootDir: WORKTREE_ROOT });
+      53 |
+    > 54 |     expect(regenerated).toEqual(committed);
+         |                         ^
+      55 |     expect(viaAlias).toEqual(committed);
+      56 |     expect(JSON.stringify(viaAlias)).toBe(JSON.stringify(committed));
+      57 |     expect(committed.determinism.containsTimestamps).toBe(false);
+
+      at Object.toEqual (__tests__/r04-t3-schema-compat-audit.unit.test.js:54:25)
+
+  ● T3 静态审计 JSON 确定性再生成与结构 › CLI 默认 stdout 精确输出 JSON.stringify(result, null, 2)，--out 文件字节一致
+
+    expect(received).toBe(expected) // Object.is equality
+
+    - Expected  - 12
+    + Received  + 39
+
+    @@ -64,13 +64,13 @@
+            "跨语句/跨文件拼接变量（如先拼好 whereSql 再传入 db.query 的多段独立字符串）只有在本语句内可直接解析时才归属；JS 属性读取单列在 relatedJsPropertyUsages。",
+            "局部子查询别名（FROM (SELECT ...) sub）未做完整关系代数推导，保守不归属外层 sub.col。"
+          ]
+        },
+        "summary": {
+    -     "scannedJsFiles": 1095,
+    -     "scannedSqlSourceFiles": 192,
+    -     "totalOccurrences": 3417,
+    +     "scannedJsFiles": 1097,
+    +     "scannedSqlSourceFiles": 193,
+    +     "totalOccurrences": 3419,
+          "distinctTargetTablesWithReferences": [
+            "employee",
+            "employee_assignment",
+            "employee_import_pending",
+            "hse_import_pending",
+    @@ -80,15 +80,15 @@
+            "training_activity_records",
+            "users"
+          ],
+          "tables": {
+            "employee": {
+    -         "totalOccurrences": 712,
+    +         "totalOccurrences": 713,
+              "columnReferences": 138,
+              "tableReferences": 309,
+    -         "joinReferences": 265,
+    -         "runtimeStaticOccurrences": 424,
+    +         "joinReferences": 266,
+    +         "runtimeStaticOccurrences": 425,
+              "runtimeDynamicOccurrences": 49,
+              "testOnlyOccurrences": 239,
+              "distinctColumnsReferenced": [
+                "department",
+                "employee_code",
+    @@ -230,15 +230,15 @@
+                "parent_id",
+                "status"
+              ]
+            },
+            "users": {
+    -         "totalOccurrences": 332,
+    +         "totalOccurrences": 333,
+              "columnReferences": 78,
+    -         "tableReferences": 250,
+    +         "tableReferences": 251,
+              "joinReferences": 4,
+    -         "runtimeStaticOccurrences": 162,
+    +         "runtimeStaticOccurrences": 163,
+              "runtimeDynamicOccurrences": 15,
+              "testOnlyOccurrences": 155,
+              "distinctColumnsReferenced": [
+                "department",
+                "id"
+    @@ -1822,10 +1822,23 @@
+            "clause": "FROM"
+          },
+          {
+            "table": "employee",
+            "column": null,
+    +       "file": "server/routes/training/main.js",
+    +       "line": 64,
+    +       "refType": "join",
+    +       "codeCategory": "runtime-static",
+    +       "attribution": "explicit-qualified",
+    +       "sqlSnippet": "SELECT e.id, e.employee_code, e.name FROM public.users u JOIN public.employee e ON e.id = u.employee_id WHERE u.id = $1 AND u.is_active = true AND COALESCE(e.is_deleted, false) = false LIMIT 1",
+    +       "sourceKind": "js-string-literal",
+    +       "area": "routes",
+    +       "clause": "JOIN"
+    +     },
+    +     {
+    +       "table": "employee",
+    +       "column": null,
+            "file": "server/scripts/_accidents/backfill_party.js",
+            "line": 56,
+            "refType": "table",
+            "codeCategory": "runtime-static",
+            "attribution": "explicit-qualified",
+    @@ -42558,10 +42571,23 @@
+            "clause": "FROM"
+          },
+          {
+            "table": "users",
+            "column": null,
+    +       "file": "server/routes/training/main.js",
+    +       "line": 64,
+    +       "refType": "table",
+    +       "codeCategory": "runtime-static",
+    +       "attribution": "explicit-qualified",
+    +       "sqlSnippet": "SELECT e.id, e.employee_code, e.name FROM public.users u JOIN public.employee e ON e.id = u.employee_id WHERE u.id = $1 AND u.is_active = true AND COALESCE(e.is_deleted, false) = false LIMIT 1",
+    +       "sourceKind": "js-string-literal",
+    +       "area": "routes",
+    +       "clause": "FROM"
+    +     },
+    +     {
+    +       "table": "users",
+    +       "column": null,
+            "file": "server/routes/users.js",
+            "line": 99,
+            "refType": "table",
+            "codeCategory": "runtime-static",
+            "attribution": "explicit-qualified",
+    @@ -43385,11 +43411,11 @@
+          },
+          {
+            "table": "users",
+            "column": null,
+            "file": "server/scripts/r04-legacy-migration.cjs",
+    -       "line": 220,
+    +       "line": 309,
+            "refType": "table",
+            "codeCategory": "runtime-static",
+            "attribution": "explicit-qualified",
+            "sqlSnippet": "SELECT id FROM public.users WHERE username=$1 LIMIT 1",
+            "sourceKind": "js-string-literal",
+    @@ -45187,11 +45213,11 @@
+          },
+          {
+            "objectName": "emp",
+            "property": "department",
+            "file": "server/scripts/r04-legacy-migration.cjs",
+    -       "line": 185,
+    +       "line": 276,
+            "kind": "js-property-access",
+            "codeCategory": "runtime-static",
+            "note": "JS 属性读取（非直接 SQL 列名）；可能来自 SQL 输出别名、SELECT 子查询别名或内存对象，需结合对应 SQL 判定物理列。",
+            "lineText": "emp.id, emp.name, emp.department || 'legacy-import', p.roleLabel || null,"
+          },
+    @@ -45830,11 +45856,11 @@
+          "scannedDirectories": [
+            "server/db/migrations",
+            "server/sql",
+            "sql"
+          ],
+    -     "scannedSqlFileCount": 163,
+    +     "scannedSqlFileCount": 164,
+          "scannedSqlFiles": [
+            "server/db/migrations/001_r03_core_tables.sql",
+            "server/db/migrations/005_r04_t0b_pkg4_attachment_gc.sql",
+            "server/db/migrations/006_r04_dual_deploy_audit_table.sql",
+            "server/db/migrations/007_r04_legacy_migration_ledger.sql",
+    @@ -45989,10 +46015,11 @@
+            "sql/migrate_indexes_optimization.sql",
+            "sql/migrate_multi_tenant.sql",
+            "sql/migrate_notifications.sql",
+            "sql/migrate_rbac.sql",
+            "sql/migrate_workflow.sql",
+    +       "sql/sprint10_accident_core_columns.sql",
+            "sql/sprint10_hazard_core_columns.sql",
+            "sql/sprint10_sys_operation_log_columns.sql",
+            "sql/sprint10_violation_records_source_type.sql",
+            "sql/unified_schema.sql",
+            "sql/v2_document_tables.sql",
+
+      70 |     });
+      71 |     expect(res.status).toBe(0);
+    > 72 |     expect(res.stdout).toBe(expectedText);
+         |                        ^
+      73 |     expect(JSON.parse(res.stdout)).toEqual(JSON.parse(expectedText));
+      74 |   }, 60000);
+      75 |
+
+      at Object.toBe (__tests__/r04-t3-schema-compat-audit.unit.test.js:72:24)
+
+PASS __tests__/r04-t5-reconcile-cli.unit.test.js
+  源码静态安全约束（只读、无补发调用、无飞书/HTTP、无 dotenv）
+    √ 源码不引用补发函数、不加载 feishu 客户端、无网络调用、不读环境库名 (6 ms)
+  连接前强制数据库名校验（fail-closed）
+    √ 非法库名场景：safety_dashboard 生产库名 → exit 2、stdout 合法 JSON、clientFactory 调用 0 次 (3 ms)
+    √ 非法库名场景：生产/业务库名 prod_hse → exit 2、stdout 合法 JSON、clientFactory 调用 0 次 (1 ms)
+    √ 非法库名场景：业务库名 hse_dashboard → exit 2、stdout 合法 JSON、clientFactory 调用 0 次 (1 ms)
+    √ 非法库名场景：空字符串库名 → exit 2、stdout 合法 JSON、clientFactory 调用 0 次
+    √ 非法库名场景：缺少 --db 参数 → exit 2、stdout 合法 JSON、clientFactory 调用 0 次
+    √ 非法库名场景：只有 test 没有下划线后缀 → exit 2、stdout 合法 JSON、clientFactory 调用 0 次 (1 ms)
+    √ 非法库名场景：test 后无下划线 → exit 2、stdout 合法 JSON、clientFactory 调用 0 次 (1 ms)
+    √ 非法库名场景：连字符不符正则 → exit 2、stdout 合法 JSON、clientFactory 调用 0 次
+    √ 非法库名场景：大写 TEST_ 前缀不符 → exit 2、stdout 合法 JSON、clientFactory 调用 0 次 (1 ms)
+    √ 非法库名场景：含中文库名 → exit 2、stdout 合法 JSON、clientFactory 调用 0 次
+    √ 非法库名场景：--db 后缺值 → exit 2、stdout 合法 JSON、clientFactory 调用 0 次 (1 ms)
+    √ 非法库名场景：系统库 postgres → exit 2、stdout 合法 JSON、clientFactory 调用 0 次
+    √ isValidTestDatabaseName 纯函数边界校验 (1 ms)
+    √ runReconciliationCheck 直接调用同样在构造 client 前拒绝非法库名
+    √ 子进程真实执行 --db safety_dashboard：exit 2 且 stdout 可 JSON.parse (83 ms)
+    √ 子进程真实执行缺省 --db：即使 env 带 DB_NAME 也拒绝且 database=null (104 ms)
+    √ 子进程 --db test_x --port 5432：连接前拒绝且 exit 2 (85 ms)
+    √ 子进程 --help 输出到 stderr，stdout 保持为空且退出码 0 (79 ms)
+  只读对账主流程（注入 mock queryable）
+    √ 调用 scanReconciliationDiffs 恰好 1 次、补发 spy 0 次、全部 SQL 只读、stdout JSON 与 stderr 中文摘要 (5 ms)
+    √ 无差异场景：exit 0 且 hasDiffs=false（差异本身不算 CLI 失败，无差异也正常退出 0） (1 ms)
+    √ 连接后 current_database() 与 --db 不一致：立即终止、不开扫描、非 0 退出并 end() (2 ms)
+    √ SHOW transaction_read_only 非 on 时拒绝执行扫描并回滚关闭连接 (1 ms)
+
+PASS __tests__/fixup01-activity-void-audit.unit.test.js
+  FIXUP01 WP-B 契约审计 cutover_ready 与迁移矩阵缺口门禁
+    √ 矩阵存在未解决必需业务路由缺口（v1Exists=false / 提议路径 / 非 V1_AVAILABLE）→ cutover_ready=false 且列明缺口 (23 ms)
+    √ 仅 v1Exists=true 但 targetRouteIsProposal 仍为 true 或 mappingStatus 非 V1_AVAILABLE → 仍阻断 (23 ms)
+    √ 矩阵缺口全部解决且 summary 一致 → cutover_ready=true；summary 不一致仍 fail-closed (25 ms)
+    √ 真实仓库：activity-void 已挂载且矩阵 24/24 V1_AVAILABLE，无缺口，cutover_ready=true (755 ms)
+
+PASS __tests__/sprint09-test-db-isolation.unit.test.js
+  Sprint-09 测试库端口目标保护（fail-closed）
+    √ resolveTestPort 拒绝缺失端口，不回落到 5432 (10 ms)
+    √ resolveTestPort 拒绝非法/默认端口 "5432" (2 ms)
+    √ resolveTestPort 拒绝非法/默认端口 "0" (1 ms)
+    √ resolveTestPort 拒绝非法/默认端口 "80" (1 ms)
+    √ resolveTestPort 拒绝非法/默认端口 "65536" (1 ms)
+    √ resolveTestPort 拒绝非法/默认端口 "abc"
+    √ resolveTestPort 拒绝非法/默认端口 ""
+    √ resolveTestPort 拒绝非法/默认端口 "   " (1 ms)
+    √ resolveTestPort 拒绝 R03_TEST_PG_PORT 与 DB_PORT 不一致
+    √ resolveTestPort 接受显式非 5432 端口并兼容二者一致 (1 ms)
+    √ checkIntegrationGate 拒绝显式 5432 端口但保持缺省端口向后兼容 (1 ms)
+    √ 迁移 CLI 在缺失端口或端口为 5432 时于建立连接前失败退出 (753 ms)
+
+Test Suites: 1 failed, 4 passed, 5 total
+Tests:       2 failed, 66 passed, 68 total
+Snapshots:   0 total
+Time:        40.554 s
+Ran all test suites matching __tests__/fix08-wp-g-fixes.unit.test.js|__tests__/r04-t3-schema-compat-audit.unit.test.js|__tests__/r04-t5-reconcile-cli.unit.test.js|__tests__/sprint09-test-db-isolation.unit.test.js|__tests__/fixup01-activity-void-audit.unit.test.js.

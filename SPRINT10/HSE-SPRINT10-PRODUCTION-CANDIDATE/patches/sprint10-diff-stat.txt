@@ -1,0 +1,26 @@
+ server/__tests__/fix08-wp-g-fixes.unit.test.js     |  77 +++++++++
+ ...fixup03-void-activity-cli-security.unit.test.js |  78 +++++++++
+ .../r04-t3-schema-status.integration.test.js       |   2 +-
+ .../r04-t5-reconcile-cli.integration.test.js       |   4 +-
+ .../r04-t3-schema-compat-audit.unit.test.js        |   2 +-
+ server/__tests__/r04-t5-reconcile-cli.unit.test.js |  22 ++-
+ server/controllers/violationController.js          |   1 +
+ server/db/audit/t3-schema-compat-audit.json        | 172 ++++++++++++++++---
+ server/routes/system-mgmt.js                       |   4 +-
+ server/routes/training/main.js                     |  47 +++++-
+ server/scripts/check-outbox-reconciliation.cjs     |  23 ++-
+ server/scripts/check-t3-schema-status.cjs          |  11 +-
+ server/scripts/r04-legacy-migration.cjs            | 141 +++++++++++++---
+ server/scripts/run-r03-pg-suite.cjs                |  11 +-
+ .../verify-inspection-hazard-concurrency.js        |   5 +-
+ .../verify-inspection-hazard-persistence.js        |   5 +-
+ server/scripts/verify-w5-runtime.js                |   5 +-
+ server/scripts/void-activity.cjs                   | 188 +++++++++++++++++++++
+ server/services/attachmentStorage.js               |   5 +-
+ sql/auth_schema.sql                                |   7 +
+ sql/migrate_rbac.sql                               |   5 +-
+ sql/sprint10_accident_core_columns.sql             |  36 ++++
+ sql/sprint10_hazard_core_columns.sql               |  28 +++
+ sql/sprint10_sys_operation_log_columns.sql         |  25 +++
+ sql/sprint10_violation_records_source_type.sql     |  15 ++
+ 25 files changed, 832 insertions(+), 87 deletions(-)

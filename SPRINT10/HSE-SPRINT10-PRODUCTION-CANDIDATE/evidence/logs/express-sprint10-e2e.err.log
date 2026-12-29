@@ -1,0 +1,51 @@
+[FATAL] import.js: PYTHON_PATH 环境变量未设置，智能导入功能不可用
+[查询错误] 2ms | 
+    INSERT INTO hazards (no, hazard_date, description, measure, checker, fixer, fix_date, status, remark, related_risk_id, risk_level, finder_id, responsible_id, corrector_id, checker_id, fixer_id, hazard_type, location, grid_id, deadline_days, responsible_dept_id, hazard_source)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)
+    RETURNING *
+   | 错误: column "checker_id" of relation "hazards" does not exist
+[查询错误] 1ms | SELECT accidents.*, sup.id AS handler_supervisor_id, sup.name AS handler_supervisor_name
+       FROM accidents
+       LEFT JOIN employee_assignment ea ON accidents.handler_id = ea.employee_id AND ea.is_primary = true AND ea.is_current = true AND ea.is_deleted = false
+       LEFT JOIN employee sup ON ea.supervisor_id = sup.id AND sup.is_deleted = false
+        WHERE accidents.is_deleted = false ORDER BY accidents.accident_date DESC, accidents.id DESC LIMIT $1 OFFSET $2 | 错误: column accidents.handler_id does not exist
+[Accident] 查询事故列表失败: column accidents.handler_id does not exist
+[查询错误] 1ms | SELECT integration_status, deduct_score FROM hse_assessment_rule WHERE rule_code = 'GRIDVIOL001' LIMIT 1 | 错误: relation "hse_assessment_rule" does not exist
+[violations] 请求处理异常 {
+  code: '42P01',
+  message: 'relation "hse_assessment_rule" does not exist'
+}
+[查询错误] 1ms | SELECT accidents.*, sup.id AS handler_supervisor_id, sup.name AS handler_supervisor_name
+       FROM accidents
+       LEFT JOIN employee_assignment ea ON accidents.handler_id = ea.employee_id AND ea.is_primary = true AND ea.is_current = true AND ea.is_deleted = false
+       LEFT JOIN employee sup ON ea.supervisor_id = sup.id AND sup.is_deleted = false
+        WHERE accidents.is_deleted = false ORDER BY accidents.accident_date DESC, accidents.id DESC LIMIT $1 OFFSET $2 | 错误: column accidents.handler_id does not exist
+[Accident] 查询事故列表失败: column accidents.handler_id does not exist
+[查询错误] 1ms | SELECT integration_status, deduct_score FROM hse_assessment_rule WHERE rule_code = 'GRIDVIOL001' LIMIT 1 | 错误: relation "hse_assessment_rule" does not exist
+[violations] 请求处理异常 {
+  code: '42P01',
+  message: 'relation "hse_assessment_rule" does not exist'
+}
+[查询错误] 1ms | SELECT integration_status, deduct_score FROM hse_assessment_rule WHERE rule_code = 'GRIDVIOL001' LIMIT 1 | 错误: column "integration_status" does not exist
+[violations] 请求处理异常 {
+  code: '42703',
+  message: 'column "integration_status" does not exist'
+}
+[查询错误] 1ms | SELECT v.employee_id, v.name, v.position_name, v.org_name,
+            e.employment_relation
+       FROM v_employee_org_full v
+       JOIN employee e ON e.id = v.employee_id
+      WHERE v.employee_id = $1
+        AND v.is_current = TRUE AND v.relation_status = 'active' AND v.is_deleted = FALSE
+      LIMIT 1 | 错误: column e.employment_relation does not exist
+[violation-checker-scope] 检查人组织行查询失败: column e.employment_relation does not exist
+[Violation] hseEventSync.syncViolation 未实现，跳过事件同步（不影响三违记录本身）
+[查询错误] 183ms | INSERT INTO hse_assessment_event_log (event_type, event_key, payload, status, related_cycle_id)
+       VALUES ($1, $2, $3, 'processing', $4)
+       RETURNING * | 错误: relation "hse_assessment_event_log" does not exist
+[assessment-event] 事件日志表不可用，降级处理: relation "hse_assessment_event_log" does not exist
+[查询错误] 1ms | INSERT INTO hse_assessment_event_log (event_type, event_key, payload, status, related_cycle_id)
+       VALUES ($1, $2, $3, 'processing', $4)
+       RETURNING * | 错误: relation "hse_assessment_event_log" does not exist
+[assessment-event] 事件日志表不可用，降级处理: relation "hse_assessment_event_log" does not exist
+
