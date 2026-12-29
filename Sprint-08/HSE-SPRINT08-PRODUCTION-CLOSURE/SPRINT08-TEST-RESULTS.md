@@ -102,6 +102,7 @@ node deploy/tests/sprint08/test-010-migration-isolated.cjs
 | Worker 独立运行/故障恢复（Docker 容器） | `NOT_RUN` | 无 Docker daemon；仅有单测/静态证据 |
 | 生产配置非法值拒绝 | PASS | 42 tests 定向通过（含 env guard） |
 | 回滚权限失败关闭（Linux 隔离） | PASS | 45/45 + 43/43；真实 Docker 运行态 `NOT_RUN` |
+| 原生 Node.js + 隔离 PostgreSQL 冒烟 | `PASS_WITH_GAPS`（部分冒烟） | 本地隔离克隆库实测：Express 启动/健康 200、合成 `hse_manager` 登录 200、`/api/hazards` 与 `/api/personnel` 只读 200、未授权 401；但模板隔离库 schema 不完整，事故/移动端待办 503 `SCHEMA_NOT_READY`、角色接口 500，完整业务 E2E 仍 `NOT_RUN`。详见 `NATIVE-RUNTIME-SMOKE-ADDENDUM.md` |
 | 核心业务流程真实 E2E | `NOT_RUN` | 缺少预置隔离业务 schema 与测试账号，不得用 Jest mock 单测冒充真实业务 E2E |
 | 关键角色和数据权限真实联调 | `NOT_RUN` | 同上；单测/契约通过仅作为代码级证据 |
 | PC 与后端接口真实浏览器联调 | `NOT_RUN` | 无可用浏览器运行环境/测试账号与隔离业务服务；仅静态核验 Vite proxy 与 Nginx 配置 |

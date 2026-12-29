@@ -19,6 +19,7 @@
 | `SPRINT08-EXTERNAL-DEPENDENCIES.md` | 外部依赖、接口不匹配与责任边界 |
 | `SPRINT08-POST-LAUNCH-BACKLOG.md` | 上线后优化清单 |
 | `SPRINT08-RELEASE-CHECKLIST.md` | 生产发布准备、停止条件与回滚步骤 |
+| `NATIVE-RUNTIME-SMOKE-ADDENDUM.md` | 原生 Node + 隔离 PostgreSQL 部分运行态冒烟补充记录（不改变候选提交，完整 E2E 仍 `NOT_RUN`） |
 | `patches/sprint08-minimal-code.diff` | 最小代码补丁（仅候选分支；未合入 main/PR #7） |
 | `evidence/` | 最终测试日志、Git 坐标与变更清单 |
 | `scripts/` | 可复制的专项测试脚本（010 隔离 PG 测试、FIX06/FIX07 shell 测试） |
