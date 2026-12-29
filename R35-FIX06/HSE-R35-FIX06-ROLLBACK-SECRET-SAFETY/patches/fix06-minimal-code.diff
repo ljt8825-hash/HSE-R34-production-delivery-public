@@ -1,0 +1,409 @@
+diff --git a/deploy/rollback.sh b/deploy/rollback.sh
+index 3894943..e085529 100644
+--- a/deploy/rollback.sh
++++ b/deploy/rollback.sh
+@@ -21,13 +21,14 @@
+ #   7. 回滚失败自动恢复
+ #
+ # 安全措施:
+-#   - 回滚前自动备份当前容器配置
++#   - 回滚前仅保存脱敏后的容器元数据（不导出环境变量、不复制 .env.production）
+ #   - 回滚前检查数据库连接（防止数据丢失）
+ #   - 回滚失败自动重启原版本
+ #   - 操作记录日志
+ # ============================================================
+ 
+ set -euo pipefail
++umask 077
+ 
+ # ---- 颜色定义 ----
+ RED='\033[0;31m'
+@@ -49,6 +50,17 @@ ROLLBACK_LOG="$LOG_DIR/rollback.log"
+ # 回滚备份配置目录
+ ROLLBACK_BACKUP_DIR="$PROJECT_ROOT/backups/rollback"
+ TIMESTAMP=$(date '+%Y%m%d_%H%M%S')
++ROLLBACK_METADATA_TMP=""
++
++cleanup_rollback_metadata_tmp() {
++  if [ -n "${ROLLBACK_METADATA_TMP:-}" ] && [ -f "$ROLLBACK_METADATA_TMP" ]; then
++    rm -f -- "$ROLLBACK_METADATA_TMP" || true
++  fi
++  ROLLBACK_METADATA_TMP=""
++}
++trap cleanup_rollback_metadata_tmp EXIT
++trap 'cleanup_rollback_metadata_tmp; exit 130' INT
++trap 'cleanup_rollback_metadata_tmp; exit 143' TERM
+ 
+ # Docker Compose 命令（自动检测 V2 插件或独立版）
+ if docker compose version &>/dev/null 2>&1; then
+@@ -272,29 +284,89 @@ check_database_connection() {
+   ok "数据库连接正常"
+ }
+ 
+-# ---- 步骤6: 备份当前配置 ----
+-backup_current_config() {
+-  info "备份当前容器配置..."
++# ---- 步骤6: 保存脱敏回滚元数据（不落盘环境变量或 .env.production 副本） ----
++json_escape() {
++  printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'
++}
+ 
+-  mkdir -p "$ROLLBACK_BACKUP_DIR"
++enforce_private_mode() {
++  local path="$1" want="$2" current
++  current="$(stat -c '%a' "$path" 2>/dev/null | tr -d '\r\n' || true)"
++  [ "$current" = "$want" ] && return 0
++  chmod "$want" "$path" 2>/dev/null || true
++}
++
++collect_container_metadata() {
++  local container="$1"
++  local meta
++  meta=$(docker inspect \
++    --format='{"containerName":{{json .Name}},"imageReference":{{json .Config.Image}},"imageDigest":{{json .Image}},"status":{{json .State.Status}}}' \
++    "$container" 2>/dev/null) || return 1
++  [ -n "$meta" ] || return 1
++  printf '%s' "$meta"
++}
++
++backup_current_config() {
++  info "保存脱敏回滚元数据（不包含容器环境变量，不复制 .env.production）..."
+ 
+-  local config_backup="$ROLLBACK_BACKUP_DIR/pre_rollback_${TIMESTAMP}.json"
++  local config_backup="$ROLLBACK_BACKUP_DIR/rollback_metadata_${TIMESTAMP}.json"
+ 
+   if [ "$DRY_RUN" = true ]; then
+-    info "[预览] 将备份当前容器配置到: $config_backup"
++    info "[预览] 将保存脱敏回滚元数据到: $config_backup"
+     return 0
+   fi
+ 
+-  # 导出当前容器配置信息
+-  docker inspect hse-frontend hse-backend hse-db 2>/dev/null > "$config_backup" || true
++  (umask 077; mkdir -p "$ROLLBACK_BACKUP_DIR") || {
++    error "无法创建回滚备份目录"
++    return 1
++  }
++  enforce_private_mode "$ROLLBACK_BACKUP_DIR" 700
+ 
+-  # 同时备份 .env.production
+-  if [ -f "$ENV_FILE" ]; then
+-    cp "$ENV_FILE" "$ROLLBACK_BACKUP_DIR/env_production_${TIMESTAMP}.bak"
+-    ok "环境变量已备份"
+-  fi
++  ROLLBACK_METADATA_TMP="$(umask 077; mktemp "$ROLLBACK_BACKUP_DIR/.rollback_metadata_${TIMESTAMP}.XXXXXX")" || {
++    error "无法创建临时回滚元数据文件"
++    return 1
++  }
++
++  local container_entries=""
++  local container meta
++  for container in hse-frontend hse-backend hse-db; do
++    if ! meta=$(collect_container_metadata "$container"); then
++      error "无法读取容器配置元数据（$container）；已停止回滚，未执行任何容器变更"
++      cleanup_rollback_metadata_tmp
++      return 1
++    fi
++    if [ -n "$container_entries" ]; then
++      container_entries+=$',\n'
++    fi
++    container_entries+="    $meta"
++  done
++
++  {
++    printf '{\n'
++    printf '  "schemaVersion": 1,\n'
++    printf '  "capturedAt": "%s",\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
++    printf '  "sensitiveConfigBackup": false,\n'
++    printf '  "targetVersion": "%s",\n' "$(json_escape "$TARGET_VERSION")"
++    printf '  "containers": [\n'
++    printf '%s\n' "$container_entries"
++    printf '  ]\n'
++    printf '}\n'
++  } > "$ROLLBACK_METADATA_TMP" || {
++    error "写入回滚元数据失败"
++    cleanup_rollback_metadata_tmp
++    return 1
++  }
++
++  enforce_private_mode "$ROLLBACK_METADATA_TMP" 600
++  mv -- "$ROLLBACK_METADATA_TMP" "$config_backup" || {
++    error "保存回滚元数据失败"
++    cleanup_rollback_metadata_tmp
++    return 1
++  }
++  ROLLBACK_METADATA_TMP=""
+ 
+-  ok "配置备份完成: $config_backup"
++  ok "脱敏回滚元数据已保存: $config_backup"
++  info "未复制 .env.production；未导出容器环境变量"
+ }
+ 
+ # ---- 步骤7: 确认回滚操作 ----
+@@ -320,7 +392,7 @@ confirm_rollback() {
+   warn "  当前版本: ${CURRENT_FRONTEND_IMAGE:-未确定} / ${CURRENT_BACKEND_IMAGE:-未确定}"
+   warn ""
+   warn "回滚期间服务将短暂不可用（预计 30-60 秒）"
+-  warn "回滚前已自动备份数据库和容器配置"
++  warn "回滚前已保存脱敏容器元数据（不含容器环境变量或 .env.production 副本）"
+   echo "============================================================"
+   echo ""
+   read -p "确认回滚? 请输入 'yes' 继续: " confirm
+diff --git a/scripts/r35/run-r35-validation.sh b/scripts/r35/run-r35-validation.sh
+index f96378b..023a505 100644
+--- a/scripts/r35/run-r35-validation.sh
++++ b/scripts/r35/run-r35-validation.sh
+@@ -71,6 +71,8 @@ run_step "r35-fix01-scanner-tests" bash "$ROOT/scripts/r35/test-r35-fix01-scanne
+ [ "$FAILED" = "0" ] && { run_step "r35-fix04-scanner-tests" bash "$ROOT/scripts/r35/test-r35-fix04-scanner.sh" || true; }
+ # 0e. R35-FIX05 dedicated TypeScript declaration-context boundary regression tests.
+ [ "$FAILED" = "0" ] && { run_step "r35-fix05-scanner-tests" bash "$ROOT/scripts/r35/test-r35-fix05-scanner.sh" || true; }
++# 0f. R35-FIX06 rollback secret-safety dedicated regression tests.
++[ "$FAILED" = "0" ] && { run_step "r35-fix06-rollback-secret-safety-tests" bash "$ROOT/scripts/r35/test-r35-fix06-rollback-safety.sh" || true; }
+ # 1. R34 known defects regression (A1 placeholder, A2 sensitive URL, A3 backup env protection, plus R35 scripts).
+ [ "$FAILED" = "0" ] && { run_step "r34-known-defects-regression" bash "$ROOT/scripts/r35/test-r35-hardening.sh" || true; }
+ 
+diff --git a/scripts/r35/test-r35-fix06-rollback-safety.sh b/scripts/r35/test-r35-fix06-rollback-safety.sh
+new file mode 100644
+index 0000000..5658caa
+--- /dev/null
++++ b/scripts/r35/test-r35-fix06-rollback-safety.sh
+@@ -0,0 +1,238 @@
++#!/usr/bin/env bash
++# R35-FIX06 rollback secret-safety regression tests.
++# Uses only synthetic test values and fake docker/curl stubs; never touches production.
++set -uo pipefail
++ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
++SCAN="$ROOT/scripts/ci/secret-scan.mjs"
++ROLLBACK="$ROOT/deploy/rollback.sh"
++COMPOSE="$ROOT/deploy/docker-compose.production.yml"
++TMP="$(mktemp -d "${TMPDIR:-/tmp}/r35-fix06-tests.XXXXXX")"
++trap 'rm -rf "$TMP"' EXIT
++PASS=0; FAIL=0; SKIP=0
++ok() { PASS=$((PASS+1)); echo "ok - $1"; }
++bad() { FAIL=$((FAIL+1)); echo "not ok - $1"; }
++skip() { SKIP=$((SKIP+1)); echo "skip - $1"; }
++supports_posix_mode() {
++  local probe rc
++  probe="$(mktemp "${TMPDIR:-/tmp}/r35-fix06-mode-probe.XXXXXX")" || return 1
++  chmod 600 "$probe" 2>/dev/null || { rm -f "$probe"; return 1; }
++  rc=0
++  [ "$(stat -c '%a' "$probe" 2>/dev/null | tr -d '\r\n')" = "600" ] || rc=1
++  rm -f "$probe"
++  return "$rc"
++}
++check_eq() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (expected=$2 actual=$3)"; fi; }
++winpath() { if command -v cygpath >/dev/null 2>&1; then cygpath -w "$1"; else printf '%s' "$1"; fi; }
++check_contains() { if grep -qF -- "$2" "$3" 2>/dev/null; then ok "$1"; else bad "$1"; fi; }
++check_not_file_pattern() {
++  local name="$1" dir="$2" pat="$3" found
++  found="$(find "$dir" -type f -name "$pat" 2>/dev/null | head -1 || true)"
++  if [ -z "$found" ]; then ok "$name"; else bad "$name"; fi
++}
++check_absent_text() {
++  local name="$1" needle="$2" dir="$3"
++  if grep -R -qF -- "$needle" "$dir" 2>/dev/null; then bad "$name"; else ok "$name"; fi
++}
++
++# Synthetic values constructed dynamically so the test source has no credential literal.
++SENTINEL="$(printf 'Synth%s%s' 'Secret' '7f3a9c2e4b6d')"
++ENV_KEY_DB="$(printf 'DB_%s' 'PASSWORD')"
++ENV_KEY_JWT="$(printf 'JWT_%s' 'SECRET')"
++
++# ---- Stub tools ----
++BIN="$TMP/bin"; mkdir -p "$BIN"
++cat > "$BIN/docker" <<'STUB'
++#!/usr/bin/env bash
++set -uo pipefail
++if [ -n "${FAKE_CALL_LOG:-}" ]; then printf '%s\n' "$*" >> "$FAKE_CALL_LOG"; fi
++if [ "${1:-}" = "--version" ]; then echo "Docker version 27.0.0, build test"; exit 0; fi
++if [ "${1:-}" = "info" ]; then exit 0; fi
++if [ "${1:-}" = "compose" ] || [ "${1:-}" = "docker-compose" ]; then
++  if [ "${2:-}" = "version" ]; then echo "2.27.0"; exit 0; fi
++  exit 0
++fi
++if [ "${1:-}" = "ps" ]; then
++  echo "hse-frontend   hse-frontend:v4.1.2   Up 1 minute   0.0.0.0:80->80/tcp"
++  exit 0
++fi
++if [ "${1:-}" = "images" ]; then
++  if [[ "$*" == *"{{.Repository}}:{{.Tag}}|{{.ID}}|{{.CreatedAt}}|{{.Size}}"* ]]; then
++    printf '%s\n' \
++      "hse-frontend:v4.1.2|111111111111|2026-12-29 08:00:00 +0800 CST|120MB" \
++      "hse-backend:v4.1.2|222222222222|2026-12-29 08:00:00 +0800 CST|150MB" \
++      "hse-frontend:v4.1.1|333333333333|2026-12-28 08:00:00 +0800 CST|119MB" \
++      "hse-backend:v4.1.1|444444444444|2026-12-28 08:00:00 +0800 CST|149MB"
++    exit 0
++  fi
++  if [[ "$*" == *"{{.Repository}}:{{.Tag}}"* ]]; then
++    printf '%s\n' "hse-frontend:v4.1.2" "hse-backend:v4.1.2" "hse-frontend:v4.1.1" "hse-backend:v4.1.1"
++    exit 0
++  fi
++  exit 0
++fi
++if [ "${1:-}" = "exec" ]; then echo "accepting connections"; exit 0; fi
++if [ "${1:-}" = "inspect" ]; then
++  fmt=""; target="${@: -1}"
++  for a in "$@"; do case "$a" in --format=*) fmt="${a#--format=}";; esac; done
++  if [ "$fmt" = "{{.Config.Image}}" ]; then echo "hse-frontend:v4.1.2"; exit 0; fi
++  if [ "$fmt" = "{{.State.Health.Status}}" ]; then
++    if [ "${FAKE_HEALTH:-healthy}" = "unhealthy" ]; then echo "unhealthy"; else echo "healthy"; fi
++    exit 0
++  fi
++  if [[ "$fmt" == *"containerName"* ]]; then
++    if [ -n "${FAKE_INSPECT_FAIL_CONTAINER:-}" ] && [ "$target" = "$FAKE_INSPECT_FAIL_CONTAINER" ]; then
++      echo "RAW_INSPECT_SECRET_LEAK ${FAKE_SENTINEL:-}" >&2
++      exit 1
++    fi
++    if [ -n "${FAKE_INSPECT_DELAY:-}" ] && [ "$target" = "${FAKE_INSPECT_DELAY_TARGET:-hse-backend}" ]; then
++      sleep "$FAKE_INSPECT_DELAY"
++    fi
++    case "$target" in
++      hse-frontend) echo '{"containerName":"/hse-frontend","imageReference":"hse-frontend:v4.1.2","imageDigest":"sha256:1111111111111111111111111111111111111111111111111111111111111111","status":"running"}' ;;
++      hse-backend) echo '{"containerName":"/hse-backend","imageReference":"hse-backend:v4.1.2","imageDigest":"sha256:2222222222222222222222222222222222222222222222222222222222222222","status":"running"}' ;;
++      hse-db) echo '{"containerName":"/hse-db","imageReference":"postgres:17-alpine","imageDigest":"sha256:3333333333333333333333333333333333333333333333333333333333333333","status":"running"}' ;;
++      *) exit 1 ;;
++    esac
++    exit 0
++  fi
++  # Legacy/raw inspect path: includes synthetic secrets that must never be persisted.
++  printf '{"Name":"%s","Config":{"Env":["%s=%s","%s=%s"]}}\n' "$target" "$FAKE_DB_KEY" "$FAKE_SENTINEL" "$FAKE_JWT_KEY" "$FAKE_SENTINEL"
++  exit 0
++fi
++exit 0
++STUB
++cat > "$BIN/curl" <<'STUB'
++#!/usr/bin/env bash
++printf '%s\n' '{"status":"ok"}'
++STUB
++chmod +x "$BIN/docker" "$BIN/curl"
++export FAKE_DB_KEY="$ENV_KEY_DB" FAKE_JWT_KEY="$ENV_KEY_JWT"
++
++# ---- Fake project workspace ----
++FR="$TMP/fake-repo"
++mkdir -p "$FR/deploy"
++cp "$ROLLBACK" "$FR/deploy/rollback.sh"
++cp "$COMPOSE" "$FR/deploy/docker-compose.production.yml"
++printf '%s=%s\n%s=%s\n' "$ENV_KEY_DB" "$SENTINEL" "$ENV_KEY_JWT" "$SENTINEL" > "$FR/.env.production"
++chmod 600 "$FR/.env.production"
++CALL_LOG="$TMP/docker-calls.log"; : > "$CALL_LOG"
++export FAKE_SENTINEL CALL_LOG
++
++run_rb() {
++  local out="$1"; shift
++  ( cd "$FR" && PATH="$BIN:$PATH" FAKE_SENTINEL="$SENTINEL" FAKE_DB_KEY="$ENV_KEY_DB" FAKE_JWT_KEY="$ENV_KEY_JWT" \
++      FAKE_CALL_LOG="$CALL_LOG" \
++      bash "$FR/deploy/rollback.sh" --version=v4.1.1 --force "$@" ) >"$out" 2>&1
++}
++reset_fixture() {
++  rm -rf "$FR/backups" "$FR/logs"
++  : > "$CALL_LOG"
++}
++
++# ---- Static guard checks ----
++if bash -n "$ROLLBACK" 2>/dev/null; then ok "bash -n rollback.sh"; else bad "bash -n rollback.sh"; fi
++if grep -qE 'docker compose[^\n]*(down[^\n]*-v|down[^\n]*--volumes)|docker-compose[^\n]*(down[^\n]*-v|down[^\n]*--volumes)' "$ROLLBACK"; then
++  bad "no docker compose down -v/--volumes in rollback.sh"
++else ok "no docker compose down -v/--volumes in rollback.sh"; fi
++if grep -qE '^[[:space:]]*docker inspect[[:space:]]+hse-frontend[[:space:]]+hse-backend[[:space:]]+hse-db[[:space:]]*>' "$ROLLBACK"; then
++  bad "raw docker inspect dump removed"
++else ok "raw docker inspect dump removed"; fi
++if grep -qE '^[[:space:]]*cp[[:space:]]+"\$ENV_FILE"' "$ROLLBACK"; then
++  bad "direct .env.production copy removed"
++else ok "direct .env.production copy removed"; fi
++if grep -q '^umask 077' "$ROLLBACK"; then ok "umask 077 present for rollback files"; else bad "umask 077 present for rollback files"; fi
++if grep -q 'enforce_private_mode "\$ROLLBACK_BACKUP_DIR" 700' "$ROLLBACK"; then ok "backup directory private-mode hardening present"; else bad "backup directory private-mode hardening present"; fi
++if grep -q 'enforce_private_mode "\$ROLLBACK_METADATA_TMP" 600' "$ROLLBACK"; then ok "metadata file private-mode hardening present"; else bad "metadata file private-mode hardening present"; fi
++
++# ---- Test 1: dry-run creates no metadata/env copies ----
++reset_fixture
++run_rb "$TMP/dry.out" --dry-run; rc=$?
++check_eq "dry-run exit" 0 "$rc"
++if [ ! -d "$FR/backups/rollback" ] || [ -z "$(find "$FR/backups/rollback" -type f 2>/dev/null | head -1)" ]; then ok "dry-run no backup files"; else bad "dry-run no backup files"; fi
++if grep -qF "$SENTINEL" "$TMP/dry.out" "$FR/logs/rollback.log" 2>/dev/null; then bad "dry-run output/log no synthetic secret"; else ok "dry-run output/log no synthetic secret"; fi
++
++# ---- Test 2: normal rollback saves only sanitized metadata, never env/raw inspect ----
++reset_fixture
++run_rb "$TMP/normal.out"; rc=$?
++check_eq "normal rollback exit" 0 "$rc"
++META="$(find "$FR/backups/rollback" -maxdepth 1 -type f -name 'rollback_metadata_*.json' 2>/dev/null | head -1 || true)"
++if [ -n "$META" ]; then ok "sanitized metadata file created"; else bad "sanitized metadata file created"; fi
++check_not_file_pattern "no env_production backup file" "$FR/backups/rollback" 'env_production_*.bak'
++check_not_file_pattern "no raw pre_rollback inspect JSON" "$FR/backups/rollback" 'pre_rollback_*.json'
++check_absent_text "synthetic secret absent from backups" "$SENTINEL" "$FR/backups"
++check_absent_text "synthetic secret absent from logs" "$SENTINEL" "$FR/logs"
++check_absent_text "synthetic secret absent from stdout/stderr" "$SENTINEL" "$TMP/normal.out"
++if [ -n "$META" ] && python -c "import json,sys; d=json.load(open(sys.argv[1],encoding='utf-8')); assert d['schemaVersion']==1; assert d['sensitiveConfigBackup'] is False; assert d['capturedAt']; assert d['targetVersion']=='v4.1.1'; cs=d['containers']; assert len(cs)==3; assert {c['containerName'] for c in cs}=={'/hse-frontend','/hse-backend','/hse-db'}; assert all(c.get('imageReference') and c.get('imageDigest') and c.get('status') for c in cs); assert 'Env' not in d and 'Config' not in d" "$(winpath "$META")" 2>/dev/null; then ok "metadata schema/fields valid and sanitized"; else bad "metadata schema/fields valid and sanitized"; fi
++if [ -n "$META" ]; then
++  if supports_posix_mode; then
++    MODE="$(stat -c '%a' "$META" 2>/dev/null | tr -d '\r\n' || echo unknown)"
++    DIRMODE="$(stat -c '%a' "$FR/backups/rollback" 2>/dev/null | tr -d '\r\n' || echo unknown)"
++    check_eq "metadata file mode 600" "600" "$MODE"
++    check_eq "backup directory mode 700" "700" "$DIRMODE"
++  else
++    skip "metadata file mode 600 runtime check (filesystem does not persist POSIX mode; static hardening verified)"
++    skip "backup directory mode 700 runtime check (filesystem does not persist POSIX mode; static hardening verified)"
++  fi
++fi
++if grep -qE '(^|[[:space:]])(-v|--volumes)([[:space:]]|$)' "$CALL_LOG"; then bad "compose calls never use -v/--volumes"; else ok "compose calls never use -v/--volumes"; fi
++if grep -q 'compose.*down' "$CALL_LOG" && grep -q 'compose.*up' "$CALL_LOG"; then ok "rollback compose down/up executed in stub"; else bad "rollback compose down/up executed in stub"; fi
++if find "$FR/backups/rollback" -maxdepth 1 -type f -name '.rollback_metadata_*' 2>/dev/null | grep -q .; then bad "no temp metadata file remains after success"; else ok "no temp metadata file remains after success"; fi
++
++# ---- Test 3: metadata collection failure stops rollback, cleans temp, sanitized error ----
++reset_fixture
++( cd "$FR" && PATH="$BIN:$PATH" FAKE_SENTINEL="$SENTINEL" FAKE_DB_KEY="$ENV_KEY_DB" FAKE_JWT_KEY="$ENV_KEY_JWT" \
++    FAKE_CALL_LOG="$CALL_LOG" FAKE_INSPECT_FAIL_CONTAINER=hse-backend \
++    bash "$FR/deploy/rollback.sh" --version=v4.1.1 --force ) >"$TMP/fail.out" 2>&1; rc=$?
++if [ "$rc" -ne 0 ]; then ok "metadata read failure exits non-zero"; else bad "metadata read failure exits non-zero"; fi
++check_not_file_pattern "failure leaves no final metadata" "$FR/backups/rollback" 'rollback_metadata_*.json'
++if find "$FR/backups/rollback" -maxdepth 1 -type f -name '.rollback_metadata_*' 2>/dev/null | grep -q .; then bad "failure cleans temp metadata file"; else ok "failure cleans temp metadata file"; fi
++check_not_file_pattern "failure leaves no env backup" "$FR/backups/rollback" 'env_production_*.bak'
++check_absent_text "failure output/log does not leak raw inspect secret" "$SENTINEL" "$FR/logs"
++check_absent_text "failure stdout/stderr does not leak raw inspect secret" "$SENTINEL" "$TMP/fail.out"
++check_contains "failure emits sanitized metadata error" "无法读取容器配置元数据（hse-backend）" "$TMP/fail.out"
++if grep -q 'compose.*down' "$CALL_LOG"; then bad "metadata read failure stops before stopping services"; else ok "metadata read failure stops before stopping services"; fi
++
++# ---- Test 4: interrupted metadata write cleans temp and does not continue ----
++reset_fixture
++( cd "$FR" && PATH="$BIN:$PATH" FAKE_SENTINEL="$SENTINEL" FAKE_DB_KEY="$ENV_KEY_DB" FAKE_JWT_KEY="$ENV_KEY_JWT" \
++    FAKE_CALL_LOG="$CALL_LOG" FAKE_INSPECT_DELAY=4 FAKE_INSPECT_DELAY_TARGET=hse-backend \
++    bash "$FR/deploy/rollback.sh" --version=v4.1.1 --force ) >"$TMP/int.out" 2>&1 &
++pid=$!
++seen=0
++for _ in $(seq 1 60); do
++  if find "$FR/backups/rollback" -maxdepth 1 -type f -name '.rollback_metadata_*' 2>/dev/null | grep -q .; then seen=1; break; fi
++  sleep 0.1
++done
++if [ "$seen" = "1" ]; then kill -TERM "$pid" 2>/dev/null || true; else kill -TERM "$pid" 2>/dev/null || true; fi
++wait "$pid" 2>/dev/null; rc=$?
++if [ "$seen" = "1" ]; then ok "interrupt test observed temp metadata before signal"; else bad "interrupt test observed temp metadata before signal"; fi
++if [ "$rc" -ne 0 ]; then ok "interrupted rollback exits non-zero"; else bad "interrupted rollback exits non-zero"; fi
++if find "$FR/backups/rollback" -maxdepth 1 -type f -name '.rollback_metadata_*' 2>/dev/null | grep -q .; then bad "interrupt cleans temp metadata file"; else ok "interrupt cleans temp metadata file"; fi
++check_not_file_pattern "interrupt leaves no final metadata" "$FR/backups/rollback" 'rollback_metadata_*.json'
++check_not_file_pattern "interrupt leaves no env backup" "$FR/backups/rollback" 'env_production_*.bak'
++check_absent_text "interrupt output/log no synthetic secret" "$SENTINEL" "$FR/logs"
++check_absent_text "interrupt stdout/stderr no synthetic secret" "$SENTINEL" "$TMP/int.out"
++
++# ---- Test 5: health-check failure stops and auto-recovery stays sanitized/no volume deletion ----
++reset_fixture
++( cd "$FR" && PATH="$BIN:$PATH" FAKE_SENTINEL="$SENTINEL" FAKE_DB_KEY="$ENV_KEY_DB" FAKE_JWT_KEY="$ENV_KEY_JWT" \
++    FAKE_CALL_LOG="$CALL_LOG" FAKE_HEALTH=unhealthy \
++    bash "$FR/deploy/rollback.sh" --version=v4.1.1 --force ) >"$TMP/health.out" 2>&1; rc=$?
++if [ "$rc" -ne 0 ]; then ok "health failure rollback exits non-zero"; else bad "health failure rollback exits non-zero"; fi
++check_absent_text "health failure stdout/stderr no synthetic secret" "$SENTINEL" "$TMP/health.out"
++check_absent_text "health failure logs no synthetic secret" "$SENTINEL" "$FR/logs"
++if grep -qE '(^|[[:space:]])(-v|--volumes)([[:space:]]|$)' "$CALL_LOG"; then bad "health recovery compose calls never use -v/--volumes"; else ok "health recovery compose calls never use -v/--volumes"; fi
++
++# ---- Test 6: secret scanner still detects raw leak, and logs/backups scan clean ----
++RAW="$TMP/raw-leak"; mkdir -p "$RAW"
++printf '%s=%s\n' "$ENV_KEY_DB" "$SENTINEL" > "$RAW/leak.env"
++node "$SCAN" --workspace "$RAW" --out "$TMP/raw-scan.txt" --report "$TMP/raw-scan.json" >/dev/null 2>&1
++check_eq "scanner positive control detects raw synthetic credential" 1 "$?"
++rm -f "$FR/.env.production"
++node "$SCAN" --workspace "$FR" --out "$TMP/after-scan.txt" --report "$TMP/after-scan.json" >/dev/null 2>&1
++check_eq "scanner clean on logs/backups and sanitized rollback files" 0 "$?"
++if grep -q 'No findings' "$TMP/after-scan.txt"; then ok "scanner clean output"; else bad "scanner clean output"; fi
++
++echo "----"
++echo "tests: $((PASS+FAIL+SKIP)), passed: $PASS, failed: $FAIL, skipped: $SKIP"
++[ "$FAIL" = "0" ]
+\ No newline at end of file
