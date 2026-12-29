@@ -1,0 +1,47 @@
+ok - bash -n rollback.sh
+ok - no docker compose down -v/--volumes in rollback.sh
+ok - raw docker inspect dump removed
+ok - direct .env.production copy removed
+ok - umask 077 present for rollback files
+ok - backup directory private-mode hardening present
+ok - metadata file private-mode hardening present
+ok - dry-run exit
+ok - dry-run no backup files
+ok - dry-run output/log no synthetic secret
+ok - normal rollback exit
+ok - sanitized metadata file created
+ok - no env_production backup file
+ok - no raw pre_rollback inspect JSON
+ok - synthetic secret absent from backups
+ok - synthetic secret absent from logs
+ok - synthetic secret absent from stdout/stderr
+ok - metadata schema/fields valid and sanitized
+skip - metadata file mode 600 runtime check (filesystem does not persist POSIX mode; static hardening verified)
+skip - backup directory mode 700 runtime check (filesystem does not persist POSIX mode; static hardening verified)
+ok - compose calls never use -v/--volumes
+ok - rollback compose down/up executed in stub
+ok - no temp metadata file remains after success
+ok - metadata read failure exits non-zero
+ok - failure leaves no final metadata
+ok - failure cleans temp metadata file
+ok - failure leaves no env backup
+ok - failure output/log does not leak raw inspect secret
+ok - failure stdout/stderr does not leak raw inspect secret
+ok - failure emits sanitized metadata error
+ok - metadata read failure stops before stopping services
+ok - interrupt test observed temp metadata before signal
+ok - interrupted rollback exits non-zero
+ok - interrupt cleans temp metadata file
+ok - interrupt leaves no final metadata
+ok - interrupt leaves no env backup
+ok - interrupt output/log no synthetic secret
+ok - interrupt stdout/stderr no synthetic secret
+ok - health failure rollback exits non-zero
+ok - health failure stdout/stderr no synthetic secret
+ok - health failure logs no synthetic secret
+ok - health recovery compose calls never use -v/--volumes
+ok - scanner positive control detects raw synthetic credential
+ok - scanner clean on logs/backups and sanitized rollback files
+ok - scanner clean output
+----
+tests: 45, passed: 43, failed: 0, skipped: 2

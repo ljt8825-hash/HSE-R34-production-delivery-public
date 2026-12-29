@@ -1,0 +1,103 @@
+timestamp_utc=2026-12-29T02:07:58Z
+uname=Linux 6.6.95.bck.4-rc6-amd64 x86_64
+uid=1234 user=user
+docker=ABSENT
+rollback_sha256=e0861c62651c296b049017da070a16aab060cf534a6e625b345351c9ecbbee40
+test06_sha256=7d2287cad591205bd648d84a70aaacb9552cca46277298b1199dcea9a213a6f0
+test07_sha256=bd8cc72d4cde81c4f2aae1378f6dc9119225a79d49abdee9d1bab065464161d8
+=== FIX06 REGRESSION ===
+ok - bash -n rollback.sh
+ok - no docker compose down -v/--volumes in rollback.sh
+ok - raw docker inspect dump removed
+ok - direct .env.production copy removed
+ok - umask 077 present for rollback files
+ok - backup directory private-mode hardening present
+ok - metadata file private-mode hardening present
+ok - dry-run exit
+ok - dry-run no backup files
+ok - dry-run output/log no synthetic secret
+ok - normal rollback exit
+ok - sanitized metadata file created
+ok - no env_production backup file
+ok - no raw pre_rollback inspect JSON
+ok - synthetic secret absent from backups
+ok - synthetic secret absent from logs
+ok - synthetic secret absent from stdout/stderr
+ok - metadata schema/fields valid and sanitized
+ok - metadata file mode 600
+ok - backup directory mode 700
+ok - compose calls never use -v/--volumes
+ok - rollback compose down/up executed in stub
+ok - no temp metadata file remains after success
+ok - metadata read failure exits non-zero
+ok - failure leaves no final metadata
+ok - failure cleans temp metadata file
+ok - failure leaves no env backup
+ok - failure output/log does not leak raw inspect secret
+ok - failure stdout/stderr does not leak raw inspect secret
+ok - failure emits sanitized metadata error
+ok - metadata read failure stops before stopping services
+ok - interrupt test observed temp metadata before signal
+ok - interrupted rollback exits non-zero
+ok - interrupt cleans temp metadata file
+ok - interrupt leaves no final metadata
+ok - interrupt leaves no env backup
+ok - interrupt output/log no synthetic secret
+ok - interrupt stdout/stderr no synthetic secret
+ok - health failure rollback exits non-zero
+ok - health failure stdout/stderr no synthetic secret
+ok - health failure logs no synthetic secret
+ok - health recovery compose calls never use -v/--volumes
+ok - scanner positive control detects raw synthetic credential
+ok - scanner clean on logs/backups and sanitized rollback files
+ok - scanner clean output
+----
+tests: 45, passed: 45, failed: 0, skipped: 0
+FIX06_EXIT=0
+=== FIX07 PERMISSION FAIL-CLOSED ===
+ok - bash -n rollback.sh
+ok - no chmod || true suppression
+ok - raw docker inspect dump not reintroduced
+ok - .env.production plaintext copy not reintroduced
+ok - umask 077 retained
+ok - directory chmod success rollback exit 0
+ok - directory chmod success final mode 700
+ok - directory chmod was actually invoked
+ok - directory chmod success continues compose down/up
+ok - directory chmod success metadata mode 600
+ok - directory chmod success no synthetic secret leak
+ok - file chmod success rollback exit 0
+ok - file chmod success final mode 600
+ok - file chmod was actually invoked
+ok - file chmod success no synthetic secret leak
+ok - directory chmod failure exits non-zero
+ok - directory chmod failure emits sanitized error
+ok - directory chmod failure does not run compose down
+ok - directory chmod failure leaves no final metadata
+ok - directory chmod failure leaves no temp metadata
+ok - directory chmod failure leaves no env backup
+ok - directory chmod failure no synthetic secret leak
+ok - file chmod failure exits non-zero
+ok - file chmod failure emits sanitized error
+ok - file chmod failure does not run compose down
+ok - file chmod failure leaves no temp metadata
+ok - file chmod failure leaves no final metadata
+ok - file chmod failure leaves no env backup
+ok - file chmod failure no synthetic secret leak
+ok - file stat verification failure exits non-zero
+ok - file stat verification failure emits sanitized error
+ok - file stat verification failure ran chmod before re-stat
+ok - file stat verification failure does not run compose down
+ok - file stat verification failure leaves no temp metadata
+ok - file stat verification failure leaves no final metadata
+ok - file stat verification failure no synthetic secret leak
+ok - directory stat verification failure exits non-zero
+ok - directory stat verification failure emits sanitized error
+ok - directory stat verification failure ran chmod before re-stat
+ok - directory stat verification failure does not run compose down
+ok - directory stat verification failure leaves no temp metadata
+ok - directory stat verification failure leaves no final metadata
+ok - directory stat verification failure no synthetic secret leak
+----
+tests: 43, passed: 43, failed: 0, skipped: 0
+FIX07_EXIT=0
