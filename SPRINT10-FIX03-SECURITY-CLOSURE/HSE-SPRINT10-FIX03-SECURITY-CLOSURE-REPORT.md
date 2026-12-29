@@ -164,7 +164,11 @@
 - 新目录：`SPRINT10-FIX03-SECURITY-CLOSURE`
 - 新 ZIP：`HSE-SPRINT10-FIX03-SECURITY-CLOSURE.zip`（不包含旧泄露 ZIP）
 - 目标公开仓库路径：`ljt8825-hash/HSE-R34-production-delivery-public/SPRINT10-FIX03-SECURITY-CLOSURE`
-- 上传及逐文件大小/SHA256 核验结果见本节追加记录（由上传后填写）。
+- 首次上传提交：`6130d4994b51c76aa8748f959f0d7be686a89504`；Tree：`3e70aaf564199d1fd09c139ab454710fa6614684`；Parent：`e28b591ef2f0dddd97ba7dca6814d260de306f4c`
+- 首次上传后使用 GitHub Git Blob API 逐文件回读内容并重算：107/107 文件远端大小与 SHA256 与本地一致，0 不匹配
+- ZIP 解压扫描：104 个文件，旧凭据/JWT/Bearer 模式 0 命中；ZIP 不包含自身或旧泄露 ZIP
+- 本报告回填上传记录后会以同一目录再次提交更新；最终提交 SHA/Tree/Parent、逐文件核验结果以 `remote-upload-manifest-sprint10-fix03-security.json`、`remote-verify-sprint10-fix03-security.json` 和最终回执为准
+- 旧泄露提交 `e28b591ef2f0dddd97ba7dca6814d260de306f4c` 与旧目录 `SPRINT10-FIX03` 经 GitHub API 实测仍可访问（未做历史改写）
 
 ## 10. 外部生产阻断状态
 
@@ -187,7 +191,7 @@
 | `SOURCE_BUNDLE_INDEPENDENT_REPLAY` | `PASS` |
 | `FULL_JEST_REPLAY` | `PASS（167 suites / 2781 tests）` |
 | `VBEN_CLEAN_BUILD_REPLAY` | `PASS` |
-| `PUBLIC_EVIDENCE_REUPLOAD_AND_HASH_VERIFY` | `PENDING_UPLOAD_THEN_FILL` |
+| `PUBLIC_EVIDENCE_REUPLOAD_AND_HASH_VERIFY` | `PASS（107/107 逐文件远端大小与 SHA256 核验；最终更新提交以清单/回执为准）` |
 
 最终开发状态：`COMPLETED — WAITING FOR CHATGPT INDEPENDENT ACCEPTANCE`
 
