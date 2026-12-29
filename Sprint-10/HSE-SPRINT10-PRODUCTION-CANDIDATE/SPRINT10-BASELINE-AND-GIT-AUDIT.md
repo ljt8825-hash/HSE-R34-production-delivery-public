@@ -34,6 +34,6 @@
 - 未连接腾讯云正式数据库，未执行生产 DDL/迁移/部署/重启/切流/回滚；
 - 公开仓库仅新增独立 `Sprint-10/` 目录。
 
-## 四、公开证据坐标
+## 四、公开证据上传与回读
 
-见 `evidence/public-upload-result.json` 与 `evidence/remote-verify.json`（上传后由脚本回填）。
+使用 GitHub Git Data API 上传到 `ljt8825-hash/HSE-R34-production-delivery-public` 独立 `Sprint-10/` 目录，不覆盖历史目录。上传后逐文件回读远端大小与 SHA256：**TOTAL=29，MISMATCH=0**。远端回读明细与上传结果在本机 `F:\hse-sprint10\remote-verify.json`、`F:\hse-sprint10\upload-result.json` 留存。
