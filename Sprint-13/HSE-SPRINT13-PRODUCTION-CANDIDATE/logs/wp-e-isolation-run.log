@@ -1,0 +1,34 @@
+# Sprint-13 WP-E 运行日志（隔离审计）
+
+时间：2026-12-29（UTC+8）
+环境：隔离库 test_hse_sprint13_iso @ 127.0.0.1:55432；Express 15834；合成配置 OUTBOX/FEISHU/WPS 关闭。
+
+## 启动记录
+- 基线 eca87301414c00f6e30d76e86b2df281ac950972；分支 sprint13/wp-e-isolation。
+- 启动器：evidence/wp-e-isolation/launch-express.ps1；PID 记录于 express.pid。
+- 本轮 Express 进程 PID 序列：38592 → 40452 → 39556 → 36908 → 28992 → 26628 → 26472（每次代码修复后重启复测；末次 26472 完成矩阵取证后停止）。
+
+## 执行步骤
+1. pg_restore 恢复 mig_v2_after.dump → test_hse_sprint13_iso；执行 seed-wpd13-isolation.sql、seed-business.sql。
+2. e2e-login.ps1 登录全部账号 → tokens.json。
+3. matrix-get.ps1 / matrix-employees.ps1：隐患/事故/三违/员工/PC 台账/移动待办/移动隐患/移动巡查 GET 矩阵。
+4. matrix-patrol-detail.ps1：巡查详情跨组织 403 验证。
+5. matrix-write-fixed.ps1 / matrix-write-av.ps1：指派/整改/复核/事故/三违写路径 + DB 快照双核验。
+6. 代码修复（D1 部门关联、D2 巡查 deleted_at 守卫、D3 规范态守卫、待办参数绑定）后重启复测。
+7. db-snapshot.ps1：before/after 多轮快照，Compare-Object 比对。
+
+## 复测结论（HTTP）
+- 隐患 production：orgA 2 条[3,2]、orgB 3 条[6,5,4]；跨组织详情 403；空归属 403。
+- 事故/三违：仅 admin/hse_manager 读 200；其余角色 403；写拒绝 DB 0 变化。
+- 员工：orgA 3[15,16,17]、orgB 2[18,19]；未绑/无组织/离职 403。
+- 巡查：orgA 仅 d1、orgB 仅 d2；跨组织详情 RECORD_FORBIDDEN 403。
+- 待办：orgB 2[4,5]；未绑 403、无组织 401、离职空。
+- 修复后核心端点 200：/summary、/hazard/todos、/roster、/patrol/records、/hazard/list。
+
+## DB 双核验
+- hazards：仅 3/4/5 经允许流变更；2/7 未写。
+- accidents / violations / patrol：0 意外变化；mobile_dispatch_tasks 0 行。
+
+## 收尾
+- Express 停止、端口 15834 释放（见回执）。
+- 代码提交 b37f99997ae6399b77ee2187ced5547a167337d8，未 push。

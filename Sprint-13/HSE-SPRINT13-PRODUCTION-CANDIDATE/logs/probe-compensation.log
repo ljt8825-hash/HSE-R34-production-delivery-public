@@ -1,0 +1,49 @@
+[DB] PostgreSQL 连接池初始化成功
+== 1) 重复事件幂等：同一 VIOLATION_CREATED:2 连投两次 ==
+[rule-engine] 对象2 重算失败: relation "driver_three_violation" does not exist
+first consume: {"ok":true,"result":{"affected":2,"ok":true,"reason":"violation-adapter-rescanned","cycleId":"1"},"eventKey":"VIOLATION_CREATED:2"}
+second consume: {"ok":false,"reason":"duplicate-event","eventKey":"VIOLATION_CREATED:2"}
+second is duplicate-event: true
+active deductions after duplicate: 2
+
+== 2) 残留 pending 事件补偿重放（模拟进程中断卡在处理中）==
+[rule-engine] 对象2 重算失败: relation "driver_three_violation" does not exist
+retryPendingEvents: {"replayed":1,"failures":0,"items":[{"id":"7","eventKey":"VIOLATION_CREATED:999999","status":"applied"}]}
+active deductions before/after compensation: 2 / 2
+
+event_log after compensation:
+[
+  {
+    "id": "2",
+    "event_type": "VIOLATION_CLOSED",
+    "event_key": "VIOLATION_CLOSED:3",
+    "status": "applied",
+    "retry_count": 0,
+    "error_message": null
+  },
+  {
+    "id": "3",
+    "event_type": "VIOLATION_CREATED",
+    "event_key": "VIOLATION_CREATED:3",
+    "status": "applied",
+    "retry_count": 0,
+    "error_message": null
+  },
+  {
+    "id": "4",
+    "event_type": "VIOLATION_CREATED",
+    "event_key": "VIOLATION_CREATED:2",
+    "status": "applied",
+    "retry_count": 0,
+    "error_message": null
+  },
+  {
+    "id": "7",
+    "event_type": "VIOLATION_CREATED",
+    "event_key": "VIOLATION_CREATED:999999",
+    "status": "applied",
+    "retry_count": 0,
+    "error_message": null
+  }
+]
+listEvents(applied) count: 4

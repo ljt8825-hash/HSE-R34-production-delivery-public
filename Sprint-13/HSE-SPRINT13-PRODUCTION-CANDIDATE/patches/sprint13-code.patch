@@ -1,0 +1,3041 @@
+diff --git a/deploy/tests/sprint13/config-guard-cos-probe.cjs b/deploy/tests/sprint13/config-guard-cos-probe.cjs
+new file mode 100644
+index 0000000..7e2fc0c
+--- /dev/null
++++ b/deploy/tests/sprint13/config-guard-cos-probe.cjs
+@@ -0,0 +1,143 @@
++#!/usr/bin/env node
++/**
++ * Sprint-12 WP-F — 配置/秘密注入 与 COS 只读审计探针（纯代码级运行态，不调用真实云 API、不连生产库）
++ *
++ * A. 生产强制密钥校验（productionEnvGuard.validateProductionSecrets）：
++ *    缺 JWT_SECRET / 缺 JWT_REFRESH_SECRET / 缺 DB_PASSWORD / 空串 / 占位符 / 弱默认 / 过短 /
++ *    POSTGRES_PASSWORD 与 DB_PASSWORD 不一致 → 必须 ok=false 拒绝；合法合成密钥 → ok=true；
++ *    错误信息只含变量名/原因码，不回显真实密钥值。
++ * B. COS/附件存储（attachmentStorage）只读审计：
++ *    无凭证 fail-closed；对象 Key 路径穿越拒绝；预签名 TTL 上限 600s；错误脱敏 [REDACTED]；
++ *    生产环境禁止 mock 驱动；签名授权串不泄露 secretKey。
++ *
++ * 用法： node deploy/tests/sprint12/config-secret-cos-probe.cjs --out <evidence.json>
++ */
++'use strict';
++
++const fs = require('fs');
++const path = require('path');
++
++const WORKTREE = path.resolve(__dirname, '..', '..', '..');
++const { validateProductionSecrets } = require(path.join(WORKTREE, 'server', 'utils', 'productionEnvGuard.js'));
++const { CosXmlStorage, createStorageFromEnv, signCosAuthorization } =
++  require(path.join(WORKTREE, 'server', 'services', 'attachmentStorage.js'));
++
++const SYNTH = {
++  jwt: 'sprint12isolatedjwtsecret00000000000000000000000000000000',
++  refresh: 'sprint12isolatedrefreshsecret000000000000000000000000',
++  db: 'sprint12isolatedonlypass00000000000000',
++};
++
++function baseEnv(overrides) {
++  return {
++    JWT_SECRET: SYNTH.jwt,
++    JWT_REFRESH_SECRET: SYNTH.refresh,
++    DB_PASSWORD: SYNTH.db,
++    POSTGRES_PASSWORD: SYNTH.db,
++    ...overrides,
++  };
++}
++
++function secretLeak(errors) {
++  const all = errors.map((e) => `${e.key} ${e.code} ${e.message}`).join('\n');
++  return Object.values(SYNTH).some((v) => all.includes(v));
++}
++
++const results = { secretGuard: [], cos: [], assertions: [] };
++
++function assert(id, pass, detail) {
++  results.assertions.push({ id, pass, detail });
++}
++
++// ---------- A. 秘密注入矩阵 ----------
++const guardCases = [
++  { id: 'missing-JWT_SECRET', env: baseEnv({ JWT_SECRET: undefined }), expectReject: true },
++  { id: 'missing-JWT_REFRESH_SECRET', env: baseEnv({ JWT_REFRESH_SECRET: undefined }), expectReject: true },
++  { id: 'missing-DB_PASSWORD', env: baseEnv({ DB_PASSWORD: undefined, POSTGRES_PASSWORD: undefined }), expectReject: true },
++  { id: 'empty-DB_PASSWORD', env: baseEnv({ DB_PASSWORD: '', POSTGRES_PASSWORD: '' }), expectReject: true },
++  { id: 'placeholder-JWT_SECRET', env: baseEnv({ JWT_SECRET: 'CHANGE_ME_replace_this' }), expectReject: true },
++  { id: 'weak-default-DB_PASSWORD', env: baseEnv({ DB_PASSWORD: 'password', POSTGRES_PASSWORD: 'password' }), expectReject: true },
++  { id: 'too-short-JWT_SECRET', env: baseEnv({ JWT_SECRET: 'abc123' }), expectReject: true },
++  { id: 'password-mismatch', env: baseEnv({ POSTGRES_PASSWORD: 'other-pass-value-000000000000000000' }), expectReject: true },
++  { id: 'valid-synthetic', env: baseEnv(), expectReject: false },
++];
++
++for (const c of guardCases) {
++  const r = validateProductionSecrets(c.env);
++  const leaked = secretLeak(r.errors);
++  results.secretGuard.push({ id: c.id, ok: r.ok, errors: r.errors, secretLeak: leaked });
++  assert(`guard-${c.id}`, r.ok !== c.expectReject, { expectReject: c.expectReject, actualOk: r.ok });
++  if (c.expectReject) assert(`guard-${c.id}-no-secret-leak`, !leaked, { leaked });
++}
++
++async function main() {
++  // ---------- B. COS 只读审计 ----------
++
++  // B1. 无凭证 fail-closed
++  let b1 = null;
++  try { new CosXmlStorage({}).assertConfigured(); } catch (err) { b1 = err.message; }
++  results.cos.push({ id: 'missing-credentials-reject', message: b1 });
++  assert('cos-missing-credentials-reject', b1 !== null && b1.includes('COS 存储凭证未配置'), { message: b1 });
++
++  // B2. 签名函数缺凭证 fail-closed
++  let b2 = null;
++  try { signCosAuthorization({ secretId: '', secretKey: '', method: 'GET', pathname: '/x' }); } catch (err) { b2 = err.message; }
++  results.cos.push({ id: 'sign-missing-credentials-reject', message: b2 });
++  assert('cos-sign-missing-credentials-reject', b2 !== null && b2.includes('COS 存储凭证未配置'), { message: b2 });
++
++  // B3. 对象 Key 路径穿越拒绝（put 先做 Key 校验，坏 Key 在触网前抛错）
++  const badKeys = ['hse/../x', '/x', 'a\\b', '../secret.png'];
++  const traversal = [];
++  const probeStore = new CosXmlStorage({ secretId: 'id', secretKey: 'key', bucket: 'b', region: 'ap-shanghai' });
++  for (const k of badKeys) {
++    let msg = null;
++    try {
++      await probeStore.put({ key: k, body: Buffer.from('x') });
++    } catch (err) { msg = err.message; }
++    traversal.push({ key: k, rejected: msg !== null, message: msg });
++  }
++  results.cos.push({ id: 'key-traversal-reject', cases: traversal });
++  assert('cos-key-traversal-reject', traversal.every((t) => t.rejected && t.message.includes('非法对象键')), { cases: traversal });
++
++  // B4. 预签名 TTL 上限 600s
++  let b4 = null;
++  try {
++    const s = new CosXmlStorage({ secretId: 'test-id', secretKey: 'test-secret', bucket: 'b', region: 'ap-shanghai' });
++    const url = await s.getSignedUrl({ key: 'hse/test/uuid.png', expiresInSeconds: 9999, method: 'GET', nowMs: 1700000000000 });
++    const m = /q-key-time=([0-9]+)(?:%3B|;)([0-9]+)/.exec(url);
++    const span = m ? Number(m[2]) - Number(m[1]) : null;
++    b4 = { url, ttlSpanSeconds: span, clamped: span !== null && span <= 600 };
++  } catch (err) { b4 = { error: err.message }; }
++  results.cos.push({ id: 'presign-ttl-clamp-600', detail: b4 });
++  assert('cos-presign-ttl-clamp-600', !!(b4 && b4.clamped), { detail: b4 });
++
++  // B5. 错误脱敏 [REDACTED]
++  const sRed = new CosXmlStorage({ secretId: 'raw-secret-id-123456', secretKey: 'raw-secret-key-abcdef', bucket: 'b', region: 'r' });
++  const redacted = sRed._redact(`boom raw-secret-key-abcdef and raw-secret-id-123456 leaked`);
++  results.cos.push({ id: 'redact-secrets', message: redacted });
++  assert('cos-redact-secrets', redacted.includes('[REDACTED]') && !redacted.includes('raw-secret-key-abcdef') && !redacted.includes('raw-secret-id-123456'), { redacted });
++
++  // B6. 生产环境禁止 mock 驱动
++  let b6 = null;
++  try { createStorageFromEnv({ NODE_ENV: 'production', ATTACHMENT_STORAGE_DRIVER: 'mock' }); } catch (err) { b6 = err.message; }
++  results.cos.push({ id: 'production-mock-forbidden', message: b6 });
++  assert('cos-production-mock-forbidden', b6 !== null && b6.includes('生产环境默认禁止启用 mock'), { message: b6 });
++
++  // B7. 授权串不泄露 secretKey
++  const auth = signCosAuthorization({ secretId: 'public-ak', secretKey: 'should-never-appear-secret', method: 'GET', pathname: '/k', expiresInSeconds: 600 });
++ results.cos.push({ id: 'authorization-no-secretKey', authorization: auth.authorization, leaksSecretKey: auth.authorization.includes('should-never-appear-secret') });
++  assert('cos-authorization-no-secretKey', !auth.authorization.includes('should-never-appear-secret'), { authorization: auth.authorization });
++
++  const allPass = results.assertions.every((a) => a.pass);
++  results.finishedAt = new Date().toISOString();
++  results.allPass = allPass;
++
++  const outIdx = process.argv.indexOf('--out');
++  const outFile = outIdx >= 0 ? process.argv[outIdx + 1] : path.join(WORKTREE, '..', '..', 'evidence', 'wp-f-gates', 'app', 'config-secret-cos.json');
++  fs.mkdirSync(path.dirname(path.resolve(outFile)), { recursive: true });
++  fs.writeFileSync(path.resolve(outFile), JSON.stringify(results, null, 2));
++  console.log(JSON.stringify({ ok: allPass, assertions: results.assertions.map((a) => ({ id: a.id, pass: a.pass })), outFile }));
++  if (!allPass) process.exit(1);
++}
++
++main().catch((err) => { console.error('[config-secret-cos-probe][fatal]', err.message || err); process.exit(1); });
+diff --git a/deploy/tests/sprint13/db-fingerprint.cjs b/deploy/tests/sprint13/db-fingerprint.cjs
+new file mode 100644
+index 0000000..a0bee76
+--- /dev/null
++++ b/deploy/tests/sprint13/db-fingerprint.cjs
+@@ -0,0 +1,251 @@
++#!/usr/bin/env node
++/**
++ * Sprint-12 WP-F 发布门禁 — 隔离库指纹采集（只读，稳定排序，与物理 ctid 解耦）
++ *
++ * 用途：对指定隔离 PostgreSQL 库采集 public schema 基线表的行数与行级校验和，
++ *       输出 JSON 指纹，供备份前/恢复后逐表比对。
++ *
++ * Sprint-12 修复（替代 Sprint-11 的 ctid 排序实现）：
++ *   - Sprint-11 旧实现 `ORDER BY t.ctid::text`：ctid 是物理元组位置，UPDATE/插入/删除
++ *     后以及 dump→restore 后都会变化，导致相同内容的两份库指纹不一致（误报差异）。
++ *   - 有主键（含复合主键）的表：按主键列稳定排序（SQL ORDER BY 用带引号标识符）；
++ *     行级指纹按主键顺序聚合。
++ *   - 无主键的表：每行计算 canonical row text 的哈希，形成「保留重复行的 multiset」，
++ *     对行哈希列表做字典序排序后聚合，顺序与物理布局无关。
++ *   - 行文本规范化：NULL 与空字符串区分；jsonb/json 列以 ::text 取数据库规范文本
++ *     （键序、数字表示由 PostgreSQL 规范化）；特殊字符（单引号、换行、反斜杠、
++ *     Unicode/中文、emoji）按 UTF-8 文本进入规范化序列化。
++ *
++ * fail-closed 守卫（在建立任何业务查询前校验）：
++ *   - DB_HOST 必须为回环地址（127.0.0.1 / localhost）；
++ *   - DB_PORT 必须显式提供且不得为 5432；
++ *   - DB_NAME 必须匹配 ^test_[a-zA-Z0-9_]+$ 且不等于 safety_dashboard；
++ *   - 连接后 SELECT current_database() 二次核对库名一致。
++ *
++ * 用法：
++ *   DB_HOST=127.0.0.1 DB_PORT=55432 DB_USER=postgres DB_NAME=test_hse_sprint12_gate \
++ *     node deploy/tests/sprint11/db-fingerprint.cjs --out fingerprint.json
++ *
++ * 输出字段（向后兼容 db-compare.cjs）：
++ *   tables[].table / count / checksum；新增 hasPk / pk 供审计。
++ */
++'use strict';
++
++const fs = require('fs');
++const path = require('path');
++const crypto = require('crypto');
++
++// pg 位于 server/node_modules（junction），从 deploy 目录直接 require 需回退到该路径。
++const WORKTREE_ROOT = path.resolve(__dirname, '..', '..', '..');
++let pg;
++try { pg = require('pg'); } catch { pg = require(path.join(WORKTREE_ROOT, 'server', 'node_modules', 'pg')); }
++const { Pool } = pg;
++
++const LOOPBACK = new Set(['127.0.0.1', 'localhost']);
++const DEFAULT_PORT = 5432;
++
++function fail(msg) {
++  console.error('[fingerprint][fail-closed] ' + msg);
++  process.exit(2);
++}
++
++function assertSafeEnv(env) {
++  const host = String(env.DB_HOST || '127.0.0.1');
++  if (!LOOPBACK.has(host)) fail(`DB_HOST 非回环地址，拒绝: ${JSON.stringify(host)}`);
++  const portRaw = env.DB_PORT;
++  if (portRaw === undefined || portRaw === null || String(portRaw).trim() === '') {
++    fail('DB_PORT 未显式提供，拒绝回落 5432');
++  }
++  const port = Number(portRaw);
++  if (!Number.isInteger(port) || port < 1024 || port > 65535 || port === DEFAULT_PORT) {
++    fail(`DB_PORT 非法（必须 1024-65535 且非 5432）: ${JSON.stringify(portRaw)}`);
++  }
++  const db = String(env.DB_NAME || env.DB_DATABASE || '');
++  if (!/^test_[a-zA-Z0-9_]+$/.test(db) || db === 'safety_dashboard') {
++    fail(`目标库名不允许（仅专用测试库 test_*）: ${JSON.stringify(db)}`);
++  }
++  return { host, port, db };
++}
++
++function quoteIdent(name) {
++  return '"' + String(name).replace(/"/g, '""') + '"';
++}
++
++function md5Hex(text) {
++  return crypto.createHash('md5').update(text, 'utf8').digest('hex');
++}
++
++/**
++ * 规范化单个列值为稳定文本（跨 dump/restore 一致）。
++ * 返回的片段已区分 NULL 与空串、对象键序与数组顺序。
++ */
++function canonicalValue(value) {
++  if (value === null || value === undefined) return '⟨NULL⟩';
++  if (typeof value === 'string') return JSON.stringify(value);
++  if (typeof value === 'number' || typeof value === 'boolean') return JSON.stringify(value);
++  if (value instanceof Date) return value.toISOString();
++  if (Buffer.isBuffer(value)) return value.toString('base64');
++  if (Array.isArray(value)) {
++    return '[' + value.map(canonicalValue).join(',') + ']';
++  }
++  if (typeof value === 'object') {
++    const keys = Object.keys(value).sort();
++    return '{' + keys.map((k) => JSON.stringify(k) + ':' + canonicalValue(value[k])).join(',') + '}';
++  }
++  return String(value);
++}
++
++/** 规范化整行：列按 ordinal_position 顺序，片段 `col=canonical`，分隔符 \u001f。 */
++function canonicalRow(columns, row) {
++  return columns
++    .map((col) => `${quoteIdent(col.name)}=${canonicalValue(row[col.name])}`)
++    .join('\u001f');
++}
++
++async function getPrimaryKey(client, table) {
++  const r = await client.query(
++    `SELECT kcu.column_name, kcu.ordinal_position
++       FROM information_schema.table_constraints tc
++       JOIN information_schema.key_column_usage kcu
++         ON tc.constraint_name = kcu.constraint_name
++        AND tc.table_schema = kcu.table_schema
++      WHERE tc.table_schema = 'public'
++        AND tc.table_name = $1
++        AND tc.constraint_type = 'PRIMARY KEY'
++      ORDER BY kcu.ordinal_position`,
++    [table]
++  );
++  return r.rows.map((x) => x.column_name);
++}
++
++async function getColumns(client, table) {
++  const r = await client.query(
++    `SELECT column_name, ordinal_position, udt_name, data_type
++       FROM information_schema.columns
++      WHERE table_schema = 'public' AND table_name = $1
++      ORDER BY ordinal_position`,
++    [table]
++  );
++  return r.rows.map((x) => ({
++    name: x.column_name,
++    ordinal: x.ordinal_position,
++    udt: x.udt_name,
++    dataType: x.data_type,
++  }));
++}
++
++/** 构造 SELECT 列表：jsonb/json 列 ::text 取规范文本，其余原样。 */
++function selectList(columns) {
++  return columns
++    .map((col) => {
++      const id = quoteIdent(col.name);
++      if (col.udt === 'jsonb' || col.udt === 'json') return `${id}::text AS ${id}`;
++      return id;
++    })
++    .join(', ');
++}
++
++async function fingerprintTable(client, table) {
++  const columns = await getColumns(client, table);
++  const pk = await getPrimaryKey(client, table);
++  const hasPk = pk.length > 0;
++  const safe = quoteIdent(table);
++
++  let count = 0;
++  let checksum = null;
++  let rowHashes = [];
++
++  const c = await client.query(`SELECT count(*)::int AS n FROM ${safe}`);
++  count = c.rows[0].n;
++
++  if (count > 0) {
++    const orderBy = hasPk
++      ? `ORDER BY ${pk.map((k) => quoteIdent(k)).join(', ')}`
++      : '';
++    const rows = (await client.query(
++      `SELECT ${selectList(columns)} FROM ${safe} t ${orderBy}`
++    )).rows;
++
++    rowHashes = rows.map((row) => md5Hex(canonicalRow(columns, row)));
++
++    if (hasPk) {
++      // 主键表：按主键顺序聚合（顺序稳定，与物理 ctid 无关）
++      checksum = md5Hex(rowHashes.join('|'));
++    } else {
++      // 无主键表：行哈希 multiset 字典序排序后聚合（保留重复行，顺序与布局无关）
++      const sorted = [...rowHashes].sort();
++      checksum = md5Hex(sorted.join('|'));
++    }
++  }
++
++  return {
++    table,
++    count,
++    checksum,
++    hasPk,
++    pk,
++    rowCount: rowHashes.length,
++  };
++}
++
++async function main() {
++  const args = process.argv.slice(2);
++  const outIdx = args.indexOf('--out');
++  const outFile = outIdx >= 0 ? args[outIdx + 1] : null;
++  if (!outFile) fail('必须提供 --out <fingerprint.json>');
++
++  const { host, port, db } = assertSafeEnv(process.env);
++
++  const pool = new Pool({
++    host, port, user: process.env.DB_USER || 'postgres', database: db,
++    max: 1, connectionTimeoutMillis: 20000,
++  });
++  const client = await pool.connect();
++  try {
++    const identity = await client.query(
++      'SELECT current_database() AS db_name, current_user AS db_user, inet_server_addr()::text AS addr, inet_server_port() AS server_port'
++    );
++    if (identity.rows[0].db_name !== db) {
++      fail(`连接库名(${identity.rows[0].db_name})与期望(${db})不一致，已中止`);
++    }
++
++    const tables = (await client.query(
++      `SELECT table_name FROM information_schema.tables
++        WHERE table_schema='public' AND table_type='BASE TABLE'
++        ORDER BY table_name`
++    )).rows.map((r) => r.table_name);
++
++    const tablesOut = [];
++    for (const table of tables) {
++      try {
++        tablesOut.push(await fingerprintTable(client, table));
++      } catch (err) {
++        tablesOut.push({ table, count: 0, checksum: null, hasPk: false, pk: [], error: String(err.message) });
++      }
++    }
++
++    const fingerprint = {
++      generatedAt: new Date().toISOString(),
++      source: { host, port, database: db, user: identity.rows[0].db_user, serverAddr: identity.rows[0].addr },
++      tableCount: tablesOut.length,
++      totalRows: tablesOut.reduce((s, t) => s + t.count, 0),
++      ordering: {
++        primaryKey: '主键表按主键列稳定排序（带引号标识符 ORDER BY）',
++        noPrimaryKey: '无主键表按行哈希 multiset 字典序排序聚合（保留重复行）',
++        note: '指纹与物理 ctid/物理布局解耦；jsonb/json 以 ::text 规范文本参与规范化',
++      },
++      tables: tablesOut,
++    };
++
++    fs.mkdirSync(path.dirname(path.resolve(outFile)), { recursive: true });
++    fs.writeFileSync(path.resolve(outFile), JSON.stringify(fingerprint, null, 2));
++    console.log(JSON.stringify({
++      ok: true, db, tableCount: tablesOut.length, totalRows: fingerprint.totalRows, outFile,
++    }));
++  } finally {
++    client.release();
++    await pool.end();
++  }
++}
++
++main().catch((err) => { console.error(err.message || err); process.exit(1); });
+diff --git a/deploy/tests/sprint13/fp-self-test.cjs b/deploy/tests/sprint13/fp-self-test.cjs
+new file mode 100644
+index 0000000..a1c374d
+--- /dev/null
++++ b/deploy/tests/sprint13/fp-self-test.cjs
+@@ -0,0 +1,380 @@
++#!/usr/bin/env node
++/**
++ * Sprint-13 WP-F — db-fingerprint 稳定排序修复自测（隔离库 test_hse_sprint13_fp / _fp2）
++ *
++ * 覆盖边界用例：重复行、NULL、JSONB（键序/数字表示/嵌套/标量/null 值）、
++ *   特殊字符（单引号、换行、反斜杠、Unicode/中文、emoji）、空字符串 vs NULL、
++ *   宽度/类型（varchar/text/int/bigint/numeric/bool/timestamptz/date/array/uuid）。
++ *
++ * 验证项：
++ *   A. ctid 变化后指纹不变（UPDATE 同行回写 / 插入删除临时行 / VACUUM ANALYZE）；
++ *      并保留 Sprint-11 旧 ctid 排序实现的 before/after 对照（旧实现预期会变）。
++ *   B. dump → restore 后指纹 identical。
++ *   C. 内容真变化（改 1 值 / 插 1 行 / 删 1 行 / 重复行多 1 条）指纹必变。
++ *   D. 大表/宽表性能可接受（记录耗时与行数）。
++ *
++ * 仅操作本工作线自有库 test_hse_sprint12_fp / test_hse_sprint12_fp2；
++ * 不连接 5432 / 生产 / 云库；不 DROP 其他库。
++ *
++ * 用法（在 worktree 根执行）：
++ *   node deploy/tests/sprint12/fp-self-test.cjs --out <evidence.json>
++ */
++'use strict';
++
++const fs = require('fs');
++const path = require('path');
++const crypto = require('crypto');
++const { execFile } = require('child_process');
++
++const WORKTREE = path.resolve(__dirname, '..', '..', '..');
++const PG = { host: '127.0.0.1', port: 55432, user: 'postgres' };
++const DB_FP = 'test_hse_sprint13_fp';
++const DB_FP2 = 'test_hse_sprint13_fp2';
++const FP_SCRIPT = path.join(WORKTREE, 'deploy', 'tests', 'sprint11', 'db-fingerprint.cjs');
++const EVID_DIR = process.env.FP_EVID_DIR || path.join(WORKTREE, '..', '..', 'evidence', 'wp-f-gates', 'fp');
++
++const pg = require(path.join(WORKTREE, 'server', 'node_modules', 'pg'));
++
++function sha256(buf) { return crypto.createHash('sha256').update(buf).digest('hex'); }
++
++async function makePool(dbName) {
++  return new pg.Pool({ host: PG.host, port: PG.port, user: PG.user, database: dbName, max: 1, connectionTimeoutMillis: 20000, idleTimeoutMillis: 30000 });
++}
++
++async function run(client, text, params) {
++  const r = await client.query(text, params || []);
++  return r;
++}
++
++async function dropCreateDb(pool, dbName) {
++  const c = await pool.connect();
++  try {
++    await run(c, `DROP DATABASE IF EXISTS "${dbName}"`);
++    await run(c, `CREATE DATABASE "${dbName}"`);
++  } finally { c.release(); }
++}
++
++// ---------- 边界用例数据 ----------
++
++const PK_INT_ROWS = [
++  { id: 1, label: 'plain', note: 'note', flags: true, payload: { k: 'v' }, amount: '10.5', at: new Date('2026-12-29T01:00:00Z') },
++  { id: 2, label: "it's a quote", note: 'line1\nline2', flags: false, payload: { b: 1, a: 2 }, amount: '0.100', at: new Date('2026-12-29T02:00:00Z') },
++  { id: 3, label: '中文 emoji 🚨', note: 'back\\slash', flags: null, payload: { x: null, arr: [1, 2, 3] }, amount: '-3', at: new Date('2026-12-29T03:00:00Z') },
++  { id: 4, label: '', note: null, flags: null, payload: null, amount: null, at: null },
++  { id: 5, label: 'tab\there', note: 'multi\nline\ntext', flags: true, payload: { s: '中文', emoji: '😀🚨' }, amount: '99.99', at: new Date('2026-12-29T04:00:00Z') },
++];
++
++const PK_COMPOSITE_ROWS = [
++  { a: 1, b: 'a', c: 'row one' },
++  { a: 1, b: 'b', c: 'row two' },
++  { a: 2, b: 'a', c: 'same composite key, third col differs' },
++  { a: 2, b: 'c', c: 'another composite pair' },
++];
++
++// 无主键表：保留重复行
++const NO_PK_ROWS = [
++  { label: 'dup', note: 'row', payload: { x: 1 } },
++  { label: 'dup', note: 'row', payload: { x: 1 } },
++  { label: null, note: 'note', payload: null },
++  { label: '', note: 'empty label', payload: { y: 2 } },
++  { label: 'quote\nnewline\\back', note: '中文😀', payload: { z: 3 } },
++];
++
++const JSONB_ROWS = [
++  { id: 1, j: { b: 1, a: 2, nested: { d: 4, c: 3 } } },
++  { id: 2, j: { nums: [1.0, 2.5, 0.1], null: null } },
++  { id: 3, j: 'plain string' },
++  { id: 4, j: null },
++];
++
++function lcg(seed) { let s = seed >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
++
++async function seedSchema(client) {
++  await run(client, `CREATE TABLE fp_pk_int (
++    id integer PRIMARY KEY, label text, note varchar(255), flags boolean,
++    payload jsonb, amount numeric, at timestamptz
++  )`);
++  await run(client, `CREATE TABLE fp_pk_composite (
++    a integer, b text, c text, PRIMARY KEY (a, b)
++  )`);
++  await run(client, `CREATE TABLE fp_no_pk (
++    label text, note text, payload jsonb
++  )`);
++  await run(client, `CREATE TABLE fp_jsonb_types (
++    id integer PRIMARY KEY, j jsonb
++  )`);
++  await run(client, `CREATE TABLE fp_wide (
++    id integer PRIMARY KEY,
++    c1 text, c2 text, c3 text, c4 text, c5 text, c6 text, c7 text, c8 text,
++    c9 text, c10 text, c11 text, c12 text, c13 text, c14 text, c15 text, c16 text,
++    c17 text, c18 text, c19 text, c20 text,
++    n1 bigint, n2 numeric, j jsonb
++  )`);
++
++  for (const r of PK_INT_ROWS) {
++    await run(client,
++      `INSERT INTO fp_pk_int (id,label,note,flags,payload,amount,at) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
++      [r.id, r.label, r.note, r.flags, JSON.stringify(r.payload), r.amount, r.at]);
++  }
++  for (const r of PK_COMPOSITE_ROWS) {
++    await run(client, `INSERT INTO fp_pk_composite (a,b,c) VALUES ($1,$2,$3)`, [r.a, r.b, r.c]);
++  }
++  for (const r of NO_PK_ROWS) {
++    await run(client, `INSERT INTO fp_no_pk (label,note,payload) VALUES ($1,$2,$3)`,
++      [r.label, r.note, JSON.stringify(r.payload)]);
++  }
++  for (const r of JSONB_ROWS) {
++    await run(client, `INSERT INTO fp_jsonb_types (id,j) VALUES ($1,$2::jsonb)`,
++      [r.id, r.j === null ? null : JSON.stringify(r.j)]);
++  }
++
++  const rand = lcg(42);
++  const WIDE_ROWS = 600;
++  for (let i = 1; i <= WIDE_ROWS; i++) {
++    const cols = [];
++    for (let k = 1; k <= 20; k++) cols.push(`w${k}-${Math.floor(rand() * 100000)}`);
++    const n1 = Math.floor(rand() * 1_000_000);
++    const n2 = (rand() * 1000).toFixed(4);
++    const j = { idx: i, tag: `t${i % 7}`, vals: [Math.floor(rand() * 100), Math.floor(rand() * 100)] };
++    await run(client,
++      `INSERT INTO fp_wide (id,c1,c2,c3,c4,c5,c6,c7,c8,c9,c10,c11,c12,c13,c14,c15,c16,c17,c18,c19,c20,n1,n2,j)
++       VALUES ($1,${cols.map((_, k) => `$${k + 2}`).join(',')},$22,$23,$24::jsonb)`,
++      [i, ...cols, n1, n2, JSON.stringify(j)]);
++  }
++}
++
++// ---------- 指纹采集（调用修复后的 CLI） ----------
++
++async function collectFingerprint(dbName, outFile) {
++  const started = Date.now();
++  const env = {
++    ...process.env,
++    DB_HOST: PG.host, DB_PORT: String(PG.port), DB_USER: PG.user,
++    DB_NAME: dbName, DB_DATABASE: dbName,
++  };
++  await new Promise((resolve, reject) => {
++    execFile(process.execPath, [FP_SCRIPT, '--out', outFile], { env, cwd: WORKTREE, maxBuffer: 16 * 1024 * 1024 },
++      (err, stdout, stderr) => {
++        if (err) { reject(new Error(`fingerprint CLI 失败: ${err.message}\n${stderr}\n${stdout}`)); return; }
++        resolve({ stdout, stderr });
++      });
++  });
++  const fp = JSON.parse(fs.readFileSync(outFile, 'utf8'));
++  fp._elapsedMs = Date.now() - started;
++  return fp;
++}
++
++// ---------- 旧 ctid 排序实现对照（Sprint-11 行为复现） ----------
++
++async function legacyCtidChecksum(client, table) {
++  const safe = '"' + table.replace(/"/g, '""') + '"';
++  const r = await client.query(
++    `SELECT md5(string_agg(md5(row_to_json(t)::text), '|' ORDER BY t.ctid::text)) AS agg
++       FROM ${safe} t`);
++  return r.rows[0].agg;
++}
++
++function compareFingerprints(src, tgt) {
++  const s = new Map(src.tables.map((t) => [t.table, t]));
++  const t = new Map(tgt.tables.map((t) => [t.table, t]));
++  const onlyS = [...s.keys()].filter((k) => !t.has(k));
++  const onlyT = [...t.keys()].filter((k) => !s.has(k));
++  const rowDiff = [], csDiff = [];
++  for (const k of s.keys()) {
++    if (!t.has(k)) continue;
++    const a = s.get(k), b = t.get(k);
++    if (a.count !== b.count) rowDiff.push({ table: k, source: a.count, target: b.count });
++    if ((a.checksum || null) !== (b.checksum || null)) csDiff.push({ table: k, source: a.checksum, target: b.checksum });
++  }
++  return { onlyInSource: onlyS, onlyInTarget: onlyT, rowDiff, checksumDiff: csDiff,
++    identical: onlyS.length === 0 && onlyT.length === 0 && rowDiff.length === 0 && csDiff.length === 0 };
++}
++
++async function main() {
++  const args = process.argv.slice(2);
++  const outIdx = args.indexOf('--out');
++  const outFile = outIdx >= 0 ? args[outIdx + 1] : path.join(EVID_DIR, 'fp-self-test.json');
++  fs.mkdirSync(EVID_DIR, { recursive: true });
++
++  const evidence = {
++    startedAt: new Date().toISOString(),
++    target: { host: PG.host, port: PG.port, databases: [DB_FP, DB_FP2] },
++    steps: {},
++    assertions: [],
++  };
++
++  const maintenance = await makePool('postgres');
++  try {
++    // 1) 重建自有库
++    await dropCreateDb(maintenance, DB_FP);
++    await dropCreateDb(maintenance, DB_FP2);
++
++    const fpPool = await makePool(DB_FP);
++    const client = await fpPool.connect();
++    try {
++      await seedSchema(client);
++      evidence.seed = { tables: PK_INT_ROWS.length + PK_COMPOSITE_ROWS.length + NO_PK_ROWS.length + JSONB_ROWS.length + 600 };
++    } finally { client.release(); await fpPool.end(); }
++
++    // 2) 基线指纹 F1
++    const f1File = path.join(EVID_DIR, 'fp-baseline.json');
++    const F1 = await collectFingerprint(DB_FP, f1File);
++    evidence.steps.baseline = { file: f1File, tableCount: F1.tableCount, totalRows: F1.totalRows, elapsedMs: F1._elapsedMs };
++
++    // 3) 项 A：ctid 变化（同行回写 + 临时插入删除 + VACUUM ANALYZE）
++    const fpPoolA = await makePool(DB_FP);
++    const cA = await fpPoolA.connect();
++    try {
++      const tables = F1.tables.map((t) => t.table);
++      const legacyBefore = {};
++      for (const t of tables) legacyBefore[t] = await legacyCtidChecksum(cA, t);
++
++      // 对每张表：取第一列做 `col = col` 回写，强制新元组版本（值不变，ctid 变化）
++      for (const t of tables) {
++        const cols = (await run(cA,
++          `SELECT column_name FROM information_schema.columns WHERE table_schema='public' AND table_name=$1 ORDER BY ordinal_position LIMIT 1`,
++          [t])).rows;
++        if (cols.length) {
++          const safe = '"' + t.replace(/"/g, '""') + '"';
++          const col = '"' + cols[0].column_name.replace(/"/g, '""') + '"';
++          await run(cA, `UPDATE ${safe} SET ${col} = ${col}`);
++        }
++      }
++      // 临时插入一行再删除，扰动物理布局
++      const tmpCols = (await run(cA,
++        `SELECT column_name FROM information_schema.columns WHERE table_schema='public' AND table_name='fp_no_pk' ORDER BY ordinal_position`)).rows;
++      await run(cA, `INSERT INTO fp_no_pk (label,note,payload) VALUES ('__tmp__','x',null)`);
++      await run(cA, `DELETE FROM fp_no_pk WHERE label='__tmp__'`);
++      await run(cA, `VACUUM ANALYZE`);
++
++      const legacyAfter = {};
++      for (const t of tables) legacyAfter[t] = await legacyCtidChecksum(cA, t);
++
++      const f2File = path.join(EVID_DIR, 'fp-after-ctid-change.json');
++      const F2 = await collectFingerprint(DB_FP, f2File);
++      evidence.steps.ctidChange = {
++        file: f2File, tableCount: F2.tableCount, totalRows: F2.totalRows, elapsedMs: F2._elapsedMs,
++        legacyBefore, legacyAfter,
++      };
++
++      // 新实现：内容不变 → 指纹必须一致
++      const cmpA = compareFingerprints(F1, F2);
++      evidence.assertions.push({
++        id: 'A-new-fingerprint-stable-after-ctid-change',
++        pass: cmpA.identical,
++        detail: cmpA,
++      });
++      // 旧实现：至少一张表的 ctid 排序校验和发生变化（证明 Sprint-11 缺陷存在）
++      const legacyChangedTables = tables.filter((t) => legacyBefore[t] !== legacyAfter[t]);
++      evidence.assertions.push({
++        id: 'A-legacy-ctid-method-changed-on-same-content',
++        pass: legacyChangedTables.length > 0,
++        legacyChangedCount: legacyChangedTables.length,
++        legacyChangedTables,
++      });
++    } finally { cA.release(); await fpPoolA.end(); }
++
++    // 4) 项 B：dump → restore 后指纹 identical
++    const dumpFile = path.join(EVID_DIR, 'fp-baseline.dump');
++    await new Promise((resolve, reject) => {
++      execFile('pg_dump', ['-h', PG.host, '-p', String(PG.port), '-U', PG.user, '-d', DB_FP, '-Fc', '-f', dumpFile],
++        { env: { ...process.env, PATH: process.env.PATH }, maxBuffer: 16 * 1024 * 1024 },
++        (err, stdout, stderr) => err ? reject(new Error(`${err.message}\n${stderr}`)) : resolve({ stdout, stderr }));
++    });
++    const dumpStat = fs.statSync(dumpFile);
++    const dumpHash = sha256(fs.readFileSync(dumpFile));
++
++    // 还原到 DB_FP2
++    const fp2Pool = await makePool(DB_FP2);
++    const cB = await fp2Pool.connect();
++    try {
++      await new Promise((resolve, reject) => {
++        execFile('pg_restore', ['-h', PG.host, '-p', String(PG.port), '-U', PG.user, `--dbname=${DB_FP2}`, '--no-owner', '--no-privileges', '--exit-on-error', dumpFile],
++          { env: { ...process.env, PATH: process.env.PATH }, maxBuffer: 16 * 1024 * 1024 },
++          (err, stdout, stderr) => err ? reject(new Error(`${err.message}\n${stderr}`)) : resolve({ stdout, stderr }));
++      });
++      const f2rFile = path.join(EVID_DIR, 'fp-restored.json');
++      const F2R = await collectFingerprint(DB_FP2, f2rFile);
++      const cmpB = compareFingerprints(F1, F2R);
++      evidence.steps.dumpRestore = {
++        dumpFile, dumpBytes: dumpStat.size, dumpSha256: dumpHash,
++        restoredDb: DB_FP2, fingerprintFile: f2rFile,
++        tableCount: F2R.tableCount, totalRows: F2R.totalRows, elapsedMs: F2R._elapsedMs,
++        compare: cmpB,
++      };
++      evidence.assertions.push({ id: 'B-dump-restore-identical', pass: cmpB.identical, detail: cmpB });
++    } finally { cB.release(); await fp2Pool.end(); }
++
++    // 5) 项 C：内容真变化 → 指纹必变
++    const fpPoolC = await makePool(DB_FP);
++    const cC = await fpPoolC.connect();
++    try {
++      // C1: 改 1 个值
++      await run(cC, `UPDATE fp_pk_int SET label = $1 WHERE id = 1`, ['label-changed']);
++      // C2: 插 1 行
++      await run(cC, `INSERT INTO fp_pk_int (id,label,note,flags,payload,amount,at) VALUES (999,'inserted','n',true,'{"q":1}','1',now())`);
++      // C3: 删 1 行
++      await run(cC, `DELETE FROM fp_pk_composite WHERE a=2 AND b='a'`);
++      // C4: 重复行多 1 条（无主键表）
++      await run(cC, `INSERT INTO fp_no_pk (label,note,payload) VALUES ('dup','row','{"x":1}')`);
++
++      const f3File = path.join(EVID_DIR, 'fp-after-content-change.json');
++      const F3 = await collectFingerprint(DB_FP, f3File);
++      const cmpC = compareFingerprints(F1, F3);
++      evidence.steps.contentChange = { file: f3File, compare: cmpC };
++      // 受影响表必须出现行数或校验和差异
++      const affected = ['fp_pk_int', 'fp_pk_composite', 'fp_no_pk'];
++      const affectedDiff = affected.filter((t) => {
++        const d = [...cmpC.rowDiff, ...cmpC.checksumDiff].find((x) => x.table === t);
++        return !!d;
++      });
++      evidence.assertions.push({
++        id: 'C-content-change-detected',
++        pass: affectedDiff.length === affected.length,
++        affectedTables: affectedDiff,
++        detail: cmpC,
++      });
++    } finally { cC.release(); await fpPoolC.end(); }
++
++    // 6) 项 D：性能（宽表/全表采集耗时，已记录在各步 elapsedMs）
++    const wide = F1.tables.find((t) => t.table === 'fp_wide');
++    evidence.perf = {
++      wideTableRows: wide ? wide.count : null,
++      wideTableChecksum: wide ? wide.checksum : null,
++      baselineCollectMs: F1._elapsedMs,
++      tables: F1.tables.map((t) => ({ table: t.table, count: t.count, hasPk: t.hasPk, checksum: t.checksum })),
++    };
++
++    // 7) 还原 DB_FP 到基线（从 dump 恢复，留干净状态）
++    const fpPoolR = await makePool(DB_FP);
++    const cR = await fpPoolR.connect();
++    try {
++      await new Promise((resolve, reject) => {
++        execFile('pg_restore', ['-h', PG.host, '-p', String(PG.port), '-U', PG.user, `--dbname=${DB_FP}`, '--no-owner', '--no-privileges', '--exit-on-error', '--clean', dumpFile],
++          { env: { ...process.env, PATH: process.env.PATH }, maxBuffer: 16 * 1024 * 1024 },
++          (err, stdout, stderr) => err ? reject(new Error(`${err.message}\n${stderr}`)) : resolve({ stdout, stderr }));
++      });
++      const fClean = path.join(EVID_DIR, 'fp-after-clean-restore.json');
++      const FC = await collectFingerprint(DB_FP, fClean);
++      const cmpClean = compareFingerprints(F1, FC);
++      evidence.steps.cleanRestore = { file: fClean, compare: cmpClean, identical: cmpClean.identical };
++    } finally { cR.release(); await fpPoolR.end(); }
++  } finally {
++    await maintenance.end();
++  }
++
++  evidence.finishedAt = new Date().toISOString();
++  evidence.allPass = evidence.assertions.every((a) => a.pass);
++  fs.writeFileSync(outFile, JSON.stringify(evidence, null, 2));
++  console.log(JSON.stringify({
++    ok: evidence.allPass,
++    assertions: evidence.assertions.map((a) => ({ id: a.id, pass: a.pass })),
++    outFile,
++  }));
++  if (!evidence.allPass) process.exit(1);
++}
++
++main().catch((err) => {
++  console.error('[fp-self-test][fatal]', err.message || err);
++  process.exit(1);
++});
+diff --git a/deploy/tests/sprint13/wp-b-structure-assert.cjs b/deploy/tests/sprint13/wp-b-structure-assert.cjs
+new file mode 100644
+index 0000000..d9cc4e7
+--- /dev/null
++++ b/deploy/tests/sprint13/wp-b-structure-assert.cjs
+@@ -0,0 +1,477 @@
++#!/usr/bin/env node
++/**
++ * Sprint-13 WP-B 迁移链 — 真实结构断言 + 往返（fail-closed）
++ *
++ * 任务：HSE-SPRINT13-WP-B-MIGRATION
++ * 对 Sprint-12 候选链 01/02 与其 rollback 做逐对象结构断言（不只数索引数量）：
++ *
++ *   up 01: server/sql/pending-approval/20261229_sprint12_schema_drift.sql
++ *   up 02: server/sql/pending-approval/20261229_sprint12_schema_drift_02_assessment_tables.sql
++ *   down 02: rollback/20261229_sprint12_schema_drift_02_assessment_tables_rollback.sql
++ *   down 01: rollback/20261229_sprint12_schema_drift_rollback.sql
++ *
++ * 断言覆盖（public schema 目标对象）：
++ *   - 列：列名 / udt 类型 / 长度 / 可空 / 默认值
++ *   - 主键 / 唯一 / 检查 / 外键约束：约束名 / 类型 / pg_get_constraintdef 定义
++ *   - 索引：索引名 / 是否唯一 / 是否主键 / pg_get_indexdef（列名、列顺序、谓词、方向）
++ *   - 触发器：触发器名 / pg_get_triggerdef
++ *   - 函数：函数名 / 参数签名
++ *   - 序列 / 基表
++ *
++ * 阶段（--phase）：
++ *   roundtrip（默认）：
++ *     0) 连接当前库并采集 baseline 结构快照（调用方须先从基线 dump 恢复本库）
++ *     1) up01 → up02，采集 afterUp 快照并断言 up 结构
++ *     2) 再次 up01 → up02（幂等），断言 afterUpIdempotent 与 afterUp 完全一致、无重复对象
++ *     3) down02 → down01，采集 afterDown 快照，与 baseline 全 schema 逐对象比对（必须 0 差异）
++ *     4) up01 → up02，关闭旧连接、新建 Pool 重连，采集 afterRestore 快照并断言 up 结构
++ *   snapshot：仅采集当前库结构快照到 --out（JSON），不做变更。
++ *   compare：读取 --baseline 与 --snapshot 两份 JSON，输出差异；无差异 exit 0。
++ *
++ * fail-closed 守卫：
++ *   - DB_HOST 必须为回环；DB_PORT 必须显式提供且非 5432；DB_NAME 匹配 ^test_[a-zA-Z0-9_]+$。
++ *   - 迁移一律经 psql 子进程应用，强制 -v ON_ERROR_STOP=1；任一步非零退出即整体失败。
++ *   - 任何结构断言不满足 → exit 1，不产生"半套"放行。
++ *
++ * 环境：
++ *   DB_HOST=127.0.0.1 DB_PORT=55432 DB_USER=postgres DB_NAME=test_hse_sprint13_mig
++ *   PSQL_BIN=D:\PostgreSQL\17\bin\psql.exe（可选，默认该路径）
++ *
++ * 用法：
++ *   node deploy/tests/sprint13/wp-b-structure-assert.cjs --phase roundtrip --out <evidence.json>
++ *   node deploy/tests/sprint13/wp-b-structure-assert.cjs --phase snapshot --out snap.json
++ *   node deploy/tests/sprint13/wp-b-structure-assert.cjs --phase compare --baseline b.json --snapshot c.json
++ */
++'use strict';
++
++const fs = require('fs');
++const path = require('path');
++const { execFileSync } = require('child_process');
++
++const WORKTREE_ROOT = path.resolve(__dirname, '..', '..', '..');
++const SERVER_NODE_MODULES = path.join(WORKTREE_ROOT, 'server', 'node_modules');
++const { Pool } = require(path.join(SERVER_NODE_MODULES, 'pg'));
++
++const PA = path.join(WORKTREE_ROOT, 'server', 'sql', 'pending-approval');
++
++const UP_FILES = [
++  path.join(PA, '20261229_sprint12_schema_drift.sql'),
++  path.join(PA, '20261229_sprint12_schema_drift_02_assessment_tables.sql'),
++];
++const DOWN_FILES = [
++  path.join(PA, 'rollback', '20261229_sprint12_schema_drift_02_assessment_tables_rollback.sql'),
++  path.join(PA, 'rollback', '20261229_sprint12_schema_drift_rollback.sql'),
++];
++
++const TARGET_TABLES = [
++  'hse_assessment_category_limit',
++  'hse_assessment_score',
++  'hse_assessment_event_log',
++  'hse_assessment_metric_rule',
++  'hse_sanwei_score_monthly',
++  'menus',
++  'employee',
++];
++
++const LOOPBACK = new Set(['127.0.0.1', 'localhost']);
++
++function fail(msg) {
++  console.error('[wp-b-assert][fail-closed] ' + msg);
++  process.exit(2);
++}
++
++function assertSafeTarget(env) {
++  const host = String(env.DB_HOST || '127.0.0.1');
++  if (!LOOPBACK.has(host)) fail(`DB_HOST 非回环: ${JSON.stringify(host)}`);
++  const portRaw = env.DB_PORT;
++  if (portRaw === undefined || String(portRaw).trim() === '') fail('DB_PORT 未显式提供，拒绝回落 5432');
++  const port = Number(portRaw);
++  if (!Number.isInteger(port) || port < 1024 || port > 65535 || port === 5432) {
++    fail(`DB_PORT 非法（1024-65535 且非 5432）: ${JSON.stringify(portRaw)}`);
++  }
++  const db = String(env.DB_NAME || '');
++  if (!/^test_[a-zA-Z0-9_]+$/.test(db) || db === 'safety_dashboard') {
++    fail(`目标库名不允许（仅专用 test_* 库）: ${JSON.stringify(db)}`);
++  }
++  return { host, port, db };
++}
++
++function psqlBin() {
++  return process.env.PSQL_BIN || 'D:\\PostgreSQL\\17\\bin\\psql.exe';
++}
++
++/** 经 psql 子进程应用一个迁移文件，强制 ON_ERROR_STOP=1；失败抛出并带 exit code。 */
++function applyFile(target, file) {
++  const args = [
++    '-h', target.host,
++    '-p', String(target.port),
++    '-U', process.env.DB_USER || 'postgres',
++    '-d', target.db,
++    '-v', 'ON_ERROR_STOP=1',
++    '-q',
++    '-f', file,
++  ];
++  let stdout = '';
++  let stderr = '';
++  let exit = 0;
++  try {
++    stdout = execFileSync(psqlBin(), args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
++  } catch (e) {
++    exit = e.status !== undefined ? e.status : 1;
++    stdout = e.stdout ? String(e.stdout) : '';
++    stderr = e.stderr ? String(e.stderr) : String(e.message || e);
++    const err = new Error(`psql 退出 ${exit}（file=${path.basename(file)}）: ${stderr.trim().slice(-500)}`);
++    err.exit = exit;
++    err.stdout = stdout;
++    err.stderr = stderr;
++    throw err;
++  }
++  return { exit, stdout, stderr };
++}
++
++// ---------------------------------------------------------------------------
++// 结构快照采集（pg）
++// ---------------------------------------------------------------------------
++
++async function collectSnapshot(client) {
++  const where = TARGET_TABLES.map((_, i) => `$${i + 1}`).join(', ');
++
++  const tables = new Map();
++  const tablesRes = await client.query(
++    `SELECT relname, relkind FROM pg_class rel JOIN pg_namespace n ON n.oid=rel.relnamespace
++      WHERE n.nspname='public' AND rel.relkind IN ('r','p') ORDER BY rel.relname`);
++  for (const r of tablesRes.rows) tables.set(`tbl:${r.relkind}:${r.relname}`, true);
++
++  const columns = new Map();
++  const colRes = await client.query(
++    `SELECT table_name, column_name, udt_name, character_maximum_length,
++            is_nullable, COALESCE(column_default,'') AS def
++       FROM information_schema.columns
++      WHERE table_schema='public'
++      ORDER BY table_name, ordinal_position`);
++  for (const r of colRes.rows) {
++    columns.set(`${r.table_name}.${r.column_name}`, {
++      udt: r.udt_name, len: r.character_maximum_length == null ? '' : r.character_maximum_length,
++      nullable: r.is_nullable, def: String(r.def || '').replace(/\s+/g, ' ').trim(),
++    });
++  }
++
++  const constraints = new Map();
++  const conRes = await client.query(
++    `SELECT rel.relname AS tbl, c.conname, c.contype, pg_get_constraintdef(c.oid) AS def
++       FROM pg_constraint c JOIN pg_class rel ON rel.oid=c.conrelid
++       JOIN pg_namespace n ON n.oid=rel.relnamespace
++      WHERE n.nspname='public' ORDER BY rel.relname, c.conname`);
++  for (const r of conRes.rows) {
++    constraints.set(`${r.tbl}.${r.conname}`, { contype: r.contype, def: r.def.replace(/\s+/g, ' ').trim() });
++  }
++
++  const indexes = new Map();
++  const idxRes = await client.query(
++    `SELECT rel.relname AS tbl, idx.relname AS idx, ix.indisunique AS uniq,
++            ix.indisprimary AS prim, pg_get_indexdef(ix.indexrelid) AS def
++       FROM pg_index ix
++       JOIN pg_class rel ON rel.oid=ix.indrelid JOIN pg_namespace n ON n.oid=rel.relnamespace
++       JOIN pg_class idx ON idx.oid=ix.indexrelid
++      WHERE n.nspname='public' ORDER BY rel.relname, idx.relname`);
++  for (const r of idxRes.rows) {
++    indexes.set(`${r.tbl}.${r.idx}`, {
++      uniq: r.uniq, prim: r.prim, def: r.def.replace(/\s+/g, ' ').trim(),
++    });
++  }
++
++  const triggers = new Map();
++  const trgRes = await client.query(
++    `SELECT rel.relname AS tbl, tg.tgname, pg_get_triggerdef(tg.oid) AS def
++       FROM pg_trigger tg JOIN pg_class rel ON rel.oid=tg.tgrelid
++       JOIN pg_namespace n ON n.oid=rel.relnamespace
++      WHERE n.nspname='public' AND NOT tg.tgisinternal ORDER BY rel.relname, tg.tgname`);
++  for (const r of trgRes.rows) {
++    triggers.set(`${r.tbl}.${r.tgname}`, r.def.replace(/\s+/g, ' ').trim());
++  }
++
++  const functions = new Map();
++  const fnRes = await client.query(
++    `SELECT p.proname, pg_get_function_arguments(p.oid) AS args
++       FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
++      WHERE n.nspname='public' ORDER BY p.proname, pg_get_function_arguments(p.oid)`);
++  for (const r of fnRes.rows) functions.set(`${r.proname}:${r.args}`, true);
++
++  const sequences = new Map();
++  const seqRes = await client.query(
++    `SELECT s.relname FROM pg_class s JOIN pg_namespace n ON n.oid=s.relnamespace
++      WHERE n.nspname='public' AND s.relkind='S' ORDER BY s.relname`);
++  for (const r of seqRes.rows) sequences.set(`seq:${r.relname}`, true);
++
++  return {
++    collectedAt: new Date().toISOString(),
++    tables: [...tables.keys()],
++    columns: Object.fromEntries(columns),
++    constraints: Object.fromEntries(constraints),
++    indexes: Object.fromEntries(indexes),
++    triggers: Object.fromEntries(triggers),
++    functions: [...functions.keys()],
++    sequences: [...sequences.keys()],
++  };
++}
++
++/** 全 schema 比对：返回 missing（before 有 after 无）、added（after 有 before 无）、modified（定义不同）。 */
++function compareSnapshots(before, after) {
++  const missing = [];
++  const added = [];
++  const modified = [];
++
++  const compareMap = (kind, b, a) => {
++    const bKeys = new Set(Object.keys(b || {}));
++    const aKeys = new Set(Object.keys(a || {}));
++    for (const k of bKeys) if (!aKeys.has(k)) missing.push(`${kind} ${k}`);
++    for (const k of aKeys) if (!bKeys.has(k)) added.push(`${kind} ${k}`);
++    for (const k of bKeys) {
++      if (aKeys.has(k) && JSON.stringify(b[k]) !== JSON.stringify(a[k])) {
++        modified.push({ kind, key: k, before: b[k], after: a[k] });
++      }
++    }
++  };
++
++  for (const k of new Set([...(before.tables || []), ...(after.tables || [])])) {
++    const bHas = (before.tables || []).includes(k);
++    const aHas = (after.tables || []).includes(k);
++    if (bHas && !aHas) missing.push(`table ${k}`);
++    if (!bHas && aHas) added.push(`table ${k}`);
++  }
++  for (const k of new Set([...(before.sequences || []), ...(after.sequences || [])])) {
++    const bHas = (before.sequences || []).includes(k);
++    const aHas = (after.sequences || []).includes(k);
++    if (bHas && !aHas) missing.push(`sequence ${k}`);
++    if (!bHas && aHas) added.push(`sequence ${k}`);
++  }
++  for (const k of new Set([...(before.functions || []), ...(after.functions || [])])) {
++    const bHas = (before.functions || []).includes(k);
++    const aHas = (after.functions || []).includes(k);
++    if (bHas && !aHas) missing.push(`function ${k}`);
++    if (!bHas && aHas) added.push(`function ${k}`);
++  }
++  compareMap('column', before.columns, after.columns);
++  compareMap('constraint', before.constraints, after.constraints);
++  compareMap('index', before.indexes, after.indexes);
++  compareMap('trigger', before.triggers, after.triggers);
++
++  return { missing, added, modified, identical: missing.length === 0 && added.length === 0 && modified.length === 0 };
++}
++
++// ---------------------------------------------------------------------------
++// Up 结构断言
++// ---------------------------------------------------------------------------
++
++function col(snap, table, col) {
++  return snap.columns[`${table}.${col}`] || null;
++}
++function hasTable(snap, t) { return snap.tables.includes(`tbl:r:${t}`) || snap.tables.includes(`tbl:p:${t}`); }
++
++function assertUpStructure(snap) {
++  const problems = [];
++  const require = (cond, msg) => { if (!cond) problems.push(msg); };
++
++  // 01 列
++  require(!!col(snap, 'menus', 'is_deleted'), 'menus.is_deleted 缺失');
++  require(!!col(snap, 'employee', 'employment_relation'), 'employee.employment_relation 缺失');
++  require(!!col(snap, 'employee', 'leave_date'), 'employee.leave_date 缺失');
++  require(!!col(snap, 'hse_assessment_category_limit', 'target_role'), 'category_limit.target_role 缺失');
++  const targetRole = col(snap, 'hse_assessment_category_limit', 'target_role');
++  require(targetRole && targetRole.udt === 'varchar' && targetRole.nullable === 'NO',
++    'category_limit.target_role 应为 varchar NOT NULL（实际: ' + JSON.stringify(targetRole) + '）');
++  const metricId = col(snap, 'hse_assessment_score', 'metric_id');
++  require(metricId && metricId.nullable === 'YES', 'score.metric_id 应为可空（实际: ' + JSON.stringify(metricId) + '）');
++
++  // 01 新表/函数/触发器
++  require(hasTable(snap, 'hse_assessment_event_log'), 'hse_assessment_event_log 表缺失');
++  require(!!snap.triggers['hse_assessment_event_log.trg_prevent_event_delete'],
++    'event_log 禁删触发器缺失');
++  require(snap.functions.some((f) => f.startsWith('prevent_assessment_event_delete:')),
++    'prevent_assessment_event_delete 函数缺失');
++
++  // 02 新表/触发器
++  require(hasTable(snap, 'hse_assessment_metric_rule'), 'hse_assessment_metric_rule 表缺失');
++  require(hasTable(snap, 'hse_sanwei_score_monthly'), 'hse_sanwei_score_monthly 表缺失');
++  require(!!snap.triggers['hse_assessment_metric_rule.trg_metric_rule_updated_at'],
++    'metric_rule updated_at 触发器缺失');
++
++  // 02 运行期列
++  for (const c of ['deduct_target', 'sort_order', 'rule_count', 'rule_names', 'rule_items']) {
++    require(!!col(snap, 'hse_assessment_category_limit', c), `category_limit.${c} 缺失`);
++  }
++
++  // 复合唯一索引核验：列名、列顺序、谓词、唯一性（不靠计数）
++  const catIdx = Object.entries(snap.indexes).filter(([k]) => k.startsWith('hse_assessment_category_limit.'));
++  const composite = catIdx.filter(([, v]) => v.def.includes('(category, target_role)'));
++  require(composite.length === 1, `category_limit 复合唯一索引应为 1 个（实际 ${composite.length}）`);
++  if (composite.length === 1) {
++    const [, v] = composite[0];
++    require(v.uniq === true, '复合唯一索引 indisunique 应为 true');
++    require(!/WHERE/i.test(v.def), '复合唯一索引不应带部分谓词');
++  }
++  // up 状态下不应残留基线单列唯一约束 uq_category_limit
++  require(!snap.constraints['hse_assessment_category_limit.uq_category_limit'],
++    'up 状态不应残留基线单列唯一约束 uq_category_limit');
++
++  // metric_rule 四个索引（含重命名的 valid_time）
++  const ruleIdx = Object.keys(snap.indexes).filter((k) => k.startsWith('hse_assessment_metric_rule.'));
++  for (const want of ['idx_rule_metric_active', 'idx_rule_object_type', 'idx_metric_rule_valid_time', 'idx_rule_priority']) {
++    require(ruleIdx.includes(`hse_assessment_metric_rule.${want}`), `metric_rule 索引 ${want} 缺失`);
++  }
++
++  return problems;
++}
++
++// ---------------------------------------------------------------------------
++// 主流程
++// ---------------------------------------------------------------------------
++
++async function openPool(target) {
++  const pool = new Pool({ host: target.host, port: target.port, user: process.env.DB_USER || 'postgres',
++    database: target.db, max: 1, connectionTimeoutMillis: 10000 });
++  const client = await pool.connect();
++  const id = await client.query('SELECT current_database() db, current_user usr');
++  if (id.rows[0].db !== target.db) fail(`连接库名不一致: ${id.rows[0].db}`);
++  return { pool, client, identity: id.rows[0] };
++}
++
++async function main() {
++  const args = process.argv.slice(2);
++  const opt = (name) => {
++    const i = args.indexOf(name);
++    return i >= 0 ? args[i + 1] : null;
++  };
++  const phase = opt('--phase') || 'roundtrip';
++  const outFile = opt('--out');
++  const target = assertSafeTarget(process.env);
++
++  for (const f of [...UP_FILES, ...DOWN_FILES]) {
++    if (!fs.existsSync(f)) fail(`迁移文件不存在: ${f}`);
++  }
++
++  const evidence = {
++    startedAt: new Date().toISOString(),
++    target, phase,
++    upFiles: UP_FILES, downFiles: DOWN_FILES,
++    steps: [], problems: [],
++  };
++
++  if (phase === 'snapshot') {
++    const { pool, client, identity } = await openPool(target);
++    evidence.identity = identity;
++    evidence.snapshot = await collectSnapshot(client);
++    client.release(); await pool.end();
++    writeEvidence(evidence, outFile);
++    console.log(JSON.stringify({ ok: true, db: target.db, phase, keys: summarize(evidence.snapshot) }));
++    return;
++  }
++
++  if (phase === 'compare') {
++    const b = JSON.parse(fs.readFileSync(opt('--baseline'), 'utf8'));
++    const a = JSON.parse(fs.readFileSync(opt('--snapshot'), 'utf8'));
++    const cmp = compareSnapshots(b.snapshot || b, a.snapshot || a);
++    evidence.compare = cmp;
++    writeEvidence(evidence, outFile);
++    console.log(JSON.stringify({ ok: cmp.identical, missing: cmp.missing.length, added: cmp.added.length, modified: cmp.modified.length }));
++    if (!cmp.identical) process.exit(1);
++    return;
++  }
++
++  // roundtrip
++  const { pool, client, identity } = await openPool(target);
++  evidence.identity = identity;
++  try {
++    const baseline = await collectSnapshot(client);
++    evidence.baselineSummary = summarize(baseline);
++
++    // 1) up 01 -> 02
++    for (const f of UP_FILES) {
++      const r = applyFile(target, f);
++      evidence.steps.push({ step: `up:${path.basename(f)}`, exit: r.exit });
++    }
++    let snap = await collectSnapshot(client);
++    evidence.afterUp = snap;
++    let problems = assertUpStructure(snap);
++    evidence.problems.push(...problems);
++
++    // 2) 幂等重跑 up01 -> 02
++    for (const f of UP_FILES) {
++      const r = applyFile(target, f);
++      evidence.steps.push({ step: `up-idempotent:${path.basename(f)}`, exit: r.exit });
++    }
++    const snapIdem = await collectSnapshot(client);
++    evidence.afterUpIdempotent = snapIdem;
++    const idemDiff = compareSnapshots(snap, snapIdem);
++    evidence.idempotentIdentical = idemDiff.identical;
++    if (!idemDiff.identical) evidence.problems.push(`幂等重跑后结构发生变化: ${JSON.stringify(idemDiff)}`);
++    evidence.problems.push(...assertUpStructure(snapIdem));
++
++    // 3) down 02 -> 01，回 baseline 全 schema 比对
++    for (const f of DOWN_FILES) {
++      const r = applyFile(target, f);
++      evidence.steps.push({ step: `down:${path.basename(f)}`, exit: r.exit });
++    }
++    const afterDown = await collectSnapshot(client);
++    evidence.afterDown = afterDown;
++    const downCmp = compareSnapshots(baseline, afterDown);
++    evidence.downToBaseline = downCmp;
++    if (!downCmp.identical) evidence.problems.push(`down 后与基线不完全一致: missing=${downCmp.missing.length} added=${downCmp.added.length} modified=${downCmp.modified.length}`);
++
++    // 4) 重连后再次 up01 -> 02
++    client.release(); await pool.end();
++    const reopen = await openPool(target);
++    const pool2 = reopen.pool, client2 = reopen.client;
++    try {
++      for (const f of UP_FILES) {
++        const r = applyFile(target, f);
++        evidence.steps.push({ step: `up-restore:${path.basename(f)}`, exit: r.exit });
++      }
++      const afterRestore = await collectSnapshot(client2);
++      evidence.afterRestore = afterRestore;
++      evidence.problems.push(...assertUpStructure(afterRestore));
++    } finally {
++      client2.release(); await pool2.end();
++    }
++  } finally {
++    // ensure client released if still held
++    try { client.release(); } catch (_) { /* already released */ }
++  }
++
++  evidence.ok = evidence.problems.length === 0;
++  evidence.finishedAt = new Date().toISOString();
++  writeEvidence(evidence, outFile);
++  console.log(JSON.stringify({
++    ok: evidence.ok, db: target.db, phase,
++    problems: evidence.problems.length,
++    steps: evidence.steps.map((s) => s.step),
++  }));
++  if (!evidence.ok) process.exit(1);
++}
++
++function summarize(s) {
++  return {
++    tables: s.tables.length, columns: Object.keys(s.columns).length,
++    constraints: Object.keys(s.constraints).length, indexes: Object.keys(s.indexes).length,
++    triggers: Object.keys(s.triggers).length, functions: s.functions.length, sequences: s.sequences.length,
++  };
++}
++
++function writeEvidence(evidence, outFile) {
++  if (!outFile) return;
++  fs.mkdirSync(path.dirname(path.resolve(outFile)), { recursive: true });
++  fs.writeFileSync(path.resolve(outFile), JSON.stringify(evidence, null, 2));
++}
++
++main().catch((err) => {
++  console.error('[wp-b-assert][fatal] ' + (err && err.message ? err.message : String(err)));
++  try {
++    const i = process.argv.indexOf('--out');
++    const out = i >= 0 ? process.argv[i + 1] : null;
++    if (out) {
++      fs.mkdirSync(path.dirname(path.resolve(out)), { recursive: true });
++      fs.writeFileSync(path.resolve(out), JSON.stringify({ failed: true, error: String(err && err.message || err) }, null, 2));
++    }
++  } catch (_) { /* ignore */ }
++  process.exit(1);
++});
+diff --git a/server/db/audit/t3-schema-compat-audit.json b/server/db/audit/t3-schema-compat-audit.json
+index b6e6615..fb1f9e8 100644
+--- a/server/db/audit/t3-schema-compat-audit.json
++++ b/server/db/audit/t3-schema-compat-audit.json
+@@ -66,9 +66,9 @@
+     ]
+   },
+   "summary": {
+-    "scannedJsFiles": 1098,
+-    "scannedSqlSourceFiles": 199,
+-    "totalOccurrences": 3419,
++    "scannedJsFiles": 1099,
++    "scannedSqlSourceFiles": 201,
++    "totalOccurrences": 3410,
+     "distinctTargetTablesWithReferences": [
+       "employee",
+       "employee_assignment",
+@@ -82,12 +82,12 @@
+     ],
+     "tables": {
+       "employee": {
+-        "totalOccurrences": 713,
+-        "columnReferences": 138,
+-        "tableReferences": 309,
++        "totalOccurrences": 696,
++        "columnReferences": 127,
++        "tableReferences": 303,
+         "joinReferences": 266,
+-        "runtimeStaticOccurrences": 425,
+-        "runtimeDynamicOccurrences": 49,
++        "runtimeStaticOccurrences": 411,
++        "runtimeDynamicOccurrences": 46,
+         "testOnlyOccurrences": 239,
+         "distinctColumnsReferenced": [
+           "department",
+@@ -108,11 +108,11 @@
+         ]
+       },
+       "employee_assignment": {
+-        "totalOccurrences": 1283,
+-        "columnReferences": 1057,
++        "totalOccurrences": 1288,
++        "columnReferences": 1061,
+         "tableReferences": 137,
+-        "joinReferences": 89,
+-        "runtimeStaticOccurrences": 1102,
++        "joinReferences": 90,
++        "runtimeStaticOccurrences": 1107,
+         "runtimeDynamicOccurrences": 17,
+         "testOnlyOccurrences": 164,
+         "distinctColumnsReferenced": [
+@@ -176,11 +176,11 @@
+         ]
+       },
+       "hse_org_unit": {
+-        "totalOccurrences": 1076,
+-        "columnReferences": 842,
++        "totalOccurrences": 1079,
++        "columnReferences": 844,
+         "tableReferences": 172,
+-        "joinReferences": 62,
+-        "runtimeStaticOccurrences": 974,
++        "joinReferences": 63,
++        "runtimeStaticOccurrences": 977,
+         "runtimeDynamicOccurrences": 18,
+         "testOnlyOccurrences": 84,
+         "distinctColumnsReferenced": [
+@@ -6457,78 +6457,11 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 107,
+-      "refType": "column",
+-      "codeCategory": "runtime-dynamic",
+-      "attribution": "single-table-unqualified",
+-      "sqlSnippet": "SELECT id, employee_code, name, department, phone FROM public.employee WHERE ${where.join(' AND ')} ORDER BY name NULLS LAST, id ASC LIMIT $${params.length}",
+-      "sourceKind": "js-string-literal",
+-      "area": "services",
+-      "clause": "WHERE",
+-      "dynamicExpression": "where.join(' AND ')"
+-    },
+-    {
+-      "table": "employee",
+-      "column": null,
+-      "file": "server/services/mobileV1OpsService.js",
+-      "line": 107,
+-      "refType": "table",
+-      "codeCategory": "runtime-static",
+-      "attribution": "explicit-qualified",
+-      "sqlSnippet": "SELECT id, employee_code, name, department, phone FROM public.employee WHERE ${where.join(' AND ')} ORDER BY name NULLS LAST, id ASC LIMIT $${params.length}",
+-      "sourceKind": "js-string-literal",
+-      "area": "services",
+-      "clause": "FROM"
+-    },
+-    {
+-      "table": "employee",
+-      "column": null,
+-      "file": "server/services/mobileV1OpsService.js",
+-      "line": 128,
+-      "refType": "column",
+-      "codeCategory": "runtime-dynamic",
+-      "attribution": "single-table-unqualified",
+-      "sqlSnippet": "SELECT id, employee_code, name, department, phone FROM public.employee WHERE ${where.join(' AND ')} ORDER BY department NULLS LAST, name NULLS LAST, id ASC LIMIT 200",
+-      "sourceKind": "js-string-literal",
+-      "area": "services",
+-      "clause": "WHERE",
+-      "dynamicExpression": "where.join(' AND ')"
+-    },
+-    {
+-      "table": "employee",
+-      "column": null,
+-      "file": "server/services/mobileV1OpsService.js",
+-      "line": 128,
+-      "refType": "table",
+-      "codeCategory": "runtime-static",
+-      "attribution": "explicit-qualified",
+-      "sqlSnippet": "SELECT id, employee_code, name, department, phone FROM public.employee WHERE ${where.join(' AND ')} ORDER BY department NULLS LAST, name NULLS LAST, id ASC LIMIT 200",
+-      "sourceKind": "js-string-literal",
+-      "area": "services",
+-      "clause": "FROM"
+-    },
+-    {
+-      "table": "employee",
+-      "column": null,
+-      "file": "server/services/mobileV1OpsService.js",
+-      "line": 178,
+-      "refType": "table",
+-      "codeCategory": "runtime-static",
+-      "attribution": "explicit-qualified",
+-      "sqlSnippet": "SELECT id, employee_code, name, department FROM public.employee WHERE id = $1 AND is_deleted = false",
+-      "sourceKind": "js-string-literal",
+-      "area": "services",
+-      "clause": "FROM"
+-    },
+-    {
+-      "table": "employee",
+-      "column": null,
+-      "file": "server/services/mobileV1OpsService.js",
+-      "line": 201,
++      "line": 342,
+       "refType": "table",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+-      "sqlSnippet": "SELECT employee_code, name, department FROM public.employee WHERE id = $1 AND is_deleted = false",
++      "sqlSnippet": "SELECT e.id, e.employee_code, e.name, e.phone, ou.org_name AS department FROM public.employee e LEFT JOIN public.employee_assignment ea ON ea.employee_id = e.id AND ea.is_current = TRUE AND COALESCE(ea.is_deleted, FALSE) = FALSE LEFT JOIN public.hse_org_unit ou ON ou.id = ea.org_unit_id WHERE e.is_deleted = FALSE AND (e.employee_code = $1 OR e.phone = $1 OR ...",
+       "sourceKind": "js-string-literal",
+       "area": "services",
+       "clause": "FROM"
+@@ -6537,20 +6470,7 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 329,
+-      "refType": "table",
+-      "codeCategory": "runtime-static",
+-      "attribution": "explicit-qualified",
+-      "sqlSnippet": "SELECT id, employee_code, name, department, phone FROM public.employee WHERE is_deleted = false AND (employee_code = $1 OR phone = $1 OR CAST(id AS varchar) = $1) ORDER BY id LIMIT 1",
+-      "sourceKind": "js-string-literal",
+-      "area": "services",
+-      "clause": "FROM"
+-    },
+-    {
+-      "table": "employee",
+-      "column": null,
+-      "file": "server/services/mobileV1OpsService.js",
+-      "line": 501,
++      "line": 517,
+       "refType": "join",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -6563,7 +6483,7 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 502,
++      "line": 518,
+       "refType": "join",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -6576,7 +6496,7 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 503,
++      "line": 519,
+       "refType": "join",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -6589,7 +6509,7 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 531,
++      "line": 756,
+       "refType": "table",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -6602,47 +6522,7 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 599,
+-      "refType": "column",
+-      "codeCategory": "runtime-dynamic",
+-      "attribution": "single-table-unqualified",
+-      "sqlSnippet": "SELECT id, employee_code, name, department, phone FROM public.employee WHERE ${where} ORDER BY name NULLS LAST, id LIMIT 100",
+-      "sourceKind": "js-string-literal",
+-      "area": "services",
+-      "clause": "WHERE",
+-      "dynamicExpression": "where"
+-    },
+-    {
+-      "table": "employee",
+-      "column": null,
+-      "file": "server/services/mobileV1OpsService.js",
+-      "line": 599,
+-      "refType": "table",
+-      "codeCategory": "runtime-static",
+-      "attribution": "explicit-qualified",
+-      "sqlSnippet": "SELECT id, employee_code, name, department, phone FROM public.employee WHERE ${where} ORDER BY name NULLS LAST, id LIMIT 100",
+-      "sourceKind": "js-string-literal",
+-      "area": "services",
+-      "clause": "FROM"
+-    },
+-    {
+-      "table": "employee",
+-      "column": null,
+-      "file": "server/services/mobileV1OpsService.js",
+-      "line": 735,
+-      "refType": "table",
+-      "codeCategory": "runtime-static",
+-      "attribution": "explicit-qualified",
+-      "sqlSnippet": "SELECT employee_code, name, department FROM public.employee WHERE id=$1",
+-      "sourceKind": "js-string-literal",
+-      "area": "services",
+-      "clause": "FROM"
+-    },
+-    {
+-      "table": "employee",
+-      "column": null,
+-      "file": "server/services/mobileV1OpsService.js",
+-      "line": 788,
++      "line": 809,
+       "refType": "table",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -6655,7 +6535,7 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 950,
++      "line": 971,
+       "refType": "table",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -6668,7 +6548,7 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 965,
++      "line": 986,
+       "refType": "table",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -9362,111 +9242,7 @@
+       "table": "employee",
+       "column": "department",
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 107,
+-      "refType": "column",
+-      "codeCategory": "runtime-static",
+-      "attribution": "single-table-unqualified",
+-      "sqlSnippet": "SELECT id, employee_code, name, department, phone FROM public.employee WHERE ${where.join(' AND ')} ORDER BY name NULLS LAST, id ASC LIMIT $${params.length}",
+-      "sourceKind": "js-string-literal",
+-      "area": "services",
+-      "clause": "SELECT"
+-    },
+-    {
+-      "table": "employee",
+-      "column": "department",
+-      "file": "server/services/mobileV1OpsService.js",
+-      "line": 128,
+-      "refType": "column",
+-      "codeCategory": "runtime-static",
+-      "attribution": "single-table-unqualified",
+-      "sqlSnippet": "SELECT id, employee_code, name, department, phone FROM public.employee WHERE ${where.join(' AND ')} ORDER BY department NULLS LAST, name NULLS LAST, id ASC LIMIT 200",
+-      "sourceKind": "js-string-literal",
+-      "area": "services",
+-      "clause": "ORDER BY"
+-    },
+-    {
+-      "table": "employee",
+-      "column": "department",
+-      "file": "server/services/mobileV1OpsService.js",
+-      "line": 128,
+-      "refType": "column",
+-      "codeCategory": "runtime-static",
+-      "attribution": "single-table-unqualified",
+-      "sqlSnippet": "SELECT id, employee_code, name, department, phone FROM public.employee WHERE ${where.join(' AND ')} ORDER BY department NULLS LAST, name NULLS LAST, id ASC LIMIT 200",
+-      "sourceKind": "js-string-literal",
+-      "area": "services",
+-      "clause": "SELECT"
+-    },
+-    {
+-      "table": "employee",
+-      "column": "department",
+-      "file": "server/services/mobileV1OpsService.js",
+-      "line": 178,
+-      "refType": "column",
+-      "codeCategory": "runtime-static",
+-      "attribution": "single-table-unqualified",
+-      "sqlSnippet": "SELECT id, employee_code, name, department FROM public.employee WHERE id = $1 AND is_deleted = false",
+-      "sourceKind": "js-string-literal",
+-      "area": "services",
+-      "clause": "SELECT"
+-    },
+-    {
+-      "table": "employee",
+-      "column": "department",
+-      "file": "server/services/mobileV1OpsService.js",
+-      "line": 201,
+-      "refType": "column",
+-      "codeCategory": "runtime-static",
+-      "attribution": "single-table-unqualified",
+-      "sqlSnippet": "SELECT employee_code, name, department FROM public.employee WHERE id = $1 AND is_deleted = false",
+-      "sourceKind": "js-string-literal",
+-      "area": "services",
+-      "clause": "SELECT"
+-    },
+-    {
+-      "table": "employee",
+-      "column": "department",
+-      "file": "server/services/mobileV1OpsService.js",
+-      "line": 329,
+-      "refType": "column",
+-      "codeCategory": "runtime-static",
+-      "attribution": "single-table-unqualified",
+-      "sqlSnippet": "SELECT id, employee_code, name, department, phone FROM public.employee WHERE is_deleted = false AND (employee_code = $1 OR phone = $1 OR CAST(id AS varchar) = $1) ORDER BY id LIMIT 1",
+-      "sourceKind": "js-string-literal",
+-      "area": "services",
+-      "clause": "SELECT"
+-    },
+-    {
+-      "table": "employee",
+-      "column": "department",
+-      "file": "server/services/mobileV1OpsService.js",
+-      "line": 531,
+-      "refType": "column",
+-      "codeCategory": "runtime-static",
+-      "attribution": "single-table-unqualified",
+-      "sqlSnippet": "SELECT employee_code, name, department FROM public.employee WHERE id=$1",
+-      "sourceKind": "js-string-literal",
+-      "area": "services",
+-      "clause": "SELECT"
+-    },
+-    {
+-      "table": "employee",
+-      "column": "department",
+-      "file": "server/services/mobileV1OpsService.js",
+-      "line": 599,
+-      "refType": "column",
+-      "codeCategory": "runtime-static",
+-      "attribution": "single-table-unqualified",
+-      "sqlSnippet": "SELECT id, employee_code, name, department, phone FROM public.employee WHERE ${where} ORDER BY name NULLS LAST, id LIMIT 100",
+-      "sourceKind": "js-string-literal",
+-      "area": "services",
+-      "clause": "SELECT"
+-    },
+-    {
+-      "table": "employee",
+-      "column": "department",
+-      "file": "server/services/mobileV1OpsService.js",
+-      "line": 735,
++      "line": 756,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "single-table-unqualified",
+@@ -9479,7 +9255,7 @@
+       "table": "employee",
+       "column": "department",
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 788,
++      "line": 809,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "single-table-unqualified",
+@@ -9492,7 +9268,7 @@
+       "table": "employee",
+       "column": "department",
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 950,
++      "line": 971,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "single-table-unqualified",
+@@ -9505,7 +9281,7 @@
+       "table": "employee",
+       "column": "department",
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 950,
++      "line": 971,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "single-table-unqualified",
+@@ -9518,7 +9294,7 @@
+       "table": "employee",
+       "column": "department",
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 965,
++      "line": 986,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "single-table-unqualified",
+@@ -11956,6 +11732,19 @@
+       "area": "services",
+       "clause": "JOIN"
+     },
++    {
++      "table": "employee_assignment",
++      "column": null,
++      "file": "server/services/mobileV1OpsService.js",
++      "line": 343,
++      "refType": "join",
++      "codeCategory": "runtime-static",
++      "attribution": "explicit-qualified",
++      "sqlSnippet": "SELECT e.id, e.employee_code, e.name, e.phone, ou.org_name AS department FROM public.employee e LEFT JOIN public.employee_assignment ea ON ea.employee_id = e.id AND ea.is_current = TRUE AND COALESCE(ea.is_deleted, FALSE) = FALSE LEFT JOIN public.hse_org_unit ou ON ou.id = ea.org_unit_id WHERE e.is_deleted = FALSE AND (e.employee_code = $1 OR e.phone = $1 OR ...",
++      "sourceKind": "js-string-literal",
++      "area": "services",
++      "clause": "JOIN"
++    },
+     {
+       "table": "employee_assignment",
+       "column": null,
+@@ -14874,6 +14663,19 @@
+       "area": "services",
+       "clause": "JOIN ON"
+     },
++    {
++      "table": "employee_assignment",
++      "column": "employee_id",
++      "file": "server/services/mobileV1OpsService.js",
++      "line": 343,
++      "refType": "column",
++      "codeCategory": "runtime-static",
++      "attribution": "explicit-qualified",
++      "sqlSnippet": "SELECT e.id, e.employee_code, e.name, e.phone, ou.org_name AS department FROM public.employee e LEFT JOIN public.employee_assignment ea ON ea.employee_id = e.id AND ea.is_current = TRUE AND COALESCE(ea.is_deleted, FALSE) = FALSE LEFT JOIN public.hse_org_unit ou ON ou.id = ea.org_unit_id WHERE e.is_deleted = FALSE AND (e.employee_code = $1 OR e.phone = $1 OR ...",
++      "sourceKind": "js-string-literal",
++      "area": "services",
++      "clause": "JOIN ON"
++    },
+     {
+       "table": "employee_assignment",
+       "column": "employee_id",
+@@ -17929,6 +17731,19 @@
+       "area": "services",
+       "clause": "JOIN ON"
+     },
++    {
++      "table": "employee_assignment",
++      "column": "is_current",
++      "file": "server/services/mobileV1OpsService.js",
++      "line": 343,
++      "refType": "column",
++      "codeCategory": "runtime-static",
++      "attribution": "explicit-qualified",
++      "sqlSnippet": "SELECT e.id, e.employee_code, e.name, e.phone, ou.org_name AS department FROM public.employee e LEFT JOIN public.employee_assignment ea ON ea.employee_id = e.id AND ea.is_current = TRUE AND COALESCE(ea.is_deleted, FALSE) = FALSE LEFT JOIN public.hse_org_unit ou ON ou.id = ea.org_unit_id WHERE e.is_deleted = FALSE AND (e.employee_code = $1 OR e.phone = $1 OR ...",
++      "sourceKind": "js-string-literal",
++      "area": "services",
++      "clause": "JOIN ON"
++    },
+     {
+       "table": "employee_assignment",
+       "column": "is_current",
+@@ -19697,6 +19512,19 @@
+       "area": "services",
+       "clause": "JOIN ON"
+     },
++    {
++      "table": "employee_assignment",
++      "column": "is_deleted",
++      "file": "server/services/mobileV1OpsService.js",
++      "line": 343,
++      "refType": "column",
++      "codeCategory": "runtime-static",
++      "attribution": "explicit-qualified",
++      "sqlSnippet": "SELECT e.id, e.employee_code, e.name, e.phone, ou.org_name AS department FROM public.employee e LEFT JOIN public.employee_assignment ea ON ea.employee_id = e.id AND ea.is_current = TRUE AND COALESCE(ea.is_deleted, FALSE) = FALSE LEFT JOIN public.hse_org_unit ou ON ou.id = ea.org_unit_id WHERE e.is_deleted = FALSE AND (e.employee_code = $1 OR e.phone = $1 OR ...",
++      "sourceKind": "js-string-literal",
++      "area": "services",
++      "clause": "JOIN ON"
++    },
+     {
+       "table": "employee_assignment",
+       "column": "is_deleted",
+@@ -22154,6 +21982,19 @@
+       "area": "services",
+       "clause": "JOIN ON"
+     },
++    {
++      "table": "employee_assignment",
++      "column": "org_unit_id",
++      "file": "server/services/mobileV1OpsService.js",
++      "line": 344,
++      "refType": "column",
++      "codeCategory": "runtime-static",
++      "attribution": "explicit-qualified",
++      "sqlSnippet": "SELECT e.id, e.employee_code, e.name, e.phone, ou.org_name AS department FROM public.employee e LEFT JOIN public.employee_assignment ea ON ea.employee_id = e.id AND ea.is_current = TRUE AND COALESCE(ea.is_deleted, FALSE) = FALSE LEFT JOIN public.hse_org_unit ou ON ou.id = ea.org_unit_id WHERE e.is_deleted = FALSE AND (e.employee_code = $1 OR e.phone = $1 OR ...",
++      "sourceKind": "js-string-literal",
++      "area": "services",
++      "clause": "JOIN ON"
++    },
+     {
+       "table": "employee_assignment",
+       "column": "org_unit_id",
+@@ -28269,6 +28110,19 @@
+       "area": "services",
+       "clause": "FROM"
+     },
++    {
++      "table": "hse_org_unit",
++      "column": null,
++      "file": "server/services/mobileV1OpsService.js",
++      "line": 344,
++      "refType": "join",
++      "codeCategory": "runtime-static",
++      "attribution": "explicit-qualified",
++      "sqlSnippet": "SELECT e.id, e.employee_code, e.name, e.phone, ou.org_name AS department FROM public.employee e LEFT JOIN public.employee_assignment ea ON ea.employee_id = e.id AND ea.is_current = TRUE AND COALESCE(ea.is_deleted, FALSE) = FALSE LEFT JOIN public.hse_org_unit ou ON ou.id = ea.org_unit_id WHERE e.is_deleted = FALSE AND (e.employee_code = $1 OR e.phone = $1 OR ...",
++      "sourceKind": "js-string-literal",
++      "area": "services",
++      "clause": "JOIN"
++    },
+     {
+       "table": "hse_org_unit",
+       "column": null,
+@@ -31909,6 +31763,19 @@
+       "area": "services",
+       "clause": "ORDER BY"
+     },
++    {
++      "table": "hse_org_unit",
++      "column": "id",
++      "file": "server/services/mobileV1OpsService.js",
++      "line": 344,
++      "refType": "column",
++      "codeCategory": "runtime-static",
++      "attribution": "explicit-qualified",
++      "sqlSnippet": "SELECT e.id, e.employee_code, e.name, e.phone, ou.org_name AS department FROM public.employee e LEFT JOIN public.employee_assignment ea ON ea.employee_id = e.id AND ea.is_current = TRUE AND COALESCE(ea.is_deleted, FALSE) = FALSE LEFT JOIN public.hse_org_unit ou ON ou.id = ea.org_unit_id WHERE e.is_deleted = FALSE AND (e.employee_code = $1 OR e.phone = $1 OR ...",
++      "sourceKind": "js-string-literal",
++      "area": "services",
++      "clause": "JOIN ON"
++    },
+     {
+       "table": "hse_org_unit",
+       "column": "id",
+@@ -36628,6 +36495,19 @@
+       "area": "services",
+       "clause": "SELECT"
+     },
++    {
++      "table": "hse_org_unit",
++      "column": "org_name",
++      "file": "server/services/mobileV1OpsService.js",
++      "line": 341,
++      "refType": "column",
++      "codeCategory": "runtime-static",
++      "attribution": "explicit-qualified",
++      "sqlSnippet": "SELECT e.id, e.employee_code, e.name, e.phone, ou.org_name AS department FROM public.employee e LEFT JOIN public.employee_assignment ea ON ea.employee_id = e.id AND ea.is_current = TRUE AND COALESCE(ea.is_deleted, FALSE) = FALSE LEFT JOIN public.hse_org_unit ou ON ou.id = ea.org_unit_id WHERE e.is_deleted = FALSE AND (e.employee_code = $1 OR e.phone = $1 OR ...",
++      "sourceKind": "js-string-literal",
++      "area": "services",
++      "clause": "SELECT"
++    },
+     {
+       "table": "hse_org_unit",
+       "column": "org_name",
+@@ -40456,7 +40336,7 @@
+       "table": "training_activity_records",
+       "column": null,
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 849,
++      "line": 870,
+       "refType": "column",
+       "codeCategory": "runtime-dynamic",
+       "attribution": "single-table-unqualified",
+@@ -40470,7 +40350,7 @@
+       "table": "training_activity_records",
+       "column": null,
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 916,
++      "line": 937,
+       "refType": "column",
+       "codeCategory": "runtime-dynamic",
+       "attribution": "single-table-unqualified",
+@@ -40484,7 +40364,7 @@
+       "table": "training_activity_records",
+       "column": null,
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 939,
++      "line": 960,
+       "refType": "column",
+       "codeCategory": "runtime-dynamic",
+       "attribution": "single-table-unqualified",
+@@ -43582,7 +43462,7 @@
+       "table": "users",
+       "column": null,
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 63,
++      "line": 74,
+       "refType": "table",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -43595,7 +43475,7 @@
+       "table": "users",
+       "column": null,
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 80,
++      "line": 91,
+       "refType": "table",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -43608,7 +43488,7 @@
+       "table": "users",
+       "column": null,
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 86,
++      "line": 97,
+       "refType": "table",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -44780,7 +44660,7 @@
+       "table": "users",
+       "column": "department",
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 63,
++      "line": 74,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "single-table-unqualified",
+@@ -45545,7 +45425,7 @@
+       "objectName": "emp",
+       "property": "department",
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 180,
++      "line": 191,
+       "kind": "js-property-access",
+       "codeCategory": "runtime-static",
+       "note": "JS 属性读取（非直接 SQL 列名）；可能来自 SQL 输出别名、SELECT 子查询别名或内存对象，需结合对应 SQL 判定物理列。",
+@@ -45555,7 +45435,7 @@
+       "objectName": "emp",
+       "property": "department",
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 190,
++      "line": 201,
+       "kind": "js-property-access",
+       "codeCategory": "runtime-static",
+       "note": "JS 属性读取（非直接 SQL 列名）；可能来自 SQL 输出别名、SELECT 子查询别名或内存对象，需结合对应 SQL 判定物理列。",
+@@ -45565,7 +45445,7 @@
+       "objectName": "e",
+       "property": "department",
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 600,
++      "line": 616,
+       "kind": "js-property-access",
+       "codeCategory": "runtime-static",
+       "note": "JS 属性读取（非直接 SQL 列名）；可能来自 SQL 输出别名、SELECT 子查询别名或内存对象，需结合对应 SQL 判定物理列。",
+@@ -45575,7 +45455,7 @@
+       "objectName": "emp",
+       "property": "department",
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 736,
++      "line": 757,
+       "kind": "js-property-access",
+       "codeCategory": "runtime-static",
+       "note": "JS 属性读取（非直接 SQL 列名）；可能来自 SQL 输出别名、SELECT 子查询别名或内存对象，需结合对应 SQL 判定物理列。",
+@@ -45585,7 +45465,7 @@
+       "objectName": "emp",
+       "property": "department",
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 801,
++      "line": 822,
+       "kind": "js-property-access",
+       "codeCategory": "runtime-static",
+       "note": "JS 属性读取（非直接 SQL 列名）；可能来自 SQL 输出别名、SELECT 子查询别名或内存对象，需结合对应 SQL 判定物理列。",
+@@ -45595,7 +45475,7 @@
+       "objectName": "e",
+       "property": "department",
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 955,
++      "line": 976,
+       "kind": "js-property-access",
+       "codeCategory": "runtime-static",
+       "note": "JS 属性读取（非直接 SQL 列名）；可能来自 SQL 输出别名、SELECT 子查询别名或内存对象，需结合对应 SQL 判定物理列。",
+@@ -45605,7 +45485,7 @@
+       "objectName": "e",
+       "property": "department",
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 970,
++      "line": 991,
+       "kind": "js-property-access",
+       "codeCategory": "runtime-static",
+       "note": "JS 属性读取（非直接 SQL 列名）；可能来自 SQL 输出别名、SELECT 子查询别名或内存对象，需结合对应 SQL 判定物理列。",
+@@ -45858,7 +45738,7 @@
+       "server/sql",
+       "sql"
+     ],
+-    "scannedSqlFileCount": 170,
++    "scannedSqlFileCount": 172,
+     "scannedSqlFiles": [
+       "server/db/migrations/001_r03_core_tables.sql",
+       "server/db/migrations/005_r04_t0b_pkg4_attachment_gc.sql",
+@@ -45974,9 +45854,11 @@
+       "server/sql/pending-approval/20261229_accident_aux_tables.sql",
+       "server/sql/pending-approval/20261229_sprint12_schema_drift.sql",
+       "server/sql/pending-approval/20261229_sprint12_schema_drift_02_assessment_tables.sql",
++      "server/sql/pending-approval/20261229_sprint13_assessment_deduction_dedup.sql",
+       "server/sql/pending-approval/rollback/20261229_accident_aux_tables_rollback.sql",
+       "server/sql/pending-approval/rollback/20261229_sprint12_schema_drift_02_assessment_tables_rollback.sql",
+       "server/sql/pending-approval/rollback/20261229_sprint12_schema_drift_rollback.sql",
++      "server/sql/pending-approval/rollback/20261229_sprint13_assessment_deduction_dedup_rollback.sql",
+       "server/sql/performance_indexes.sql",
+       "server/sql/personnel_insurance_employee_id_migration.sql",
+       "server/sql/personnel_insurance_preflight_check.sql",
+@@ -49248,8 +49130,8 @@
+   },
+   "keyFindings": {
+     "employeeDepartment": {
+-      "totalOccurrences": 42,
+-      "runtimeJsSqlOccurrences": 16,
++      "totalOccurrences": 34,
++      "runtimeJsSqlOccurrences": 8,
+       "testOnlyOccurrences": 26,
+       "attachmentServiceOccurrences": [
+         {
+diff --git a/server/services/__tests__/assessmentEventService.unit.test.js b/server/services/__tests__/assessmentEventService.unit.test.js
+new file mode 100644
+index 0000000..c434c00
+--- /dev/null
++++ b/server/services/__tests__/assessmentEventService.unit.test.js
+@@ -0,0 +1,144 @@
++/**
++ * Sprint-13 WP-C · 事件服务状态机 / 幂等 / 补偿单测（不连真实库）
++ *
++ * 覆盖：
++ *   - 新事件登记 pending → 分发成功 → applied；
++ *   - 唯一键冲突（23505）→ duplicate-event，不再分发；
++ *   - 事件登记 DB 失败（非唯一键冲突）→ fail-closed 抛错，不静默放行；
++ *   - 分发失败 → failed 且 retry_count 累加、写退避时间；
++ *   - retryPendingEvents 补偿重放：成功置 applied，失败计入 failures；
++ *   - listEvents 按状态只读回读。
++ *
++ * mock 策略：config/db pool；评分引擎与规则引擎仅保留被测调用点。
++ */
++
++jest.mock('../../config/db', () => ({
++  pool: { query: jest.fn() },
++  isConnected: jest.fn(() => true),
++}));
++
++jest.mock('../assessmentScoringEngine', () => ({
++  findAssessmentTarget: jest.fn(async () => null),
++  findCycleForDate: jest.fn(async () => ({ id: 1, cycle_name: '2026-12' })),
++  getEmployeeWithManager: jest.fn(async () => null),
++  addAutoDeduction: jest.fn(async () => null),
++  removeAutoDeduction: jest.fn(async () => null),
++  recalculateTarget: jest.fn(),
++  logAudit: jest.fn(),
++  TRANSMISSION_RATIO: 1,
++  CHAIN_LEVEL: 1,
++}));
++
++jest.mock('../ruleEngine/engine', () => ({
++  runCycleAdapters: jest.fn(),
++}));
++
++const { pool } = require('../../config/db');
++const ruleEngine = require('../ruleEngine/engine');
++const eventService = require('../assessmentEventService');
++
++const VIOLATION_CREATED = 'VIOLATION_CREATED';
++
++beforeEach(() => {
++  pool.query.mockReset();
++  ruleEngine.runCycleAdapters.mockReset();
++});
++
++/** 让第一次 query 为事件 INSERT，后续 UPDATE 按状态捕获 */
++function mockConsumeInsert(rowOverrides = {}) {
++  pool.query.mockImplementation(async (sql) => {
++    if (sql.trim().toUpperCase().startsWith('INSERT INTO HSE_ASSESSMENT_EVENT_LOG')) {
++      return { rows: [{ id: 77, event_type: VIOLATION_CREATED, retry_count: 0, ...rowOverrides }] };
++    }
++    return { rows: [] };
++  });
++}
++
++describe('assessmentEventService · consume 状态机', () => {
++  it('新事件：登记 pending → 分发成功 → applied，返回 ok', async () => {
++    ruleEngine.runCycleAdapters.mockResolvedValueOnce({ ok: true, affected: 1 });
++    mockConsumeInsert();
++
++    const res = await eventService.consume(VIOLATION_CREATED, { violationId: 2 });
++
++    expect(res.ok).toBe(true);
++    // 成功回写 applied
++    const updates = pool.query.mock.calls.filter((c) => c[0].includes('UPDATE hse_assessment_event_log'));
++    expect(updates.length).toBe(1);
++    expect(updates[0][1][0]).toBe('applied');
++  });
++
++  it('唯一键冲突 23505 → duplicate-event，不再分发、不回写', async () => {
++    pool.query.mockRejectedValueOnce({ code: '23505' });
++    const res = await eventService.consume(VIOLATION_CREATED, { violationId: 2 });
++
++    expect(res.ok).toBe(false);
++    expect(res.reason).toBe('duplicate-event');
++    expect(ruleEngine.runCycleAdapters).not.toHaveBeenCalled();
++    const updates = pool.query.mock.calls.filter((c) => c[0].includes('UPDATE hse_assessment_event_log'));
++    expect(updates.length).toBe(0);
++  });
++
++  it('登记 DB 失败（非唯一键冲突）→ fail-closed 抛错，不分发', async () => {
++    const dbError = new Error('connection refused');
++    dbError.code = 'ECONNREFUSED';
++    pool.query.mockRejectedValueOnce(dbError);
++    await expect(eventService.consume(VIOLATION_CREATED, { violationId: 2 })).rejects.toThrow('connection refused');
++    expect(ruleEngine.runCycleAdapters).not.toHaveBeenCalled();
++  });
++
++  it('分发失败 → failed，retry_count 累加并写退避时间', async () => {
++    ruleEngine.runCycleAdapters.mockRejectedValueOnce(new Error('adapter boom'));
++    mockConsumeInsert({ retry_count: 1 });
++
++    await expect(eventService.consume(VIOLATION_CREATED, { violationId: 2 })).rejects.toThrow('adapter boom');
++
++    const failUpdate = pool.query.mock.calls.find((c) => c[0].includes('UPDATE hse_assessment_event_log') && c[1][0] === 'failed');
++    expect(failUpdate).toBeTruthy();
++    // retry_count = 既有 1 + 1 = 2
++    expect(failUpdate[1][2]).toBe(2);
++    expect(failUpdate[1][3]).toContain('INTERVAL');
++  });
++});
++
++describe('assessmentEventService · 补偿重放 retryPendingEvents', () => {
++  it('failed/pending 事件按退避窗口重放；成功置 applied，失败计入 failures', async () => {
++    const rows = [
++      { id: 1, event_type: VIOLATION_CREATED, event_key: 'VIOLATION_CREATED:2', payload: { violationId: 2 }, retry_count: 0 },
++      { id: 2, event_type: VIOLATION_CREATED, event_key: 'VIOLATION_CREATED:3', payload: { violationId: 3 }, retry_count: 2 },
++    ];
++    pool.query.mockImplementation(async (sql) => {
++      if (sql.includes('FROM hse_assessment_event_log')) return { rows };
++      if (sql.trim().toUpperCase().startsWith('UPDATE hse_assessment_event_log')) return { rows: [] };
++      return { rows: [] };
++    });
++    // 第 1 条成功，第 2 条再次失败
++    ruleEngine.runCycleAdapters
++      .mockResolvedValueOnce({ ok: true, affected: 1 })
++      .mockRejectedValueOnce(new Error('still down'));
++
++    const out = await eventService.retryPendingEvents({ limit: 100, maxRetries: 5 });
++
++    expect(out.replayed).toBe(1);
++    expect(out.failures).toBe(1);
++    expect(out.items[1].error).toBe('still down');
++  });
++
++  it('超过 maxRetries 的事件不再被选中（SQL 条件含 retry_count < maxRetries）', async () => {
++    pool.query.mockResolvedValueOnce({ rows: [] });
++    const out = await eventService.retryPendingEvents({ maxRetries: 5 });
++    expect(out.replayed).toBe(0);
++    const selectSql = pool.query.mock.calls[0][0];
++    expect(selectSql).toContain('retry_count');
++  });
++});
++
++describe('assessmentEventService · listEvents 只读回读', () => {
++  it('带 status 过滤时 WHERE 含 status，参数绑定正确', async () => {
++    pool.query.mockResolvedValueOnce({ rows: [{ id: 1, status: 'applied' }] });
++    const rows = await eventService.listEvents({ status: 'applied' });
++    expect(rows[0].status).toBe('applied');
++    const sql = pool.query.mock.calls[0][0];
++    expect(sql).toContain('status = $1');
++  });
++});
+diff --git a/server/services/assessmentEventService.js b/server/services/assessmentEventService.js
+index d1790fa..ecb5fd4 100644
+--- a/server/services/assessmentEventService.js
++++ b/server/services/assessmentEventService.js
+@@ -24,6 +24,20 @@ const { pool } = require('../config/db');
+ const engine = require('./assessmentScoringEngine');
+ const ruleEngine = require('./ruleEngine/engine');
+ 
++// 事件状态机（hse_assessment_event_log.status）
++//   pending  已登记、处理中（含进程中断后卡在处理中的残留行，由补偿重放收敛）
++//   applied  处理成功（扣分/撤销/快照刷新完成）
++//   failed   处理失败，待补偿重放；retry_count 记录已重试次数，next_retry_at 控制退避
++const EVENT_STATUS = {
++  PENDING: 'pending',
++  APPLIED: 'applied',
++  FAILED: 'failed',
++};
++
++// 失败重试退避：首次失败后 1 分钟可补偿；可由调用方覆盖
++const DEFAULT_RETRY_BACKOFF_MS = 60 * 1000;
++const DEFAULT_MAX_RETRIES = 5;
++
+ // 事件类型枚举
+ const EVENT_TYPES = {
+   VIOLATION_CREATED: 'VIOLATION_CREATED',
+@@ -71,6 +85,13 @@ function publish(type, payload = {}, opts = {}) {
+ 
+ /**
+  * 立即同步消费事件（供定时任务 / 测试直接调用）
++ *
++ * 事务/补偿口径（Sprint-13 WP-C）：
++ *   - 事件先以 status='pending' 登记进 hse_assessment_event_log（唯一键 event_type+event_key）；
++ *   - 分发执行（规则引擎重扫 → 扣分/撤销 → 快照刷新）；
++ *   - 成功置 'applied'，失败置 'failed' 并累加 retry_count / 记录退避时间。
++ *   - 事件日志登记失败（DB 不可用等非唯一键冲突）按 fail-closed 处理：不再以「未登记」状态
++ *     静默放行处理，直接抛出，由上层/补偿重放兜底；不产生不可观测的半套扣分。
+  */
+ async function consume(type, payload = {}) {
+   const eventKey = buildEventKey(type, payload);
+@@ -98,45 +119,139 @@ async function consume(type, payload = {}) {
+ 
+   const [sourceTable, sourceId] = metricSource;
+ 
+-  // 幂等登记（唯一键冲突说明已处理过，直接跳过）
++  // 幂等登记：唯一键冲突说明已处理过（或正在处理中），直接跳过
+   let inserted;
+   try {
+     const ins = await pool.query(
+-      `INSERT INTO hse_assessment_event_log (event_type, event_key, payload, status, related_cycle_id)
+-       VALUES ($1, $2, $3, 'processing', $4)
++      `INSERT INTO hse_assessment_event_log (event_type, event_key, payload, status, related_cycle_id, retry_count)
++       VALUES ($1, $2, $3, $4, $5, 0)
+        RETURNING *`,
+-      [type, eventKey, payload, getRelatedCycleIdFor(payload)]
++      [type, eventKey, payload, EVENT_STATUS.PENDING, getRelatedCycleIdFor(payload)]
+     );
+     inserted = ins.rows[0];
+   } catch (e) {
+     if (e.code === '23505') {
+       return { ok: false, reason: 'duplicate-event', eventKey };
+     }
+-    // 事件日志表可能尚未创建：降级为不记幂等直接处理一次
+-    console.warn('[assessment-event] 事件日志表不可用，降级处理:', e.message);
++    // fail-closed：事件日志不可用（DB 连接失败等）不再静默降级为未登记处理
++    console.error('[assessment-event] 事件登记失败（fail-closed，不静默放行）:', e.message);
++    throw e;
+   }
+ 
+-  try {
+-    const result = await dispatch(type, payload, { sourceTable, sourceId });
++  await processEventRow(inserted, type, payload, { sourceTable, sourceId });
++  return { ok: true, result: lastDispatchResult, eventKey };
++}
+ 
+-    if (inserted) {
+-      await pool.query(
+-        `UPDATE hse_assessment_event_log SET status='success', processed_at=NOW(), error_message=NULL WHERE id=$1`,
+-        [inserted.id]
+-      );
+-    }
++// 最近一次分发结果（供 consume 返回与观测）
++let lastDispatchResult = null;
++
++/**
++ * 按已登记的事件行执行分发并回写状态（补偿重放复用同一口径，幂等）。
++ * 扣分/撤销由规则引擎幂等收口；重复重放不会产生重复扣分。
++ */
++async function processEventRow(row, type, payload, sourceContext) {
++  try {
++    const result = await dispatch(type, payload, sourceContext || {});
++    lastDispatchResult = result;
++    await pool.query(
++      `UPDATE hse_assessment_event_log
++          SET status=$1, processed_at=NOW(), error_message=NULL,
++              last_retry_at=NOW(), next_retry_at=NULL
++        WHERE id=$2`,
++      [EVENT_STATUS.APPLIED, row.id]
++    );
+     return { ok: true, result };
+   } catch (error) {
+-    if (inserted) {
+-      await pool.query(
+-        `UPDATE hse_assessment_event_log SET status='failed', error_message=$1, processed_at=NOW() WHERE id=$2`,
+-        [String(error.message).slice(0, 500), inserted.id]
+-      );
+-    }
++    const retryCount = Number((row && row.retry_count) || 0) + 1;
++    await pool.query(
++      `UPDATE hse_assessment_event_log
++          SET status=$1, error_message=$2, processed_at=NOW(),
++              retry_count=$3, last_retry_at=NOW(),
++              next_retry_at=NOW() + ($4 || INTERVAL '1 minute')
++        WHERE id=$5`,
++      [EVENT_STATUS.FAILED, String(error.message).slice(0, 500), retryCount,
++       `INTERVAL '${Math.round(DEFAULT_RETRY_BACKOFF_MS / 1000)} seconds'`, row.id]
++    );
+     throw error;
+   }
+ }
+ 
++/**
++ * 补偿入口：查询失败 / 卡在处理中的事件，按退避窗口重放（幂等）。
++ * @param {object} opts
++ * @param {number} [opts.limit=100] 单次重放上限
++ * @param {number} [opts.maxRetries=5] 超过重试次数的事件不再自动重放（需人工介入）
++ * @param {number} [opts.backoffMs] 失败退避毫秒（默认 60s）
++ */
++async function retryPendingEvents({ limit = 100, maxRetries = DEFAULT_MAX_RETRIES } = {}) {
++  const pending = await pool.query(
++    `SELECT id, event_type, event_key, payload, retry_count
++       FROM hse_assessment_event_log
++      WHERE status IN ($1, $2)
++        AND COALESCE(retry_count, 0) < $3
++        AND (next_retry_at IS NULL OR next_retry_at <= NOW())
++      ORDER BY id ASC
++      LIMIT $4`,
++    [EVENT_STATUS.FAILED, EVENT_STATUS.PENDING, maxRetries, limit]
++  );
++
++  const replayed = [];
++  const failures = [];
++  for (const ev of pending.rows) {
++    try {
++      const metricSource = {
++        [EVENT_TYPES.VIOLATION_CREATED]: ['violation_records', ev.payload?.violationId],
++        [EVENT_TYPES.VIOLATION_DELETED]: ['violation_records', ev.payload?.violationId],
++        [EVENT_TYPES.VIOLATION_UNCLOSED]: ['violation_records', ev.payload?.violationId],
++        [EVENT_TYPES.VIOLATION_CLOSED]: ['violation_records', ev.payload?.violationId],
++        [EVENT_TYPES.HAZARD_OVERDUE]: ['hse_rectifications', ev.payload?.rectificationId],
++        [EVENT_TYPES.HAZARD_RESOLVED]: ['hse_rectifications', ev.payload?.rectificationId],
++        [EVENT_TYPES.ACCIDENT_CREATED]: ['accidents', ev.payload?.accidentId],
++        [EVENT_TYPES.ACCIDENT_DELETED]: ['accidents', ev.payload?.accidentId],
++        [EVENT_TYPES.TRAINING_FAILED]: ['training_records', ev.payload?.trainingId],
++        [EVENT_TYPES.TRAINING_DELETED]: ['training_records', ev.payload?.trainingId],
++        [EVENT_TYPES.GRID_MISS]: ['grid_inspection_records', ev.payload?.gridInspectionKey],
++        [EVENT_TYPES.RESP_MISSING]: ['safety_responsibility_forms', ev.payload?.formId],
++        [EVENT_TYPES.RESP_SIGNED]: ['safety_responsibility_forms', ev.payload?.formId],
++        [EVENT_TYPES.TASK_OVERDUE]: ['hse_tasks', ev.payload?.taskId],
++        [EVENT_TYPES.TASK_DONE]: ['hse_tasks', ev.payload?.taskId],
++        [EVENT_TYPES.MEETING_ABSENT]: ['meeting_records', ev.payload?.meetingKey],
++        [EVENT_TYPES.MEETING_ATTEND]: ['meeting_records', ev.payload?.meetingKey],
++      }[ev.event_type] || [null, null];
++
++      await processEventRow(ev, ev.event_type, ev.payload || {}, {
++        sourceTable: metricSource[0], sourceId: metricSource[1],
++      });
++      replayed.push({ id: ev.id, eventKey: ev.event_key, status: EVENT_STATUS.APPLIED });
++    } catch (e) {
++      failures.push({ id: ev.id, eventKey: ev.event_key, error: String(e.message).slice(0, 300) });
++    }
++  }
++  return { replayed: replayed.length, failures: failures.length, items: [...replayed, ...failures] };
++}
++
++/**
++ * 可观测查询：按状态回读事件日志（补偿/排障入口，只读）。
++ */
++async function listEvents({ status, limit = 200 } = {}) {
++  const params = [];
++  let where = '1=1';
++  if (status) {
++    params.push(status);
++    where = 'status = $1';
++  }
++  const r = await pool.query(
++    `SELECT id, event_type, event_key, status, retry_count, error_message,
++            related_cycle_id, processed_at, next_retry_at, created_at
++       FROM hse_assessment_event_log
++      WHERE ${where}
++      ORDER BY id DESC
++      LIMIT $${params.length + 1}`,
++    [...params, limit]
++  );
++  return r.rows;
++}
++
+ // ------------------------------------------
+ // 辅助
+ // ------------------------------------------
+@@ -560,8 +675,11 @@ async function onMeetingAttend(payload, cycle, sourceTable, sourceId) {
+ 
+ module.exports = {
+   EVENT_TYPES,
++  EVENT_STATUS,
+   publish,
+   consume,
++  retryPendingEvents,
++  listEvents,
+   // 暴露内部处理器便于定时任务触发单类补偿
+   onGridMiss,
+ };
+\ No newline at end of file
+diff --git a/server/services/assessmentScheduler.js b/server/services/assessmentScheduler.js
+index 3303f3e..76be379 100644
+--- a/server/services/assessmentScheduler.js
++++ b/server/services/assessmentScheduler.js
+@@ -224,28 +224,23 @@ async function runDailyCheck() {
+     result.cycles++;
+   }
+ 
+-  // 重放失败事件（status='failed'）；pending 且超过10分钟也视为失败重放
+-  const failed = await pool.query(
+-    `SELECT id, event_type, event_key, payload FROM hse_assessment_event_log
+-     WHERE status = 'failed'
+-        OR (status = 'processing' AND processed_at IS NULL AND created_at < NOW() - INTERVAL '10 minutes')
+-     LIMIT 100`
+-  );
+-  for (const ev of failed.rows) {
+-    // 重新申请：先置回 pending，再直接消费（consume 内会因唯一键冲突而跳过已成功的）
+-    try {
+-      await pool.query(`UPDATE hse_assessment_event_log SET status='pending' WHERE id=$1`, [ev.id]);
+-      await eventService.consume(ev.event_type, ev.payload || {});
+-    } catch (e) {
+-      console.error(`[assessment-scheduler] 事件重放失败 ${ev.event_type}:${ev.event_key}`, e.message);
++  // 重放失败 / 卡在处理中的事件（Sprint-13 WP-C 补偿入口，幂等；失败按退避窗口收敛）
++  let retried = 0;
++  try {
++    const replay = await eventService.retryPendingEvents({ limit: 100, maxRetries: 5 });
++    retried = replay.replayed;
++    if (replay.failures > 0) {
++      console.error(`[assessment-scheduler] 事件补偿仍有 ${replay.failures} 条失败:`, JSON.stringify(replay.items.filter(i => i.error)));
+     }
++  } catch (e) {
++    console.error('[assessment-scheduler] 事件补偿重放不可用:', e.message);
+   }
+ 
+   // 时间依赖扣分扫描（超期整改 / 三违未处理 / 任务逾期）——幂等，仅生成一次扣分
+   const scanned = await scanOverdueDeductions();
+ 
+-  console.log(`[assessment-scheduler] 每日校验完成: cycles=${result.cycles} targets=${result.targets} diffs=${result.failures} retried=${failed.rowCount} scanned=${JSON.stringify(scanned)}`);
+-  return { ...result, scanned };
++  console.log(`[assessment-scheduler] 每日校验完成: cycles=${result.cycles} targets=${result.targets} diffs=${result.failures} retried=${retried} scanned=${JSON.stringify(scanned)}`);
++  return { ...result, scanned, retried };
+ }
+ 
+ /**
+diff --git a/server/services/assessmentScoringEngine.js b/server/services/assessmentScoringEngine.js
+index e78fd90..3844af1 100644
+--- a/server/services/assessmentScoringEngine.js
++++ b/server/services/assessmentScoringEngine.js
+@@ -240,20 +240,26 @@ async function addAutoDeduction({
+ 
+   // score_id 非空约束：引用该 target/cycle 的聚合评分记录，缺则先创建
+   const scoreId = await ensureTargetScoreRecord(targetId, cycleId);
+-  const r = await pool.query(
+-    `INSERT INTO hse_assessment_deduction
+-      (score_id, target_id, cycle_id, metric_id, metric_code, deduction_item,
+-       deduction_type, deduction_source, source_table, source_id, source_detail,
+-       suggested_score, current_version, review_status, is_transmission, is_deleted)
+-     VALUES ($1, $2, $3, $4, $5, $6, $7, 'auto', $8, $9, $10, $11, 1, 'pending', $12, FALSE)
+-     RETURNING *`,
+-    [
+-      scoreId, targetId, cycleId, metric ? metric.id : null, metricCode, deductionItem,
+-      deductionType, sourceTable, sourceId, detail,
+-      effective.score, sourceDetail.isTransmission ? true : false,
+-    ]
+-  );
+-  return r.rows[0];
++  try {
++    const r = await pool.query(
++      `INSERT INTO hse_assessment_deduction
++        (score_id, target_id, cycle_id, metric_id, metric_code, deduction_item,
++         deduction_type, deduction_source, source_table, source_id, source_detail,
++         suggested_score, current_version, review_status, is_transmission, is_deleted)
++       VALUES ($1, $2, $3, $4, $5, $6, $7, 'auto', $8, $9, $10, $11, 1, 'pending', $12, FALSE)
++       RETURNING *`,
++      [
++        scoreId, targetId, cycleId, metric ? metric.id : null, metricCode, deductionItem,
++        deductionType, sourceTable, sourceId, detail,
++        effective.score, sourceDetail.isTransmission ? true : false,
++      ]
++    );
++    return r.rows[0];
++  } catch (e) {
++    // 并发竞态：DB 业务唯一索引拦截第二条同键 INSERT（23505）→ 视为已存在，幂等返回 null，不抛 500。
++    if (e.code === '23505') return null;
++    throw e;
++  }
+ }
+ 
+ /**
+diff --git a/server/services/hazardStatusVocab.js b/server/services/hazardStatusVocab.js
+index 5a9bb86..19b5d22 100644
+--- a/server/services/hazardStatusVocab.js
++++ b/server/services/hazardStatusVocab.js
+@@ -22,11 +22,14 @@ const LEGACY_STATUS_READ_ONLY = Object.freeze({
+   未完成: HAZARD_STATUS.DISCOVERED,
+   处理中: HAZARD_STATUS.PROCESSING,
+   整改中: HAZARD_STATUS.PROCESSING,
++  待整改: HAZARD_STATUS.PROCESSING,
+   待复查: HAZARD_STATUS.PENDING_REVIEW,
++  待验收: HAZARD_STATUS.PENDING_REVIEW,
+   已关闭: HAZARD_STATUS.CLOSED,
+   已整改: HAZARD_STATUS.CLOSED,
+   已验收: HAZARD_STATUS.CLOSED,
+   已完成: HAZARD_STATUS.CLOSED,
++  已闭环: HAZARD_STATUS.CLOSED,
+   completed: HAZARD_STATUS.CLOSED,
+ });
+ 
+diff --git a/server/services/mobileV1OpsService.js b/server/services/mobileV1OpsService.js
+index 7e6a81e..5009920 100644
+--- a/server/services/mobileV1OpsService.js
++++ b/server/services/mobileV1OpsService.js
+@@ -8,9 +8,20 @@
+ const bcrypt = require('bcryptjs');
+ const { enqueueOutbox } = require('./syncOutboxService');
+ const { AGGREGATE_TYPES, OUTBOX_EVENT_TYPE } = require('../constants/r03Contracts');
++const { toCanonicalStatus, statusValuesOf, HAZARD_STATUS } = require('./hazardStatusVocab');
+ 
+ const PRIVILEGED_ROLES = new Set(['admin', 'system_admin', 'hse_manager']);
+ 
++// 规范状态（读取归一后）可进入的移动流程集合（与 PC 规范四态对齐；兼容历史 legacy 存值）
++const ASSIGNABLE_CANONICAL = new Set([HAZARD_STATUS.DISCOVERED, HAZARD_STATUS.PROCESSING, HAZARD_STATUS.PENDING_REVIEW]);
++const RECTIFIABLE_CANONICAL = new Set([HAZARD_STATUS.PROCESSING]);
++const REVIEWABLE_CANONICAL = new Set([HAZARD_STATUS.PENDING_REVIEW]);
++
++// employee 表无 department 列；部门经当前在职组织关系 employee_assignment → hse_org_unit 取得（与 PC employeeService 同口径）。
++const EMP_DEPT_JOIN = `FROM public.employee e
++  LEFT JOIN public.employee_assignment ea ON ea.employee_id = e.id AND ea.is_current = TRUE AND COALESCE(ea.is_deleted, FALSE) = FALSE
++  LEFT JOIN public.hse_org_unit ou ON ou.id = ea.org_unit_id`;
++
+ async function withPgTransaction(db, fn) {
+   const client = await db.connect();
+   try {
+@@ -92,19 +103,19 @@ async function listRoster(db, actor, query = {}) {
+   const limit = Math.min(Math.max(Number(query.limit) || 50, 1), 100);
+   const dept = await getActorDepartment(db, actor);
+   const params = [];
+-  const where = ['is_deleted = false'];
++  const where = ['e.is_deleted = false'];
+   if (!isPrivileged(actor)) {
+     params.push(actor.employeeId);
+-    where.push(`(id = $${params.length} OR department = $${params.length + 1})`);
++    where.push(`(e.id = $${params.length} OR ou.org_name = $${params.length + 1})`);
+     params.push(dept);
+   }
+   if (q) {
+     params.push(`%${q}%`);
+-    where.push(`(employee_code ILIKE $${params.length} OR name ILIKE $${params.length} OR phone ILIKE $${params.length})`);
++    where.push(`(e.employee_code ILIKE $${params.length} OR e.name ILIKE $${params.length} OR e.phone ILIKE $${params.length})`);
+   }
+   params.push(limit);
+   const r = await db.query(
+-    `SELECT id, employee_code, name, department, phone FROM public.employee WHERE ${where.join(' AND ')} ORDER BY name NULLS LAST, id ASC LIMIT $${params.length}`,
++    `SELECT e.id, e.employee_code, e.name, ou.org_name AS department, e.phone ${EMP_DEPT_JOIN} WHERE ${where.join(' AND ')} ORDER BY e.name NULLS LAST, e.id ASC LIMIT $${params.length}`,
+     params
+   );
+   return { ok: true, data: { items: r.rows.map((x) => ({ employee_id: String(x.id), code: x.employee_code, name: x.name, department: x.department, phone: x.phone })), total: r.rows.length } };
+@@ -114,18 +125,18 @@ async function listSubordinates(db, actor, query = {}) {
+   const under = String(query.under || '').trim();
+   const dept = await getActorDepartment(db, actor);
+   const params = [];
+-  const where = ['is_deleted = false'];
++  const where = ['e.is_deleted = false'];
+   if (!isPrivileged(actor)) {
+     params.push(actor.employeeId);
+-    where.push(`(id = $${params.length} OR department = $${params.length + 1})`);
++    where.push(`(e.id = $${params.length} OR ou.org_name = $${params.length + 1})`);
+     params.push(dept);
+   }
+   if (under) {
+     params.push(under);
+-    where.push(`name = $${params.length}`);
++    where.push(`e.name = $${params.length}`);
+   }
+   const r = await db.query(
+-    `SELECT id, employee_code, name, department, phone FROM public.employee WHERE ${where.join(' AND ')} ORDER BY department NULLS LAST, name NULLS LAST, id ASC LIMIT 200`,
++    `SELECT e.id, e.employee_code, e.name, ou.org_name AS department, e.phone ${EMP_DEPT_JOIN} WHERE ${where.join(' AND ')} ORDER BY department NULLS LAST, e.name NULLS LAST, e.id ASC LIMIT 200`,
+     params
+   );
+   const rows = r.rows.map((x) => ({
+@@ -175,7 +186,7 @@ function patrolRowToDto(r) {
+ 
+ async function getPatrolMeta(db, actor) {
+   const dept = await getActorDepartment(db, actor);
+-  const r = await db.query('SELECT id, employee_code, name, department FROM public.employee WHERE id = $1 AND is_deleted = false', [actor.employeeId]);
++  const r = await db.query(`SELECT e.id, e.employee_code, e.name, ou.org_name AS department ${EMP_DEPT_JOIN} WHERE e.id = $1 AND e.is_deleted = false`, [actor.employeeId]);
+   const emp = r.rows[0] || {};
+   const grid = `${emp.department || dept || '未分派'}·${emp.name || actor.employeeName || ''}`;
+   return {
+@@ -198,7 +209,7 @@ async function submitPatrol(db, actor, payload = {}) {
+   const clientRequestId = String(payload.client_request_id || payload.clientRequestId || '').trim();
+   if (!clientRequestId || clientRequestId.length > 64) return { ok: false, status: 400, code: 'CLIENT_REQUEST_ID_REQUIRED', message: '缺少 client_request_id' };
+   const dept = await getActorDepartment(db, actor);
+-  const emp = (await db.query('SELECT employee_code, name, department FROM public.employee WHERE id = $1 AND is_deleted = false', [actor.employeeId])).rows[0] || {};
++  const emp = (await db.query(`SELECT e.employee_code, e.name, ou.org_name AS department ${EMP_DEPT_JOIN} WHERE e.id = $1 AND e.is_deleted = false`, [actor.employeeId])).rows[0] || {};
+   const now = new Date().toISOString();
+   const grid = String(payload.grid || '').slice(0, 100);
+   const desc = String(payload.description || payload.violation_desc || '巡查记录').slice(0, 2000);
+@@ -246,7 +257,7 @@ async function attachPatrol(db, actor, payload = {}) {
+   if (!id) return { ok: false, status: 400, code: 'INVALID_RECORD_ID', message: '缺少巡查记录 ID' };
+   const tokens = Array.isArray(payload.photo_tokens) ? payload.photo_tokens.map(String) : [];
+   if (!tokens.length) return { ok: false, status: 400, code: 'PHOTO_REQUIRED', message: '请先上传照片' };
+-  const found = await db.query('SELECT * FROM public.grid_inspection_records WHERE id = $1 AND is_deleted = false', [id]);
++  const found = await db.query('SELECT * FROM public.grid_inspection_records WHERE id = $1 AND deleted_at IS NULL', [id]);
+   const row = found.rows[0];
+   if (!row) return { ok: false, status: 404, code: 'RECORD_NOT_FOUND', message: '记录不存在' };
+   const privileged = isPrivileged(actor);
+@@ -282,7 +293,7 @@ async function listPatrolRecords(db, actor, query = {}) {
+   const mine = String(query.mine || '') === '1';
+   const month = /^\d{4}-\d{2}$/.test(String(query.month || '')) ? String(query.month) : null;
+   const params = [];
+-  const where = ['is_deleted = false'];
++  const where = ['deleted_at IS NULL'];
+   if (!isPrivileged(actor) || mine) {
+     params.push(actor.employeeId);
+     where.push(`submitter_employee_id = $${params.length}`);
+@@ -304,7 +315,7 @@ async function listPatrolRecords(db, actor, query = {}) {
+ async function getPatrolRecord(db, actor, id) {
+   const rid = toId(id);
+   if (!rid) return { ok: false, status: 400, code: 'INVALID_RECORD_ID', message: '缺少记录 ID' };
+-  const r = await db.query('SELECT * FROM public.grid_inspection_records WHERE id = $1 AND is_deleted = false', [rid]);
++  const r = await db.query('SELECT * FROM public.grid_inspection_records WHERE id = $1 AND deleted_at IS NULL', [rid]);
+   const row = r.rows[0];
+   if (!row) return { ok: false, status: 404, code: 'RECORD_NOT_FOUND', message: '记录不存在' };
+   const auth = await authorizePatrolRow(db, actor, row);
+@@ -325,9 +336,14 @@ async function getPatrolRecord(db, actor, id) {
+ async function resolveAssignee(db, rawId, explicitName) {
+   const id = String(rawId || '').trim();
+   if (!id) return null;
++  // 部门不存于 employee 表，经当前在职组织关系 employee_assignment → hse_org_unit 取得（与 PC employeeService 同口径）。
+   const byCode = await db.query(
+-    `SELECT id, employee_code, name, department, phone FROM public.employee
+-     WHERE is_deleted = false AND (employee_code = $1 OR phone = $1 OR CAST(id AS varchar) = $1) ORDER BY id LIMIT 1`,
++    `SELECT e.id, e.employee_code, e.name, e.phone, ou.org_name AS department
++       FROM public.employee e
++       LEFT JOIN public.employee_assignment ea ON ea.employee_id = e.id AND ea.is_current = TRUE AND COALESCE(ea.is_deleted, FALSE) = FALSE
++       LEFT JOIN public.hse_org_unit ou ON ou.id = ea.org_unit_id
++      WHERE e.is_deleted = FALSE AND (e.employee_code = $1 OR e.phone = $1 OR CAST(e.id AS varchar) = $1)
++      ORDER BY e.id LIMIT 1`,
+     [id]
+   );
+   if (byCode.rows[0]) return byCode.rows[0];
+@@ -340,7 +356,7 @@ async function createTask(db, actor, payload = {}) {
+   const assignee = await resolveAssignee(db, payload.assignee_id || payload.assignee_code || payload.employee_code, payload.assignee_name);
+   if (!recordId) return { ok: false, status: 400, code: 'INVALID_RECORD_ID', message: '缺少 record_id' };
+   if (!assignee) return { ok: false, status: 400, code: 'ASSIGNEE_NOT_FOUND', message: '未找到有效接收人，请使用员工工号/手机号精确指定' };
+-  const rec = (await db.query('SELECT * FROM public.grid_inspection_records WHERE id=$1 AND is_deleted=false', [recordId])).rows[0];
++  const rec = (await db.query('SELECT * FROM public.grid_inspection_records WHERE id=$1 AND deleted_at IS NULL', [recordId])).rows[0];
+   if (!rec) return { ok: false, status: 404, code: 'RECORD_NOT_FOUND', message: '巡查记录不存在' };
+   const clientRequestId = String(payload.client_request_id || payload.clientRequestId || '').trim() || null;
+   if (clientRequestId) {
+@@ -441,7 +457,7 @@ async function getSummary(db, actor) {
+     scopeHaz = `(submitter_employee_id = $1 OR submitter_dept = $2 OR township = $2)`;
+   }
+   const monthWhere = "date_trunc('month', created_at) = date_trunc('month', NOW())";
+-  const p = (await db.query(`SELECT count(*) FILTER (WHERE ${monthWhere})::int AS month_post FROM public.grid_inspection_records WHERE is_deleted=false AND ${scopePatrol}`, params)).rows[0] || {};
++  const p = (await db.query(`SELECT count(*) FILTER (WHERE ${monthWhere})::int AS month_post FROM public.grid_inspection_records WHERE deleted_at IS NULL AND ${scopePatrol}`, params)).rows[0] || {};
+   const hz = (await db.query(
+     `SELECT count(*) FILTER (WHERE status IN ('待整改','未完成','待验收'))::int AS pending,
+             count(*) FILTER (WHERE status IN ('待验收','已闭环'))::int AS rectified
+@@ -528,7 +544,7 @@ async function submitHazard(db, actor, payload = {}) {
+     return { ok: true, data: { idempotent: true, record_id: item.recordId, hazardId: item.recordId, item, success: true } };
+   }
+   const dept = ctx.dept || '';
+-  const emp = (await db.query('SELECT employee_code, name, department FROM public.employee WHERE id=$1', [actor.employeeId])).rows[0] || {};
++  const emp = (await db.query(`SELECT e.employee_code, e.name, ou.org_name AS department ${EMP_DEPT_JOIN} WHERE e.id=$1`, [actor.employeeId])).rows[0] || {};
+   const tokens = Array.isArray(payload.photo_tokens) ? payload.photo_tokens.map(String) : [];
+   const ai = {
+     basis: String(payload.rectify_basis || '').slice(0, 1000),
+@@ -594,9 +610,9 @@ async function listHazardAssignable(db, actor, query = {}) {
+   if (!ctx.hse && !ctx.privileged) return { ok: false, status: 403, code: 'HAZARD_ASSIGNABLE_FORBIDDEN', message: '仅\u5b89\u73af管理部可查看整改人候选' };
+   const q = String(query.q || '').trim().slice(0, 50);
+   const params = [];
+-  let where = 'is_deleted = false';
+-  if (q) { params.push(`%${q}%`); where += ` AND (employee_code ILIKE $${params.length} OR name ILIKE $${params.length})`; }
+-  const r = await db.query(`SELECT id, employee_code, name, department, phone FROM public.employee WHERE ${where} ORDER BY name NULLS LAST, id LIMIT 100`, params);
++  let where = 'e.is_deleted = false';
++  if (q) { params.push(`%${q}%`); where += ` AND (e.employee_code ILIKE $${params.length} OR e.name ILIKE $${params.length})`; }
++  const r = await db.query(`SELECT e.id, e.employee_code, e.name, ou.org_name AS department, e.phone ${EMP_DEPT_JOIN} WHERE ${where} ORDER BY e.name NULLS LAST, e.id LIMIT 100`, params);
+   const items = r.rows.map((e) => ({ code: e.employee_code, name: e.name, meta: [e.department, e.phone].filter(Boolean).join(' · '), employeeId: String(e.id) }));
+   return { ok: true, data: { items, total: items.length } };
+ }
+@@ -610,7 +626,7 @@ async function assignHazard(db, actor, payload = {}) {
+   if (!assignee) return { ok: false, status: 400, code: 'ASSIGNEE_NOT_FOUND', message: '未找到有效整改人（按工号/手机号精确匹配）' };
+   const h = (await db.query('SELECT * FROM public.hazards WHERE id=$1 AND is_deleted=false', [rid])).rows[0];
+   if (!h) return { ok: false, status: 404, code: 'HAZARD_NOT_FOUND', message: '隐患不存在' };
+-  if (!['待整改', '未完成', '待验收'].includes(h.status)) return { ok: false, status: 409, code: 'INVALID_STATE', message: '当前状态不可指派' };
++  if (!ASSIGNABLE_CANONICAL.has(toCanonicalStatus(h.status))) return { ok: false, status: 409, code: 'INVALID_STATE', message: '当前状态不可指派' };
+   await db.query(
+     `UPDATE public.hazards SET assigned_to_employee_id=$2, assigned_by_employee_id=$3, fixer=$4, assign_note=$5,
+        deadline=COALESCE($6::date, deadline), assigned_at=NOW(), status='待整改', updated_at=NOW() WHERE id=$1`,
+@@ -626,7 +642,7 @@ async function rectifyHazard(db, actor, payload = {}) {
+   const h = (await db.query('SELECT * FROM public.hazards WHERE id=$1 AND is_deleted=false', [rid])).rows[0];
+   if (!h) return { ok: false, status: 404, code: 'HAZARD_NOT_FOUND', message: '隐患不存在' };
+   if (Number(h.assigned_to_employee_id) !== Number(actor.employeeId)) return { ok: false, status: 403, code: 'HAZARD_RECTIFY_FORBIDDEN', message: '仅被指派的整改人可提交整改' };
+-  if (h.status !== '待整改') return { ok: false, status: 409, code: 'INVALID_STATE', message: '当前状态不可提交整改' };
++  if (!RECTIFIABLE_CANONICAL.has(toCanonicalStatus(h.status))) return { ok: false, status: 409, code: 'INVALID_STATE', message: '当前状态不可提交整改' };
+   const tokens = Array.isArray(payload.photo_tokens) ? payload.photo_tokens.map(String) : [];
+   if (!tokens.length) return { ok: false, status: 400, code: 'PHOTO_REQUIRED', message: '请先上传整改照片' };
+   await db.query(
+@@ -650,7 +666,7 @@ async function reviewHazard(db, actor, payload = {}) {
+   if (!passed && !rejected) return { ok: false, status: 400, code: 'INVALID_REVIEW_RESULT', message: '请选择通过或不通过' };
+   const h = (await db.query('SELECT * FROM public.hazards WHERE id=$1 AND is_deleted=false', [rid])).rows[0];
+   if (!h) return { ok: false, status: 404, code: 'HAZARD_NOT_FOUND', message: '隐患不存在' };
+-  if (h.status !== '待验收') return { ok: false, status: 409, code: 'INVALID_STATE', message: '仅待验收隐患可复核' };
++  if (!REVIEWABLE_CANONICAL.has(toCanonicalStatus(h.status))) return { ok: false, status: 409, code: 'INVALID_STATE', message: '仅待验收隐患可复核' };
+   const note = String(payload.comment || payload.note || '').slice(0, 500);
+   if (rejected && !note) return { ok: false, status: 400, code: 'REJECT_REASON_REQUIRED', message: '退回时必须填写原因' };
+   if (passed) {
+@@ -666,11 +682,16 @@ async function hazardTodos(db, actor) {
+   const ctx = await getHazardActorCtx(db, actor);
+   const params = [actor.employeeId];
+   let scope = 'h.assigned_to_employee_id = $1';
+-  if (ctx.hse || ctx.privileged) scope = "(h.assigned_to_employee_id = $1 OR h.status IN ('待整改','待验收'))";
++  if (ctx.hse || ctx.privileged) {
++    const openStatuses = [...statusValuesOf(HAZARD_STATUS.PROCESSING), ...statusValuesOf(HAZARD_STATUS.PENDING_REVIEW)];
++    const openIn = openStatuses.map((_, i) => `$${params.length + i + 1}`).join(', ');
++    openStatuses.forEach((s) => params.push(s));
++    scope = `(h.assigned_to_employee_id = $1 OR h.status IN (${openIn}))`;
++  }
+   const r = await db.query(`${HAZARD_SELECT} WHERE h.is_deleted=false AND ${scope} ORDER BY h.created_at DESC LIMIT 200`, params);
+   const items = r.rows.map(hazardRowToItem);
+-  const pending = items.filter((x) => x.status === '待整改');
+-  const review = items.filter((x) => x.status !== '待整改');
++  const pending = items.filter((x) => toCanonicalStatus(x.status) === HAZARD_STATUS.PROCESSING);
++  const review = items.filter((x) => toCanonicalStatus(x.status) === HAZARD_STATUS.PENDING_REVIEW);
+   return { ok: true, data: { items, pending, review, pendingCount: pending.length, reviewCount: review.length, total: items.length, success: true } };
+ }
+ 
+diff --git a/server/services/ruleEngine/__tests__/deductionWriter.unit.test.js b/server/services/ruleEngine/__tests__/deductionWriter.unit.test.js
+index 54add8c..634225f 100644
+--- a/server/services/ruleEngine/__tests__/deductionWriter.unit.test.js
++++ b/server/services/ruleEngine/__tests__/deductionWriter.unit.test.js
+@@ -481,3 +481,53 @@ describe('deductionWriter · 事件幂等补 kind 维度（提示词-07 A）', (
+     expect(monthlySql).not.toContain('source_id = $4'); // 月度不按 source_id 幂等
+   });
+ });
++
++// ============================================================
++// Sprint-13 WP-C：并发竞态 DB 唯一兜底（23505）
++// 预检 SELECT 与 INSERT 之间，另一事务已写入同业务键；唯一索引拦截第二条 INSERT，
++// 回查既有行按幂等口径收敛，不向调用方抛 500。
++// ============================================================
++describe('deductionWriter · 并发竞态 23505 兜底', () => {
++  it('事件模式：INSERT 命中 23505 → 回查既有行 → noop（不重复插入、不抛错）', async () => {
++    const existingRow = {
++      id: 9011,
++      suggested_score: 5,
++      confirmed_score: null,
++      review_status: 'pending',
++      is_deleted: false,
++      source_id: '901',
++      source_detail: expectedEventDetail(makeEventIntent()),
++    };
++    // 第一次 findExisting 空（预检竞态）；INSERT 抛 23505；第二次 findExisting 命中既有行
++    pool.query
++      .mockResolvedValueOnce({ rows: [] })
++      .mockRejectedValueOnce({ code: '23505' })
++      .mockResolvedValueOnce({ rows: [existingRow] });
++
++    const writer = makeEventWriter();
++    const action = await writer.upsert(makeEventIntent());
++
++    expect(action).toBe('noop');
++    const inserts = pool.query.mock.calls.filter((c) => c[0].includes('INSERT INTO hse_assessment_deduction'));
++    expect(inserts.length).toBe(1);
++  });
++
++  it('23505 回查仍无既有行 → 异常数据，向上层抛出（fail-closed）', async () => {
++    pool.query
++      .mockResolvedValueOnce({ rows: [] })
++      .mockRejectedValueOnce({ code: '23505' })
++      .mockResolvedValueOnce({ rows: [] });
++
++    const writer = makeEventWriter();
++    await expect(writer.upsert(makeEventIntent())).rejects.toMatchObject({ code: '23505' });
++  });
++
++  it('非唯一键冲突错误（如连接断开）→ 直接抛出，不收敛', async () => {
++    pool.query
++      .mockResolvedValueOnce({ rows: [] })
++      .mockRejectedValueOnce({ code: 'ECONNREFUSED', message: 'connection refused' });
++
++    const writer = makeEventWriter();
++    await expect(writer.upsert(makeEventIntent())).rejects.toMatchObject({ code: 'ECONNREFUSED' });
++  });
++});
+diff --git a/server/services/ruleEngine/deductionWriter.js b/server/services/ruleEngine/deductionWriter.js
+index 20ec9f2..700fc7a 100644
+--- a/server/services/ruleEngine/deductionWriter.js
++++ b/server/services/ruleEngine/deductionWriter.js
+@@ -108,8 +108,49 @@ function createDeductionWriter(config) {
+     return findMonthlyExisting({ sourceTable, kind }, cycleId, targetId, deductKey);
+   }
+ 
++  /**
++   * 既有行命中后的幂等收敛（locked / revived / updated / noop）。
++   * 抽出复用：预检命中、以及并发竞态被 DB 唯一索引拦截后回查命中，都走同一口径。
++   */
++  async function applyExisting(existing, { score, item, fullDetail, realSourceId }) {
++    // 人工锁定：自动扫描不得覆盖/软删
++    if (LOCKED_STATUSES.has(existing.review_status)) return 'locked';
++
++    if (existing.is_deleted) {
++      // 软删行复活：复用原行，重置为自动口径（含 source_id 校准）
++      await pool.query(
++        `UPDATE hse_assessment_deduction
++            SET is_deleted = FALSE, suggested_score = $1, source_detail = $2,
++                source_id = $3, review_status = 'pending', confirmed_score = NULL, updated_at = NOW()
++          WHERE id = $4`,
++        [score, fullDetail, realSourceId, existing.id]
++      );
++      return 'revived';
++    }
++
++    // 事件模式下，source_id 列变化（记录换挂他人）也视为变更
++    const scoreChanged = Math.abs(Number(existing.suggested_score) - score) > 0.001;
++    const detailChanged =
++      stableStringify(stableDetailSubset(existing.source_detail || null)) !== stableStringify(stableDetailSubset(fullDetail)) ||
++      (isEvent && String(existing.source_id) !== String(realSourceId));
++    if (scoreChanged || detailChanged) {
++      await pool.query(
++        `UPDATE hse_assessment_deduction
++            SET suggested_score = $1, source_detail = $2, updated_at = NOW()
++          WHERE id = $3`,
++        [score, fullDetail, existing.id]
++      );
++      return 'updated';
++    }
++    return 'noop';
++  }
++
+   /**
+    * 写入/更新扣分明细（幂等 upsert）
++   *
++   * 并发兜底：预检 SELECT 与 INSERT 之间存在竞态窗口；DB 业务唯一索引
++   * （uq_deduction_event_bizkey / uq_deduction_monthly_bizkey）在并发同键时
++   * 拦截第二条 INSERT（23505）。命中冲突后回查既有行，按幂等口径收敛，不向调用方抛 500。
+    * @returns {'inserted'|'revived'|'updated'|'noop'|'locked'}
+    */
+   async function upsert(
+@@ -123,14 +164,18 @@ function createDeductionWriter(config) {
+ 
+     const existing = await findByIdempotency(cycleId, targetId, { employeeId, sourceId });
+ 
+-    // 人工锁定：自动扫描不得覆盖/软删
++    // 人工锁定：自动扫描不得覆盖/软删（锁定行不触达 score 记录确保）
+     if (existing && LOCKED_STATUSES.has(existing.review_status)) return 'locked';
+ 
+     const scoreId = await engine.ensureTargetScoreRecord(targetId, cycleId);
+     // 事件模式写入真实 source_id；月度模式写 NULL
+     const realSourceId = isEvent ? String(sourceId) : null;
+ 
+-    if (!existing) {
++    if (existing) {
++      return applyExisting(existing, { score, item, fullDetail, realSourceId });
++    }
++
++    try {
+       await pool.query(
+         `INSERT INTO hse_assessment_deduction
+            (score_id, target_id, cycle_id, metric_id, metric_code, deduction_item,
+@@ -140,35 +185,13 @@ function createDeductionWriter(config) {
+         [scoreId, targetId, cycleId, metricId, metricCode, item, sourceTable, realSourceId, fullDetail, score, isTransmission === true]
+       );
+       return 'inserted';
++    } catch (e) {
++      // 并发竞态：另一事务已写入同一业务键。回查既有行按幂等口径收敛。
++      if (e.code !== '23505') throw e;
++      const retried = await findByIdempotency(cycleId, targetId, { employeeId, sourceId });
++      if (!retried) throw e; // 索引命中但回查不到：异常数据，交由上层 fail-closed
++      return applyExisting(retried, { score, item, fullDetail, realSourceId });
+     }
+-
+-    if (existing.is_deleted) {
+-      // 软删行复活：复用原行，重置为自动口径（含 source_id 校准）
+-      await pool.query(
+-        `UPDATE hse_assessment_deduction
+-            SET is_deleted = FALSE, suggested_score = $1, source_detail = $2,
+-                source_id = $3, review_status = 'pending', confirmed_score = NULL, updated_at = NOW()
+-          WHERE id = $4`,
+-        [score, fullDetail, realSourceId, existing.id]
+-      );
+-      return 'revived';
+-    }
+-
+-    // 事件模式下，source_id 列变化（记录换挂他人）也视为变更
+-    const scoreChanged = Math.abs(Number(existing.suggested_score) - score) > 0.001;
+-    const detailChanged =
+-      stableStringify(stableDetailSubset(existing.source_detail || null)) !== stableStringify(stableDetailSubset(fullDetail)) ||
+-      (isEvent && String(existing.source_id) !== String(sourceId));
+-    if (scoreChanged || detailChanged) {
+-      await pool.query(
+-        `UPDATE hse_assessment_deduction
+-            SET suggested_score = $1, source_detail = $2, updated_at = NOW()
+-          WHERE id = $3`,
+-        [score, fullDetail, existing.id]
+-      );
+-      return 'updated';
+-    }
+-    return 'noop';
+   }
+ 
+   /**
+diff --git a/server/sql/pending-approval/20261229_sprint13_assessment_deduction_dedup.sql b/server/sql/pending-approval/20261229_sprint13_assessment_deduction_dedup.sql
+new file mode 100644
+index 0000000..8f79aa6
+--- /dev/null
++++ b/server/sql/pending-approval/20261229_sprint13_assessment_deduction_dedup.sql
+@@ -0,0 +1,128 @@
++-- ============================================================
++-- 待审批候选迁移（PENDING APPROVAL）— Sprint-13 WP-C「三违自动考核数据一致性」
++-- 任务：HSE-SPRINT13-WP-C-ASSESSMENT
++--
++-- 归属与边界：
++--   * 本文件由 WP-C（考核一致性工作线）提出，结构归属 WP-B / 权威迁移复核，
++--     需并入 WP-B 有序候选链后方可在生产执行；本线不改动 WP-B 已归属的
++--     20261229_sprint12_schema_drift.sql / 20261229_sprint12_schema_drift_02_assessment_tables.sql。
++--   * 不创建/修改 BASE 身份表 public.users / public.employee 的主键、唯一约束、权限或 RLS；
++--     不回填任何业务扣分 / 分数；不删历史数据。
++--
++-- 背景（Sprint-12 WP-C 报告 §8 / D7，实测只读）：
++--   hse_assessment_deduction 上只有主键与普通索引，没有针对业务幂等键的 DB 唯一约束；
++--   防重复扣分此前依赖引擎「存在性预检 + 事件日志唯一键」。两个并发消费同一新事件时，
++--   预检与 INSERT 之间存在竞态窗口，缺 DB 唯一兜底（纵深防御缺口）。
++--
++-- 业务幂等键（与 ruleEngine/deductionWriter.js 查找口径一一对应）：
++--   事件模式（source_id 非空，一条源记录 = 一条扣分）：
++--     (cycle_id, target_id, deduction_source, source_table, source_id, source_detail->>'kind')
++--   月度模式（source_id 为空，deductKey 落在 source_detail）：
++--     (cycle_id, target_id, deduction_source, source_table,
++--      source_detail->>'kind', source_detail->>'deductKey')
++--   两段均为部分唯一索引，仅约束 is_deleted=FALSE 的生效行；软删历史行可被复活（UPDATE 复用原行），
++--   不会与新 INSERT 冲突。
++--
++-- 可观测性列（hse_assessment_event_log）：
++--   retry_count  失败/重试次数；next_retry_at 下次可补偿时间；last_retry_at 最近一次重试时间。
++--   事件状态机：pending（处理中）/ applied（成功）/ failed（失败，待补偿）。
++--
++-- 幂等：CREATE INDEX IF NOT EXISTS / ADD COLUMN IF NOT EXISTS / 存在性 DO 块；可重复执行。
++-- 事务：单事务；预检发现既有重复生效行即整体 RAISE，回滚，不产生半套结构。
++-- 状态：EXTERNAL_APPROVAL_REQUIRED。隔离库 test_hse_sprint13_assess 已实测建约束通过。
++-- ============================================================
++
++BEGIN;
++
++-- ------------------------------------------------------------
++-- 1. 事件日志可观测性列（补重试/补偿字段；status 列沿用既有 VARCHAR(20)）
++-- ------------------------------------------------------------
++DO $$
++BEGIN
++  IF to_regclass('public.hse_assessment_event_log') IS NOT NULL THEN
++    IF NOT EXISTS (
++      SELECT 1 FROM information_schema.columns
++      WHERE table_name = 'hse_assessment_event_log' AND column_name = 'retry_count'
++    ) THEN
++      ALTER TABLE hse_assessment_event_log
++        ADD COLUMN retry_count INTEGER NOT NULL DEFAULT 0;
++    END IF;
++    IF NOT EXISTS (
++      SELECT 1 FROM information_schema.columns
++      WHERE table_name = 'hse_assessment_event_log' AND column_name = 'next_retry_at'
++    ) THEN
++      ALTER TABLE hse_assessment_event_log
++        ADD COLUMN next_retry_at TIMESTAMPTZ;
++    END IF;
++    IF NOT EXISTS (
++      SELECT 1 FROM information_schema.columns
++      WHERE table_name = 'hse_assessment_event_log' AND column_name = 'last_retry_at'
++    ) THEN
++      ALTER TABLE hse_assessment_event_log
++        ADD COLUMN last_retry_at TIMESTAMPTZ;
++    END IF;
++  END IF;
++END $$;
++
++-- ------------------------------------------------------------
++-- 2. 预检：既有重复生效行（fail-closed）。
++--    若下列任一业务键在生效行中出现 >1 条，说明历史数据已存在重复扣分，
++--    必须先去重 / 归档后再建唯一索引；此处直接 RAISE，避免索引创建中途失败留下半套结构。
++-- ------------------------------------------------------------
++DO $$
++DECLARE
++  dup_event BIGINT;
++  dup_monthly BIGINT;
++BEGIN
++  IF to_regclass('public.hse_assessment_deduction') IS NOT NULL THEN
++    SELECT count(*) INTO dup_event FROM (
++      SELECT cycle_id, target_id, deduction_source, source_table, source_id,
++             source_detail->>'kind' AS kind
++        FROM hse_assessment_deduction
++       WHERE is_deleted = FALSE AND source_id IS NOT NULL
++       GROUP BY 1,2,3,4,5,6
++      HAVING count(*) > 1
++    ) d;
++    IF dup_event > 0 THEN
++      RAISE EXCEPTION 'Sprint13 dedup: 事件模式存在 % 组重复生效扣分行，去重后再建唯一索引', dup_event;
++    END IF;
++
++    SELECT count(*) INTO dup_monthly FROM (
++      SELECT cycle_id, target_id, deduction_source, source_table,
++             source_detail->>'kind' AS kind,
++             source_detail->>'deductKey' AS deduct_key
++        FROM hse_assessment_deduction
++       WHERE is_deleted = FALSE AND source_id IS NULL
++       GROUP BY 1,2,3,4,5,6
++      HAVING count(*) > 1
++    ) d;
++    IF dup_monthly > 0 THEN
++      RAISE EXCEPTION 'Sprint13 dedup: 月度模式存在 % 组重复生效扣分行，去重后再建唯一索引', dup_monthly;
++    END IF;
++  END IF;
++END $$;
++
++-- ------------------------------------------------------------
++-- 3. 事件模式业务唯一索引（source_id 非空）
++-- ------------------------------------------------------------
++CREATE UNIQUE INDEX IF NOT EXISTS uq_deduction_event_bizkey
++  ON hse_assessment_deduction
++  (cycle_id, target_id, deduction_source, source_table, source_id,
++   (source_detail->>'kind'))
++  WHERE is_deleted = FALSE AND source_id IS NOT NULL;
++
++-- ------------------------------------------------------------
++-- 4. 月度模式业务唯一索引（source_id 为空，deductKey 入键）
++-- ------------------------------------------------------------
++CREATE UNIQUE INDEX IF NOT EXISTS uq_deduction_monthly_bizkey
++  ON hse_assessment_deduction
++  (cycle_id, target_id, deduction_source, source_table,
++   (source_detail->>'kind'), (source_detail->>'deductKey'))
++  WHERE is_deleted = FALSE AND source_id IS NULL;
++
++COMMENT ON INDEX uq_deduction_event_bizkey
++  IS '事件模式扣分业务唯一兜底：同周期/对象/来源表/源记录/类型仅一条生效扣分（WP-C Sprint-13）';
++COMMENT ON INDEX uq_deduction_monthly_bizkey
++  IS '月度模式扣分业务唯一兜底：同周期/对象/来源表/类型/deductKey 仅一条生效扣分（WP-C Sprint-13）';
++
++COMMIT;
+diff --git a/server/sql/pending-approval/rollback/20261229_sprint13_assessment_deduction_dedup_rollback.sql b/server/sql/pending-approval/rollback/20261229_sprint13_assessment_deduction_dedup_rollback.sql
+new file mode 100644
+index 0000000..8247946
+--- /dev/null
++++ b/server/sql/pending-approval/rollback/20261229_sprint13_assessment_deduction_dedup_rollback.sql
+@@ -0,0 +1,29 @@
++-- ============================================================
++-- 回滚候选：20261229_sprint13_assessment_deduction_dedup.sql（Sprint-13 WP-C）
++-- 任务：HSE-SPRINT13-WP-C-ASSESSMENT
++--
++-- 逆序删除本文件上回段新增对象：
++--   1) 月度模式 / 事件模式业务唯一索引；
++--   2) 事件日志重试/补偿可观测性列。
++--
++-- 数据影响：
++--   * 仅移除 DB 唯一兜底与重试字段；既有扣分行/事件行不删除、不改分值。
++--   * 回滚后并发去重回到引擎预检 + 事件日志唯一键口径（Sprint-12 现状）。
++-- 幂等：DROP IF EXISTS / 存在性判断，可重复执行；不触碰 BASE 身份表主键/权限/RLS。
++-- ============================================================
++
++BEGIN;
++
++DROP INDEX IF EXISTS uq_deduction_monthly_bizkey;
++DROP INDEX IF EXISTS uq_deduction_event_bizkey;
++
++DO $$
++BEGIN
++  IF to_regclass('public.hse_assessment_event_log') IS NOT NULL THEN
++    ALTER TABLE hse_assessment_event_log DROP COLUMN IF EXISTS retry_count;
++    ALTER TABLE hse_assessment_event_log DROP COLUMN IF EXISTS next_retry_at;
++    ALTER TABLE hse_assessment_event_log DROP COLUMN IF EXISTS last_retry_at;
++  END IF;
++END $$;
++
++COMMIT;

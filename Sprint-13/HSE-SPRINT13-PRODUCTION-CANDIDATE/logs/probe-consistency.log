@@ -1,0 +1,80 @@
+[DB] PostgreSQL 连接池初始化成功
+== Stage 0 baseline ==
+
+[baseline] deductions=0
+[]
+
+== Stage A 首次扫描 violation_record 适配器 ==
+runCycleAdapters A: {"ok":true,"scanned":2,"assessed":1,"affected":2,"adapters":[{"key":"violation_record","ok":true,"reason":null,"scanned":2,"assessed":1,"affected":2,"deducted":2}]}
+
+[after-first-scan] deductions=2
+[
+  {
+    "id": "1",
+    "target_id": "1",
+    "violator_id": null,
+    "metric_code": "HSE-KPI-SAF-001",
+    "source_table": "violation_records",
+    "source_id": "2",
+    "kind": "violation_event",
+    "deduct_key": "violation:1:2:3",
+    "employee_id": "3",
+    "suggested_score": "1.00",
+    "review_status": "pending",
+    "is_deleted": false,
+    "is_transmission": false
+  },
+  {
+    "id": "2",
+    "target_id": "1",
+    "violator_id": null,
+    "metric_code": "HSE-KPI-SAF-001",
+    "source_table": "violation_records",
+    "source_id": "3",
+    "kind": "violation_event",
+    "deduct_key": "violation:1:3:3",
+    "employee_id": "3",
+    "suggested_score": "1.00",
+    "review_status": "pending",
+    "is_deleted": false,
+    "is_transmission": false
+  }
+]
+
+== Stage B 幂等：再跑一次 ==
+runCycleAdapters B: {"ok":true,"scanned":2,"assessed":1,"affected":2}
+
+[after-second-scan] deductions=2
+[
+  {
+    "id": "1",
+    "target_id": "1",
+    "violator_id": null,
+    "metric_code": "HSE-KPI-SAF-001",
+    "source_table": "violation_records",
+    "source_id": "2",
+    "kind": "violation_event",
+    "deduct_key": "violation:1:2:3",
+    "employee_id": "3",
+    "suggested_score": "1.00",
+    "review_status": "pending",
+    "is_deleted": false,
+    "is_transmission": false
+  },
+  {
+    "id": "2",
+    "target_id": "1",
+    "violator_id": null,
+    "metric_code": "HSE-KPI-SAF-001",
+    "source_table": "violation_records",
+    "source_id": "3",
+    "kind": "violation_event",
+    "deduct_key": "violation:1:3:3",
+    "employee_id": "3",
+    "suggested_score": "1.00",
+    "review_status": "pending",
+    "is_deleted": false,
+    "is_transmission": false
+  }
+]
+idempotent-no-new-row: true

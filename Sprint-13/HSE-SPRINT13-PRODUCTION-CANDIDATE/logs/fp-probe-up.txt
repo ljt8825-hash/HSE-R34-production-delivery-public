@@ -1,0 +1,165 @@
+Output format is unaligned.
+COL|employee|id|int8||NO|nextval('employee_id_seq'::regclass)
+COL|employee|employee_code|varchar|50|YES|
+COL|employee|id_card|varchar|128|YES|
+COL|employee|name|varchar|100|NO|
+COL|employee|gender|varchar|10|YES|
+COL|employee|birth_date|date||YES|
+COL|employee|phone|varchar|64|YES|
+COL|employee|person_category|varchar|20|YES|
+COL|employee|person_type|varchar|20|YES|
+COL|employee|is_public_welfare|bool||NO|false
+COL|employee|created_at|timestamp||NO|now()
+COL|employee|updated_at|timestamp||NO|now()
+COL|employee|is_deleted|bool||NO|false
+COL|employee|id_card_hash|varchar|64|YES|
+COL|employee|phone_hash|varchar|64|YES|
+COL|employee|id_address|varchar|256|YES|
+COL|employee|employment_relation|varchar|50|YES|
+COL|employee|leave_date|date||YES|
+COL|hse_assessment_category_limit|id|int8||NO|nextval('hse_assessment_category_limit_id_seq'::regclass)
+COL|hse_assessment_category_limit|category|varchar|100|NO|
+COL|hse_assessment_category_limit|max_deduct|numeric||YES|
+COL|hse_assessment_category_limit|remark|text||YES|
+COL|hse_assessment_category_limit|created_at|timestamptz||NO|now()
+COL|hse_assessment_category_limit|updated_at|timestamptz||NO|now()
+COL|hse_assessment_category_limit|target_role|varchar|20|NO|'manager'::character varying
+COL|hse_assessment_category_limit|deduct_target|varchar|64|YES|'self'::character varying
+COL|hse_assessment_category_limit|sort_order|int4||YES|
+COL|hse_assessment_category_limit|rule_count|int4||YES|
+COL|hse_assessment_category_limit|rule_names|varchar|500|YES|
+COL|hse_assessment_category_limit|rule_items|jsonb||YES|
+COL|hse_assessment_event_log|id|int8||NO|nextval('hse_assessment_event_log_id_seq'::regclass)
+COL|hse_assessment_event_log|event_type|varchar|50|NO|
+COL|hse_assessment_event_log|event_key|varchar|200|NO|
+COL|hse_assessment_event_log|payload|jsonb||YES|
+COL|hse_assessment_event_log|status|varchar|20|YES|'pending'::character varying
+COL|hse_assessment_event_log|error_message|text||YES|
+COL|hse_assessment_event_log|related_cycle_id|int8||YES|
+COL|hse_assessment_event_log|processed_at|timestamptz||YES|
+COL|hse_assessment_event_log|created_at|timestamptz||NO|now()
+COL|hse_assessment_metric_rule|id|int8||NO|nextval('hse_assessment_metric_rule_id_seq'::regclass)
+COL|hse_assessment_metric_rule|rule_name|varchar|100|NO|
+COL|hse_assessment_metric_rule|metric_code|varchar|50|NO|
+COL|hse_assessment_metric_rule|object_type|varchar|20|NO|'all'::character varying
+COL|hse_assessment_metric_rule|object_value|varchar|100|YES|
+COL|hse_assessment_metric_rule|valid_from|date||NO|CURRENT_DATE
+COL|hse_assessment_metric_rule|valid_to|date||YES|
+COL|hse_assessment_metric_rule|scale_factor|numeric||NO|1.00
+COL|hse_assessment_metric_rule|priority|int4||NO|0
+COL|hse_assessment_metric_rule|active|bool||NO|true
+COL|hse_assessment_metric_rule|remark|text||YES|
+COL|hse_assessment_metric_rule|created_by|int8||YES|
+COL|hse_assessment_metric_rule|created_by_name|varchar|50|YES|
+COL|hse_assessment_metric_rule|updated_by|int8||YES|
+COL|hse_assessment_metric_rule|updated_by_name|varchar|50|YES|
+COL|hse_assessment_metric_rule|is_deleted|bool||YES|false
+COL|hse_assessment_metric_rule|created_at|timestamptz||NO|now()
+COL|hse_assessment_metric_rule|updated_at|timestamptz||NO|now()
+COL|hse_assessment_score|id|int8||NO|nextval('hse_assessment_score_id_seq'::regclass)
+COL|hse_assessment_score|target_id|int8||NO|
+COL|hse_assessment_score|cycle_id|int8||NO|
+COL|hse_assessment_score|metric_id|int8||YES|
+COL|hse_assessment_score|metric_code|varchar|50|NO|
+COL|hse_assessment_score|raw_value|numeric||YES|
+COL|hse_assessment_score|raw_value_desc|varchar|200|YES|
+COL|hse_assessment_score|deduction_total|numeric||YES|0
+COL|hse_assessment_score|original_score|numeric||YES|
+COL|hse_assessment_score|final_score|numeric||YES|
+COL|hse_assessment_score|is_auto|bool||YES|true
+COL|hse_assessment_score|is_manual|bool||YES|false
+COL|hse_assessment_score|manual_input|numeric||YES|
+COL|hse_assessment_score|data_sources|jsonb||YES|
+COL|hse_assessment_score|review_status|varchar|20|YES|'pending'::character varying
+COL|hse_assessment_score|calc_time|timestamptz||YES|
+COL|hse_assessment_score|calc_duration|int4||YES|
+COL|hse_assessment_score|remark|text||YES|
+COL|hse_assessment_score|is_deleted|bool||YES|false
+COL|hse_assessment_score|created_at|timestamptz||NO|now()
+COL|hse_assessment_score|updated_at|timestamptz||NO|now()
+COL|hse_sanwei_score_monthly|id|int4||NO|nextval('hse_sanwei_score_monthly_id_seq'::regclass)
+COL|hse_sanwei_score_monthly|month|varchar|7|NO|
+COL|hse_sanwei_score_monthly|town|varchar|100|NO|
+COL|hse_sanwei_score_monthly|manager_name|varchar|64|YES|
+COL|hse_sanwei_score_monthly|employee_id|int4||YES|
+COL|hse_sanwei_score_monthly|defect_count|int4||NO|0
+COL|hse_sanwei_score_monthly|photo_defect|int4||NO|0
+COL|hse_sanwei_score_monthly|info_defect|int4||NO|0
+COL|hse_sanwei_score_monthly|score|numeric||NO|0
+COL|hse_sanwei_score_monthly|not_assessed|bool||NO|false
+COL|hse_sanwei_score_monthly|is_deleted|bool||NO|false
+COL|hse_sanwei_score_monthly|created_at|timestamp||YES|now()
+COL|menus|id|int8||NO|nextval('menus_id_seq'::regclass)
+COL|menus|parent_id|int8||YES|
+COL|menus|name|varchar|100|NO|
+COL|menus|path|varchar|255|YES|
+COL|menus|component|varchar|255|YES|
+COL|menus|icon|varchar|100|YES|
+COL|menus|permission|varchar|100|YES|
+COL|menus|type|varchar|20|NO|'menu'::character varying
+COL|menus|sort_order|int4||YES|0
+COL|menus|is_active|bool||NO|true
+COL|menus|hidden|bool||NO|false
+COL|menus|keep_alive|bool||NO|false
+COL|menus|redirect|varchar|255|YES|
+COL|menus|created_at|timestamp||NO|CURRENT_TIMESTAMP
+COL|menus|updated_at|timestamp||NO|CURRENT_TIMESTAMP
+COL|menus|is_deleted|bool||NO|false
+psql:F:/hse-sprint13/worktrees/wp-b-migration/deploy/tests/sprint13/_fp_dump.sql:19: ERROR:  operator is not unique: text || "char"
+LINE 1: ... 'CON|' || rel.relname || '|' || c.conname || '|' || c.conty...
+                                                             ^
+HINT:  Could not choose a best candidate operator. You might need to add explicit type casts.
+IDX|employee|employee_pkey|true|true|CREATE UNIQUE INDEX employee_pkey ON public.employee USING btree (id)
+IDX|employee|idx_employee_category|false|false|CREATE INDEX idx_employee_category ON public.employee USING btree (person_category) WHERE ((person_category IS NOT NULL) AND (is_deleted = false))
+IDX|employee|idx_employee_name|false|false|CREATE INDEX idx_employee_name ON public.employee USING btree (name) WHERE (is_deleted = false)
+IDX|employee|idx_employee_type|false|false|CREATE INDEX idx_employee_type ON public.employee USING btree (person_type) WHERE ((person_type IS NOT NULL) AND (is_deleted = false))
+IDX|employee|uk_employee_code|true|false|CREATE UNIQUE INDEX uk_employee_code ON public.employee USING btree (employee_code) WHERE ((employee_code IS NOT NULL) AND (is_deleted = false))
+IDX|employee|uk_employee_idcard_hash|true|false|CREATE UNIQUE INDEX uk_employee_idcard_hash ON public.employee USING btree (id_card_hash) WHERE ((id_card_hash IS NOT NULL) AND (is_deleted = false))
+IDX|employee|uk_employee_phone_hash|true|false|CREATE UNIQUE INDEX uk_employee_phone_hash ON public.employee USING btree (phone_hash) WHERE ((phone_hash IS NOT NULL) AND (is_deleted = false))
+IDX|hse_assessment_category_limit|hse_assessment_category_limit_cat_role_key|true|false|CREATE UNIQUE INDEX hse_assessment_category_limit_cat_role_key ON public.hse_assessment_category_limit USING btree (category, target_role)
+IDX|hse_assessment_category_limit|hse_assessment_category_limit_pkey|true|true|CREATE UNIQUE INDEX hse_assessment_category_limit_pkey ON public.hse_assessment_category_limit USING btree (id)
+IDX|hse_assessment_event_log|hse_assessment_event_log_pkey|true|true|CREATE UNIQUE INDEX hse_assessment_event_log_pkey ON public.hse_assessment_event_log USING btree (id)
+IDX|hse_assessment_event_log|idx_assessment_event_cycle|false|false|CREATE INDEX idx_assessment_event_cycle ON public.hse_assessment_event_log USING btree (related_cycle_id)
+IDX|hse_assessment_event_log|idx_assessment_event_status|false|false|CREATE INDEX idx_assessment_event_status ON public.hse_assessment_event_log USING btree (status)
+IDX|hse_assessment_event_log|idx_assessment_event_time|false|false|CREATE INDEX idx_assessment_event_time ON public.hse_assessment_event_log USING btree (processed_at)
+IDX|hse_assessment_event_log|uq_assessment_event|true|false|CREATE UNIQUE INDEX uq_assessment_event ON public.hse_assessment_event_log USING btree (event_type, event_key)
+IDX|hse_assessment_metric_rule|hse_assessment_metric_rule_pkey|true|true|CREATE UNIQUE INDEX hse_assessment_metric_rule_pkey ON public.hse_assessment_metric_rule USING btree (id)
+IDX|hse_assessment_metric_rule|idx_metric_rule_valid_time|false|false|CREATE INDEX idx_metric_rule_valid_time ON public.hse_assessment_metric_rule USING btree (valid_from, valid_to) WHERE (is_deleted = false)
+IDX|hse_assessment_metric_rule|idx_rule_metric_active|false|false|CREATE INDEX idx_rule_metric_active ON public.hse_assessment_metric_rule USING btree (metric_code, active) WHERE (is_deleted = false)
+IDX|hse_assessment_metric_rule|idx_rule_object_type|false|false|CREATE INDEX idx_rule_object_type ON public.hse_assessment_metric_rule USING btree (object_type, object_value) WHERE (is_deleted = false)
+IDX|hse_assessment_metric_rule|idx_rule_priority|false|false|CREATE INDEX idx_rule_priority ON public.hse_assessment_metric_rule USING btree (priority DESC)
+IDX|hse_assessment_score|hse_assessment_score_pkey|true|true|CREATE UNIQUE INDEX hse_assessment_score_pkey ON public.hse_assessment_score USING btree (id)
+IDX|hse_assessment_score|idx_score_cycle|false|false|CREATE INDEX idx_score_cycle ON public.hse_assessment_score USING btree (cycle_id)
+IDX|hse_assessment_score|idx_score_metric|false|false|CREATE INDEX idx_score_metric ON public.hse_assessment_score USING btree (metric_id)
+IDX|hse_assessment_score|idx_score_status|false|false|CREATE INDEX idx_score_status ON public.hse_assessment_score USING btree (review_status)
+IDX|hse_assessment_score|idx_score_target|false|false|CREATE INDEX idx_score_target ON public.hse_assessment_score USING btree (target_id)
+IDX|hse_assessment_score|idx_score_unique|true|false|CREATE UNIQUE INDEX idx_score_unique ON public.hse_assessment_score USING btree (target_id, metric_id) WHERE (is_deleted = false)
+IDX|hse_sanwei_score_monthly|hse_sanwei_score_monthly_pkey|true|true|CREATE UNIQUE INDEX hse_sanwei_score_monthly_pkey ON public.hse_sanwei_score_monthly USING btree (id)
+IDX|hse_sanwei_score_monthly|uq_sanwei_monthly_month_town|true|false|CREATE UNIQUE INDEX uq_sanwei_monthly_month_town ON public.hse_sanwei_score_monthly USING btree (month, town)
+IDX|menus|idx_menus_active|false|false|CREATE INDEX idx_menus_active ON public.menus USING btree (is_active)
+IDX|menus|idx_menus_parent|false|false|CREATE INDEX idx_menus_parent ON public.menus USING btree (parent_id)
+IDX|menus|idx_menus_permission|false|false|CREATE INDEX idx_menus_permission ON public.menus USING btree (permission)
+IDX|menus|idx_menus_type|false|false|CREATE INDEX idx_menus_type ON public.menus USING btree (type)
+IDX|menus|menus_pkey|true|true|CREATE UNIQUE INDEX menus_pkey ON public.menus USING btree (id)
+TRG|hse_assessment_event_log|trg_prevent_event_delete|CREATE TRIGGER trg_prevent_event_delete BEFORE DELETE ON public.hse_assessment_event_log FOR EACH ROW EXECUTE FUNCTION prevent_assessment_event_delete()
+TRG|hse_assessment_metric_rule|trg_metric_rule_updated_at|CREATE TRIGGER trg_metric_rule_updated_at BEFORE UPDATE ON public.hse_assessment_metric_rule FOR EACH ROW EXECUTE FUNCTION set_updated_at()
+TRG|hse_assessment_score|trg_score_updated_at|CREATE TRIGGER trg_score_updated_at BEFORE UPDATE ON public.hse_assessment_score FOR EACH ROW EXECUTE FUNCTION set_updated_at()
+FN|prevent_assessment_event_delete||CREATE OR REPLACE FUNCTION public.prevent_assessment_event_delete()
+ RETURNS trigger
+ LANGUAGE plpgsql
+AS $function$
+BEGIN
+    RAISE EXCEPTION '考核事件日志表仅允许INSERT和UPDATE，禁止DELETE';
+END;
+$function$
+
+FN|set_updated_at||CREATE OR REPLACE FUNCTION public.set_updated_at()
+ RETURNS trigger
+ LANGUAGE plpgsql
+AS $function$
+BEGIN
+    NEW.updated_at = NOW();
+    RETURN NEW;
+END;
+$function$
+

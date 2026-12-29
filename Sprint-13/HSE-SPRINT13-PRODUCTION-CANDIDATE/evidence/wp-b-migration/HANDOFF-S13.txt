@@ -1,0 +1,115 @@
+================================================================================
+Sprint-13 WP-B 迁移链与回滚缺陷集中修复 — 交接给 WP-C / WP-D / WP-E
+生成时间：2026-12-29（UTC+8）
+分支：sprint13/wp-b-migration（基线 eca87301414c00f6e30d76e86b2df281ac950972）
+状态：候选链 PENDING APPROVAL（隔离库已结构断言 + 往返 + 失败注入验证；生产执行须独立审批）
+================================================================================
+
+【交接结论】Sprint-13 WP-B 对 Sprint-12 遗留 01/02 候选链与 rollback 做了逐对象结构
+审计。在权威基线 test_hse_sprint10_e2e.dump 恢复的隔离库上：up→down 后全 schema
+与基线逐对象完全一致（0 缺失 / 0 新增 / 0 定义差异）；未发现需要改动基线语义的结构
+不一致。本 Sprint-13 的主要交付为真实结构断言脚本与证据链；四个候选迁移 SQL 文件结构
+经核验保持 Sprint-12 口径，未做语义改写。
+
+一、候选链文件（worktree 内绝对路径）
+--------------------------------------------------------------------------------
+Up 顺序（先 01 后 02，各自单事务）：
+  01: F:\hse-sprint13\worktrees\wp-b-migration\server\sql\pending-approval\20261229_sprint12_schema_drift.sql
+  02: F:\hse-sprint13\worktrees\wp-b-migration\server\sql\pending-approval\20261229_sprint12_schema_drift_02_assessment_tables.sql
+
+Down 顺序（逆序：先 02 后 01）：
+  down02: F:\hse-sprint13\worktrees\wp-b-migration\server\sql\pending-approval\rollback\20261229_sprint12_schema_drift_02_assessment_tables_rollback.sql
+  down01: F:\hse-sprint13\worktrees\wp-b-migration\server\sql\pending-approval\rollback\20261229_sprint12_schema_drift_rollback.sql
+
+结构断言脚本（Sprint-13 新增）：
+  F:\hse-sprint13\worktrees\wp-b-migration\deploy\tests\sprint13\wp-b-structure-assert.cjs
+
+二、覆盖对象
+--------------------------------------------------------------------------------
+01: menus.is_deleted；employee.employment_relation / leave_date；
+    hse_assessment_category_limit.target_role + 复合唯一索引 (category, target_role)；
+    hse_assessment_score.metric_id 放宽为可空；
+    hse_assessment_event_log 表 / 唯一约束 / 3 索引 / 禁删触发器 / 函数。
+02: hse_assessment_metric_rule 规则层脚手架（4 索引 + updated_at 触发器）；
+    hse_sanwei_score_monthly 月度台账脚手架（UNIQUE month, town）；
+    category_limit 运行期列 deduct_target / sort_order / rule_count / rule_names / rule_items。
+
+三、隔离库与前置条件
+--------------------------------------------------------------------------------
+隔离 PG：127.0.0.1:55432（PG17），user=postgres，trust；未连接 5432 / 腾讯云 / 生产。
+本次实测库（test_hse_sprint13_ 前缀，全部为本线自建）：
+  test_hse_sprint13_mig         主往返库（基线恢复 → up01/02 → 幂等 → down02/01 → up01/02）
+  test_hse_sprint13_base         基线快照参照库（test_hse_sprint10_e2e.dump 恢复）
+  test_hse_sprint13_inject_null NULL 行失败注入库
+  test_hse_sprint13_inject_txn 事务中错误注入库
+  test_hse_sprint13_empty       空库账本 bootstrap 复现库（A 类外部阻断）
+前置：基线库由 F:\hse-sprint10\evidence\test_hse_sprint10_e2e.dump 恢复；02 依赖 01 已应用。
+不创建/修改 BASE 身份表 public.users、public.employee 的主键、唯一约束、权限或 RLS；
+不回填业务评分/扣分数据。
+
+四、应用顺序命令（PowerShell 7，fail-closed，ON_ERROR_STOP=1）
+--------------------------------------------------------------------------------
+$env:PATH="D:\PostgreSQL\17\bin;$env:PATH"
+
+# Up 01
+psql -h 127.0.0.1 -p 55432 -U postgres -d <库名> -v ON_ERROR_STOP=1 `
+  -f '...\20261229_sprint12_schema_drift.sql'
+# Up 02
+psql -h 127.0.0.1 -p 55432 -U postgres -d <库名> -v ON_ERROR_STOP=1 `
+  -f '...\20261229_sprint12_schema_drift_02_assessment_tables.sql'
+
+# Down（逆序）：先 down02，再 down01
+psql -h 127.0.0.1 -p 55432 -U postgres -d <库名> -v ON_ERROR_STOP=1 `
+  -f '...\rollback\20261229_sprint12_schema_drift_02_assessment_tables_rollback.sql'
+psql -h 127.0.0.1 -p 55432 -U postgres -d <库名> -v ON_ERROR_STOP=1 `
+  -f '...\rollback\20261229_sprint12_schema_drift_rollback.sql'
+
+# 结构断言往返（up01→02→幂等→down02→01→重连 up01→02，全 schema 与基线比对）
+$env:NODE_ENV='test'; $env:DB_HOST='127.0.0.1'; $env:DB_PORT='55432'
+$env:DB_USER='postgres'; $env:DB_NAME='<库名>'
+node <worktree>\deploy\tests\sprint13\wp-b-structure-assert.cjs --phase roundtrip --out <证据.json>
+
+# 仅采集结构快照 / 两份快照比对
+node ...\wp-b-structure-assert.cjs --phase snapshot --out snap.json
+node ...\wp-b-structure-assert.cjs --phase compare --baseline b.json --snapshot c.json
+
+五、本次实测结果（证据目录 F:\hse-sprint13\evidence\wp-b-migration\）
+--------------------------------------------------------------------------------
+- 主往返：ok=true，problems=0；downToBaseline identical（missing=0 / added=0 / modified=0）；
+  幂等重跑后结构与首次 up 完全一致（无重复表/约束/索引/触发器/函数/序列）；重连后 up 断言通过。
+- 基线指纹：166 表 / 3035 列 / 331 约束 / 866 索引 / 16 触发器 / 159 函数 / 160 序列。
+- 修复后快照：test_hse_sprint13_mig_after.dump（169 表；三张脚手架表 0 行）。
+- 失败注入（NULL 行）：down01 在 SET NOT NULL 处报错回滚（exit=3，contains null values）；
+  失败后状态与 down02 结束时完全一致（0 差异），event_log 仍在、metric_id 仍可空、target_role 仍在。
+- 失败注入（事务内 RAISE）：事务整体回滚，探测列 0 残留，无半套结构。
+- 空库 bootstrap：run-migrations.cjs --up exit=1，relation "public.users" does not exist；
+  回滚后仅 1 账本表，ledger=0（A 类外部阻断，详见报告）。
+
+六、Down 失败条件与不可逆点
+--------------------------------------------------------------------------------
+- 恢复 hse_assessment_score.metric_id NOT NULL 时，若存在 metric_id IS NULL 的快照行，
+  ALTER 失败并整体回滚；须先人工归档/清除 NULL 行后再回滚。
+- 删列（employment_relation / leave_date / is_deleted / target_role 及 category_limit 运行期列）
+  与删脚手架表（event_log / metric_rule / sanwei_monthly）为不可逆结构回退；生产回滚前必须备份。
+- set_updated_at() 为共享触发器函数，down02 不删除。
+- 脚手架表在生产若已写入规则/月度台账记录，删表前必须备份并归档。
+
+七、仍未闭环 / 外部依赖（EXTERNAL_BLOCKED）
+--------------------------------------------------------------------------------
+- 正式账本空库阻断：001 依赖 BASE public.users / public.employee，权威 DDL 未交付（分类 A）。
+- 权威完整 PG DDL + 确定顺序纳入账本；MySQL 脚本转换；file_records/violation_records 顺序契约。
+- 本链尚未入 schema_migrations 账本；审批通过后由 DBA/发布流程登记版本号与文件 SHA256。
+
+八、Commit 与文件指纹（已补录，2026-12-29 UTC+8）
+--------------------------------------------------------------------------------
+- Commit：分支 sprint13/wp-b-migration，SHA 9bef1450ab607f140bbe1e525b06bfca901eb770，
+  parent eca87301414c00f6e30d76e86b2df281ac950972；1 file changed, 477 insertions；未 push、未合并。
+- 文件字节数 / SHA256：
+  up01  8504  AB848CA6BEEE454197FD2412CCDAE790B59DB8603BB7C0479F789251AA9AEB90
+  up02  6937  D929E7C5C9DA051A262DE6C9AD5EBF6045430CCD12171EE6BEBA3439DDFFC05F
+  down02 2126 14FBE108C3270A9D5DFEE555E99BF174A1A824E873F85BAE7C58843954847713
+  down01 3464 C661C87F99BE7B49EB9707E453902763161E6562681648AA4FC395E534507BED
+  断言脚本 20766 E4003291F3B716B9A93BC3737836045048C971BC18DD1844451554101A3CB553
+- 收尾阶段 C: 盘曾短暂占满（0 MB），空间恢复后已完成 commit、指纹回填与 scratch 库清理；
+  未触碰 main / PR #7 / 其他 worktree / 5432 / 腾讯云 / 生产。
+================================================================================

@@ -1,0 +1,68 @@
+{
+  "schema": "hse.wp-g.security-boundary-scan.v1",
+  "generated_at": "2026-12-29T22:06:00+08:00",
+  "baseline": {
+    "head": "eca87301414c00f6e30d76e86b2df281ac950972",
+    "tree": "81c47403078dc2438a7f88f2940c3a055962fa8a"
+  },
+  "scope": {
+    "miniprogram": "miniprogram/miniprogram (仓库 v1 收口版, 79 个 .ts/.js/.json 源文件，不含 typings)",
+    "backend": "server/routes/mobileV1*.js, server/routes/wechatAuth.js, server/routes/mobileAuth.js, server/middleware/mobileAuth.js, server/services/{wechatBindingService,attachmentService,activityService,mobileV1OpsService}.js"
+  },
+  "findings": {
+    "hardcoded_secret_or_key": {
+      "status": "PASS",
+      "evidence": "小程序源码与移动后端未发现硬编码 appSecret/apiKey/sk- 密钥/Bearer 长令牌/明文密码；微信 secret 由 process.env.WX_MINIPROGRAM_SECRET || WX_MINIPROGRAM_APPSECRET 注入，缺失时 code2Session 抛 ContractError 503 WECHAT_CONFIG_MISSING（fail-closed，不回退 mock）。"
+    },
+    "hardcoded_domain_or_ip": {
+      "status": "PASS_WITH_GAPS",
+      "evidence": "小程序源码内 URL 仅出现 config.ts 生产白名单常量 PRODUCTION_API_HOST=njbkxxhpt.cn / PRODUCTION_API_BASE=https://njbkxxhpt.cn、local/test 回环 127.0.0.1:3000/3100、sitemap.json 微信开发文档链接；未出现旧 H5 域名 grid1ns.dpdns.org / workers.dev 直连 / 公网 IP。生产域名作为白名单常量存在，属设计内 fail-closed 校验，不是直连泄漏。",
+      "note": "njbkxxhpt.cn 归属、证书与边缘路由需用户在微信后台/生产侧确认（见延后清单）。"
+    },
+    "debug_switch_or_console": {
+      "status": "PASS",
+      "evidence": "小程序源码未检出 console.log/console.debug、enableDebug、debug=true 开关；后端仅保留 console.warn/error 诊断，且附件内部异常不回传 SQL/堆栈/密钥原文。"
+    },
+    "identity_auth_boundary": {
+      "status": "PASS",
+      "evidence": [
+        "全局 authMiddleware(JWT+黑名单+users.is_active) 之后再经 mobileAuthGuard：实时 resolveAuthenticatedEmployee，拒绝停用账号/软删员工；未绑定 401 WECHAT_BINDING_REQUIRED；非 active 绑定 401 WECHAT_BINDING_REVOKED。",
+        "绑定员工快照与 users.employee_id 实时不一致 → 409 EMPLOYEE_MISMATCH；access token iat 早于当前 active 绑定 bound_at → 401 WECHAT_TOKEN_BEFORE_BINDING。",
+        "登录/绑定/刷新/解绑/管理员解绑全部写审计；openid 仅存 12 位哈希，不记录 session_key；session_key 在 code2Session 返回后显式丢弃。",
+        "refresh：验签 type=refresh、jti 黑名单、active 绑定、员工一致、token-before-binding 校验；旧 jti 入黑名单后轮换；解绑时 access/refresh jti 一并拉黑。",
+        "账号锁定：近 15 分钟失败 ≥5 → 423 ACCOUNT_LOCKED，窗口过后恢复。"
+      ]
+    },
+    "binding_identity_binding": {
+      "status": "PASS",
+      "evidence": "bind 校验 bindTicket 签名+appid+openid、bcrypt 比对密码、事务内 FOR UPDATE 行锁；openid 已绑他人 / 账号已绑其他微信 → 409；唯一冲突 23505 兜底映射 409；未绑定 login 仅返回 300s 一次性 bindTicket。"
+    },
+    "attachment_signed_url_boundary": {
+      "status": "PASS",
+      "evidence": [
+        "上传 5MB 上限；魔数+MIME+扩展名三重校验；memoryStorage，非法文件在 storage.put 之前拒绝。",
+        "staging 附件仅上传者本人可读/可绑定，他人 403 ATTACHMENT_FORBIDDEN；bound 附件按业务关系+权限可见性校验。",
+        "预签名 URL TTL 600s（PRESIGN_EXPIRES_SECONDS），返回 expiresInSeconds/expiresAt/mimeType/sha256；对象键拒绝路径穿越，不含原文件名。",
+        "前端 downloadPhoto 经 assertDownloadUrlAllowed 校验：生产须公网 HTTPS，local/test 仅回环/私网；禁止 userinfo/反斜杠/控制字符。"
+      ]
+    },
+    "idempotency": {
+      "status": "PASS_WITH_GAPS",
+      "evidence": [
+        "后端 clientRequestId 必须非空 ≤64 字符；缺省服务端生成 UUID；同键按请求指纹（业务字段+附件集合）比对，同内容重放返回原记录 idempotentReplay=true，不同内容/跨用户/附件集合变化 → 409 CLIENT_REQUEST_ID_CONFLICT；并发 23505 兜底核对归属与指纹。",
+        "前端 idempotency.ts 按 sessionId+formScope 内存持有同一键，重试复用、成功后清键、换账号隔离。",
+        "GAP：页面写表单多数仍走过渡层 utils/api.ts（apiGet/apiPost 引用 26 处），硬化入口 api/client.ts 仅 4 处引用；getFormIdempotencyKey 仅 3 个调用点；未全面经 client.ts 注入 body.clientRequestId。后端缺省生成 UUID，重试不重放同键时极端情况下可能重复落单（硬化项，不阻塞 PC 首批；移动端随第二阶段收口）。"
+      ]
+    },
+    "legacy_worker_isolation": {
+      "status": "PASS",
+      "evidence": "client.ts classifyApiPath 仅放行 /api/mobile/v1 与 /api/wechat-auth；旧 /api/mobile/*（非 v1）本地返回 LEGACY_WORKER_FORBIDDEN/NON_V1_PATH_FORBIDDEN，不发 wx.request，不携带 Express JWT 到旧 Worker；buildApiUrl 拒绝绝对 URL/协议相对/反斜杠/空白/.. 穿越。"
+    }
+  },
+  "residual_deferred": [
+    "过渡层 utils/api.ts 全面切换到 api/client.ts 收口（硬化项）。",
+    "全部写表单经硬化入口注入幂等键并补重试/重放用例（硬化项）。",
+    "生产侧 WX_MINIPROGRAM_SECRET、COS 凭证、合法域名、预签名域名配置需在上线前核对（环境/运维项）。"
+  ],
+  "no_code_change_this_round": "本轮未修改 miniprogram/ 与移动后端源码；git status 相对 eca8730 干净；无新增 commit。"
+}

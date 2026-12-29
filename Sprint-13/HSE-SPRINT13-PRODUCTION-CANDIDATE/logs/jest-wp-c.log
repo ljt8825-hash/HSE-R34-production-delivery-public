@@ -1,0 +1,120 @@
+PASS services/ruleEngine/__tests__/categoryCap.unit.test.js
+  getCategoryCap
+    √ 读到上限 → 返回数值 (5 ms)
+    √ 未配置（0 行） → Infinity（不设上限） (2 ms)
+    √ max_deduct 为 NULL → Infinity (1 ms)
+    √ 查询抛异常 → Infinity（不阻断扣分通路） (1 ms)
+    √ category 为空 → Infinity 且不查库 (1 ms)
+    √ 负值上限 → 夹到 0
+    √ 按岗位(role)分套读取：管理员 → admin 套 (2 ms)
+    √ 按岗位(role)分套读取：缺省/经理 → manager 套 (1 ms)
+  roleFromPosition
+    √ 管理员 → admin；乡镇作业中心经理/空/未知 → manager (1 ms)
+  getOtherCategoryScore
+    √ 排除当前行（excludeId）后，同类别其他扣分（含同 kind 多行）全部累加 (1 ms)
+    √ 同 kind 多行正确累加（修复 excludeKind 旧语义漏算：一人多次三违应合计受上限约束） (1 ms)
+    √ 不同 kind 但同类别的行也累加（grid + violation 共存，仅排除当前行） (1 ms)
+    √ approved/adjusted 取 confirmed_score，pending 取 suggested_score
+    √ approved 但 confirmed_score 为空 → 回退 suggested_score
+    √ 无行 → 0，且不调用 resolveRuleForDeductionRows (1 ms)
+    √ DB 未连接 / category 为空 → 0 且不查库 (1 ms)
+  applyCap
+    √ allowed = max(0, cap − 其他)；cappedScore = min(raw, allowed) (1 ms)
+    √ 原始分超过剩余额度 → 被钳制到 allowed
+    √ 其他扣分已顶满上限 → allowed=0，cappedScore=0 且 cappedOut=true (1 ms)
+    √ 排除当前行：其自身历史分不计入 otherCatScore（其余同类别行照常累加） (1 ms)
+    √ cap 缺失（Infinity）→ allowed=Infinity，cappedScore=原始分 (1 ms)
+    √ rawScore=0 → cappedScore=0 且 cappedOut=false（零分不算被钳制） (1 ms)
+  computeManualCapWarning（任务A 人工扣分上限提示 · 纯 advisory）
+    √ 未超限：合计 10 + 本次 3 = 13 ≤ 上限 15 → 返回 null（不提示） (1 ms)
+    √ 刚好超限：合计 13 + 本次 5 = 18 > 15 → 返回 warning（category/cap/currentTotal/adding/wouldTotal） (1 ms)
+    √ 编辑排除本行：excludeId 行不计入合计（自身 5 分被排除 → 8 + 10 = 18 仍超限，currentTotal=8） (2 ms)
+    √ 无上限：类别无 max_deduct 配置 → cap=Infinity → 返回 null（不提示）
+    √ 类别缺失：resolveDeductionRule 未命中类别 → 返回 null 且不查库
+    √ rejected 与软删行由 SQL 排除：校验 getValidCategoryScore 查询含 is_deleted=FALSE / review_status 排除 / 全部来源 (1 ms)
+
+PASS services/__tests__/assessmentEventService.unit.test.js
+  assessmentEventService · consume 状态机
+    √ 新事件：登记 pending → 分发成功 → applied，返回 ok (8 ms)
+    √ 唯一键冲突 23505 → duplicate-event，不再分发、不回写 (2 ms)
+    √ 登记 DB 失败（非唯一键冲突）→ fail-closed 抛错，不分发 (16 ms)
+    √ 分发失败 → failed，retry_count 累加并写退避时间 (2 ms)
+  assessmentEventService · 补偿重放 retryPendingEvents
+    √ failed/pending 事件按退避窗口重放；成功置 applied，失败计入 failures (1 ms)
+    √ 超过 maxRetries 的事件不再被选中（SQL 条件含 retry_count < maxRetries） (1 ms)
+  assessmentEventService · listEvents 只读回读
+    √ 带 status 过滤时 WHERE 含 status，参数绑定正确 (1 ms)
+
+PASS services/ruleEngine/__tests__/deductionWriter.unit.test.js
+  deductionWriter · upsert 状态机
+    √ 无既有行 → inserted，INSERT 参数含 source_table/kind/deductKey/pending/current_version=1 (6 ms)
+    √ 同分同 detail（键序不同也算同） → noop，且不执行写操作 (1 ms)
+    √ 分数变化 → updated，UPDATE 写入新分数与新 detail (2 ms)
+    √ 软删行 → revived（is_deleted=FALSE、review_status 重置 pending、confirmed_score 清空） (1 ms)
+    √ 人工锁定 review_status=approved → locked 且不执行 UPDATE/INSERT (1 ms)
+    √ 人工锁定 review_status=adjusted → locked 且不执行 UPDATE/INSERT
+    √ dryRun 不写库，一律返回 noop
+  deductionWriter · revoke
+    √ 无既有行 → none (1 ms)
+    √ 锁定行 → locked 且不软删
+    √ 锁定行 → locked 且不软删
+    √ 普通行 → removed（软删） (1 ms)
+    √ dryRun 预演返回 removed 但不写库 (1 ms)
+  stableStringify
+    √ 键序不同但内容相同 → 字符串一致
+    √ 内容不同 → 字符串不同 (2 ms)
+  createDeductionWriter 参数校验
+    √ 必填参数缺失时抛错（{
+  kind: 'grid_unchecked_monthly',
+  deductKeyFn: [Function: deductKeyFn]
+}） (23 ms)
+    √ 必填参数缺失时抛错（{
+  sourceTable: 'grid_inspection_records',
+  deductKeyFn: [Function: deductKeyFn]
+}） (1 ms)
+    √ 必填参数缺失时抛错（{
+  sourceTable: 'grid_inspection_records',
+  kind: 'grid_unchecked_monthly'
+}） (1 ms)
+  deductionWriter · 事件模式（source_id 幂等）
+    √ 无既有行 → inserted，INSERT 写入真实 source_id（参数 $8）与 kind/deductKey (1 ms)
+    √ 同 source_id 重跑 → noop（事件幂等：不重复插入）
+    √ 分数变化（公司查处 5 → 乡镇查处 1） → updated (1 ms)
+    √ revoke 按 source_id 定位（即便 employeeId 不同，仍命中同一源记录）
+    √ 事件模式锁定行 revoke → locked 不软删 (1 ms)
+    √ 事件模式锁定行 revoke → locked 不软删
+  deductionWriter · 事件幂等补 kind 维度（提示词-07 A）
+    √ 同 (target,cycle,source_table,source_id) 但 kind 不同 → 视为两条不同扣分（各自 upsert 不互相命中） (1 ms)
+    √ 同 kind 同 source_id 重跑 → 幂等 noop，且定位 SQL 含 kind 过滤
+    √ 月度模式行为不受影响（回归）：仍走 monthly 查询（含 deductKey），不含事件式 source_id=$4 匹配
+  deductionWriter · 并发竞态 23505 兜底
+    √ 事件模式：INSERT 命中 23505 → 回查既有行 → noop（不重复插入、不抛错） (1 ms)
+    √ 23505 回查仍无既有行 → 异常数据，向上层抛出（fail-closed） (2 ms)
+    √ 非唯一键冲突错误（如连接断开）→ 直接抛出，不收敛
+
+PASS services/ruleEngine/__tests__/engine.unit.test.js
+  runCycleAdapters · noLedger 按适配器跳过
+    √ 某适配器 noLedger 时不整轮中止，adapters 含两项，另一适配器仍正常处理 (180 ms)
+    √ 两适配器均正常 → adapters 两项均 ok，口径累加 (1 ms)
+  runCycleAutoDeductions · 统一门面
+    √ 执行全部自动扣分适配器（grid_unchecked + violation_record）并返回 adapters 明细 (2 ms)
+    √ dryRun 只算不写（applyCap 仍调用以预览，但 recordRuleRun 不写、重算不触发） (1 ms)
+  runCycleAdapters · 守卫
+    √ 周期不存在 → ok:false reason cycle-not-found，adapters:[] (1 ms)
+    √ 周期状态 frozen → ok:false reason cycle-status-frozen，adapters:[] (1 ms)
+    √ 未连接数据库（内存模式） → ok:false reason memory-mode，adapters:[]
+  shouldWriteObservability · 纯函数边界
+    √ 窗口内（now ∈ [start, end]）→ true
+    √ 未来周期（now < start）→ false（人工预创建当月但不刷观测）
+    √ 宽限期（end_time 已过去 5 天）→ false（不覆写当月观测）
+    √ 月末当秒（now === end_time）→ true
+    √ 缺 start/end → false（安全默认：不写）
+  runCycleAdapters · 观测写入守卫（提示词-14）
+    √ 窗口内周期真实运行 → 扣分正常落库且 recordRuleRun 被调用（每适配器一次） (1 ms)
+    √ 宽限期周期（end_time 已过）真实运行 → 扣分 writer 照常调用，但 recordRuleRun 不写观测 (1 ms)
+    √ dryRun → 仅预览，recordRuleRun 不写（回归保护） (1 ms)
+
+Test Suites: 4 passed, 4 total
+Tests:       79 passed, 79 total
+Snapshots:   0 total
+Time:        1.629 s, estimated 7 s

@@ -1,0 +1,346 @@
+[DB] PostgreSQL 连接池初始化成功
+== A 首次扫描 ==
+rescan: {"ok":true,"scanned":2,"assessed":1,"affected":2}
+
+[A-after-first-scan] deductions=2
+[
+  {
+    "id": "1",
+    "target_id": "1",
+    "source_id": "2",
+    "emp": "3",
+    "suggested_score": "1.00",
+    "capped": "1",
+    "review_status": "pending",
+    "is_deleted": false,
+    "is_transmission": false
+  },
+  {
+    "id": "2",
+    "target_id": "1",
+    "source_id": "3",
+    "emp": "3",
+    "suggested_score": "1.00",
+    "capped": "1",
+    "review_status": "pending",
+    "is_deleted": false,
+    "is_transmission": false
+  }
+]
+targets: [
+  {
+    "id": "1",
+    "employee_id": "3",
+    "employee_name": "Sprint13 Worker",
+    "position": "保洁员",
+    "score_auto": "98.00",
+    "score_total": "98.00",
+    "grade": "A",
+    "status": "pending"
+  },
+  {
+    "id": "2",
+    "employee_id": "5",
+    "employee_name": "Sprint13 Manager",
+    "position": "乡镇作业中心经理",
+    "score_auto": null,
+    "score_total": null,
+    "grade": null,
+    "status": "pending"
+  }
+]
+active after first scan: 2
+
+== B 关闭/恢复：id=3 关闭 -> 重开 ==
+consume CLOSED: {"ok":true,"result":{"affected":0,"cycleId":"1"},"eventKey":"VIOLATION_CLOSED:3"}
+consume CREATED(reopen): {"ok":true,"result":{"affected":2,"ok":true,"reason":"violation-adapter-rescanned","cycleId":"1"},"eventKey":"VIOLATION_CREATED:3"}
+rescan: {"ok":true,"scanned":2,"assessed":1,"affected":2}
+
+[B-after-reopen] deductions=2
+[
+  {
+    "id": "1",
+    "target_id": "1",
+    "source_id": "2",
+    "emp": "3",
+    "suggested_score": "1.00",
+    "capped": "1",
+    "review_status": "pending",
+    "is_deleted": false,
+    "is_transmission": false
+  },
+  {
+    "id": "2",
+    "target_id": "1",
+    "source_id": "3",
+    "emp": "3",
+    "suggested_score": "1.00",
+    "capped": "1",
+    "review_status": "pending",
+    "is_deleted": false,
+    "is_transmission": false
+  }
+]
+targets: [
+  {
+    "id": "1",
+    "employee_id": "3",
+    "employee_name": "Sprint13 Worker",
+    "position": "保洁员",
+    "score_auto": "98.00",
+    "score_total": "98.00",
+    "grade": "A",
+    "status": "pending"
+  },
+  {
+    "id": "2",
+    "employee_id": "5",
+    "employee_name": "Sprint13 Manager",
+    "position": "乡镇作业中心经理",
+    "score_auto": null,
+    "score_total": null,
+    "grade": null,
+    "status": "pending"
+  }
+]
+source3 still active after reopen: true
+
+== C 撤销：软删 violation id=2 ==
+rescan: {"ok":true,"scanned":2,"assessed":1,"affected":2}
+
+[C-after-revoke] deductions=2
+[
+  {
+    "id": "1",
+    "target_id": "1",
+    "source_id": "2",
+    "emp": "3",
+    "suggested_score": "1.00",
+    "capped": "1",
+    "review_status": "pending",
+    "is_deleted": true,
+    "is_transmission": false
+  },
+  {
+    "id": "2",
+    "target_id": "1",
+    "source_id": "3",
+    "emp": "3",
+    "suggested_score": "1.00",
+    "capped": "1",
+    "review_status": "pending",
+    "is_deleted": false,
+    "is_transmission": false
+  }
+]
+targets: [
+  {
+    "id": "1",
+    "employee_id": "3",
+    "employee_name": "Sprint13 Worker",
+    "position": "保洁员",
+    "score_auto": "99.00",
+    "score_total": "99.00",
+    "grade": "A",
+    "status": "pending"
+  },
+  {
+    "id": "2",
+    "employee_id": "5",
+    "employee_name": "Sprint13 Manager",
+    "position": "乡镇作业中心经理",
+    "score_auto": null,
+    "score_total": null,
+    "grade": null,
+    "status": "pending"
+  }
+]
+revoked source2: true | active: 1
+
+== D 复核拒绝：source=3 -> rejected ==
+
+[D-after-rejected] deductions=2
+[
+  {
+    "id": "1",
+    "target_id": "1",
+    "source_id": "2",
+    "emp": "3",
+    "suggested_score": "1.00",
+    "capped": "1",
+    "review_status": "pending",
+    "is_deleted": true,
+    "is_transmission": false
+  },
+  {
+    "id": "2",
+    "target_id": "1",
+    "source_id": "3",
+    "emp": "3",
+    "suggested_score": "1.00",
+    "capped": "1",
+    "review_status": "rejected",
+    "is_deleted": false,
+    "is_transmission": false
+  }
+]
+targets: [
+  {
+    "id": "1",
+    "employee_id": "3",
+    "employee_name": "Sprint13 Worker",
+    "position": "保洁员",
+    "score_auto": "100.00",
+    "score_total": "100.00",
+    "grade": "A",
+    "status": "pending"
+  },
+  {
+    "id": "2",
+    "employee_id": "5",
+    "employee_name": "Sprint13 Manager",
+    "position": "乡镇作业中心经理",
+    "score_auto": null,
+    "score_total": null,
+    "grade": null,
+    "status": "pending"
+  }
+]
+target1 score_auto after rejected: 100.00 (rejected 不计入有效分)
+
+== E 类别上限钳制：cap=1，新增 V4 第二条应被钳为 0（不落生效行）==
+rescan: {"ok":true,"scanned":2,"assessed":1,"affected":1}
+
+[E-after-cap] deductions=2
+[
+  {
+    "id": "1",
+    "target_id": "1",
+    "source_id": "2",
+    "emp": "3",
+    "suggested_score": "1.00",
+    "capped": "1",
+    "review_status": "pending",
+    "is_deleted": true,
+    "is_transmission": false
+  },
+  {
+    "id": "2",
+    "target_id": "1",
+    "source_id": "3",
+    "emp": "3",
+    "suggested_score": "1.00",
+    "capped": "1",
+    "review_status": "pending",
+    "is_deleted": false,
+    "is_transmission": false
+  }
+]
+targets: [
+  {
+    "id": "1",
+    "employee_id": "3",
+    "employee_name": "Sprint13 Worker",
+    "position": "保洁员",
+    "score_auto": "99.00",
+    "score_total": "99.00",
+    "grade": "A",
+    "status": "pending"
+  },
+  {
+    "id": "2",
+    "employee_id": "5",
+    "employee_name": "Sprint13 Manager",
+    "position": "乡镇作业中心经理",
+    "score_auto": null,
+    "score_total": null,
+    "grade": null,
+    "status": "pending"
+  }
+]
+active pending after cap: 1
+V4(source5) capped-out / no active row: true
+
+== F 经理本人路径：违规挂 E003(emp5) ==
+[rule-engine] 对象2 重算失败: relation "driver_three_violation" does not exist
+rescan: {"ok":true,"scanned":3,"assessed":2,"affected":2}
+
+[F-manager] deductions=3
+[
+  {
+    "id": "1",
+    "target_id": "1",
+    "source_id": "2",
+    "emp": "3",
+    "suggested_score": "1.00",
+    "capped": "1",
+    "review_status": "pending",
+    "is_deleted": true,
+    "is_transmission": false
+  },
+  {
+    "id": "2",
+    "target_id": "1",
+    "source_id": "3",
+    "emp": "3",
+    "suggested_score": "1.00",
+    "capped": "1",
+    "review_status": "pending",
+    "is_deleted": false,
+    "is_transmission": false
+  },
+  {
+    "id": "3",
+    "target_id": "2",
+    "source_id": "6",
+    "emp": "5",
+    "suggested_score": "1.00",
+    "capped": "1",
+    "review_status": "pending",
+    "is_deleted": false,
+    "is_transmission": false
+  }
+]
+targets: [
+  {
+    "id": "1",
+    "employee_id": "3",
+    "employee_name": "Sprint13 Worker",
+    "position": "保洁员",
+    "score_auto": "99.00",
+    "score_total": "99.00",
+    "grade": "A",
+    "status": "pending"
+  },
+  {
+    "id": "2",
+    "employee_id": "5",
+    "employee_name": "Sprint13 Manager",
+    "position": "乡镇作业中心经理",
+    "score_auto": null,
+    "score_total": null,
+    "grade": null,
+    "status": "pending"
+  }
+]
+manager target score: {"id":"2","employee_id":"5","employee_name":"Sprint13 Manager","position":"乡镇作业中心经理","score_auto":null,"score_total":null,"grade":null,"status":"pending"}
+manager recalc error: null
+
+event_log: [
+  {
+    "id": "2",
+    "event_type": "VIOLATION_CLOSED",
+    "event_key": "VIOLATION_CLOSED:3",
+    "status": "applied",
+    "retry_count": 0,
+    "error_message": null
+  },
+  {
+    "id": "3",
+    "event_type": "VIOLATION_CREATED",
+    "event_key": "VIOLATION_CREATED:3",
+    "status": "applied",
+    "retry_count": 0,
+    "error_message": null
+  }
+]

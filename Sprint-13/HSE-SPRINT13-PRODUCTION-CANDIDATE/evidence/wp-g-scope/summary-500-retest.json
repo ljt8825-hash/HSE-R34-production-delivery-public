@@ -1,0 +1,53 @@
+{
+  "schema": "hse.wp-g.summary-retest.v1",
+  "generated_at": "2026-12-29T22:05:00+08:00",
+  "baseline": {
+    "branch": "integration/hse-sprint13-production-candidate",
+    "head": "eca87301414c00f6e30d76e86b2df281ac950972",
+    "tree": "81c47403078dc2438a7f88f2940c3a055962fa8a",
+    "parent": "2b3a17d89f8d4895c20f6b417246e9d5780bb48e"
+  },
+  "endpoint": "GET /api/mobile/v1/summary",
+  "handler": "server/services/mobileV1OpsService.js#getSummary (line 433)",
+  "source_sql": {
+    "patrol": "SELECT count(*) FILTER (WHERE date_trunc('month', created_at) = date_trunc('month', NOW()))::int AS month_post FROM public.grid_inspection_records WHERE is_deleted=false AND <scopePatrol>",
+    "hazards": "SELECT count(*) FILTER (WHERE status IN ('待整改','未完成','待验收'))::int AS pending, count(*) FILTER (WHERE status IN ('待验收','已闭环'))::int AS rectified FROM public.hazards WHERE is_deleted=false AND <scopeHaz>",
+    "dispatch": "SELECT count(*) FILTER (WHERE assigner_employee_id=$1)::int AS month_dispatch, count(*) FILTER (WHERE assigner_employee_id=$1 AND status='done')::int AS dispatch_done FROM public.mobile_dispatch_tasks WHERE date_trunc('month', created_at)=date_trunc('month', NOW())",
+    "inbox": "SELECT count(*) FILTER (WHERE status='pending')::int AS pending, count(*) FILTER (WHERE status='done')::int AS done FROM public.mobile_dispatch_tasks WHERE assignee_employee_id=$1"
+  },
+  "read_only_verification": {
+    "db": "test_hse_sprint13_gate (Sprint13 WP-F 隔离库，仅 SELECT 只读；未写库、未 DROP、未重建)",
+    "host": "127.0.0.1:55432",
+    "grid_inspection_records_columns_present": ["created_at", "deleted_at", "department", "status", "submitter_employee_id", "town"],
+    "grid_inspection_records_columns_missing": ["is_deleted"],
+    "hazards_columns_present": ["is_deleted", "status", "submitter_dept", "township"],
+    "mobile_dispatch_tasks_columns_present": ["assignee_employee_id", "assigner_employee_id", "created_at", "status"],
+    "reproduced_error": {
+      "query": "SELECT count(*) FILTER (WHERE date_trunc('month', created_at) = date_trunc('month', NOW()))::int AS month_post FROM public.grid_inspection_records WHERE is_deleted=false AND submitter_employee_id = 1",
+      "sqlstate_error": 'ERROR:  column "is_deleted" does not exist',
+      "psql_exit": 1
+    }
+  },
+  "schema_fact": {
+    "fresh_db_migration_010": "server/db/migrations/010_r04_mobile_v1_operations.sql line 57-80: 仅当表不存在时 CREATE TABLE grid_inspection_records，该新建表带 is_deleted boolean NOT NULL DEFAULT false",
+    "existing_table_add_columns": "010 迁移第 138-148 行 ADD COLUMN 清单对既有 grid_inspection_records 仅补 deleted_at 等列，未补 is_deleted",
+    "authoritative_readonly_check": "server/db/audit/sprint07-prod-schema-readonly-check.sql 第 135-145 行：权威生产既有表口径 grid_inspection_records 软删标记为 deleted_at，无 is_deleted 列",
+    "no_later_migration_adds_is_deleted": "server/db/migrations 001/005/006/007/008/009/010 中无 ALTER TABLE grid_inspection_records ADD COLUMN is_deleted"
+  },
+  "conclusion": {
+    "status": "PASS_WITH_GAPS",
+    "sprint12_hypothesis": "Sprint-12 记录为『隔离模板 dump schema 漂移：grid_inspection_records 缺 is_deleted 列，待最新迁移库复测』。",
+    "sprint13_findings": [
+      "在 Sprint13 隔离库（WP-F gate restore）上，/summary 巡检查询以同一 SQL 报错复现：column \"is_deleted\" does not exist。",
+      "仅靠『旧模板 dump 过期』不能完全解释：既有/遗留表部署路径下，迁移 010 不会给 grid_inspection_records 补 is_deleted，而 getSummary 仍按新建表口径引用该列。",
+      "hazards 与 mobile_dispatch_tasks 的过滤列在隔离库均存在，未复现同类缺列。"
+    ],
+    "not_verified_this_round": [
+      "未启动 Express harness、未在隔离库 test_hse_sprint13_mp 上跑 live HTTP /summary；HTTP 层 500 INTERNAL_SERVER_ERROR 结论沿用 Sprint-12 隔离实测，本轮为 SQL 层只读复现。",
+      "未在全新空库跑 001→010 全链迁移后复测 /summary；该路径下 DDL 含 is_deleted，理论上不触发本缺列错误，但未实证。",
+      "本缺陷归属 WP-A 权威 Schema 兼容 / WP-B 迁移链决策；WP-G 不改后端代码。"
+    ],
+    "deferred_to": "WP-A 权威 Schema 交付物核对 / WP-B 迁移链与列对齐决策；上线前需在含最新迁移的隔离库复跑 /summary 并消除缺列。"
+  },
+  "boundary": "本轮未连 5432/腾讯云/生产库；未写任何业务库；未 DROP/重建其他 WP 的隔离库；未启动 Express 或 PG 进程。"
+}

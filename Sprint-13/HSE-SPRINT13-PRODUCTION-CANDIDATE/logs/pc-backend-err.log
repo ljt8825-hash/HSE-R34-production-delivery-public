@@ -1,0 +1,87 @@
+[FATAL] import.js: PYTHON_PATH 环境变量未设置，智能导入功能不可用
+[慢查询] 1031ms | ALTER TABLE hse_material_price ADD COLUMN IF NOT EXISTS measure_item VARCHAR(200) DEFAULT ''
+[慢查询] 1198ms | ALTER TABLE file_records ADD COLUMN IF NOT EXISTS user_id VARCHAR(64)
+[慢查询] 3596ms | SELECT id, username, password_hash, real_name, role, department, phone, email, avatar, is_active FROM users WHERE username = $1 | 参数: ["admin"]
+[慢查询] 1116ms | INSERT INTO login_attempts (username, ip_address, success) VALUES ($1, $2, $3) | 参数: ["admin","::ffff:127.0.0.1",true]
+[慢查询] 929ms | INSERT INTO sys_operation_log
+        (user_id, username, action, module, description, ip_address, user_agent, status_code, detail, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW()) | 参数: [1,"admin","login","auth","用户登录","::ffff:127.0.0.1","Mozilla/5.0 (Windows NT 10.0; Microsoft Windows 10.0.26300; zh-CN) PowerShell/7.6.4",200,null]
+[慢查询] 1140ms | SELECT id, parent_id as parentId, name, path, component, icon, permission, type,
+                        sort_order as sortOrder, is_active as isActive, hidden, keep_alive as keepAlive,
+                        redirect, created_at as createdAt, updated_at as updatedAt
+                 FROM menus
+                 WHERE is_deleted = false ORDER BY sort_order ASC
+[慢查询] 516ms | SELECT COUNT(*) as total FROM users u 
+[查询错误] 123ms | SELECT COALESCE(status, '未定') AS k, COUNT(*) AS v FROM training_plans
+     WHERE is_deleted = false GROUP BY 1 | 错误: relation "training_plans" does not exist
+[查询错误] 170ms | SELECT COUNT(*) AS total,
+            COUNT(*) FILTER (WHERE status <> 'closed') AS open_cnt,
+            COUNT(*) FILTER (WHERE status = 'closed') AS closed_cnt,
+            COUNT(*) FILTER (WHERE deadline_date IS NOT NULL AND deadline_date < CURRENT_DATE AND status <> 'closed') AS overdue_cnt,
+            COUNT(*) FILTER (WHERE org_unit_id IS NOT NULL) AS org_attributed,
+            COUNT(*) FILTER (WHERE org_unit_id IS NULL) AS org_unattributed
+     FROM hazards WHERE is_deleted = false | 错误: column "deadline_date" does not exist
+[查询错误] 268ms | SELECT id, contract_no, title, version, status, contract_type, period_year,
+              org_unit_id, department, township, effective_date, created_at
+       FROM hse_target_contracts
+       WHERE is_deleted=false AND status='signed'
+         AND period_year=$1 AND contract_type = ANY($2::varchar[])
+       ORDER BY (contract_type='company_level') DESC, effective_date DESC NULLS LAST, created_at DESC
+       LIMIT 1 | 错误: relation "hse_target_contracts" does not exist
+[慢查询] 948ms | SELECT COUNT(*) AS total,
+            COUNT(*) FILTER (WHERE need_rectification = '是') AS need_rectification,
+            COUNT(*) FILTER (WHERE need_rectification = '否') AS no_rectification
+     FROM grid_inspection_records
+[慢查询] 960ms | SELECT COUNT(*) AS total,
+            COUNT(*) FILTER (WHERE deadline_date IS NOT NULL AND deadline_date < CURRENT_DATE AND actual_completion_date IS NULL) AS overdue_cnt,
+            COUNT(*) FILTER (WHERE actual_completion_date IS NOT NULL) AS completed_cnt
+     FROM rectification_task WHERE is_deleted = false
+[慢查询] 982ms | SELECT COUNT(*) AS total,
+            COUNT(*) FILTER (WHERE status = 'open') AS open_cnt,
+            COUNT(*) FILTER (WHERE status = 'processing') AS processing_cnt,
+            COUNT(*) FILTER (WHERE review_status = 'pending') AS review_pending,
+            COUNT(*) FILTER (WHERE review_status = 'rejected') AS review_rejected,
+            COUNT(*) FILTER (WHERE is_closed = true) AS closed_cnt
+     FROM hazard_record WHERE is_deleted = false
+[慢查询] 1009ms | SELECT COUNT(*) AS total FROM violation_records WHERE is_deleted = false
+[慢查询] 1015ms | SELECT org_type, COUNT(*) AS n FROM hse_org_unit WHERE is_deleted = false GROUP BY 1 ORDER BY 1
+[慢查询] 1020ms | SELECT COUNT(*) AS total FROM accidents WHERE is_deleted = false
+[查询错误] 3ms | SELECT COUNT(*) AS total,
+            COUNT(*) FILTER (WHERE status <> 'closed') AS open_cnt,
+            COUNT(*) FILTER (WHERE status = 'closed') AS closed_cnt,
+            COUNT(*) FILTER (WHERE deadline_date IS NOT NULL AND deadline_date < CURRENT_DATE AND status <> 'closed') AS overdue_cnt,
+            COUNT(*) FILTER (WHERE org_unit_id IS NOT NULL) AS org_attributed,
+            COUNT(*) FILTER (WHERE org_unit_id IS NULL) AS org_unattributed
+     FROM hazards WHERE is_deleted = false | 错误: column "deadline_date" does not exist
+[查询错误] 314ms | SELECT id, contract_no, title, version, status, contract_type, period_year,
+              org_unit_id, department, township, effective_date, created_at
+       FROM hse_target_contracts
+       WHERE is_deleted=false AND status='signed'
+         AND period_year=$1 AND contract_type = ANY($2::varchar[])
+       ORDER BY (contract_type='company_level') DESC, effective_date DESC NULLS LAST, created_at DESC
+       LIMIT 1 | 错误: relation "hse_target_contracts" does not exist
+[查询错误] 317ms | SELECT COALESCE(status, '未定') AS k, COUNT(*) AS v FROM training_plans
+     WHERE is_deleted = false GROUP BY 1 | 错误: relation "training_plans" does not exist
+[慢查询] 743ms | SELECT COUNT(*)::int AS total FROM hazards WHERE is_deleted = false
+[慢查询] 975ms | SELECT integration_status, deduct_score FROM hse_assessment_rule WHERE rule_code = 'GRIDVIOL001' LIMIT 1
+[慢查询] 3389ms | SELECT v.*,
+      dd.deduction_count,
+      dd.deduction_total_score,
+      CASE
+    WHEN v.is_deleted THEN 'revoked'
+    WHEN v.source_type IS NULL THEN 'history'
+    WHEN COALESCE(dd.deduction_count, 0) > 0 THEN 'deducted'
+    WHEN v.check_source IN ('self', 'township') THEN 'no_deduct'
+    WHEN v.check_source = 'company' AND v.violator_id IS NULL THEN 'unresolved'
+    WHEN v.check_source = 'company' AND v.violator_id IS NOT NULL AND FALSE THEN 'pending_deduct'
+    ELSE 'pending_review'
+  END ... | 参数: [5,0]
+[慢查询] 2376ms | SELECT table_name, column_name
+       FROM information_schema.columns
+      WHERE table_schema = ANY (current_schemas(false))
+        AND table_name = ANY ($1::text[]) | 参数: [["accidents","accident_attachments","accident_versions","accident_investigations","accident_rectifications"]]
+[慢查询] 570ms | SELECT accidents.*, sup.id AS handler_supervisor_id, sup.name AS handler_supervisor_name
+       FROM accidents
+       LEFT JOIN employee_assignment ea ON accidents.handler_id = ea.employee_id AND ea.is_primary = true AND ea.is_current = true AND ea.is_deleted = false
+       LEFT JOIN employee sup ON ea.supervisor_id = sup.id AND sup.is_deleted = false
+        WHERE accidents.is_deleted = false ORDER BY accidents.accident_date DESC, accidents.id DESC LIMIT $1 OFFSET $2 | 参数: [5,0]

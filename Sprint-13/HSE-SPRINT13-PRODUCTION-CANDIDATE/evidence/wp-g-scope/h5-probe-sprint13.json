@@ -1,0 +1,63 @@
+{
+  "schema": "hse.wp-g.h5-probe.v1",
+  "probe_time": "2026-12-29T22:03:00+08:00",
+  "method": "只读 HTTP GET / 空体 POST 探测；未写入任何业务数据；未改 Cloudflare/Worker/Pages/生产域名配置",
+  "pages_entry": "https://grid1ns.dpdns.org",
+  "check_html": {
+    "url": "https://grid1ns.dpdns.org/check.html",
+    "http_status": 200,
+    "body_length": 127801,
+    "hse_build_label": "2026-12-23.192",
+    "note": "与 Sprint-12 探测一致：静态页可达，线上边缘版本未变"
+  },
+  "api_boundary": [
+    {
+      "endpoint": "GET /api/mobile/v1/me",
+      "via": "H5 同源 /api",
+      "http_status": 404,
+      "interpretation": "新 Express v1 端点仍未在生产 H5 边缘（Worker/Pages）放开；当前 H5 边缘不路由 v1"
+    },
+    {
+      "endpoint": "POST /api/mobile/auth/password",
+      "via": "H5 同源 /api -> Cloudflare Worker（旧 Feishu 链路）",
+      "http_status": 401,
+      "interpretation": "旧 Worker 在线，空体/未授权被拒绝；与 Sprint-12 一致"
+    }
+  ],
+  "frontend_static_review": {
+    "repo_dir": "grid-mobile-cloudflare/frontend",
+    "legacy_prefix_hits": 71,
+    "v1_prefix_hits": 0,
+    "wechat_auth_hits": 0,
+    "legacy_examples": [
+      "/api/mobile/upload",
+      "/api/mobile/photo?ft=",
+      "/api/mobile/me",
+      "/api/mobile/auth/login",
+      "/api/mobile/auth/password",
+      "/api/mobile/patrol/submit",
+      "/api/mobile/patrol/records",
+      "/api/mobile/patrol/meta",
+      "/api/mobile/patrol/attach",
+      "/api/mobile/roster",
+      "/api/mobile/org/towns",
+      "/api/mobile/org/subordinates",
+      "/api/mobile/hazard/list",
+      "/api/mobile/hazard/ai-fill",
+      "/api/mobile/hazard/assign",
+      "/api/mobile/hazard/rectify",
+      "/api/mobile/hazard/review",
+      "/api/mobile/hazard/submit",
+      "/api/mobile/hazard/todos",
+      "/api/mobile/dispatched",
+      "/api/mobile/inbox",
+      "/api/mobile/summary",
+      "/api/mobile/assign",
+      "/api/mobile/assign/complete"
+    ],
+    "auth_model": "旧 H5 会话（/api/mobile/auth/login、/api/mobile/auth/password），非 wx.login code 绑定；未调用 /api/wechat-auth/*",
+    "config": "grid-mobile-cloudflare/frontend/config.js: API_BASE='' 同源部署；无密钥；workers.dev 直连地址仅出现在注释教训说明"
+  },
+  "host_side_verification": "NOT_RUN: 生产 H5 主机未在本轮可达范围内；/opt/h5-mobile 部署路径、边缘路由、Worker 会话密钥配置未在主机实证（沿用 Sprint-12 h5-host-check.txt 结论）",
+  "comparison_with_sprint12": "check.html 200、旧 Worker 401、v1 /me 404、前端仍全量旧 /api/mobile/*、身份为旧会话——五项与 Sprint-12 记录一致，未发生向 v1 迁移或边缘放开。"
+}

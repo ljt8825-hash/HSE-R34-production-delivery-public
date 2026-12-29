@@ -1,0 +1,95 @@
+commit 53933c1ccf3c1b41d53412fdce5140ee7f6cd225
+Author:     Wave2 Local Agent <wave2-local@local.invalid>
+AuthorDate: Tue Dec 29 22:36:04 2026 +0800
+Commit:     Wave2 Local Agent <wave2-local@local.invalid>
+CommitDate: Tue Dec 29 22:36:04 2026 +0800
+
+    chore(sprint13): regenerate t3 schema compatibility audit after sprint13 candidates and gate scripts
+
+commit e2d4504c2b322100acfeca164844896d2ca6d13e
+Merge: 1d8057b 7116860
+Author:     Wave2 Local Agent <wave2-local@local.invalid>
+AuthorDate: Tue Dec 29 22:32:38 2026 +0800
+Commit:     Wave2 Local Agent <wave2-local@local.invalid>
+CommitDate: Tue Dec 29 22:32:38 2026 +0800
+
+    Merge branch 'sprint13/wp-f-gates' into integration/hse-sprint13-production-candidate
+
+commit 1d8057b2ee41a0292c765d4b7e6518e0220981b5
+Merge: d000399 b37f999
+Author:     Wave2 Local Agent <wave2-local@local.invalid>
+AuthorDate: Tue Dec 29 22:32:35 2026 +0800
+Commit:     Wave2 Local Agent <wave2-local@local.invalid>
+CommitDate: Tue Dec 29 22:32:35 2026 +0800
+
+    Merge branch 'sprint13/wp-e-isolation' into integration/hse-sprint13-production-candidate
+
+commit d000399b726b3a8dc95e73186ab62b2dafd797f3
+Merge: 92c34d7 280776a
+Author:     Wave2 Local Agent <wave2-local@local.invalid>
+AuthorDate: Tue Dec 29 22:32:32 2026 +0800
+Commit:     Wave2 Local Agent <wave2-local@local.invalid>
+CommitDate: Tue Dec 29 22:32:32 2026 +0800
+
+    Merge branch 'sprint13/wp-c-assessment' into integration/hse-sprint13-production-candidate
+
+commit 92c34d7c9cd5c42cee190fe96e1f694d07358432
+Merge: eca8730 9bef145
+Author:     Wave2 Local Agent <wave2-local@local.invalid>
+AuthorDate: Tue Dec 29 22:31:50 2026 +0800
+Commit:     Wave2 Local Agent <wave2-local@local.invalid>
+CommitDate: Tue Dec 29 22:31:50 2026 +0800
+
+    Merge branch 'sprint13/wp-b-migration' into integration/hse-sprint13-production-candidate
+
+commit 280776a5147a14096c1cf5599e3fccf122cb25f6
+Author:     Wave2 Local Agent <wave2-local@local.invalid>
+AuthorDate: Tue Dec 29 22:26:13 2026 +0800
+Commit:     Wave2 Local Agent <wave2-local@local.invalid>
+CommitDate: Tue Dec 29 22:26:13 2026 +0800
+
+    Sprint-13 WP-C: 三违自动考核数据一致性（业务唯一约束 + 事件补偿状态机）
+    
+    - deductionWriter: 抽出 applyExisting；INSERT 命中 23505 回查既有行幂等收敛；非唯一键错误上抛 fail-closed
+    - assessmentScoringEngine.addAutoDeduction: 23505 视为已存在返回 null，不再抛 500
+    - assessmentEventService: pending/applied/failed 状态机 + retry_count/next_retry_at/last_retry_at；processEventRow/retryPendingEvents/listEvents；登记失败 fail-closed
+    - assessmentScheduler: 每日校验改走 retryPendingEvents 补偿重放
+    - 候选迁移: 两段业务唯一索引（事件/月度模式部分索引）+ 事件日志可观测列，配对 rollback（EXTERNAL_APPROVAL_REQUIRED，需 WP-B 并入）
+    - 定向 Jest: eventService 7 例 + writer 23505 竞态 3 例等 4 套件 79 用例通过
+    
+    隔离库 test_hse_sprint13_assess 在线实测: 幂等 / N=10 并发去重 / 撤销 / 复核拒绝 / 关闭恢复 / 上限钳制 / 补偿重放 PASS；经理岗 driver_three_violation 台账缺失 EXTERNAL_BLOCKED。
+
+commit b37f99997ae6399b77ee2187ced5547a167337d8
+Author:     Wave2 Local Agent <wave2-local@local.invalid>
+AuthorDate: Tue Dec 29 22:25:37 2026 +0800
+Commit:     Wave2 Local Agent <wave2-local@local.invalid>
+CommitDate: Tue Dec 29 22:25:37 2026 +0800
+
+    Sprint-13 WP-E: isolate read-path dept join, patrol soft-delete guard, canonical status guards
+    
+    - D1: resolve employee department via employee_assignment->hse_org_unit (employee has no department column) in roster/subordinates/meta/assignable/assignee/submit flows; fixes mobile 500s.
+    - D2: grid_inspection_records soft-delete column is deleted_at, not is_deleted; correct guard in patrol list/detail/attach/task/summary.
+    - D3: normalize legacy Chinese status to canonical four states before assign/rectify/review/todos guards; PC pending_review record reviewable on mobile (no spurious 409).
+    - Fix todos non-privileged parameter binding (open-status params only pushed for privileged/hse scope).
+    - No admin/permission expansion; role gates and org scope unchanged.
+
+commit 711686057e9efb1154aee45abe7fe65dec42b699
+Author:     hse-agent <hse-agent@local>
+AuthorDate: Tue Dec 29 22:20:09 2026 +0800
+Commit:     hse-agent <hse-agent@local>
+CommitDate: Tue Dec 29 22:20:09 2026 +0800
+
+    Sprint-13 WP-F: add isolated gate scripts (sprint13 DB-prefixed fingerprint self-test, config/COS guard, fingerprint)
+
+commit 9bef1450ab607f140bbe1e525b06bfca901eb770
+Author:     hse-bot <hse-bot@local>
+AuthorDate: Tue Dec 29 22:19:40 2026 +0800
+Commit:     hse-bot <hse-bot@local>
+CommitDate: Tue Dec 29 22:19:40 2026 +0800
+
+    chore(sprint13): add wp-b migration roundtrip structure assertion harness
+    
+    - real per-object snapshot/compare (columns/constraints/indexes/triggers/functions/sequences)
+    - up01->up02->idempotent->down02->down01->reconnect up01/02; down-to-baseline identical
+    - fail-closed psql ON_ERROR_STOP=1; loopback/port/db-name guards
+    - pending-approval 01/02 and rollback SQL unchanged (verified against baseline dump)

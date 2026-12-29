@@ -1,0 +1,5 @@
+BEGIN;
+ALTER TABLE menus ADD COLUMN IF NOT EXISTS wp_b_probe_col INT;
+ALTER TABLE employee ADD COLUMN IF NOT EXISTS wp_b_probe_col INT;
+DO $$ BEGIN RAISE EXCEPTION 'INJECTED ERROR: transaction rollback drill'; END $$;
+COMMIT;

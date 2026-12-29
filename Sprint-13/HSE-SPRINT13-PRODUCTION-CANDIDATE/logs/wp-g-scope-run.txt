@@ -1,0 +1,46 @@
+Sprint-13 WP-G「首批上线范围与移动端隔离」运行记录
+=====================================================
+时间：2026-12-29（Asia/Shanghai, UTC+8）
+基线：integration/hse-sprint13-production-candidate @ eca87301414c00f6e30d76e86b2df281ac950972
+tree ：81c47403078dc2438a7f88f2940c3a055962fa8a
+parent：2b3a17d89f8d4895c20f6b417246e9d5780bb48e
+worktree：F:\hse-sprint13\worktrees\wp-g-scope（分支 sprint13/wp-g-scope）
+
+1. 基线核对（只读）
+   - git rev-parse HEAD = eca87301414c00f6e30d76e86b2df281ac950972
+   - git cat-file tree = 81c47403078dc2438a7f88f2940c3a055962fa8a；parent = 2b3a17d8
+   - 与 Sprint-12 tip 14f7a4c6 相比，miniprogram/ 与移动后端路由/服务 diff 为空。
+
+2. 契约审计复跑（只读脚本，结果落证据）
+   - 命令：node server/scripts/audit-miniprogram-mobile-calls.cjs --root . --out F:\hse-sprint13\evidence\wp-g-scope\contract-audit-sprint13.json
+   - 退出码 0；cutover_ready=true；36 路由 / 56 v1 调用行 / 33 去重路径 / 0 旧链路 / 0 违规 / 0 告警 / 0 未解决 / 矩阵 ok。
+
+3. 后端单测（5 套件，隔离纯内存，未触业务库写）
+   - npx cross-env NODE_ENV=test jest --runInBand --runTestsByPath <r03-closure-wechat-auth, r03-attachments, fix01-idempotency-fingerprint, fixup01-miniprogram-env-isolation, sprint07-fix05-miniprogram-contract-audit>
+   - 结果：5 passed / 78 passed，exit 0；日志 wp-g-jest-unit.log。
+
+4. /summary 500 只读 SQL 复测（隔离库 test_hse_sprint13_gate，SELECT only）
+   - 复现：SELECT count(*) ... FROM public.grid_inspection_records WHERE is_deleted=false AND submitter_employee_id=1
+     → ERROR: column "is_deleted" does not exist（psql exit 1）。
+   - 列核对：grid_inspection_records 无 is_deleted（有 deleted_at）；hazards.is_deleted 存在；mobile_dispatch_tasks 过滤列齐全。
+   - 未启动 Express harness；未建 test_hse_sprint13_mp；未写库、未 DROP、未重建其他 WP 库。
+
+5. H5 只读探测（未写入业务数据，未改边缘/域名配置）
+   - GET https://grid1ns.dpdns.org/check.html → 200，127801 字节，build 2026-12-23.192
+   - GET /api/mobile/v1/me → 404
+   - POST /api/mobile/auth/password（{}）→ 401
+   - 前端静态：旧 /api/mobile/* 71 处，v1/wechat-auth 0 处。
+
+6. 安全边界扫描（静态源码）
+   - 小程序 79 源文件：无硬编码 secret/key/密码/console.log/debug 开关/旧域名/公网 IP；URL 仅白名单常量与回环。
+   - 移动后端：secret 来自 env，缺失 503 fail-closed；认证/绑定/刷新/解绑/附件/幂等/旧链路隔离结论见 security-boundary-scan.json。
+
+7. 进程与端口收尾
+   - 本轮未自起 Express / PG 长期进程；未监听 15836 / 15826；Jest worker 随测试结束退出。
+   - 复核监听：Get-NetTCPConnection -LocalPort 15836,15826 无 LISTEN。
+   - 未连 5432 / 腾讯云 / 生产库；未写 D 盘小程序；未改 main / PR#7 / Sprint-08..12 证据；未 push / 上传。
+
+8. 产物
+   - F:\hse-sprint13\deliverables\SPRINT13-FIRST-RELEASE-SCOPE.md
+   - F:\hse-sprint13\deliverables\SPRINT13-MOBILE-DEFERRED-ITEMS.md
+   - 证据目录 F:\hse-sprint13\evidence\wp-g-scope\：contract-audit-sprint13.json / security-boundary-scan.json / summary-500-retest.json / h5-probe-sprint13.json
