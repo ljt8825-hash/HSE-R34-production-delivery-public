@@ -1,0 +1,14 @@
+HSE Sprint-10 隔离运行摘要（脱敏）
+- 时间：2026-12-29（Asia/Shanghai）
+- 主机：本机 Windows，PowerShell 7.6.4，Node v22.23.2
+- 后端：node app.js，PORT=15810
+- 数据库：PostgreSQL 17.10，127.0.0.1:55432，test_hse_sprint10（结束后 DROP）
+- 健康检查：GET /api/health -> 200 status=ok
+- 认证：POST /api/auth/login admin -> 200 登录成功；sprint10_hse_manager -> 200
+- 核心闭环：POST /api/hazards -> PUT rectify -> PUT submit-review -> PUT review(pass) -> PUT close -> GET detail -> GET closed list 全部 code=0
+- 履历/审计：hazard_versions=8，sys_operation_log(module=hazards)=4
+- 重启一致性：重启 Express 后 GET /api/hazards/1 仍 closed/pass，整改记录保留
+- 全量 Jest：163 suites / 2751 tests PASS，exit 0
+- 端口定向 Jest：3 suites / 57 tests PASS，exit 0
+- 账户与连接：仅使用隔离库合成测试账号和合成测试密钥；未输出生产凭据、未连接腾讯云数据库
+- 生产状态：未部署、未重启、未修改任何生产配置或数据

@@ -1,0 +1,770 @@
+commit 1353ed5d26668764ac5c6f1ac0a938bb7f4fd849
+Author:     Wave2 Local Agent <wave2-local@local.invalid>
+AuthorDate: Tue Dec 29 13:45:32 2026 +0800
+Commit:     Wave2 Local Agent <wave2-local@local.invalid>
+CommitDate: Tue Dec 29 13:45:32 2026 +0800
+
+    fix(sprint10): close test DB port gaps and subject schema/rbac defects
+
+diff --git a/server/__tests__/r03-pg/r04-t3-schema-status.integration.test.js b/server/__tests__/r03-pg/r04-t3-schema-status.integration.test.js
+index 4eba5f9..7514597 100644
+--- a/server/__tests__/r03-pg/r04-t3-schema-status.integration.test.js
++++ b/server/__tests__/r03-pg/r04-t3-schema-status.integration.test.js
+@@ -52,7 +52,7 @@ async function snapshotAllPublicTables(client) {
+ function runStatusChild(extraArgs) {
+   return spawnSync(
+     process.execPath,
+-    ['scripts/check-t3-schema-status.cjs', ...extraArgs],
++    ['scripts/check-t3-schema-status.cjs', '--port', String(require('../../scripts/integration-gate').resolveTestPort(process.env)), ...extraArgs],
+     {
+       cwd: SERVER_DIR,
+       env: {
+diff --git a/server/__tests__/r03-pg/r04-t5-reconcile-cli.integration.test.js b/server/__tests__/r03-pg/r04-t5-reconcile-cli.integration.test.js
+index b217514..3a6ff22 100644
+--- a/server/__tests__/r03-pg/r04-t5-reconcile-cli.integration.test.js
++++ b/server/__tests__/r03-pg/r04-t5-reconcile-cli.integration.test.js
+@@ -136,7 +136,7 @@ function runCliChild(extraArgs = []) {
+       '--host',
+       '127.0.0.1',
+       '--port',
+-      '5432',
++      String(require('../../scripts/integration-gate').resolveTestPort(process.env)),
+       '--user',
+       'postgres',
+       ...extraArgs,
+@@ -161,7 +161,7 @@ beforeAll(async () => {
+   // trust 认证：绝不传 password，也不读取 r03PgSetup 注入的 DB_PASSWORD 占位串
+   client = new Client({
+     host: process.env.R03_TEST_PG_HOST || '127.0.0.1',
+-    port: require('../../scripts/integration-gate').assertTestPort(process.env.DB_PORT || process.env.R03_TEST_PG_PORT, '测试端口'),
++    port: require('../../scripts/integration-gate').resolveTestPort(process.env),
+     user: process.env.R03_TEST_PG_USER || 'postgres',
+     database: EXPECTED_DB,
+   });
+diff --git a/server/__tests__/r04-t3-schema-compat-audit.unit.test.js b/server/__tests__/r04-t3-schema-compat-audit.unit.test.js
+index 5ef1dd7..ec61304 100644
+--- a/server/__tests__/r04-t3-schema-compat-audit.unit.test.js
++++ b/server/__tests__/r04-t3-schema-compat-audit.unit.test.js
+@@ -471,7 +471,7 @@ describe('check-t3-schema-status --status 连接前拒绝与只读约束（spy c
+     });
+ 
+     const res = await runStatus(
+-      { status: true, db: 'test_unit_mock', expectDb: 'test_unit_mock' },
++      { status: true, db: 'test_unit_mock', expectDb: 'test_unit_mock', port: 55432 },
+       { clientFactory }
+     );
+     expect(res.exitCode).toBe(0);
+diff --git a/server/__tests__/r04-t5-reconcile-cli.unit.test.js b/server/__tests__/r04-t5-reconcile-cli.unit.test.js
+index f47afa1..93d9270 100644
+--- a/server/__tests__/r04-t5-reconcile-cli.unit.test.js
++++ b/server/__tests__/r04-t5-reconcile-cli.unit.test.js
+@@ -280,6 +280,18 @@ describe('连接前强制数据库名校验（fail-closed）', () => {
+     expect(parsed.connected).toBe(false);
+   });
+ 
++  test('子进程 --db test_x --port 5432：连接前拒绝且 exit 2', () => {
++    const r = spawnSync(process.execPath, [CLI_PATH, '--db', TEST_DB, '--port', '5432'], {
++      cwd: SERVER_DIR,
++      encoding: 'utf8',
++    });
++    expect(r.status).toBe(2);
++    const parsed = JSON.parse(r.stdout);
++    expect(parsed.ok).toBe(false);
++    expect(parsed.connected).toBe(false);
++    expect(r.stderr).toMatch(/5432|端口/);
++  });
++
+   test('子进程 --help 输出到 stderr，stdout 保持为空且退出码 0', () => {
+     const r = spawnSync(process.execPath, [CLI_PATH, '--help'], {
+       cwd: SERVER_DIR,
+@@ -302,7 +314,7 @@ describe('只读对账主流程（注入 mock queryable）', () => {
+     const stderr = createCapture();
+ 
+     const exitCode = await runCli(
+-      ['--db', TEST_DB, '--host', '127.0.0.1', '--port', '5432', '--user', 'postgres', '--json'],
++      ['--db', TEST_DB, '--host', '127.0.0.1', '--port', '55432', '--user', 'postgres', '--json'],
+       { clientFactory, stdout, stderr }
+     );
+ 
+@@ -311,7 +323,7 @@ describe('只读对账主流程（注入 mock queryable）', () => {
+     const clientCfg = clientFactory.mock.calls[0][0];
+     expect(clientCfg).toMatchObject({
+       host: '127.0.0.1',
+-      port: 5432,
++      port: 55432,
+       user: 'postgres',
+       database: TEST_DB,
+       connectionTimeoutMillis: 15000,
+@@ -399,7 +411,7 @@ describe('只读对账主流程（注入 mock queryable）', () => {
+ 
+     const stdout = createCapture();
+     const stderr = createCapture();
+-    const exitCode = await runCli(['--db', TEST_DB], {
++    const exitCode = await runCli(['--db', TEST_DB, '--port', '55432'], {
+       clientFactory: () => client,
+       stdout,
+       stderr,
+@@ -421,7 +433,7 @@ describe('只读对账主流程（注入 mock queryable）', () => {
+     const stdout = createCapture();
+     const stderr = createCapture();
+ 
+-    const exitCode = await runCli(['--db', TEST_DB], { clientFactory, stdout, stderr });
++    const exitCode = await runCli(['--db', TEST_DB, '--port', '55432'], { clientFactory, stdout, stderr });
+     expect(exitCode).toBe(3);
+     expect(scanReconciliationDiffs).not.toHaveBeenCalled();
+     expect(client.end).toHaveBeenCalledTimes(1);
+@@ -435,7 +447,7 @@ describe('只读对账主流程（注入 mock queryable）', () => {
+     const stdout = createCapture();
+     const stderr = createCapture();
+ 
+-    const exitCode = await runCli(['--db', TEST_DB], {
++    const exitCode = await runCli(['--db', TEST_DB, '--port', '55432'], {
+       clientFactory: () => client,
+       stdout,
+       stderr,
+diff --git a/server/controllers/violationController.js b/server/controllers/violationController.js
+index c2883e8..3a868bd 100644
+--- a/server/controllers/violationController.js
++++ b/server/controllers/violationController.js
+@@ -45,6 +45,7 @@ async function run(req, res, fn) {
+   try {
+     respond(req, res, await fn());
+   } catch (err) {
++    console.error('[violations] 请求处理异常', { code: err && err.code, message: err && err.message });
+     res.json(error(-1, '操作失败，请稍后重试'));
+   }
+ }
+diff --git a/server/db/audit/t3-schema-compat-audit.json b/server/db/audit/t3-schema-compat-audit.json
+index 38427dd..bdd1e8a 100644
+--- a/server/db/audit/t3-schema-compat-audit.json
++++ b/server/db/audit/t3-schema-compat-audit.json
+@@ -67,7 +67,7 @@
+   },
+   "summary": {
+     "scannedJsFiles": 1095,
+-    "scannedSqlSourceFiles": 189,
++    "scannedSqlSourceFiles": 192,
+     "totalOccurrences": 3417,
+     "distinctTargetTablesWithReferences": [
+       "employee",
+@@ -4068,7 +4068,7 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/scripts/verify-inspection-hazard-concurrency.js",
+-      "line": 48,
++      "line": 51,
+       "refType": "table",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -4081,7 +4081,7 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/scripts/verify-inspection-hazard-persistence.js",
+-      "line": 51,
++      "line": 54,
+       "refType": "table",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -42434,7 +42434,7 @@
+       "refType": "table",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+-      "sqlSnippet": "INSERT INTO users(username, real_name, password, email, phone, department, role, employee_id, employee_no) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id, username, real_name, email, phone, department, role, is_active, created_at",
++      "sqlSnippet": "INSERT INTO users(username, real_name, password_hash, email, phone, department, role, employee_id, employee_no) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id, username, real_name, email, phone, department, role, is_active, created_at",
+       "sourceKind": "js-string-literal",
+       "area": "routes",
+       "clause": "INSERT"
+@@ -42460,7 +42460,7 @@
+       "refType": "table",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+-      "sqlSnippet": "UPDATE users SET password=$1, updated_at=CURRENT_TIMESTAMP WHERE id=$2",
++      "sqlSnippet": "UPDATE users SET password_hash=$1, updated_at=CURRENT_TIMESTAMP WHERE id=$2",
+       "sourceKind": "js-string-literal",
+       "area": "routes",
+       "clause": "UPDATE"
+@@ -43831,7 +43831,7 @@
+       "table": "users",
+       "column": null,
+       "file": "sql/auth_schema.sql",
+-      "line": 57,
++      "line": 64,
+       "refType": "table",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -43844,7 +43844,7 @@
+       "table": "users",
+       "column": null,
+       "file": "sql/migrate_rbac.sql",
+-      "line": 254,
++      "line": 257,
+       "refType": "table",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -44550,7 +44550,7 @@
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "single-table-unqualified",
+-      "sqlSnippet": "INSERT INTO users(username, real_name, password, email, phone, department, role, employee_id, employee_no) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id, username, real_name, email, phone, department, role, is_active, created_at",
++      "sqlSnippet": "INSERT INTO users(username, real_name, password_hash, email, phone, department, role, employee_id, employee_no) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id, username, real_name, email, phone, department, role, is_active, created_at",
+       "sourceKind": "js-string-literal",
+       "area": "routes",
+       "clause": "INSERT"
+@@ -44563,7 +44563,7 @@
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "single-table-unqualified",
+-      "sqlSnippet": "INSERT INTO users(username, real_name, password, email, phone, department, role, employee_id, employee_no) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id, username, real_name, email, phone, department, role, is_active, created_at",
++      "sqlSnippet": "INSERT INTO users(username, real_name, password_hash, email, phone, department, role, employee_id, employee_no) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id, username, real_name, email, phone, department, role, is_active, created_at",
+       "sourceKind": "js-string-literal",
+       "area": "routes",
+       "clause": "RETURNING"
+@@ -44793,7 +44793,7 @@
+       "table": "users",
+       "column": "department",
+       "file": "sql/auth_schema.sql",
+-      "line": 57,
++      "line": 64,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "single-table-unqualified",
+@@ -45832,7 +45832,7 @@
+       "server/sql",
+       "sql"
+     ],
+-    "scannedSqlFileCount": 160,
++    "scannedSqlFileCount": 163,
+     "scannedSqlFiles": [
+       "server/db/migrations/001_r03_core_tables.sql",
+       "server/db/migrations/005_r04_t0b_pkg4_attachment_gc.sql",
+@@ -45991,6 +45991,9 @@
+       "sql/migrate_notifications.sql",
+       "sql/migrate_rbac.sql",
+       "sql/migrate_workflow.sql",
++      "sql/sprint10_hazard_core_columns.sql",
++      "sql/sprint10_sys_operation_log_columns.sql",
++      "sql/sprint10_violation_records_source_type.sql",
+       "sql/unified_schema.sql",
+       "sql/v2_document_tables.sql",
+       "sql/v2_seed_data.sql"
+@@ -47287,7 +47290,7 @@
+             "isIfNotExists": true
+           }
+         ],
+-        "alterTableStatementsCount": 5,
++        "alterTableStatementsCount": 10,
+         "columns": {
+           "avatar": {
+             "guaranteedByVersionedSql": true,
+@@ -47380,7 +47383,8 @@
+           "employee_id": {
+             "guaranteedByVersionedSql": true,
+             "creatingOrAlteringFiles": [
+-              "server/sql/20260910_grid_inspection_identity_chain_phase0.sql"
++              "server/sql/20260910_grid_inspection_identity_chain_phase0.sql",
++              "sql/auth_schema.sql"
+             ],
+             "creatingOrAlteringOccurrences": [
+               {
+@@ -47389,6 +47393,57 @@
+                 "line": 15,
+                 "statementLine": 14,
+                 "snippet": "ADD COLUMN IF NOT EXISTS employee_id bigint NULL"
++              },
++              {
++                "action": "ADD_COLUMN",
++                "file": "sql/auth_schema.sql",
++                "line": 30,
++                "statementLine": 30,
++                "snippet": "ADD COLUMN IF NOT EXISTS employee_id BIGINT NULL"
++              }
++            ],
++            "createTableColumnFound": false,
++            "addColumnFound": true,
++            "tableCreateStatementFound": true,
++            "referencedInCode": false,
++            "runtimeReferencedInJsSql": false,
++            "productionVerified": false,
++            "inferredFromLocalTestDb": false
++          },
++          "employee_no": {
++            "guaranteedByVersionedSql": true,
++            "creatingOrAlteringFiles": [
++              "sql/auth_schema.sql"
++            ],
++            "creatingOrAlteringOccurrences": [
++              {
++                "action": "ADD_COLUMN",
++                "file": "sql/auth_schema.sql",
++                "line": 31,
++                "statementLine": 31,
++                "snippet": "ADD COLUMN IF NOT EXISTS employee_no VARCHAR(64)"
++              }
++            ],
++            "createTableColumnFound": false,
++            "addColumnFound": true,
++            "tableCreateStatementFound": true,
++            "referencedInCode": false,
++            "runtimeReferencedInJsSql": false,
++            "productionVerified": false,
++            "inferredFromLocalTestDb": false
++          },
++          "failed_attempts": {
++            "guaranteedByVersionedSql": true,
++            "creatingOrAlteringFiles": [
++              "sql/auth_schema.sql"
++            ],
++            "creatingOrAlteringOccurrences": [
++              {
++                "action": "ADD_COLUMN",
++                "file": "sql/auth_schema.sql",
++                "line": 29,
++                "statementLine": 29,
++                "snippet": "ADD COLUMN IF NOT EXISTS failed_attempts INTEGER NOT NULL DEFAULT 0"
+               }
+             ],
+             "createTableColumnFound": false,
+@@ -47443,6 +47498,50 @@
+             "productionVerified": false,
+             "inferredFromLocalTestDb": false
+           },
++          "is_deleted": {
++            "guaranteedByVersionedSql": true,
++            "creatingOrAlteringFiles": [
++              "sql/auth_schema.sql"
++            ],
++            "creatingOrAlteringOccurrences": [
++              {
++                "action": "ADD_COLUMN",
++                "file": "sql/auth_schema.sql",
++                "line": 27,
++                "statementLine": 27,
++                "snippet": "ADD COLUMN IF NOT EXISTS is_deleted BOOLEAN NOT NULL DEFAULT false"
++              }
++            ],
++            "createTableColumnFound": false,
++            "addColumnFound": true,
++            "tableCreateStatementFound": true,
++            "referencedInCode": false,
++            "runtimeReferencedInJsSql": false,
++            "productionVerified": false,
++            "inferredFromLocalTestDb": false
++          },
++          "is_locked": {
++            "guaranteedByVersionedSql": true,
++            "creatingOrAlteringFiles": [
++              "sql/auth_schema.sql"
++            ],
++            "creatingOrAlteringOccurrences": [
++              {
++                "action": "ADD_COLUMN",
++                "file": "sql/auth_schema.sql",
++                "line": 28,
++                "statementLine": 28,
++                "snippet": "ADD COLUMN IF NOT EXISTS is_locked BOOLEAN NOT NULL DEFAULT false"
++              }
++            ],
++            "createTableColumnFound": false,
++            "addColumnFound": true,
++            "tableCreateStatementFound": true,
++            "referencedInCode": false,
++            "runtimeReferencedInJsSql": false,
++            "productionVerified": false,
++            "inferredFromLocalTestDb": false
++          },
+           "last_login_at": {
+             "guaranteedByVersionedSql": true,
+             "creatingOrAlteringFiles": [
+diff --git a/server/routes/system-mgmt.js b/server/routes/system-mgmt.js
+index 18ae17f..9b60f9f 100644
+--- a/server/routes/system-mgmt.js
++++ b/server/routes/system-mgmt.js
+@@ -129,7 +129,7 @@ router.post('/users', adminOnly, async (req, res) => {
+     }
+     const hash = bcrypt.hashSync(b.password, 10);
+     const r = await pool.query(
+-      'INSERT INTO users(username, real_name, password, email, phone, department, role, employee_id, employee_no) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id, username, real_name, email, phone, department, role, is_active, created_at',
++      'INSERT INTO users(username, real_name, password_hash, email, phone, department, role, employee_id, employee_no) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id, username, real_name, email, phone, department, role, is_active, created_at',
+       [b.username, b.real_name, hash, b.email, b.phone, b.department, b.role, b.employee_id, b.employee_no]
+     );
+     res.json(success(r.rows[0], '创建成功'));
+@@ -160,7 +160,7 @@ router.put('/users/:id/reset-password', adminOnly, async (req, res) => {
+       if (u) { u.password = hash; u.updated_at = nowISO(); }
+       return res.json(success(null, '重置密码(内存)'));
+     }
+-    await pool.query('UPDATE users SET password=$1, updated_at=CURRENT_TIMESTAMP WHERE id=$2', [hash, id]);
++    await pool.query('UPDATE users SET password_hash=$1, updated_at=CURRENT_TIMESTAMP WHERE id=$2', [hash, id]);
+     res.json(success(null, '重置密码成功'));
+   } catch (e) { res.json(error(-1, e.message)); }
+ });
+diff --git a/server/scripts/check-outbox-reconciliation.cjs b/server/scripts/check-outbox-reconciliation.cjs
+index 3b6bacc..ac3b6fd 100644
+--- a/server/scripts/check-outbox-reconciliation.cjs
++++ b/server/scripts/check-outbox-reconciliation.cjs
+@@ -20,11 +20,11 @@
+  */
+ 
+ const { scanReconciliationDiffs } = require('../services/outboxReconciliationService');
++const { isValidTestPort, resolveTestPort } = require('./integration-gate');
+ 
+ const TEST_DB_RE = /^test_[a-zA-Z0-9_]+$/;
+ const FORBIDDEN_DB_NAMES = new Set(['safety_dashboard']);
+ const DEFAULT_HOST = '127.0.0.1';
+-const DEFAULT_PORT = 5432;
+ const DEFAULT_USER = 'postgres';
+ const DEFAULT_TIMEOUT_MS = 15000;
+ const DEFAULT_DETAIL_LIMIT = 1000;
+@@ -126,7 +126,7 @@ const HELP_LINES = Object.freeze([
+   '  --db <name>          目标测试库名，必须匹配 ^test_[a-zA-Z0-9_]+$ 且不为 safety_dashboard（无默认值）',
+   '可选:',
+   '  --host <host>        默认 127.0.0.1',
+-  '  --port <port>        默认 5432',
++  '  --port <port>        必填；1024..65535 且不得为 5432（无默认值，拒绝回落 5432）',
+   '  --user <user>        默认 postgres',
+   '  --password <pwd>     默认不传（仅显式指定时传给客户端）',
+   '  --timeout-ms <ms>    连接超时毫秒数，默认 15000',
+@@ -146,7 +146,7 @@ function parseArgs(argv) {
+     json: false,
+     db: undefined,
+     host: DEFAULT_HOST,
+-    port: String(DEFAULT_PORT),
++    port: undefined,
+     user: DEFAULT_USER,
+     password: undefined,
+     timeoutMs: String(DEFAULT_TIMEOUT_MS),
+@@ -204,8 +204,8 @@ function parseArgs(argv) {
+ 
+   if (opts.port !== undefined && opts.port !== null) {
+     const portStr = String(opts.port);
+-    if (!/^\d+$/.test(portStr) || Number(portStr) < 1 || Number(portStr) > 65535) {
+-      argErrors.push(`--port 必须为 1..65535 的整数: ${portStr}`);
++    if (!isValidTestPort(portStr)) {
++      argErrors.push(`--port 必须为 1024..65535 且不得为默认 5432: ${portStr}`);
+     }
+   }
+   if (opts.timeoutMs !== undefined && opts.timeoutMs !== null) {
+@@ -299,7 +299,7 @@ async function runReconciliationCheck(rawOptions = {}, deps = {}) {
+   const opts = {
+     db: rawOptions.db,
+     host: rawOptions.host || DEFAULT_HOST,
+-    port: rawOptions.port === undefined ? DEFAULT_PORT : rawOptions.port,
++    port: rawOptions.port,
+     user: rawOptions.user || DEFAULT_USER,
+     password: rawOptions.password,
+     timeoutMs: rawOptions.timeoutMs === undefined ? DEFAULT_TIMEOUT_MS : rawOptions.timeoutMs,
+@@ -323,11 +323,16 @@ async function runReconciliationCheck(rawOptions = {}, deps = {}) {
+     };
+   }
+ 
+-  const portNum = Number(opts.port);
+   const timeoutNum = Number(opts.timeoutMs);
+   const paramErrors = [];
+-  if (!Number.isInteger(portNum) || portNum < 1 || portNum > 65535) {
+-    paramErrors.push(`port 非法: ${opts.port}`);
++  let portNum;
++  try {
++    if (opts.port === undefined || opts.port === null || opts.port === '') {
++      throw new Error('必须显式传入 --port（1024..65535 且不得为默认 5432），拒绝回落默认端口');
++    }
++    portNum = resolveTestPort({ DB_PORT: String(opts.port) });
++  } catch (err) {
++    paramErrors.push(err && err.message ? err.message : 'port 未显式提供或非法');
+   }
+   if (!Number.isInteger(timeoutNum) || timeoutNum <= 0) {
+     paramErrors.push(`timeoutMs 非法: ${opts.timeoutMs}`);
+diff --git a/server/scripts/check-t3-schema-status.cjs b/server/scripts/check-t3-schema-status.cjs
+index 6aa7abf..5d29999 100644
+--- a/server/scripts/check-t3-schema-status.cjs
++++ b/server/scripts/check-t3-schema-status.cjs
+@@ -56,7 +56,7 @@ function parseArgs(argv) {
+     db: undefined,
+     expectDb: undefined,
+     host: '127.0.0.1',
+-    port: 5432,
++    port: undefined,
+     user: 'postgres',
+   };
+   const errors = [];
+@@ -132,9 +132,9 @@ function validateStatusOptions(opts) {
+       message: '--expect-db (' + opts.expectDb + ') 与 --db (' + opts.db + ') 不一致，拒绝连接',
+     };
+   }
+-  const portNum = Number(opts.port == null ? 5432 : opts.port);
+-  if (!Number.isInteger(portNum) || portNum < 1 || portNum > 65535) {
+-    return { ok: false, code: 'INVALID_PORT', message: '--port 必须是 1..65535 的整数' };
++  const portNum = Number(opts.port);
++  if (opts.port === undefined || opts.port === null || opts.port === '' || !Number.isInteger(portNum) || portNum < 1024 || portNum > 65535 || portNum === 5432) {
++    return { ok: false, code: 'INVALID_PORT', message: '--port 必须显式指定为 1024..65535 且不得为默认 5432' };
+   }
+   return { ok: true };
+ }
+@@ -179,7 +179,6 @@ function quoteIdent(name) {
+ async function runStatus(options, deps = {}) {
+   const opts = {
+     host: '127.0.0.1',
+-    port: 5432,
+     user: 'postgres',
+     ...options,
+   };
+@@ -200,7 +199,7 @@ async function runStatus(options, deps = {}) {
+ 
+   const config = {
+     host: opts.host || '127.0.0.1',
+-    port: Number(opts.port || 5432),
++    port: Number(opts.port),
+     user: opts.user || 'postgres',
+     database: opts.db,
+     connectionTimeoutMillis: 5000,
+diff --git a/server/scripts/run-r03-pg-suite.cjs b/server/scripts/run-r03-pg-suite.cjs
+index 2d77e5e..1bef954 100644
+--- a/server/scripts/run-r03-pg-suite.cjs
++++ b/server/scripts/run-r03-pg-suite.cjs
+@@ -34,12 +34,11 @@ const {
+   isValidTestDbName,
+   assertValidTestDbName,
+   assertLoopbackHost,
+-  assertTestPort,
++  resolveTestPort,
+   checkIntegrationGate,
+ } = require('./integration-gate');
+ 
+ const PG_HOST = '127.0.0.1';
+-const PG_PORT = Number(process.env.R03_TEST_PG_PORT || process.env.DB_PORT || 0);
+ const PG_USER = 'postgres';
+ 
+ const GROUPS = Object.freeze([
+@@ -219,7 +218,7 @@ function evaluateManifest(manifest = GROUPS, options = {}) {
+ 
+ function buildGroupChildEnv(db) {
+   assertGroupDbAllowed(db);
+-  assertTestPort(PG_PORT, 'r03-pg 套件端口（须显式设置 R03_TEST_PG_PORT 或 DB_PORT，禁止回落 5432）');
++  const suitePort = resolveTestPort(process.env);
+   const env = { ...process.env };
+   for (const k of [
+     'DB_PASSWORD', 'DATABASE_URL', 'PGHOST', 'PGDATABASE', 'PGPASSWORD',
+@@ -230,13 +229,13 @@ function buildGroupChildEnv(db) {
+     NODE_ENV: 'test',
+     ALLOW_INTEGRATION_TESTS: 'true',
+     DB_HOST: PG_HOST,
+-    DB_PORT: String(PG_PORT),
++    DB_PORT: String(suitePort),
+     DB_USER: PG_USER,
+     DB_NAME: db,
+     DB_DATABASE: db,
+     R03_TEST_PG_DBNAME: db,
+     R03_TEST_PG_HOST: PG_HOST,
+-    R03_TEST_PG_PORT: String(PG_PORT),
++    R03_TEST_PG_PORT: String(suitePort),
+     R03_TEST_PG_USER: PG_USER,
+     FEISHU_SYNC_ENABLED: 'false',
+     ATTACHMENT_STORAGE_DRIVER: 'mock',
+@@ -563,7 +562,7 @@ async function runGroup(group, options) {
+   const { Client } = require('pg');
+   const client = new Client({
+     host: PG_HOST,
+-    port: PG_PORT,
++    port: resolveTestPort(process.env),
+     user: PG_USER,
+     database: group.db,
+     connectionTimeoutMillis: 8000,
+diff --git a/server/scripts/verify-inspection-hazard-concurrency.js b/server/scripts/verify-inspection-hazard-concurrency.js
+index 6d14f47..4bda2bb 100644
+--- a/server/scripts/verify-inspection-hazard-concurrency.js
++++ b/server/scripts/verify-inspection-hazard-concurrency.js
+@@ -18,6 +18,9 @@
+ 
+ const path = require('path');
+ require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
++const { resolveTestPort } = require('./integration-gate');
++const TEST_DB_PORT = resolveTestPort(process.env);
++process.env.DB_PORT = String(TEST_DB_PORT);
+ 
+ const { Pool } = require('pg');
+ const { pool, testConnection, isConnected } = require('../config/db');
+@@ -115,7 +118,7 @@ const reqOutOrg = { user: { id: 951, username: 'ff_prod', role: 'production' },
+     // 新连接验证（跨连接仍可见）
+     const freshPool = new Pool({
+       host: process.env.DB_HOST || '127.0.0.1',
+-      port: parseInt(process.env.DB_PORT, 10) || 5432,
++      port: TEST_DB_PORT,
+       user: process.env.DB_USER || 'postgres',
+       database: DB_NAME,
+       ...(process.env.DB_PASSWORD ? { password: process.env.DB_PASSWORD } : {}),
+diff --git a/server/scripts/verify-inspection-hazard-persistence.js b/server/scripts/verify-inspection-hazard-persistence.js
+index 67867cd..4c777ca 100644
+--- a/server/scripts/verify-inspection-hazard-persistence.js
++++ b/server/scripts/verify-inspection-hazard-persistence.js
+@@ -21,6 +21,9 @@
+ 
+ const path = require('path');
+ require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
++const { resolveTestPort } = require('./integration-gate');
++const TEST_DB_PORT = resolveTestPort(process.env);
++process.env.DB_PORT = String(TEST_DB_PORT);
+ 
+ const { Pool } = require('pg');
+ const { pool, testConnection, isConnected } = require('../config/db');
+@@ -118,7 +121,7 @@ const reqOutOrg = { user: { id: 950, username: 'c_prod_b', role: 'production' },
+     bridge.__resetSchemaCache();
+     const freshPool = new Pool({
+       host: process.env.DB_HOST || '127.0.0.1',
+-      port: parseInt(process.env.DB_PORT, 10) || 5432,
++      port: TEST_DB_PORT,
+       user: process.env.DB_USER || 'postgres',
+       database: DB_NAME,
+       ...(process.env.DB_PASSWORD ? { password: process.env.DB_PASSWORD } : {}),
+diff --git a/server/scripts/verify-w5-runtime.js b/server/scripts/verify-w5-runtime.js
+index 33b9305..1300a8d 100644
+--- a/server/scripts/verify-w5-runtime.js
++++ b/server/scripts/verify-w5-runtime.js
+@@ -19,6 +19,9 @@ const crypto = require('crypto');
+ const jwt = require('jsonwebtoken');
+ const { Pool } = require('pg');
+ require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
++const { resolveTestPort } = require('./integration-gate');
++const TEST_DB_PORT = resolveTestPort(process.env);
++process.env.DB_PORT = String(TEST_DB_PORT);
+ 
+ const BASE = process.env.D_LINE_BASE || 'http://127.0.0.1:5887';
+ const SECRET = process.env.D_LINE_JWT_SECRET || 'd-line-local-test-secret-0123456789';
+@@ -301,7 +304,7 @@ async function phase2(db) {
+ (async () => {
+   const db = new Pool({
+     host: process.env.DB_HOST || '127.0.0.1',
+-    port: parseInt(process.env.DB_PORT, 10) || 5432,
++    port: TEST_DB_PORT,
+     user: process.env.DB_USER || 'postgres',
+     database: DB_NAME,
+     ...(process.env.DB_PASSWORD ? { password: process.env.DB_PASSWORD } : {}),
+diff --git a/sql/auth_schema.sql b/sql/auth_schema.sql
+index 2ed873d..eef9043 100644
+--- a/sql/auth_schema.sql
++++ b/sql/auth_schema.sql
+@@ -23,6 +23,13 @@ CREATE TABLE IF NOT EXISTS users (
+ COMMENT ON TABLE users IS '系统用户表';
+ COMMENT ON COLUMN users.role IS '角色：admin / manager / viewer';
+ 
++-- 主体系统用户/角色管理及移动端身份解析依赖的列（幂等补齐；不覆盖既有列）
++ALTER TABLE users ADD COLUMN IF NOT EXISTS is_deleted BOOLEAN NOT NULL DEFAULT false;
++ALTER TABLE users ADD COLUMN IF NOT EXISTS is_locked BOOLEAN NOT NULL DEFAULT false;
++ALTER TABLE users ADD COLUMN IF NOT EXISTS failed_attempts INTEGER NOT NULL DEFAULT 0;
++ALTER TABLE users ADD COLUMN IF NOT EXISTS employee_id BIGINT NULL;
++ALTER TABLE users ADD COLUMN IF NOT EXISTS employee_no VARCHAR(64);
++
+ -- 2. Token 黑名单表（用于登出和改密场景）
+ CREATE TABLE IF NOT EXISTS token_blacklist (
+     id SERIAL PRIMARY KEY,
+diff --git a/sql/migrate_rbac.sql b/sql/migrate_rbac.sql
+index 8db5c20..93868ee 100644
+--- a/sql/migrate_rbac.sql
++++ b/sql/migrate_rbac.sql
+@@ -21,10 +21,13 @@ CREATE TABLE IF NOT EXISTS roles (
+     description     VARCHAR(500),
+     sort_order      INTEGER       DEFAULT 0,
+     is_active       BOOLEAN       NOT NULL DEFAULT true,
++    is_deleted      BOOLEAN       NOT NULL DEFAULT false,
+     created_at      TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+     updated_at      TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP
+ );
+ 
++ALTER TABLE roles ADD COLUMN IF NOT EXISTS is_deleted BOOLEAN NOT NULL DEFAULT false;
++
+ COMMENT ON TABLE  roles IS '角色表';
+ COMMENT ON COLUMN roles.id IS '主键';
+ COMMENT ON COLUMN roles.code IS '角色编码（唯一标识，如 admin/manager/viewer）';
+@@ -147,7 +150,7 @@ INSERT INTO menus (parent_id, name, path, component, icon, permission, type, sor
+ -- 6.3 系统管理子菜单
+ INSERT INTO menus (parent_id, name, path, component, icon, permission, type, sort_order, is_active, hidden, keep_alive) VALUES
+ ((SELECT id FROM menus WHERE path = '/system' LIMIT 1), '角色管理', '/system/role', 'features/system/views/RoleManageView.vue', NULL, 'system:role', 'menu', 1, true, false, true),
+-((SELECT id FROM menus WHERE path = '/system' LIMIT 1), '菜单管理', '/system/menu', 'features/system/views/MenuManageView.vue', NULL, 'system:menu', 1, true, false, true),
++((SELECT id FROM menus WHERE path = '/system' LIMIT 1), '菜单管理', '/system/menu', 'features/system/views/MenuManageView.vue', NULL, 'system:menu', 'menu', 1, true, false, true),
+ ((SELECT id FROM menus WHERE path = '/system' LIMIT 1), '审计日志', '/system/audit', 'features/audit/views/AuditLogView.vue', NULL, 'audit:view', 'menu', 3, true, false, true),
+ ((SELECT id FROM menus WHERE path = '/system' LIMIT 1), '系统日志', '/system/log', 'features/system/views/SystemLogView.vue', NULL, 'system:log', 'menu', 4, true, false, false);
+ 
+diff --git a/sql/sprint10_hazard_core_columns.sql b/sql/sprint10_hazard_core_columns.sql
+new file mode 100644
+index 0000000..fcc847e
+--- /dev/null
++++ b/sql/sprint10_hazard_core_columns.sql
+@@ -0,0 +1,26 @@
++-- ============================================================================
++-- Sprint-10 A2/A3 主体系统迁移补齐：hazards 主体代码依赖但正式迁移链缺失的列
++-- 说明：仅补齐主体系统代码和既有 W4 迁移已经引用的列，不新建权威 Schema/表。
++-- 生产执行需独立审批；本文件仅用于受控迁移链和隔离环境验证。
++-- ============================================================================
++BEGIN;
++
++ALTER TABLE public.hazards
++  ADD COLUMN IF NOT EXISTS responsible_dept_id BIGINT,
++  ADD COLUMN IF NOT EXISTS hazard_source VARCHAR(64),
++  ADD COLUMN IF NOT EXISTS hazard_record_id BIGINT,
++  ADD COLUMN IF NOT EXISTS inspection_record_id BIGINT;
++
++CREATE INDEX IF NOT EXISTS idx_hazards_responsible_dept_id
++  ON public.hazards (responsible_dept_id)
++  WHERE is_deleted = false;
++
++CREATE INDEX IF NOT EXISTS idx_hazards_hazard_record_id
++  ON public.hazards (hazard_record_id)
++  WHERE hazard_record_id IS NOT NULL AND is_deleted = false;
++
++CREATE INDEX IF NOT EXISTS idx_hazards_inspection_record_id
++  ON public.hazards (inspection_record_id)
++  WHERE inspection_record_id IS NOT NULL AND is_deleted = false;
++
++COMMIT;
+\ No newline at end of file
+diff --git a/sql/sprint10_sys_operation_log_columns.sql b/sql/sprint10_sys_operation_log_columns.sql
+new file mode 100644
+index 0000000..b661689
+--- /dev/null
++++ b/sql/sprint10_sys_operation_log_columns.sql
+@@ -0,0 +1,25 @@
++-- ============================================================================
++-- Sprint-10 A2/A3 主体系统迁移补齐：sys_operation_log 业务写入依赖但旧库缺失的列
++-- 依据：server/db/migrations/006_r04_dual_deploy_audit_table.sql 与 hazardService 审计写入。
++-- 生产执行需独立审批；不删除、不覆盖既有列和数据。
++-- ============================================================================
++BEGIN;
++
++ALTER TABLE public.sys_operation_log
++  ADD COLUMN IF NOT EXISTS user_id INTEGER,
++  ADD COLUMN IF NOT EXISTS username VARCHAR(100) NOT NULL DEFAULT '',
++  ADD COLUMN IF NOT EXISTS description TEXT,
++  ADD COLUMN IF NOT EXISTS ip_address VARCHAR(50),
++  ADD COLUMN IF NOT EXISTS user_agent VARCHAR(500),
++  ADD COLUMN IF NOT EXISTS status_code INTEGER DEFAULT 200;
++
++UPDATE public.sys_operation_log
++   SET username = operator
++ WHERE (username IS NULL OR username = '')
++   AND operator IS NOT NULL;
++
++CREATE INDEX IF NOT EXISTS idx_operation_log_user_id ON public.sys_operation_log(user_id);
++CREATE INDEX IF NOT EXISTS idx_operation_log_created_at ON public.sys_operation_log(created_at DESC);
++CREATE INDEX IF NOT EXISTS idx_operation_log_user_action ON public.sys_operation_log(user_id, action);
++
++COMMIT;
+\ No newline at end of file
+diff --git a/sql/sprint10_violation_records_source_type.sql b/sql/sprint10_violation_records_source_type.sql
+new file mode 100644
+index 0000000..9cf94ca
+--- /dev/null
++++ b/sql/sprint10_violation_records_source_type.sql
+@@ -0,0 +1,15 @@
++-- ============================================================================
++-- Sprint-10 A4 主体系统迁移补齐：violation_records.source_type
++-- 依据：violationService 的列表/状态推导/来源筛选直接引用该列，旧迁移链未定义。
++-- 生产执行需独立审批；幂等、不覆盖既有数据。
++-- ============================================================================
++BEGIN;
++
++ALTER TABLE public.violation_records
++  ADD COLUMN IF NOT EXISTS source_type VARCHAR(32);
++
++CREATE INDEX IF NOT EXISTS idx_violation_records_source_type
++  ON public.violation_records (source_type)
++  WHERE source_type IS NOT NULL;
++
++COMMIT;
+\ No newline at end of file

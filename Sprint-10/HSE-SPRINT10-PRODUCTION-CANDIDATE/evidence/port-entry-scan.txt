@@ -1,0 +1,152 @@
+__tests__\r03-pg\r04-t0b-gap1-failclosed-pg.integration.test.js:109: port: require('../../scripts/integration-gate').assertTestPort(process.env.DB_PORT, '测试端口'),
+__tests__\r03-pg\r04-t0b-int-fix01-e2e.test.js:39: port: require('../../scripts/integration-gate').assertTestPort(process.env.DB_PORT, '测试端口'),
+__tests__\r03-pg\r04-t0b-pkg1-pg-write.test.js:31: port: require('../../scripts/integration-gate').assertTestPort(process.env.DB_PORT, '测试端口'),
+__tests__\r03-pg\r04-t0b-pkg1-pg-write.test.js:670: await outboxPublishers.enqueueActivityOutbox(c2, { activityId: 987654321, syncRevision: 4, payload: { pkg1: RUN } });
+__tests__\r03-pg\r04-t0b-pkg1-pg-write.test.js:671: await outboxPublishers.enqueueInductionLedgerOutbox(c2, { employeeId: 987654322, syncRevision: 1 });
+__tests__\r03-pg\r04-t0b-pkg1-pg-write.test.js:672: await outboxPublishers.enqueuePatrolOutbox(c2, { patrolId: 987654323, syncRevision: 2 });
+__tests__\r03-pg\r04-t0b-pkg1-pg-write.test.js:673: await outboxPublishers.enqueueHazardOutbox(c2, { hazardId: 987654324, syncRevision: 3 });
+__tests__\r03-pg\r04-t0b-pkg1-pg-write.test.js:674: const inside = await c2.query('SELECT aggregate_type, aggregate_id, sync_revision FROM public.pg_sync_outbox WHERE aggregate_id BETWEEN 987654321 AND 987654324 ORDER BY aggregate_id');
+__tests__\r03-pg\r04-t0b-pkg1-pg-write.test.js:676: ['activity', 987654321, 4],
+__tests__\r03-pg\r04-t0b-pkg1-pg-write.test.js:677: ['induction_ledger', 987654322, 1],
+__tests__\r03-pg\r04-t0b-pkg1-pg-write.test.js:678: ['patrol', 987654323, 2],
+__tests__\r03-pg\r04-t0b-pkg1-pg-write.test.js:679: ['hazard', 987654324, 3],
+__tests__\r03-pg\r04-t0b-pkg1-pg-write.test.js:685: const outsidePub = await pool.query('SELECT count(*)::int n FROM public.pg_sync_outbox WHERE aggregate_id BETWEEN 987654321 AND 987654324');
+__tests__\r03-pg\r04-t0b-pkg2-outbox-runtime.test.js:232: port: require('../../scripts/integration-gate').assertTestPort(process.env.DB_PORT, '测试端口'),
+__tests__\r03-pg\r04-t0b-pkg2-outbox-runtime.test.js:240: port: require('../../scripts/integration-gate').assertTestPort(process.env.DB_PORT, '测试端口'),
+__tests__\r03-pg\r04-t0b-pkg2-outbox-runtime.test.js:1000: DB_PORT: '5432',
+__tests__\r03-pg\r04-t3-schema-status.integration.test.js:26: port: require('../../scripts/integration-gate').assertTestPort(process.env.DB_PORT, '测试端口'),
+__tests__\r03-pg\r04-t5-reconcile-cli.integration.test.js:11: // 仅允许连接专属隔离测试库（127.0.0.1:5432，postgres，trust 认证绝不传 password）。
+__tests__\r03-pg\r04-t5-reconcile-cli.integration.test.js:23: missingMap: 987654321001,
+__tests__\r03-pg\r04-t5-reconcile-cli.integration.test.js:24: versionLag: 987654321002,
+__tests__\r03-pg\r04-t5-reconcile-cli.integration.test.js:25: badStatus: 987654321003,
+__tests__\r03-pg\r04-t5-reconcile-cli.integration.test.js:113: ('patrol', 'grid_inspection_records', 987654321011, 't5cliAppToken', 't5cliTblId', $1, 1, 'synced', $2),
+__tests__\r03-pg\r04-t5-reconcile-cli.integration.test.js:114: ('hazard', 'hazards', 987654321012, 't5cliAppToken', 't5cliTblId', $1, 1, 'synced', $2)`,
+__tests__\r03-pg\r04-t5-reconcile-cli.integration.test.js:210: VALUES ('patrol', 'grid_inspection_records', 987654321099, 't5cliAppToken', 't5cliTblId', $1, 1, 'synced', $2)`,
+__tests__\hse-employee.standalone.test.js:585: '身份证号': '370102199203054321',
+__tests__\hse-employee.standalone.test.js:599: '身份证号': '370102199506125432',
+__tests__\identity-no-name-inference.pg.integration.test.js:98: client = new Client({ host: '127.0.0.1', port: require('../scripts/integration-gate').assertTestPort(process.env.DB_PORT, '测试端口'), user: 'postgres', database: REQUIRED_DB });
+__tests__\identity-no-name-inference.pg.integration.test.js:306: const r2 = await trainingRecordService.createRecord({ name: fix.e1.name, personnel_id: 987654321, remark: MARKER }, admin);
+__tests__\identity-no-name-inference.pg.integration.test.js:311: expect(Number(q2.rows[0].personnel_id)).toBe(987654321);
+__tests__\import-personnel-behavior.unit.test.js:681: return Promise.reject(new Error('connection reset at secret_host:5432'));
+__tests__\import-personnel-behavior.unit.test.js:770: return Promise.reject(new Error('connection lost at 127.0.0.1:5432 secret_db'));
+__tests__\personnel-insurance.unit.test.js:1463: pool.query.mockRejectedValueOnce(new Error('column "secret_col" does not exist at connection 127.0.0.1:5432'));
+__tests__\personnel-insurance.unit.test.js:1474: expect(text).not.toContain('127.0.0.1:5432');
+__tests__\personnel-insurance.unit.test.js:1686: pool.query.mockRejectedValueOnce(new Error('column "secret_col" does not exist at 127.0.0.1:5432')); // 冲突服务抛错
+__tests__\personnel-insurance.unit.test.js:1696: expect(text).not.toContain('127.0.0.1:5432');
+__tests__\personnel-insurance.unit.test.js:2071: client.query.mockRejectedValueOnce(new Error('connection lost at 127.0.0.1:5432 secret_db')); // UPDATE 抛错
+__tests__\r03-attachments.unit.test.js:288: secretKey: 'ExampleSecretKeyNeverInUrl0987654321',
+__tests__\r03-closure-upload-static.unit.test.js:7: process.env.JWT_SECRET = 'r03-wpa-static-jwt-secret-fedcba9876543210';
+__tests__\r03-closure-upload-static.unit.test.js:8: process.env.JWT_REFRESH_SECRET = 'r03-wpa-static-refresh-fedcba9876543210';
+__tests__\r04-t0b-pkg1-outbox-tx.unit.test.js:30: port: 5432,
+__tests__\r04-t3-schema-compat-audit.unit.test.js:474: { status: true, db: 'test_unit_mock', expectDb: 'test_unit_mock', port: 55432 },
+__tests__\r04-t5-reconcile-cli.unit.test.js:305: ['--db', TEST_DB, '--host', '127.0.0.1', '--port', '5432', '--user', 'postgres', '--json'],
+__tests__\r04-t5-reconcile-cli.unit.test.js:314: port: 5432,
+__tests__\safetyOverview.unit.test.js:212: const dispatch = defaultDispatch().map(([p, v]) => (p === P.probe ? [p, thrower('connect ECONNREFUSED 127.0.0.1:5432')] : [p, v]));
+__tests__\safetyOverview.unit.test.js:270: expect(svc.isConnectionClassError(new Error('connect ECONNREFUSED 127.0.0.1:5432'))).toBe(true);
+__tests__\sprint07-fix01-production-env-guard.unit.test.js:145: env: { NODE_ENV: 'production', DB_HOST: '127.0.0.1', DB_PORT: '5432', DB_USER: 'u', DB_NAME: 'db', ...partial },
+__tests__\sprint09-test-db-isolation.unit.test.js:4: * Sprint-09 工作线 A2：隔离测试数据库目标保护（端口必须显式且非默认 5432）。
+__tests__\sprint09-test-db-isolation.unit.test.js:23: test('resolveTestPort 拒绝缺失端口，不回落到 5432', () => {
+__tests__\sprint09-test-db-isolation.unit.test.js:27: test.each(['5432', '0', '80', '65536', 'abc', '', '   '])('resolveTestPort 拒绝非法/默认端口 %p', (port) => {
+__tests__\sprint09-test-db-isolation.unit.test.js:28: expect(() => gate.resolveTestPort({ DB_PORT: port })).toThrow(/测试端口/);
+__tests__\sprint09-test-db-isolation.unit.test.js:31: test('resolveTestPort 拒绝 R03_TEST_PG_PORT 与 DB_PORT 不一致', () => {
+__tests__\sprint09-test-db-isolation.unit.test.js:32: expect(() => gate.resolveTestPort({ R03_TEST_PG_PORT: '55432', DB_PORT: '55433' })).toThrow(/不一致/);
+__tests__\sprint09-test-db-isolation.unit.test.js:35: test('resolveTestPort 接受显式非 5432 端口并兼容二者一致', () => {
+__tests__\sprint09-test-db-isolation.unit.test.js:36: expect(gate.resolveTestPort({ DB_PORT: '55432' })).toBe(55432);
+__tests__\sprint09-test-db-isolation.unit.test.js:37: expect(gate.resolveTestPort({ R03_TEST_PG_PORT: '55432' })).toBe(55432);
+__tests__\sprint09-test-db-isolation.unit.test.js:38: expect(gate.resolveTestPort({ R03_TEST_PG_PORT: '55432', DB_PORT: '55432' })).toBe(55432);
+__tests__\sprint09-test-db-isolation.unit.test.js:41: test('checkIntegrationGate 拒绝显式 5432 端口但保持缺省端口向后兼容', () => {
+__tests__\sprint09-test-db-isolation.unit.test.js:44: expect(gate.checkIntegrationGate({ ...base, DB_PORT: '55432' })).toEqual({ ok: true });
+__tests__\sprint09-test-db-isolation.unit.test.js:45: expect(gate.checkIntegrationGate({ ...base, DB_PORT: '5432' }).ok).toBe(false);
+__tests__\sprint09-test-db-isolation.unit.test.js:46: expect(gate.checkIntegrationGate({ ...base, R03_TEST_PG_PORT: '55432', DB_PORT: '55433' }).ok).toBe(false);
+__tests__\sprint09-test-db-isolation.unit.test.js:49: test('迁移 CLI 在缺失端口或端口为 5432 时于建立连接前失败退出', () => {
+__tests__\sprint09-test-db-isolation.unit.test.js:50: for (const extra of [{ DB_NAME: 'test_hse_sprint09_guard' }, { DB_NAME: 'test_hse_sprint09_guard', DB_PORT: '5432' }]) {
+__tests__\targetVersion.unit.test.js:441: throw Object.assign(new Error('connect ECONNREFUSED 10.0.0.8:5432'), { code: 'ECONNREFUSED' });
+__tests__\test-governance-config.unit.test.js:131: JWT_REFRESH_SECRET: 'r03-pg-integration-test-refresh-secret-fedcba9876543210',
+__tests__\test-governance-config.unit.test.js:195: // Sprint-09：隔离执行必须显式提供非 5432 测试端口；夹具默认注入 55432，不改变被测库名/主机断言。
+__tests__\test-governance-config.unit.test.js:196: const env = minimalChildEnv({ DB_PORT: '55432', ...extraEnv, PROBE_TARGET: absTarget });
+__tests__\test-governance-config.unit.test.js:859: process.env.DATABASE_URL = 'postgres://127.0.0.1:5432/test_should_strip';
+__tests__\w2b22.pg.integration.test.js:92: DB_PORT: '5432',
+__tests__\w2b22.pg.integration.test.js:93: PGPORT: '5432',
+config\db.js:7: port: parseInt(process.env.DB_PORT) || 5432,
+controllers\vehicles.js:17: { id: 5, plate: '鲁N86420', vin: 'LSVCN2187N2123456', engine_no: 'EA88865432', reg_date: '2023-01-20', model: '大众帕萨特', owner: '钱七', insurance_type: '商业险', insurance_start: '2024-01-20', insurance_end: '2024-07-20', premium: 3800, vehicle_type: '轿车', status: '在用', remark: '保险即将到期' },
+controllers\vehicles.js:18: { id: 6, plate: '鲁N97531', vin: 'LGBH5337KF1234567', engine_no: '1.5T65432', reg_date: '2020-08-10', model: '别克GL8', owner: '孙八', insurance_type: '交强险+商业险', insurance_start: '2023-08-10', insurance_end: '2024-08-10', premium: 5200, vehicle_type: '商务车', status: '在用', remark: '已脱保' },
+controllers\vehicles.js:20: { id: 8, plate: '鲁N66666', vin: 'LDC953L25N2123456', engine_no: '1.6T65432', reg_date: '2022-05-15', model: '雪铁龙天逸', owner: '吴十', insurance_type: '商业险', insurance_start: '2024-05-15', insurance_end: '2025-05-15', premium: 4100, vehicle_type: 'SUV', status: '停用', remark: '维修中' }
+db\migrations\run-migrations.cjs:12: *   DB_HOST=127.0.0.1 DB_PORT=55432 DB_USER=postgres DB_NAME=test_hse_r03_impl_01 \
+db\migrations\run-migrations.cjs:14: *   端口必须显式指定且不得为默认 5432（缺失即失败关闭，不回落默认端口）
+routes\auth.js:54: port: process.env.DB_PORT || process.env.POSTGRES_PORT || '5432',
+scripts\_accidents\backfill_party.js:19: port: parseInt(process.env.DB_PORT, 10) || 5432,
+scripts\_archive\_r6_baseline_s8.js:3: host: '127.0.0.1', port: 5432, user: 'hse_app',
+scripts\_archive\_r6_baseline.js:3: host: '127.0.0.1', port: 5432, user: 'hse_app',
+scripts\_archive\_r6_checkstate.js:3: host: '127.0.0.1', port: 5432, user: 'hse_app',
+scripts\_archive\_r6_probe_cycle.js:3: host: '127.0.0.1', port: 5432, user: 'hse_app',
+scripts\_archive\_r6_probe_db.js:3: host: '127.0.0.1', port: 5432, user: 'hse_app',
+scripts\_archive\_r6_probe_grid.js:3: host: '127.0.0.1', port: 5432, user: 'hse_app',
+scripts\_archive\_r6_probe_grid2.js:3: host: '127.0.0.1', port: 5432, user: 'hse_app',
+scripts\_archive\_r6_probe_zhangzh.js:3: host: '127.0.0.1', port: 5432, user: 'hse_app',
+scripts\_archive\_r6_probe_zzh2.js:3: host: '127.0.0.1', port: 5432, user: 'hse_app',
+scripts\_archive\_r6_schema.js:3: host: '127.0.0.1', port: 5432, user: 'hse_app',
+scripts\_archive\_r6_tables.js:3: host: '127.0.0.1', port: 5432, user: 'hse_app',
+scripts\_archive\_r6_users.js:3: host: '127.0.0.1', port: 5432, user: 'hse_app',
+scripts\_archive\_r6_verify_s8.js:3: host: '127.0.0.1', port: 5432, user: 'hse_app',
+scripts\_reimport_june.js:20: port: parseInt(process.env.DB_PORT, 10) || 5432,
+scripts\ai05_migration_run.cjs:19: port: parseInt(process.env.DB_PORT) || 5432,
+scripts\ai05_priv_check.cjs:13: port: parseInt(process.env.DB_PORT) || 5432,
+scripts\ai05_priv_check.cjs:36: port: parseInt(process.env.DB_PORT) || 5432,
+scripts\ai05_vector_ext_install.cjs:12: port: parseInt(process.env.DB_PORT) || 5432,
+scripts\backfillEmployeeId.cjs:24: port: parseInt(process.env.DB_PORT, 10) || 5432,
+scripts\check-jest-collection.cjs:242: 'DB_PASSWORD', 'DATABASE_URL', 'PGHOST', 'PGDATABASE', 'PGPASSWORD', 'PGUSER', 'PGPORT',
+scripts\check-outbox-reconciliation.cjs:27: const DEFAULT_PORT = 5432;
+scripts\check-outbox-reconciliation.cjs:129: '  --port <port>        默认 5432',
+scripts\check-t3-schema-status.cjs:15: *   node scripts/check-t3-schema-status.cjs --status --db test_xxx [--expect-db test_xxx] [--host 127.0.0.1] [--port 5432] [--user postgres]
+scripts\check-t3-schema-status.cjs:136: if (opts.port === undefined || opts.port === null || opts.port === '' || !Number.isInteger(portNum) || portNum < 1024 || portNum > 65535 || portNum === 5432) {
+scripts\check-t3-schema-status.cjs:137: return { ok: false, code: 'INVALID_PORT', message: '--port 必须显式指定为 1024..65535 且不得为默认 5432' };
+scripts\check-t3-schema-status.cjs:422: '    [--host 127.0.0.1] [--port 5432] [--user postgres]',
+scripts\check-unit-baseline.cjs:345: 'DB_NAME', 'DB_DATABASE', 'R03_TEST_PG_DBNAME', 'PGPASSWORD', 'PGUSER', 'PGPORT',
+scripts\import-employment-relation.cjs:32: const pool = new Pool({ host: env.DB_HOST||'127.0.0.1', port:Number(env.DB_PORT||5432), user:env.DB_USER, password:env.DB_PASSWORD, database:env.DB_NAME });
+scripts\integration-gate.js:19: const DEFAULT_PG_PORT = 5432;
+scripts\integration-gate.js:32: `${label}必须显式指定且为 1024-65535 的非默认测试端口（禁止回落 5432），当前: ${JSON.stringify(port)}`
+scripts\integration-gate.js:39: * 解析隔离测试端口：必须显式提供 R03_TEST_PG_PORT 或 DB_PORT，二者同时存在时必须一致。
+scripts\integration-gate.js:40: * 缺失、非数字、越界或为 5432 一律抛错，绝不静默回落默认端口。
+scripts\integration-gate.js:43: const hasR03 = isProvided(env, 'R03_TEST_PG_PORT');
+scripts\integration-gate.js:44: const hasDb = isProvided(env, 'DB_PORT');
+scripts\integration-gate.js:45: const r03Val = hasR03 ? String(env.R03_TEST_PG_PORT).trim() : undefined;
+scripts\integration-gate.js:46: const dbVal = hasDb ? String(env.DB_PORT).trim() : undefined;
+scripts\integration-gate.js:48: throw new Error('未显式设置 R03_TEST_PG_PORT 或 DB_PORT，拒绝默认连接 5432 或未知目标');
+scripts\integration-gate.js:52: `测试端口环境变量不一致：R03_TEST_PG_PORT(${JSON.stringify(r03Val)}) 与 DB_PORT(${JSON.stringify(dbVal)}) 不一致，拒绝运行`
+scripts\integration-gate.js:155: const portEntries = ['R03_TEST_PG_PORT', 'DB_PORT']
+scripts\integration-gate.js:164: return { ok: false, reason: `${p.key} 必须为 1024-65535 的非默认测试端口（禁止 5432），当前: ${p.value}` };
+scripts\migrate_employee_v2.js:34: port: parseInt(process.env.DB_PORT || '5432'),
+scripts\objectives_enable_01_browser_e2e.cjs:270: port: parseInt(process.env.PGPORT || '5432'),
+scripts\objresp_2022_joiners_sign_dev.cjs:41: port: +(env.DB_PORT || 5432),
+scripts\objresp_add_relation_col_dev.cjs:37: port: +(env.DB_PORT || 5432),
+scripts\objresp_add_relation_col_prod.cjs:37: port: +(env.DB_PORT || 5432),
+scripts\overview_fix01_db_semantics_e2e.js:5: *   B. 整体不可用（启动即断连）：第二实例 DB_PORT 指向不可达端口 →
+scripts\overview_fix01_db_semantics_e2e.js:81: // ---- B. 整体不可用（DB_PORT→5999 不可达，真实连接失败非 mock）----
+scripts\overview_fix01_db_semantics_e2e.js:85: DB_PORT: '5999', // 不可达端口（真实连接失败，非 mock）
+scripts\overview_fix01_db_semantics_e2e.js:94: const b1Code = `process.env.DB_PORT='5999';process.env.DB_NAME='safety_dashboard_dev';
+scripts\overview_fix01_db_semantics_e2e.js:110: push('B1. 整体不可用（独立子进程 DB_PORT=5999 真实断连）→ err(-1) DATABASE_UNAVAILABLE', b1Ok,
+scripts\p2b1e0804_dev_migration.cjs:31: port: +env.DB_PORT,
+scripts\pg-schema-inventory.cjs:10: *   DB_HOST=127.0.0.1 DB_PORT=5432 DB_USER=postgres DB_NAME=test_xxx \
+scripts\pg-schema-inventory.cjs:103: port: require('./integration-gate').assertTestPort(process.env.DB_PORT, 'DB_PORT（schema 盘点仅允许显式隔离端口）'),
+scripts\r04-legacy-migration.cjs:544: port: require('./integration-gate').assertTestPort(process.env.DB_PORT, 'DB_PORT（历史迁移工具仅允许显式隔离端口）'),
+scripts\reconcile-grid-level.js:22: port: parseInt(process.env.DB_PORT, 10) || 5432,
+scripts\run-outbox-worker.cjs:58: port: Number(env.DB_PORT || 5432),
+scripts\run-r03-pg-suite.cjs:7: * - 仅连接 127.0.0.1:5432 且匹配 ^test_[a-zA-Z0-9_]+$、不含 safety_dashboard 的隔离库；
+scripts\run-r03-pg-suite.cjs:225: 'PGUSER', 'PGPORT', 'PGSERVICE', 'PGSERVICEFILE', 'PGPASSFILE',
+scripts\run-r03-pg-suite.cjs:232: DB_PORT: String(suitePort),
+scripts\run-r03-pg-suite.cjs:238: R03_TEST_PG_PORT: String(suitePort),
+scripts\verify-inspection-hazard-concurrency.js:118: port: parseInt(process.env.DB_PORT, 10) || 5432,
+scripts\verify-inspection-hazard-persistence.js:121: port: parseInt(process.env.DB_PORT, 10) || 5432,
+scripts\verify-w5-runtime.js:304: port: parseInt(process.env.DB_PORT, 10) || 5432,
+test\fix07-statistics-scope-e2e.js:8: *  - 禁止连接生产库（仅 127.0.0.1:5432 / safety_dashboard_dev）。
+test\fix07-statistics-scope-e2e.js:64: const admin = new Client({ host: '127.0.0.1', port: require('../scripts/integration-gate').assertTestPort(process.env.DB_PORT, '测试端口'), user: 'postgres', database: DB_NAME });
+test\fix07-statistics-scope-e2e.js:93: DB_PORT: '5432',
+test\r03PgSetup.js:8: process.env.JWT_REFRESH_SECRET = process.env.JWT_REFRESH_SECRET || 'r03-pg-integration-test-refresh-secret-fedcba9876543210';
+test\r03PgSetup.js:20: process.env.DB_PORT = String(resolveTestPort(process.env));
+test\setup.js:8: process.env.DB_PORT = '5432'
+utils\validateEnv.js:23: 'DB_PORT',
+workers\feishuOutboxWorker.js:1678: port: Number(process.env.DB_PORT || 5432),
+app.js:388: port: parseInt(process.env.DB_PORT) || 5432,
+app.js:396: port: parseInt(process.env.DB_PORT) || 5432,
+jest.integration.config.js:11: * 绝不覆盖 DB_NAME/DB_DATABASE/R03_TEST_PG_DBNAME/DB_USER/DB_HOST/DB_PORT，
+migrate-training-schema.js:15: *   DB_NAME / DB_HOST / DB_PORT / DB_USER / DB_PASSWORD  由 config/db 读取（本脚本不写死任何凭据）
