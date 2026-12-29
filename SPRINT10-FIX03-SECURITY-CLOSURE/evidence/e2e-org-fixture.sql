@@ -1,0 +1,3 @@
+insert into hse_org_unit(org_name,org_type,org_code) select 'FIX03测试项目部','project','FIX03-ORG-01' where not exists (select 1 from hse_org_unit where org_code='FIX03-ORG-01');
+insert into hse_employee_relation(employee_id,org_unit_id,is_current,status,is_primary) select e.id,o.id,true,'active',true from employee e cross join (select id from hse_org_unit where org_code='FIX03-ORG-01' limit 1) o where e.id in (1,2) and not exists (select 1 from hse_employee_relation r where r.employee_id=e.id and r.is_deleted=false);
+select e.id,e.name,r.org_unit_id,r.is_current from v_employee_org_full e join hse_employee_relation r on r.employee_id=e.id where e.id in (1,2);

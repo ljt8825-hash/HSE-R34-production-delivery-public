@@ -1,0 +1,236 @@
+[FATAL] import.js: PYTHON_PATH 环境变量未设置，智能导入功能不可用
+[MaterialPrice] 数据库表初始化失败: Connection terminated due to connection timeout
+[慢查询] 23198ms | SELECT id, warning_code, warning_level, target_name, created_at,
+                EXTRACT(EPOCH FROM (NOW() - created_at)) / 3600 as pending_hours
+         FROM hse_warning_record
+         WHERE is_deleted = false
+           AND status IN ('pending', 'processing')
+           AND warning_level = $1
+           AND is_escalated = false
+           AND created_at <= NOW() - INTERVAL '24 hours' | 参数: ["critical"]
+[慢查询] 1796ms | SELECT id, username, password_hash, real_name, role, department, phone, email, avatar, is_active FROM users WHERE username = $1 | 参数: ["sprint10_admin"]
+[慢查询] 1234ms | INSERT INTO login_attempts (username, ip_address, success) VALUES ($1, $2, $3) | 参数: ["sprint10_admin","::ffff:127.0.0.1",true]
+[慢查询] 1020ms | INSERT INTO sys_operation_log
+        (user_id, username, action, module, description, ip_address, user_agent, status_code, detail, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW()) | 参数: [2,"sprint10_admin","login","auth","用户登录","::ffff:127.0.0.1","Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWeb...(已截断)",200,null]
+[慢查询] 573ms | SELECT 1 FROM token_blacklist WHERE token_jti = $1 LIMIT 1 | 参数: ["b9a45fc2-738b-45a0-ae12-f03e4b23eee0"]
+[慢查询] 1020ms | SELECT 1 FROM token_blacklist WHERE token_jti = $1 LIMIT 1 | 参数: ["b9a45fc2-738b-45a0-ae12-f03e4b23eee0"]
+[查询错误] 3ms | 
+      SELECT card_code, card_title, module_code, icon, semantic_color, data_source_api, data_source_params,
+             click_action, target_route, filter_conditions, help_code, sort_order, width
+      FROM hse_dashboard_card_config
+      WHERE dashboard_code='overview' AND is_visible=TRUE AND status='active'
+      ORDER BY sort_order, card_code
+     | 错误: relation "hse_dashboard_card_config" does not exist
+[overview/cards] 缺少 hse_dashboard_card_config，返回降级空配置
+[慢查询] 965ms | SELECT COUNT(*)::int AS total FROM notifications WHERE user_id = $1 AND is_read = $2 | 参数: [2,false]
+[慢查询] 966ms | SELECT COUNT(*)::int AS count FROM notifications WHERE user_id = $1 AND is_read = false | 参数: [2]
+[慢查询] 967ms | SELECT * FROM notifications WHERE user_id = $1 AND is_read = $2 ORDER BY created_at DESC LIMIT $3 OFFSET $4 | 参数: [2,false,5,0]
+[慢查询] 1365ms | SELECT COUNT(*) as total FROM risk_sources WHERE COALESCE(is_deleted,false)=FALSE
+[查询错误] 543ms | 
+    SELECT
+      COUNT(*)::int AS total,
+      COUNT(*) FILTER (WHERE status = ANY($1::text[]))::int AS closed,
+      COUNT(*) FILTER (WHERE status = ANY($2::text[]))::int AS processing,
+      COUNT(*) FILTER (WHERE status = ANY($3::text[]))::int AS pending_review,
+      COUNT(*) FILTER (WHERE status = ANY($4::text[]))::int AS discovered,
+      COUNT(*) FILTER (
+        WHERE COALESCE(status, '') <> ALL($1::text[])
+          AND hazard_date IS NOT NULL
+          AND hazard_date < CURRENT_DATE
+ ... | 错误: column "deadline_date" does not exist
+[查询错误] 1ms | SELECT hazard_level, COUNT(*) FROM hazards WHERE COALESCE(is_deleted,false)=FALSE GROUP BY hazard_level | 错误: column "hazard_level" does not exist
+[查询错误] 1ms | SELECT status, COUNT(*) FROM training_plans WHERE is_deleted=FALSE GROUP BY status | 错误: relation "training_plans" does not exist
+[查询错误] 634ms | SELECT COUNT(*) as total FROM employee WHERE COALESCE(is_deleted,false)=FALSE AND employment_relation='正式员工' | 错误: column "employment_relation" does not exist
+[慢查询] 1139ms | SELECT COUNT(*) as total FROM roles WHERE is_deleted = false
+[查询错误] 0ms | 
+      SELECT card_code, card_title, module_code, icon, semantic_color, data_source_api, data_source_params,
+             click_action, target_route, filter_conditions, help_code, sort_order, width
+      FROM hse_dashboard_card_config
+      WHERE dashboard_code='overview' AND is_visible=TRUE AND status='active'
+      ORDER BY sort_order, card_code
+     | 错误: relation "hse_dashboard_card_config" does not exist
+[overview/cards] 缺少 hse_dashboard_card_config，返回降级空配置
+[查询错误] 2ms | 
+    SELECT
+      COUNT(*)::int AS total,
+      COUNT(*) FILTER (WHERE status = ANY($1::text[]))::int AS closed,
+      COUNT(*) FILTER (WHERE status = ANY($2::text[]))::int AS processing,
+      COUNT(*) FILTER (WHERE status = ANY($3::text[]))::int AS pending_review,
+      COUNT(*) FILTER (WHERE status = ANY($4::text[]))::int AS discovered,
+      COUNT(*) FILTER (
+        WHERE COALESCE(status, '') <> ALL($1::text[])
+          AND hazard_date IS NOT NULL
+          AND hazard_date < CURRENT_DATE
+ ... | 错误: column "deadline_date" does not exist
+[查询错误] 1ms | SELECT hazard_level, COUNT(*) FROM hazards WHERE COALESCE(is_deleted,false)=FALSE GROUP BY hazard_level | 错误: column "hazard_level" does not exist
+[查询错误] 53ms | SELECT status, COUNT(*) FROM training_plans WHERE is_deleted=FALSE GROUP BY status | 错误: relation "training_plans" does not exist
+[查询错误] 52ms | SELECT COUNT(*) as total FROM employee WHERE COALESCE(is_deleted,false)=FALSE AND employment_relation='正式员工' | 错误: column "employment_relation" does not exist
+[查询错误] 2ms | 
+      SELECT card_code, card_title, module_code, icon, semantic_color, data_source_api, data_source_params,
+             click_action, target_route, filter_conditions, help_code, sort_order, width
+      FROM hse_dashboard_card_config
+      WHERE dashboard_code='overview' AND is_visible=TRUE AND status='active'
+      ORDER BY sort_order, card_code
+     | 错误: relation "hse_dashboard_card_config" does not exist
+[overview/cards] 缺少 hse_dashboard_card_config，返回降级空配置
+[慢查询] 924ms | CREATE INDEX IF NOT EXISTS idx_hazard_attachments_hazard ON hazard_attachments(hazard_id)
+[慢查询] 4860ms | SELECT COUNT(*)::int AS total FROM hazards WHERE is_deleted = false
+[慢查询] 4861ms | SELECT COUNT(*)::int AS total FROM hazards WHERE is_deleted = false AND status = 'processing'
+[慢查询] 4862ms | SELECT COUNT(*)::int AS total FROM hazards WHERE is_deleted = false AND status = 'pending_review'
+[慢查询] 4864ms | SELECT COUNT(*)::int AS total FROM hazards WHERE is_deleted = false AND status = 'closed'
+[慢查询] 4865ms | SELECT COUNT(*)::int AS total FROM hazards WHERE is_deleted = false AND status = 'discovered'
+[慢查询] 1210ms | ALTER TABLE hazards ADD COLUMN IF NOT EXISTS related_risk_id BIGINT
+[慢查询] 1038ms | SELECT COUNT(*)::int AS total FROM hazards WHERE is_deleted = false
+[慢查询] 628ms | 
+    SELECT ou.org_name AS department_name, COUNT(*)::int AS total
+    FROM hazards h
+    LEFT JOIN hse_org_unit ou ON h.responsible_id = (
+      SELECT ear.org_unit_id FROM employee_assignment ear
+      WHERE ear.employee_id = h.responsible_id AND ear.is_current = true LIMIT 1
+    )
+    WHERE h.is_deleted = false AND h.responsible_id IS NOT NULL
+    GROUP BY ou.org_name
+    ORDER BY total DESC
+    LIMIT 20
+  
+[慢查询] 629ms | ALTER TABLE hazards ADD COLUMN IF NOT EXISTS risk_level VARCHAR(32)
+[慢查询] 929ms | SELECT * FROM hazards WHERE is_deleted = false ORDER BY hazard_date DESC, id DESC LIMIT $1 OFFSET $2 | 参数: [10,0]
+[慢查询] 562ms | ALTER TABLE IF EXISTS hazards ADD COLUMN IF NOT EXISTS finder_id BIGINT
+[慢查询] 754ms | 
+    SELECT pos.name AS position_name, COUNT(*)::int AS total
+    FROM hazards h
+    LEFT JOIN employee_assignment ear ON ear.employee_id = h.responsible_id AND ear.is_current = true
+    LEFT JOIN position pos ON pos.id = ear.position_id
+    WHERE h.is_deleted = false AND h.responsible_id IS NOT NULL
+    GROUP BY pos.name
+    ORDER BY total DESC
+    LIMIT 20
+  
+[慢查询] 5151ms | SELECT ev.employee_id, ev.employee_code, ev.name, ev.gender,
+            ev.org_unit_id, ev.org_name,
+            ev.operation_unit_id, ev.unit_name,
+            ev.position_id, ev.position_name
+     FROM v_employee_org_full ev
+     WHERE ev.is_deleted = false AND ev.is_current = true
+     ORDER BY ev.name ASC
+     LIMIT $1 | 参数: [50]
+[慢查询] 4010ms | SELECT table_name, column_name
+       FROM information_schema.columns
+      WHERE table_schema = ANY (current_schemas(false))
+        AND table_name = ANY ($1::text[]) | 参数: [["accidents","accident_attachments","accident_versions","accident_investigations","accident_rectifications"]]
+[慢查询] 626ms | SELECT status, COUNT(*)::int AS count FROM accidents WHERE is_deleted = false GROUP BY status
+[慢查询] 680ms | SELECT level, COUNT(*)::int AS count FROM accidents WHERE is_deleted = false GROUP BY level
+[慢查询] 944ms | SELECT accident_type, COUNT(*)::int AS count FROM accidents WHERE is_deleted = false GROUP BY accident_type
+[慢查询] 946ms | 
+        SELECT r.status, COUNT(*)::int AS count
+        FROM accident_rectifications r
+        JOIN accidents a ON a.id = r.accident_id AND a.is_deleted = false
+        WHERE r.is_deleted = false
+        GROUP BY r.status
+      
+[慢查询] 947ms | SELECT COUNT(*)::int AS total FROM accidents WHERE is_deleted = false
+[慢查询] 948ms | SELECT COUNT(*)::int AS total FROM accidents WHERE accidents.is_deleted = false
+[慢查询] 949ms | SELECT COALESCE(SUM(casualties), 0)::int AS total_cas, COALESCE(SUM(injuries), 0)::int AS total_inj FROM accidents WHERE is_deleted = false
+[慢查询] 950ms | SELECT COALESCE(SUM(loss_amount), 0)::float AS total_loss, COALESCE(SUM(compensation), 0)::float AS total_comp FROM accidents WHERE is_deleted = false
+[慢查询] 646ms | INSERT INTO hse_assessment_event_log (event_type, event_key, payload, status, related_cycle_id)
+       VALUES ($1, $2, $3, 'processing', $4)
+       RETURNING * | 参数: ["ACCIDENT_CREATED","ACCIDENT_CREATED:10",{"accidentId":"10","accidentType":"其他","accidentLevel":"一般","accidentDate":"2026-12-29T16:00:00.000Z","personnelId":null,"involvedPerson":""},null]
+[慢查询] 1273ms | SELECT * FROM hse_assessment_cycle
+     WHERE start_time <= $1 AND end_time >= $1
+       AND status IN ('in_progress','pending_review','reviewed')
+       AND is_deleted = FALSE
+     ORDER BY id DESC LIMIT 1 | 参数: ["2026-12-29T22:26:43.440Z"]
+[慢查询] 823ms | SELECT integration_status, deduct_score FROM hse_assessment_rule WHERE rule_code = 'GRIDVIOL001' LIMIT 1
+[慢查询] 713ms | SELECT v.*,
+      dd.deduction_count,
+      dd.deduction_total_score,
+      CASE
+    WHEN v.is_deleted THEN 'revoked'
+    WHEN v.source_type IS NULL THEN 'history'
+    WHEN COALESCE(dd.deduction_count, 0) > 0 THEN 'deducted'
+    WHEN v.check_source IN ('self', 'township') THEN 'no_deduct'
+    WHEN v.check_source = 'company' AND v.violator_id IS NULL THEN 'unresolved'
+    WHEN v.check_source = 'company' AND v.violator_id IS NOT NULL AND FALSE THEN 'pending_deduct'
+    ELSE 'pending_review'
+  END ... | 参数: [10,0]
+[查询错误] 164ms | SELECT v.employee_id, v.name, v.position_name, v.org_name,
+            e.employment_relation
+       FROM v_employee_org_full v
+       JOIN employee e ON e.id = v.employee_id
+      WHERE v.employee_id = $1
+        AND v.is_current = TRUE AND v.relation_status = 'active' AND v.is_deleted = FALSE
+      LIMIT 1 | 错误: column e.employment_relation does not exist
+[violation-checker-scope] 检查人组织行查询失败: column e.employment_relation does not exist
+[Violation] hseEventSync.syncViolation 未实现，跳过事件同步（不影响三违记录本身）
+[查询错误] 1ms | 
+      SELECT card_code, card_title, module_code, icon, semantic_color, data_source_api, data_source_params,
+             click_action, target_route, filter_conditions, help_code, sort_order, width
+      FROM hse_dashboard_card_config
+      WHERE dashboard_code='overview' AND is_visible=TRUE AND status='active'
+      ORDER BY sort_order, card_code
+     | 错误: relation "hse_dashboard_card_config" does not exist
+[overview/cards] 缺少 hse_dashboard_card_config，返回降级空配置
+[查询错误] 1ms | 
+    SELECT
+      COUNT(*)::int AS total,
+      COUNT(*) FILTER (WHERE status = ANY($1::text[]))::int AS closed,
+      COUNT(*) FILTER (WHERE status = ANY($2::text[]))::int AS processing,
+      COUNT(*) FILTER (WHERE status = ANY($3::text[]))::int AS pending_review,
+      COUNT(*) FILTER (WHERE status = ANY($4::text[]))::int AS discovered,
+      COUNT(*) FILTER (
+        WHERE COALESCE(status, '') <> ALL($1::text[])
+          AND hazard_date IS NOT NULL
+          AND hazard_date < CURRENT_DATE
+ ... | 错误: column "deadline_date" does not exist
+[查询错误] 1ms | SELECT hazard_level, COUNT(*) FROM hazards WHERE COALESCE(is_deleted,false)=FALSE GROUP BY hazard_level | 错误: column "hazard_level" does not exist
+[查询错误] 1ms | SELECT status, COUNT(*) FROM training_plans WHERE is_deleted=FALSE GROUP BY status | 错误: relation "training_plans" does not exist
+[查询错误] 1ms | SELECT COUNT(*) as total FROM employee WHERE COALESCE(is_deleted,false)=FALSE AND employment_relation='正式员工' | 错误: column "employment_relation" does not exist
+[查询错误] 1ms | 
+      SELECT card_code, card_title, module_code, icon, semantic_color, data_source_api, data_source_params,
+             click_action, target_route, filter_conditions, help_code, sort_order, width
+      FROM hse_dashboard_card_config
+      WHERE dashboard_code='overview' AND is_visible=TRUE AND status='active'
+      ORDER BY sort_order, card_code
+     | 错误: relation "hse_dashboard_card_config" does not exist
+[overview/cards] 缺少 hse_dashboard_card_config，返回降级空配置
+[查询错误] 1ms | 
+    SELECT
+      COUNT(*)::int AS total,
+      COUNT(*) FILTER (WHERE status = ANY($1::text[]))::int AS closed,
+      COUNT(*) FILTER (WHERE status = ANY($2::text[]))::int AS processing,
+      COUNT(*) FILTER (WHERE status = ANY($3::text[]))::int AS pending_review,
+      COUNT(*) FILTER (WHERE status = ANY($4::text[]))::int AS discovered,
+      COUNT(*) FILTER (
+        WHERE COALESCE(status, '') <> ALL($1::text[])
+          AND hazard_date IS NOT NULL
+          AND hazard_date < CURRENT_DATE
+ ... | 错误: column "deadline_date" does not exist
+[查询错误] 2ms | SELECT hazard_level, COUNT(*) FROM hazards WHERE COALESCE(is_deleted,false)=FALSE GROUP BY hazard_level | 错误: column "hazard_level" does not exist
+[查询错误] 87ms | SELECT status, COUNT(*) FROM training_plans WHERE is_deleted=FALSE GROUP BY status | 错误: relation "training_plans" does not exist
+[查询错误] 1ms | SELECT COUNT(*) as total FROM employee WHERE COALESCE(is_deleted,false)=FALSE AND employment_relation='正式员工' | 错误: column "employment_relation" does not exist
+[慢查询] 618ms | SELECT 1 FROM token_blacklist WHERE token_jti = $1 LIMIT 1 | 参数: ["f497abda-e2ab-474a-aec7-ed6148a77be1"]
+[查询错误] 0ms | 
+      SELECT card_code, card_title, module_code, icon, semantic_color, data_source_api, data_source_params,
+             click_action, target_route, filter_conditions, help_code, sort_order, width
+      FROM hse_dashboard_card_config
+      WHERE dashboard_code='overview' AND is_visible=TRUE AND status='active'
+      ORDER BY sort_order, card_code
+     | 错误: relation "hse_dashboard_card_config" does not exist
+[overview/cards] 缺少 hse_dashboard_card_config，返回降级空配置
+[查询错误] 1ms | 
+    SELECT
+      COUNT(*)::int AS total,
+      COUNT(*) FILTER (WHERE status = ANY($1::text[]))::int AS closed,
+      COUNT(*) FILTER (WHERE status = ANY($2::text[]))::int AS processing,
+      COUNT(*) FILTER (WHERE status = ANY($3::text[]))::int AS pending_review,
+      COUNT(*) FILTER (WHERE status = ANY($4::text[]))::int AS discovered,
+      COUNT(*) FILTER (
+        WHERE COALESCE(status, '') <> ALL($1::text[])
+          AND hazard_date IS NOT NULL
+          AND hazard_date < CURRENT_DATE
+ ... | 错误: column "deadline_date" does not exist
+[慢查询] 555ms | SELECT 1 FROM token_blacklist WHERE token_jti = $1 LIMIT 1 | 参数: ["f497abda-e2ab-474a-aec7-ed6148a77be1"]
+[查询错误] 62ms | SELECT hazard_level, COUNT(*) FROM hazards WHERE COALESCE(is_deleted,false)=FALSE GROUP BY hazard_level | 错误: column "hazard_level" does not exist
+[查询错误] 2ms | SELECT status, COUNT(*) FROM training_plans WHERE is_deleted=FALSE GROUP BY status | 错误: relation "training_plans" does not exist
+[查询错误] 136ms | SELECT COUNT(*) as total FROM employee WHERE COALESCE(is_deleted,false)=FALSE AND employment_relation='正式员工' | 错误: column "employment_relation" does not exist

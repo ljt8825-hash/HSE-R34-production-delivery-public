@@ -1,0 +1,749 @@
+diff --git a/deploy/vben-env/analyze.env b/deploy/vben-env/analyze.env
+new file mode 100644
+index 0000000..ffafa8d
+--- /dev/null
++++ b/deploy/vben-env/analyze.env
+@@ -0,0 +1,7 @@
++# public path
++VITE_BASE=/
++
++# Basic interface address SPA
++VITE_GLOB_API_URL=/api
++
++VITE_VISUALIZER=true
+diff --git a/deploy/vben-env/base.env b/deploy/vben-env/base.env
+new file mode 100644
+index 0000000..509b1da
+--- /dev/null
++++ b/deploy/vben-env/base.env
+@@ -0,0 +1,8 @@
++# 应用标题
++VITE_APP_TITLE=宁津项目HSE
++
++# 应用命名空间，用于缓存、store等功能的前缀，确保隔离
++VITE_APP_NAMESPACE=vben-web-antd
++
++# 对store进行加密的密钥，在将store持久化到localStorage时会使用该密钥进行加密
++VITE_APP_STORE_SECURE_KEY=please-replace-me-with-your-own-key
+diff --git a/deploy/vben-env/development.env b/deploy/vben-env/development.env
+new file mode 100644
+index 0000000..6d3feac
+--- /dev/null
++++ b/deploy/vben-env/development.env
+@@ -0,0 +1,16 @@
++# 端口号
++VITE_PORT=5173
++
++VITE_BASE=/
++
++# 接口地址
++VITE_GLOB_API_URL=/api
++
++# 是否开启 Nitro Mock服务，true 为开启，false 为关闭
++VITE_NITRO_MOCK=false
++
++# 是否打开 devtools，true 为打开，false 为关闭
++VITE_DEVTOOLS=true
++
++# 是否注入全局loading
++VITE_INJECT_APP_LOADING=true
+diff --git a/deploy/vben-env/production.env b/deploy/vben-env/production.env
+new file mode 100644
+index 0000000..93751cd
+--- /dev/null
++++ b/deploy/vben-env/production.env
+@@ -0,0 +1,19 @@
++VITE_BASE=/
++
++# 接口地址
++VITE_GLOB_API_URL=/api
++
++# 是否开启压缩，可以设置为 none, brotli, gzip
++VITE_COMPRESS=gzip
++
++# 是否开启 PWA
++VITE_PWA=false
++
++# vue-router 的模式
++VITE_ROUTER_HISTORY=hash
++
++# 是否注入全局loading
++VITE_INJECT_APP_LOADING=true
++
++# 打包后是否生成dist.zip
++VITE_ARCHIVER=true
+diff --git a/scripts/build-vben-candidate.ps1 b/scripts/build-vben-candidate.ps1
+new file mode 100644
+index 0000000..160da6e
+--- /dev/null
++++ b/scripts/build-vben-candidate.ps1
+@@ -0,0 +1,57 @@
++param(
++  [string]$Ref = 'HEAD',
++  [string]$WorkDir = 'C:\hse-fix03-vben-clean',
++  [string]$StoreDir = 'C:\pnpm-store-copy',
++  [string]$OutputDir = 'F:\hse-sprint10\delivery\SPRINT10-FIX03\evidence\build'
++)
++$ErrorActionPreference = 'Stop'
++$repoRoot = Split-Path -Parent $PSScriptRoot
++$templateDir = Join-Path $repoRoot 'deploy\vben-env'
++if (-not (Test-Path $templateDir)) { throw "缺少受控环境模板目录: $templateDir" }
++New-Item -ItemType Directory -Force $OutputDir | Out-Null
++if (Test-Path $WorkDir) { Remove-Item $WorkDir -Recurse -Force }
++New-Item -ItemType Directory -Force $WorkDir | Out-Null
++$zip = Join-Path $OutputDir 'candidate-vben-source.zip'
++if (Test-Path $zip) { Remove-Item $zip -Force }
++Push-Location $repoRoot
++try {
++  git archive --format=zip -o $zip $Ref '安全看板vben'
++  if ($LASTEXITCODE -ne 0) { throw "git archive 失败" }
++} finally { Pop-Location }
++Expand-Archive -LiteralPath $zip -DestinationPath $WorkDir -Force
++$appDir = Join-Path $WorkDir '安全看板vben\apps\web-antd'
++if (-not (Test-Path $appDir)) { throw "候选 Vben 源码解压不完整: $appDir" }
++# 受控非秘密配置注入：来源为候选仓库 deploy/vben-env 模板，不依赖个人工作区
++Copy-Item (Join-Path $templateDir 'base.env') (Join-Path $appDir '.env') -Force
++Copy-Item (Join-Path $templateDir 'development.env') (Join-Path $appDir '.env.development') -Force
++Copy-Item (Join-Path $templateDir 'production.env') (Join-Path $appDir '.env.production') -Force
++Copy-Item (Join-Path $templateDir 'analyze.env') (Join-Path $appDir '.env.analyze') -Force
++$env:CI = 'true'
++Push-Location (Join-Path $WorkDir '安全看板vben')
++try {
++  pnpm install --offline --frozen-lockfile --store-dir $StoreDir --package-import-method=hardlink
++  if ($LASTEXITCODE -ne 0) { throw "pnpm install 失败 exit=$LASTEXITCODE" }
++  pnpm --filter @vben/web-antd build
++  if ($LASTEXITCODE -ne 0) { throw "pnpm build 失败 exit=$LASTEXITCODE" }
++} finally { Pop-Location }
++Remove-Item Env:CI -ErrorAction SilentlyContinue
++$dist = Join-Path $appDir 'dist'
++$cfgPath = Join-Path $dist '_app.config.js'
++if (-not (Test-Path $cfgPath)) { throw "构建产物缺少 _app.config.js: $cfgPath" }
++$cfg = Get-Content $cfgPath -Raw
++if ($cfg -notmatch '"VITE_GLOB_API_URL"\s*:\s*"/api"') { throw "_app.config.js 未注入 VITE_GLOB_API_URL=/api" }
++$indexPath = Join-Path $dist 'index.html'
++$indexHtml = Get-Content $indexPath -Raw
++if ($indexHtml -notmatch 'src="/jse/' -or $indexHtml -notmatch 'href="/css/') { throw "index.html 未引用 /jse/ 与 /css/ 静态资源" }
++$result = [ordered]@{
++  ref = (git -C $repoRoot rev-parse $Ref)
++  workDir = $WorkDir
++  envTemplateDir = $templateDir
++  envInjected = @('.env', '.env.development', '.env.production', '.env.analyze')
++  appConfig = $cfg.Trim()
++  indexHtmlBytes = (Get-Item $indexPath).Length
++  distZipBytes = if (Test-Path (Join-Path $appDir 'dist.zip')) { (Get-Item (Join-Path $appDir 'dist.zip')).Length } else { $null }
++  distZipSha256 = if (Test-Path (Join-Path $appDir 'dist.zip')) { (Get-FileHash (Join-Path $appDir 'dist.zip') -Algorithm SHA256).Hash.ToLower() } else { $null }
++}
++$result | ConvertTo-Json -Depth 5 | Set-Content (Join-Path $OutputDir 'build-result.json') -Encoding UTF8
++Write-Output ('BUILD_OK ' + ($result | ConvertTo-Json -Compress -Depth 5))
+diff --git a/server/__tests__/fix03-accident-reporter-schema.unit.test.js b/server/__tests__/fix03-accident-reporter-schema.unit.test.js
+new file mode 100644
+index 0000000..00c02e2
+--- /dev/null
++++ b/server/__tests__/fix03-accident-reporter-schema.unit.test.js
+@@ -0,0 +1,31 @@
++const { createAccidentSchema, updateAccidentSchema } = require('../schemas/accidents');
++
++describe('FIX03 事故报告人契约', () => {
++  const base = { accident_date: '2026-12-29' };
++
++  test('提供 reporterId 且非空可通过', () => {
++    const r = createAccidentSchema.safeParse({ ...base, reporterId: 4, reporter: 'Sprint10 Manager' });
++    expect(r.success).toBe(true);
++  });
++
++  test('提供 reporter 文本且非空可通过（兼容旧调用）', () => {
++    const r = createAccidentSchema.safeParse({ ...base, reporter: '张三' });
++    expect(r.success).toBe(true);
++  });
++
++  test('显式发送 reporter/reporterId 但为空时拒绝', () => {
++    const r = createAccidentSchema.safeParse({ ...base, reporter: '   ', reporterId: null });
++    expect(r.success).toBe(false);
++    expect(r.error.issues.some((i) => String(i.message).includes('报告人不能为空'))).toBe(true);
++  });
++
++  test('历史调用未使用报告人字段时不破坏兼容', () => {
++    const r = createAccidentSchema.safeParse({ ...base, description: 'legacy payload' });
++    expect(r.success).toBe(true);
++  });
++
++  test('更新 schema 仍可部分更新且不强制报告人', () => {
++    const r = updateAccidentSchema.safeParse({ status: 'investigating' });
++    expect(r.success).toBe(true);
++  });
++});
+\ No newline at end of file
+diff --git a/server/db/audit/t3-schema-compat-audit.json b/server/db/audit/t3-schema-compat-audit.json
+index 1ef1391..1abda21 100644
+--- a/server/db/audit/t3-schema-compat-audit.json
++++ b/server/db/audit/t3-schema-compat-audit.json
+@@ -66,7 +66,7 @@
+     ]
+   },
+   "summary": {
+-    "scannedJsFiles": 1100,
++    "scannedJsFiles": 1101,
+     "scannedSqlSourceFiles": 193,
+     "totalOccurrences": 3419,
+     "distinctTargetTablesWithReferences": [
+diff --git a/server/routes/overview.js b/server/routes/overview.js
+index 7d54cd7..40c79c3 100644
+--- a/server/routes/overview.js
++++ b/server/routes/overview.js
+@@ -281,6 +281,24 @@ router.get('/cards', async (req, res, next) => {
+     });
+     res.json(success({ groups, list: result.rows }, '卡片配置获取成功'));
+   } catch (err) {
++    // BLK-13：卡片配置表未迁移时不要 500 阻断总览页；返回显式降级与缺失对象清单，等待权威 DDL/迁移。
++    if (err && err.code === '42P01') {
++      console.warn('[overview/cards] 缺少 hse_dashboard_card_config，返回降级空配置');
++      return res.json(success({
++        groups: {
++          risk_control: { title: '风险管控', cards: [] },
++          hazard_governance: { title: '隐患治理', cards: [] },
++          training_assessment: { title: '培训考核', cards: [] },
++          personnel: { title: '人员管理', cards: [] },
++          site_mgmt: { title: '现场管理', cards: [] },
++          other: { title: '其他', cards: [] },
++        },
++        list: [],
++        degraded: true,
++        code: 'SCHEMA_OBJECT_MISSING',
++        missingObjects: ['public.hse_dashboard_card_config'],
++      }, '卡片配置表未迁移，已降级为空配置'));
++    }
+     next(err);
+   }
+ });
+diff --git a/server/schemas/accidents.js b/server/schemas/accidents.js
+index a644301..d1c3514 100644
+--- a/server/schemas/accidents.js
++++ b/server/schemas/accidents.js
+@@ -29,7 +29,7 @@ const positiveIntId = z.preprocess(
+ );
+ 
+ // 创建事故记录校验
+-const createAccidentSchema = z.object({
++const createAccidentBaseSchema = z.object({
+   no: z.number().int().positive().optional().or(z.literal(null)).or(z.literal('')),
+   // 事故编号（台账号）：如 SG-2026-018，与行号 no 区分，用于台账追溯与导出对账
+   accident_no: z.string().max(32).optional().or(z.literal('')).or(z.literal(null)),
+@@ -89,11 +89,23 @@ const createAccidentSchema = z.object({
+   report_group: z.boolean().optional().or(z.null()).or(z.literal('')),
+ });
+ 
++// 报告人校验：仅当调用方使用报告人字段（reporter/reporterId）时强制至少一项非空；
++// 兼容未使用该字段的历史 API/测试调用，但 PC 表单始终发送 reporterId+reporter，空报告人会被拒绝。
++const createAccidentSchema = createAccidentBaseSchema.superRefine((data, ctx) => {
++  const hasReporterField = Object.prototype.hasOwnProperty.call(data, 'reporter') || Object.prototype.hasOwnProperty.call(data, 'reporterId');
++  if (!hasReporterField) return;
++  const hasId = Number.isInteger(data.reporterId) && data.reporterId > 0;
++  const hasName = typeof data.reporter === 'string' && data.reporter.trim().length > 0;
++  if (!hasId && !hasName) {
++    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['reporterId'], message: '报告人不能为空' });
++  }
++});
++
+ // 更新事故记录校验（所有字段可选）
+ // 用 passthrough 保留 camelCase 别名字段（title/economicLoss/involvedVehicle 等回车 cameral 兼容键会在
+ // 路由处理器内映射为 snake_case 再写库）。若无 passthrough，zod 默认 strip 出 camelCase → 前端发送
+ // camelCase 时会「200 但 DB 不变」（静默丢失），如单元格编辑经济损失(camelCase economicLoss)场景。
+-const updateAccidentSchema = createAccidentSchema
++const updateAccidentSchema = createAccidentBaseSchema
+   .partial()
+   .passthrough()
+   .extend({
+@@ -131,3 +143,4 @@ module.exports = {
+   updateAccidentSchema,
+   listAccidentQuerySchema
+ };
++
+diff --git "a/\345\256\211\345\205\250\347\234\213\346\235\277vben/apps/web-antd/src/api/hse/accidents.ts" "b/\345\256\211\345\205\250\347\234\213\346\235\277vben/apps/web-antd/src/api/hse/accidents.ts"
+index 0fdc2a3..287ab0b 100644
+--- "a/\345\256\211\345\205\250\347\234\213\346\235\277vben/apps/web-antd/src/api/hse/accidents.ts"
++++ "b/\345\256\211\345\205\250\347\234\213\346\235\277vben/apps/web-antd/src/api/hse/accidents.ts"
+@@ -173,6 +173,29 @@ export async function getAccidentVersions(id: number) {
+   );
+ }
+ 
++// ========== 事故调查记录（事故闭环） ==========
++export interface AccidentInvestigationRecord {
++  id: number | string;
++  accidentId?: number | string;
++  investigator: string;
++  investigateDate: string;
++  processDetail?: string;
++  findings?: string;
++  conclusion?: string;
++  remark?: string;
++}
++
++export async function getAccidentInvestigations(id: number) {
++  return requestClient.get<AccidentInvestigationRecord[]>(`/accidents/${id}/investigations`);
++}
++
++export async function createAccidentInvestigation(
++  id: number,
++  data: Partial<AccidentInvestigationRecord>,
++) {
++  return requestClient.post<AccidentInvestigationRecord>(`/accidents/${id}/investigations`, data);
++}
++
+ // ========== 报表导出 ==========
+ export async function exportAccidents() {
+   return requestClient.get<Blob>('/accidents/export', {
+diff --git "a/\345\256\211\345\205\250\347\234\213\346\235\277vben/apps/web-antd/src/components/hse/EmployeeSelector.vue" "b/\345\256\211\345\205\250\347\234\213\346\235\277vben/apps/web-antd/src/components/hse/EmployeeSelector.vue"
+index e4c26c8..194ceb0 100644
+--- "a/\345\256\211\345\205\250\347\234\213\346\235\277vben/apps/web-antd/src/components/hse/EmployeeSelector.vue"
++++ "b/\345\256\211\345\205\250\347\234\213\346\235\277vben/apps/web-antd/src/components/hse/EmployeeSelector.vue"
+@@ -29,12 +29,10 @@
+ import { computed, ref, watch } from 'vue';
+ import {
+   Select,
+-  Spin,
+   Tag,
+   Tooltip,
+   Alert,
+   Button,
+-  Empty,
+   Input,
+ } from 'ant-design-vue';
+ import type { PropType } from 'vue';
+@@ -137,6 +135,21 @@ const selectValue = computed({
+ 
+ const isMultiple = computed(() => props.mode === 'multiple');
+ 
++// 后端选择器接口实际返回 camelCase，组件契约使用 snake_case；统一归一化兼容两种字段。
++function normalizeItem(raw: any): EmployeeSelectorApi.SelectorItem {
++  return {
++    ...raw,
++    employee_id: Number(raw?.employee_id ?? raw?.employeeId),
++    employee_code: raw?.employee_code ?? raw?.employeeCode,
++    org_unit_id: raw?.org_unit_id ?? raw?.orgUnitId,
++    org_name: raw?.org_name ?? raw?.orgName,
++    operation_unit_id: raw?.operation_unit_id ?? raw?.operationUnitId,
++    unit_name: raw?.unit_name ?? raw?.unitName,
++    position_id: raw?.position_id ?? raw?.positionId,
++    position_name: raw?.position_name ?? raw?.positionName,
++  };
++}
++
+ // ============================================================
+ // 方法
+ // ============================================================
+@@ -159,7 +172,7 @@ async function loadOptions(keyword: string) {
+   try {
+     const res = await getEmployeeSelectorList(params as EmployeeSelectorApi.SelectorParams);
+     if (token !== loadToken) return;
+-    options.value = res;
++    options.value = (Array.isArray(res) ? res : []).map(normalizeItem);
+   } catch (e: any) {
+     if (token !== loadToken) return;
+     const msg = (e?.message ?? String(e)) as string;
+@@ -192,7 +205,7 @@ async function loadSelectedItems() {
+ 
+   try {
+     const res = await getEmployeeSelectorBatch(ids);
+-    selectedItems.value = res;
++    selectedItems.value = (Array.isArray(res) ? res : []).map(normalizeItem);
+   } catch (e) {
+     console.error('加载已选员工失败:', e);
+     selectedItems.value = [];
+@@ -216,7 +229,8 @@ function handleChange(val: any) {
+     );
+     emit('change', items);
+   } else {
+-    const item = selectedItems.value.find((i) => i.employee_id === val);
++    const item = selectedItems.value.find((i) => i.employee_id === val)
++      ?? options.value.find((i) => i.employee_id === val);
+     emit('change', item);
+   }
+ }
+@@ -251,7 +265,8 @@ async function handlePasteResolve() {
+     return;
+   }
+   try {
+-    const items = await getEmployeeSelectorBatch(ids);
++    const itemsRaw = await getEmployeeSelectorBatch(ids);
++    const items = (Array.isArray(itemsRaw) ? itemsRaw : []).map(normalizeItem);
+     if (!items.length) {
+       pasteError.value = '未匹配到对应员工';
+       return;
+@@ -315,37 +330,26 @@ loadOptions('');
+       @search="handleSearch"
+       @change="handleChange"
+     >
+-      <template #dropdownRender>
+-        <div v-if="!loading && searchText && options.length === 0" style="padding: 16px; text-align: center; color: #999">
+-          <Empty description="未找到匹配的员工" :image="Empty.PRESENTED_IMAGE_SIMPLE" />
++      <Select.Option
++        v-for="item in options"
++        :key="item.employee_id"
++        :value="item.employee_id"
++        :label="formatLabel(item)"
++        :item="item"
++      >
++        <div style="display: flex; justify-content: space-between; align-items: center">
++          <span style="font-weight: 500">{{ item.name }}</span>
++          <span style="color: #999; font-size: 12px">
++            {{ item.employee_code || '-' }}
++          </span>
+         </div>
+-        <div v-else style="padding: 8px; color: #999; font-size: 12px">
+-          输入姓名/工号搜索
++        <div style="color: #666; font-size: 12px; margin-top: 2px">
++          {{ item.org_name || '-' }} / {{ item.position_name || '-' }}
++          <Tag v-if="item.unit_name" size="small" style="margin-left: 4px">
++            {{ item.unit_name }}
++          </Tag>
+         </div>
+-      </template>
+-
+-      <Spin :spinning="loading">
+-        <Select.Option
+-          v-for="item in options"
+-          :key="item.employee_id"
+-          :value="item.employee_id"
+-          :label="formatLabel(item)"
+-          :item="item"
+-        >
+-          <div style="display: flex; justify-content: space-between; align-items: center">
+-            <span style="font-weight: 500">{{ item.name }}</span>
+-            <span style="color: #999; font-size: 12px">
+-              {{ item.employee_code || '-' }}
+-            </span>
+-          </div>
+-          <div style="color: #666; font-size: 12px; margin-top: 2px">
+-            {{ item.org_name || '-' }} / {{ item.position_name || '-' }}
+-            <Tag v-if="item.unit_name" size="small" style="margin-left: 4px">
+-              {{ item.unit_name }}
+-            </Tag>
+-          </div>
+-        </Select.Option>
+-      </Spin>
++      </Select.Option>
+ 
+       <template #tagRender="{ label, closable, onClose }">
+         <Tag
+diff --git "a/\345\256\211\345\205\250\347\234\213\346\235\277vben/apps/web-antd/src/router/guard.ts" "b/\345\256\211\345\205\250\347\234\213\346\235\277vben/apps/web-antd/src/router/guard.ts"
+index a1ad6d8..b6d919c 100644
+--- "a/\345\256\211\345\205\250\347\234\213\346\235\277vben/apps/web-antd/src/router/guard.ts"
++++ "b/\345\256\211\345\205\250\347\234\213\346\235\277vben/apps/web-antd/src/router/guard.ts"
+@@ -40,6 +40,11 @@ function setupCommonGuard(router: Router) {
+   });
+ }
+ 
++function hasRouteAuthority(authority: unknown, roles: string[]) {
++  if (!Array.isArray(authority) || authority.length === 0) return true;
++  return roles.some((role) => authority.includes(role));
++}
++
+ /**
+  * 权限访问守卫配置
+  * @param router
+@@ -87,6 +92,11 @@ function setupAccessGuard(router: Router) {
+ 
+     // 是否已经生成过动态路由
+     if (accessStore.isAccessChecked) {
++      // 路由重入守卫：退出后同一标签页切换账号时，动态路由可能仍残留在 Root.children；
++      // 每次导航都按当前角色重新校验 meta.authority，无权限统一进入 403 页（前端隐藏不替代后端 403）。
++      if (!hasRouteAuthority(to.meta?.authority, userStore.userInfo?.roles ?? [])) {
++        return { path: '/403', query: { from: encodeURIComponent(to.fullPath) }, replace: true };
++      }
+       return true;
+     }
+ 
+diff --git "a/\345\256\211\345\205\250\347\234\213\346\235\277vben/apps/web-antd/src/router/routes/core.ts" "b/\345\256\211\345\205\250\347\234\213\346\235\277vben/apps/web-antd/src/router/routes/core.ts"
+index 949b0b6..2945b27 100644
+--- "a/\345\256\211\345\205\250\347\234\213\346\235\277vben/apps/web-antd/src/router/routes/core.ts"
++++ "b/\345\256\211\345\205\250\347\234\213\346\235\277vben/apps/web-antd/src/router/routes/core.ts"
+@@ -38,6 +38,17 @@ const coreRoutes: RouteRecordRaw[] = [
+     redirect: preferences.app.defaultHomePath,
+     children: [],
+   },
++  {
++    component: () => import('#/views/_core/fallback/forbidden.vue'),
++    meta: {
++      hideInBreadcrumb: true,
++      hideInMenu: true,
++      hideInTab: true,
++      title: '403',
++    },
++    name: 'FallbackForbidden',
++    path: '/403',
++  },
+   {
+     component: AuthPageLayout,
+     meta: {
+diff --git "a/\345\256\211\345\205\250\347\234\213\346\235\277vben/apps/web-antd/src/router/routes/modules/hse-01-overview.ts" "b/\345\256\211\345\205\250\347\234\213\346\235\277vben/apps/web-antd/src/router/routes/modules/hse-01-overview.ts"
+index 41910ab..0561bb4 100644
+--- "a/\345\256\211\345\205\250\347\234\213\346\235\277vben/apps/web-antd/src/router/routes/modules/hse-01-overview.ts"
++++ "b/\345\256\211\345\205\250\347\234\213\346\235\277vben/apps/web-antd/src/router/routes/modules/hse-01-overview.ts"
+@@ -6,7 +6,7 @@ const routes: RouteRecordRaw[] = [
+       icon: 'lucide:layout-dashboard',
+       order: 1,
+       title: '安全总览',
+-      authority: ['admin'],
++      authority: ['admin', 'hse_manager'],
+       keepAlive: true,
+     },
+     name: 'HseOverview',
+@@ -17,7 +17,7 @@ const routes: RouteRecordRaw[] = [
+         meta: {
+           title: '安全总览首页',
+           icon: 'lucide:gauge',
+-          authority: ['admin'],
++          authority: ['admin', 'hse_manager'],
+         },
+         name: 'HseCockpit',
+         path: '/overview/cockpit',
+diff --git "a/\345\256\211\345\205\250\347\234\213\346\235\277vben/apps/web-antd/src/views/accidents/index.vue" "b/\345\256\211\345\205\250\347\234\213\346\235\277vben/apps/web-antd/src/views/accidents/index.vue"
+index 7c36e3b..5805993 100644
+--- "a/\345\256\211\345\205\250\347\234\213\346\235\277vben/apps/web-antd/src/views/accidents/index.vue"
++++ "b/\345\256\211\345\205\250\347\234\213\346\235\277vben/apps/web-antd/src/views/accidents/index.vue"
+@@ -293,7 +293,7 @@
+             </FormItem>
+           </Col>
+           <Col :span="12">
+-            <FormItem :label="$t('hse.accidents.form.reporter')" required>
++            <FormItem :label="$t('hse.accidents.form.reporter')" name="reporterId" required>
+               <EmployeeSelector
+                 v-model:value="accidentForm.reporterId"
+                 mode="single"
+@@ -367,6 +367,38 @@
+       </Form>
+     </Modal>
+ 
++    <Modal
++      v-model:open="investigationModalVisible"
++      title="填写调查信息"
++      :confirm-loading="investigationSaving"
++      width="680px"
++      @ok="handleSaveInvestigation"
++    >
++      <Form layout="vertical">
++        <Row :gutter="16">
++          <Col :span="12">
++            <FormItem label="调查负责人" required>
++              <Input v-model:value="investigationForm.investigator" placeholder="请输入调查负责人" />
++            </FormItem>
++          </Col>
++          <Col :span="12">
++            <FormItem label="调查日期" required>
++              <DatePicker v-model:value="investigationForm.investigateDate" style="width: 100%" />
++            </FormItem>
++          </Col>
++        </Row>
++        <FormItem label="调查过程">
++          <Textarea v-model:value="investigationForm.processDetail" :rows="3" placeholder="请记录调查过程" />
++        </FormItem>
++        <FormItem label="调查发现">
++          <Textarea v-model:value="investigationForm.findings" :rows="2" placeholder="请输入调查发现" />
++        </FormItem>
++        <FormItem label="调查结论">
++          <Textarea v-model:value="investigationForm.conclusion" :rows="2" placeholder="请输入调查结论" />
++        </FormItem>
++      </Form>
++    </Modal>
++
+     <Drawer
+       v-model:open="detailDrawerVisible"
+       :title="$t('hse.accidents.detail.title')"
+@@ -397,6 +429,9 @@
+             >
+               <Button type="primary">{{ $t('hse.accidents.action.close') }}</Button>
+             </Popconfirm>
++            <Button v-if="['reported', 'investigating'].includes(currentAccident.status)" @click="openInvestigationModal">
++              填写调查信息
++            </Button>
+             <Button @click="handleEdit(currentAccident)">{{ $t('hse.accidents.action.edit') }}</Button>
+           </Space>
+         </div>
+@@ -464,6 +499,18 @@
+           </DescriptionsItem>
+         </Descriptions>
+ 
++        <div v-if="investigationRecords.length > 0" class="investigation-section mt-4">
++          <h4 class="mb-2">调查记录</h4>
++          <Table
++            :columns="investigationColumns"
++            :data-source="investigationRecords"
++            :loading="investigationLoading"
++            :pagination="false"
++            :row-key="(record) => record.id"
++            size="small"
++          />
++        </div>
++
+         <!-- 附件列表与历史版本 Tabs -->
+         <Tabs v-model:activeKey="detailTab" class="detail-tabs">
+           <TabPane :tab="$t('hse.accidents.version.tabAttachments')" key="attachments">
+@@ -591,6 +638,7 @@ import type { FormInstance } from 'ant-design-vue';
+ import { IconifyIcon } from '@vben/icons';
+ import { Page } from '@vben/common-ui';
+ import { HelpButton } from '#/components/hse';
++import EmployeeSelector from '#/components/hse/EmployeeSelector.vue';
+ import HseStatCard from '#/components/hse/StatCard.vue';
+ import ImportButtonGroup from '#/components/hse/ImportButtonGroup.vue';
+ import SortableStatRow from '#/components/hse/SortableStatRow.vue';
+@@ -612,7 +660,10 @@ import {
+   deleteAccidentAttachment,
+   getAccidentVersions,
+   exportAccidents,
++  getAccidentInvestigations,
++  createAccidentInvestigation,
+   type AccidentsApi,
++  type AccidentInvestigationRecord,
+ } from '#/api/hse/accidents';
+ 
+ const currentYear = new Date().getFullYear();
+@@ -700,7 +751,17 @@ const formRules = {
+   type: [{ required: true, message: $t('hse.accidents.validate.typeRequired'), trigger: 'change' }],
+   location: [{ required: true, message: $t('hse.accidents.validate.locationRequired'), trigger: 'blur' }],
+   occurredAt: [{ required: true, message: $t('hse.accidents.validate.occurredAtRequired'), trigger: 'change' }],
+-  reporter: [{ required: true, message: $t('hse.accidents.validate.reporterRequired'), trigger: 'blur' }],
++  reporterId: [{
++    required: true,
++    validator: () => {
++      const hasId = typeof accidentForm.reporterId === 'number' && accidentForm.reporterId > 0;
++      const hasName = !!String(accidentForm.reporter || '').trim();
++      return hasId || hasName
++        ? Promise.resolve()
++        : Promise.reject(new Error($t('hse.accidents.validate.reporterRequired')));
++    },
++    trigger: 'change',
++  }],
+   casualties: [
+     { required: true, message: $t('hse.accidents.validate.casualtiesRequired'), trigger: 'change' },
+     { type: 'number', min: 0, message: $t('hse.accidents.validate.casualtiesMin'), trigger: 'change' },
+@@ -718,6 +779,75 @@ const formRules = {
+ const detailDrawerVisible = ref(false);
+ const currentAccident = ref<AccidentsApi.AccidentItem | null>(null);
+ 
++// 事故调查记录
++const investigationRecords = ref<AccidentInvestigationRecord[]>([]);
++const investigationLoading = ref(false);
++const investigationModalVisible = ref(false);
++const investigationSaving = ref(false);
++const investigationForm = reactive({
++  investigator: '',
++  investigateDate: dayjs() as Dayjs,
++  processDetail: '',
++  findings: '',
++  conclusion: '',
++});
++const investigationColumns = [
++  { title: '调查负责人', dataIndex: 'investigator', key: 'investigator', width: 120 },
++  { title: '调查日期', dataIndex: 'investigateDate', key: 'investigateDate', width: 120 },
++  { title: '调查过程', dataIndex: 'processDetail', key: 'processDetail', ellipsis: true },
++  { title: '调查发现', dataIndex: 'findings', key: 'findings', ellipsis: true },
++  { title: '调查结论', dataIndex: 'conclusion', key: 'conclusion', ellipsis: true },
++];
++
++async function fetchInvestigations(id: number) {
++  investigationLoading.value = true;
++  try {
++    const res = await getAccidentInvestigations(id);
++    investigationRecords.value = Array.isArray(res) ? res : [];
++  } catch (err) {
++    console.warn('获取调查记录失败:', err);
++    investigationRecords.value = [];
++  } finally {
++    investigationLoading.value = false;
++  }
++}
++
++function openInvestigationModal() {
++  investigationForm.investigator = '';
++  investigationForm.investigateDate = dayjs();
++  investigationForm.processDetail = '';
++  investigationForm.findings = '';
++  investigationForm.conclusion = '';
++  investigationModalVisible.value = true;
++}
++
++async function handleSaveInvestigation() {
++  if (!currentAccident.value) return;
++  if (!String(investigationForm.investigator || '').trim()) {
++    message.warning('调查负责人不能为空');
++    return;
++  }
++  investigationSaving.value = true;
++  try {
++    await createAccidentInvestigation(currentAccident.value.id, {
++      investigator: investigationForm.investigator.trim(),
++      investigateDate: investigationForm.investigateDate?.format('YYYY-MM-DD') || dayjs().format('YYYY-MM-DD'),
++      processDetail: investigationForm.processDetail,
++      findings: investigationForm.findings,
++      conclusion: investigationForm.conclusion,
++    });
++    message.success('调查信息已提交');
++    investigationModalVisible.value = false;
++    await fetchInvestigations(currentAccident.value.id);
++    table.fetchData();
++  } catch (err) {
++    console.warn('提交调查信息失败:', err);
++    message.error('提交调查信息失败');
++  } finally {
++    investigationSaving.value = false;
++  }
++}
++
+ // 详情 Drawer Tab 切换
+ const detailTab = ref<'attachments' | 'versions'>('attachments');
+ 
+@@ -1043,9 +1173,11 @@ function handleView(record: AccidentsApi.AccidentItem) {
+   detailTab.value = 'attachments';
+   attachmentList.value = [];
+   versionList.value = [];
++  investigationRecords.value = [];
+   uploadVersion.value = '';
+   fetchAttachments(record.id);
+   fetchVersions(record.id);
++  fetchInvestigations(record.id);
+ }
+ 
+ // 获取附件列表
+@@ -1191,6 +1323,10 @@ async function handleSave() {
+     message.warning($t('hse.accidents.validate.titleRequired'));
+     return;
+   }
++  if (!accidentForm.reporterId && !String(accidentForm.reporter || '').trim()) {
++    message.warning($t('hse.accidents.validate.reporterRequired'));
++    return;
++  }
+   modalLoading.value = true;
+   try {
+     const data: Partial<AccidentsApi.AccidentItem> = {
+diff --git "a/\345\256\211\345\205\250\347\234\213\346\235\277vben/apps/web-antd/src/views/system/users/index.vue" "b/\345\256\211\345\205\250\347\234\213\346\235\277vben/apps/web-antd/src/views/system/users/index.vue"
+index 897298f..071c6da 100644
+--- "a/\345\256\211\345\205\250\347\234\213\346\235\277vben/apps/web-antd/src/views/system/users/index.vue"
++++ "b/\345\256\211\345\205\250\347\234\213\346\235\277vben/apps/web-antd/src/views/system/users/index.vue"
+@@ -13,7 +13,7 @@
+           <span>用户管理</span>
+           <Space :size="8">
+             <HelpButton menuCode="HSE_SYSTEM" />
+-            <Button type="primary" @click="handleCreate">
++            <Button v-if="isAdmin" type="primary" @click="handleCreate">
+               <template #icon><IconifyIcon icon="lucide:plus" /></template>
+               新增用户
+             </Button>
+@@ -153,7 +153,8 @@
+ </template>
+ 
+ <script setup lang="ts">
+-import { onMounted, reactive, ref } from 'vue';
++import { computed, onMounted, reactive, ref } from 'vue';
++import { useUserStore } from '@vben/stores';
+ import { Button, Card, Col, Form, FormItem, Input, Modal, Popconfirm, Row, Select, SelectOption, Skeleton, Space, Switch, Table, Tag, message } from 'ant-design-vue'; // [Vben官方] 显式按需导入 antd 组件，参考 apps/web-antd/src/views/demos/antd/index.vue
+ import { IconifyIcon } from '@vben/icons'; // [Vben官方] 图标改用 IconifyIcon(icon prop)，参考 @vben/icons 与 layouts/basic.vue
+ import { Page } from '@vben/common-ui';
+@@ -171,6 +172,8 @@ import {
+   type SystemApi,
+ } from '#/api/hse/system';
+ 
++const userStore = useUserStore();
++const isAdmin = computed(() => (userStore.userInfo?.roles ?? []).includes('admin'));
+ const loading = ref(false);
+ const statsLoading = ref(false);
+ const userList = ref<SystemApi.UserItem[]>([]);
