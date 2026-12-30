@@ -1,0 +1,19 @@
+PASS middleware/pendingApprovalGuard.unit.test.js
+  pendingApprovalGuard · FIX03-WP-B
+    √ 无 req.user 返回 401，不放行 (2 ms)
+    √ 未登记特征码返回 503 fail-closed (1 ms)
+    √ admin 全局管理角色直接放行（不做组织收敛）
+    √ system_admin 全局管理角色直接放行
+    √ hse_manager 组织归属可解析 → 放行并挂载 hardenedOrgScope (2 ms)
+    √ hse_manager 组织归属不可解析 → 403 ORG_SCOPE_UNRESOLVED
+    √ hse_manager 身份链解析异常 → 503 fail-closed (1 ms)
+    √ 其余角色（production）403 PERMISSION_PENDING_APPROVAL
+    √ 其余角色（grid_inspector）403 PERMISSION_PENDING_APPROVAL
+    √ 注册表全部特征码 approved=false（未获业务书面批准） (1 ms)
+    √ 全局管理角色集合不含 hse_manager (1 ms)
+
+Test Suites: 1 passed, 1 total
+Tests:       11 passed, 11 total
+Snapshots:   0 total
+Time:        0.372 s
+Ran all test suites matching middleware/pendingApprovalGuard.unit.test.js.

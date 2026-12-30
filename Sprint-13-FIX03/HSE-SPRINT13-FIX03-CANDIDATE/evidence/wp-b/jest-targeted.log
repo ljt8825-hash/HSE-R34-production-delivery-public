@@ -1,0 +1,228 @@
+  console.warn
+    [HazardScope] 组织数据范围解析失败: injected-db-failure
+
+    [0m [90m 136 |[39m     }[33m;[39m
+     [90m 137 |[39m   } [36mcatch[39m (err) {
+    [31m[1m>[22m[39m[90m 138 |[39m     console[33m.[39mwarn([32m'[HazardScope] 组织数据范围解析失败:'[39m[33m,[39m err [33m&&[39m err[33m.[39mmessage)[33m;[39m
+     [90m     |[39m             [31m[1m^[22m[39m
+     [90m 139 |[39m     [36mreturn[39m denied([33mMESSAGES[39m[33m.[39m[33mRESOLVE_FAILED[39m)[33m;[39m
+     [90m 140 |[39m   }
+     [90m 141 |[39m }[0m
+
+      at warn (services/hazardScope.js:138:13)
+
+  console.warn
+    [HazardScope] 组织数据范围解析失败: injected-db-failure
+
+    [0m [90m 136 |[39m     }[33m;[39m
+     [90m 137 |[39m   } [36mcatch[39m (err) {
+    [31m[1m>[22m[39m[90m 138 |[39m     console[33m.[39mwarn([32m'[HazardScope] 组织数据范围解析失败:'[39m[33m,[39m err [33m&&[39m err[33m.[39mmessage)[33m;[39m
+     [90m     |[39m             [31m[1m^[22m[39m
+     [90m 139 |[39m     [36mreturn[39m denied([33mMESSAGES[39m[33m.[39m[33mRESOLVE_FAILED[39m)[33m;[39m
+     [90m 140 |[39m   }
+     [90m 141 |[39m }[0m
+
+      at warn (services/hazardScope.js:138:13)
+
+PASS __tests__/lineBpersonnelOrgIsolation.unit.test.js
+  0 路由与夹具事实
+    √ 两个 GET 真实注册且无 requireRole；controller 原样传 req.user (2 ms)
+    √ 夹具证明：A1 员工组织=A，但存在 dept_id=B 的 A1 培训记录/未培训关联行 (1 ms)
+  1-4 员工组织归属前置校验（既有能力，回归）
+    √ 1 UA 查 A1 当月明细：HTTP 200，A 单位记录可见，无业务写入 (21 ms)
+    √ 2 UB 查 B1 当月明细：HTTP 200，B 单位记录可见，无业务写入 (6 ms)
+    √ 3 UA 猜测 B1 ID → 403，不泄露 B 记录且零 DML (5 ms)
+    √ 4 UB 猜测 A1 ID → 403，不泄露 A 记录且零 DML (4 ms)
+  5-9 关联记录自身组织归属过滤（缺陷再现）
+    √ 5 A1 ID 合法，但 dept_id=B 的 A1 记录不得返回（零泄露） (7 ms)
+    √ 6 COUNT 不含其它组织：total=2 且 COUNT SQL 带 tr.dept_id=ANY([4]) (4 ms)
+    √ 7 LIST 不含其它组织，且 COUNT/LIST 使用同一 orgUnitIds 参数 (5 ms)
+    √ 8 分页不能绕过：page=2&pageSize=1 仍不含 B 记录，total 为过滤后全量 (5 ms)
+    √ 9 换月份不能绕过：2026-11 的 B 单位关联记录不得返回 (5 ms)
+  10-12 fail-closed 门禁
+    √ 10 无组织用户：两个端点均 403，不执行明细 SQL，零 DML (7 ms)
+    √ 11a 无登录态：真实 authMiddleware（无 Token）→ 401 (6 ms)
+    √ 11b 伪造 Token：真实 authMiddleware → 401 (4 ms)
+    √ 11c 身份不完整（无 id）/ 无 employee_id：两个端点均 403 (10 ms)
+    √ 12a 身份解析 DB 异常 → 403，不回退全量（两个端点） (25 ms)
+    √ 12b 明细查询 DB 异常 → 响应不含任何数据，不回退全量 (3 ms)
+    √ 12c 未培训查询 DB 异常 → 响应不含任何数据，不回退全量 (3 ms)
+  13 getUntrained 名单内员工组织归属（hse_untrained_log 无 dept_id）
+    √ 13a UB 查 B1 名单：200，本单位员工在名单内 (4 ms)
+    √ 13b UA 查 A1 名单：200，本单位员工在名单内 (3 ms)
+    √ 13c UA 猜测 B1 培训人 ID → 403，零泄露 (3 ms)
+    √ 13d UB 猜测 A1 培训人 ID → 403，零泄露 (3 ms)
+    √ 13e 关联记录跨组织：A1 名单内 B1/B2 员工不得返回（零泄露） (3 ms)
+    √ 13f 统计：total 必须等于过滤后名单长度（=1，不是 3） (3 ms)
+    √ 13g 分页与伪造查询参数不能绕过组织过滤 (5 ms)
+    √ 13h 换月份不能绕过：2026-11 的 B1 跨组织行不得返回 (4 ms)
+    √ 13i 该接口本身不支持导出：不虚构 /export 路由 (4 ms)
+  14-15 零写入、数据库状态与可审计拒绝
+    √ 14 越权读取全路径：DML=0、DDL=0、mock 数据集与初始完全一致 (14 ms)
+    √ 15 拒绝响应带可审计的 fail-closed 语义（403 + success=false + data=null） (3 ms)
+
+2026-12-30 12:40:59.906 [32mhttp[39m [e095ed087a4e43e9]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/uploads/images/a.jpg?st=***","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":4,"contentLength":4}
+2026-12-30 12:40:59.911 [33mwarn[39m [0cc22ed2c38e427e]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/uploads/images/b.jpg?st=***","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":401,"responseTimeMs":0,"contentLength":"71"}
+2026-12-30 12:40:59.913 [33mwarn[39m [e29aee34363e4c70]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/uploads/hazards/h.jpg?st=***","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":401,"responseTimeMs":0,"contentLength":"71"}
+2026-12-30 12:40:59.917 [33mwarn[39m [660ced4610ea4f7d]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/uploads/documents/d.pdf?st=***","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":401,"responseTimeMs":0,"contentLength":"71"}
+2026-12-30 12:40:59.946 [33mwarn[39m [33d64449cb6847b5]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/uploads/images/%2e%2e%2fserver%2fapp.js?st=***","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":400,"responseTimeMs":0,"contentLength":"83"}
+2026-12-30 12:40:59.952 [33mwarn[39m [2507f7e8f3784938]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/uploads/images/a.jpg?st=***","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":401,"responseTimeMs":0,"contentLength":"71"}
+2026-12-30 12:40:59.955 [33mwarn[39m [c587d0774ff242eb]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/uploads/images/a.jpg?st=***","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":401,"responseTimeMs":0,"contentLength":"71"}
+2026-12-30 12:40:59.958 [33mwarn[39m [757d4a7237004ab4]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/uploads/images/a.jpg?st=***","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":401,"responseTimeMs":0,"contentLength":"71"}
+2026-12-30 12:40:59.964 [33mwarn[39m [033b4317ab8a4250]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/uploads/images/a.jpg?st=***","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":401,"responseTimeMs":1,"contentLength":"68"}
+2026-12-30 12:40:59.968 [33mwarn[39m [f3f0e965bb4947a6]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/uploads/images/a.jpg?st=***","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":401,"responseTimeMs":1,"contentLength":"56"}
+2026-12-30 12:40:59.972 [33mwarn[39m [2f190d3683684fbf]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/uploads/insurance/p.pdf?st=***","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":401,"responseTimeMs":1,"contentLength":"39"}
+2026-12-30 12:40:59.975 [33mwarn[39m [ae237659948642a0]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/uploads/insurance/p.pdf?st=***","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":410,"responseTimeMs":0,"contentLength":"45"}
+PASS __tests__/fix02-induction-and-st.unit.test.js
+  WP-A employee_induction 附件授权闭环（9 类要求场景 + 补充安全边界）
+    √ WP-A-1 本人访问有效员工记录：允许（canViewBoundBusiness=true 且 getAttachmentDownloadUrl 签发 URL） (4 ms)
+    √ WP-A-2 本人对应员工已软删除：拒绝（is_deleted=true 与字符串 t 均拒绝，HTTP 403 契约） (1 ms)
+    √ WP-A-3 员工记录不存在：拒绝（含本人参数伪造 biz_id 不存在） (1 ms)
+    √ WP-A-4 全局审核人员访问有效员工记录：按真实全局审核权限允许（受限 permissions 不含审核码则拒绝）
+    √ WP-A-5 非全局审核人员访问同乡镇员工：按授权允许（部门后缀「片区」「二班」规范化一致，且查库内 users.department 为准） (1 ms)
+    √ WP-A-6 非全局审核人员访问其他乡镇员工：拒绝
+    √ WP-A-7 普通员工访问他人记录：拒绝；不可借传入 employeeId 参数或宽泛审核/查看权限越权 (1 ms)
+    √ WP-A-8 乡镇字段缺失或异常：拒绝（员工 department 异常对本人/管理员也拒绝；审核者自身 department 异常拒绝） (4 ms)
+    √ WP-A-9 数据库查询异常 / 权限信息缺失 / 用户停用：一律 fail-closed 拒绝且不抛出 (1 ms)
+    √ 补充边界：非法 biz_type（含原型键）在 WP-A 后仍一律拒绝；uploader 本人绑定后无权限不自动旁路
+  WP-B st 静态签名令牌链路与日志脱敏审计测试
+    √ WP-B-1 有效 st 绑定精确路径可读 200；替换为其他文件、其他业务目录或目录穿越一律拒绝 (53 ms)
+    √ WP-B-2 签名篡改、密钥错误、过期与 TTL 上限 300s 强制校验 fail-closed (11 ms)
+    √ WP-B-3 携带无效 st 或无效 Bearer 不得绕过各自鉴权分支（无回退旁路）；st 不能突破保险前置拦截 (17 ms)
+    √ WP-B-4 sanitizeUrlForLog 纯函数脱敏 st/token 等敏感查询参数且不因畸形编码抛错 (1 ms)
+    √ WP-B-5 真实 createRequestLogger + 静态中间件联动：200/401 响应写 Winston 日志时 URL 中的 st 已脱敏 (7 ms)
+
+PASS __tests__/hazardTransitionAudit.unit.test.js
+  rectify 整改提交
+    √ 1. rectify 成功后状态为 processing，事务顺序为 BEGIN→FOR UPDATE→UPDATE→履历→审计→COMMIT (2 ms)
+    √ 2. rectify 成功后写入整改提交履历和状态变化履历（含操作人） (1 ms)
+    √ 3. rectify 成功后 sys_operation_log 记录 rectify 操作审计
+  submitReview 提交复查
+    √ 4. submitReview 成功后状态为 pending_review，同事务清空上一轮复查痕迹 (2 ms)
+    √ 5. submitReview 成功后写入提交复查履历和状态变化履历
+    √ 6. submitReview 成功后 sys_operation_log 记录 submit_review 操作审计
+  失败回滚（不允许部分成功）
+    √ 7. rectify 履历写入失败 → ROLLBACK，状态保持 discovered，零 UPDATE 生效 (27 ms)
+    √ 8. submitReview 履历写入失败 → ROLLBACK，状态保持 processing 且复查痕迹未被清空 (1 ms)
+    √ 9. 审计写入失败 → rectify / submitReview 均 ROLLBACK，无状态部分提交 (1 ms)
+  四动作完整状态链路
+    √ 10. discovered→processing→pending_review→review(pass)→closed 四动作履历与审计一一对应 (5 ms)
+  FIX-03 审计唯一性与兼容边界
+    √ 11. rectify / submitReview 各调用一次只产生一条权威审计，且不再触发事务外 auditLog (1 ms)
+    √ 12. 四动作完整链路每个动作恰好一条权威审计，事务内履历与审计顺序不变 (1 ms)
+    √ 13. 无登录态内部调用回退 unknown/0：流转成功、审计仍写入且不触发旁路
+    √ 14. 非状态流转业务（删除隐患）的 auditLog 调用不受影响
+
+PASS __tests__/current-employee-authority-chain.unit.test.js
+  currentEmployeeContext：权威链解析与防串档
+    √ 同名 2 名员工：按各自 users.employee_id 绑定精确解析，零串档 (3 ms)
+    √ user.realName 为空/缺失/伪造为他人姓名/与绑定不符时均不影响解析结果 (2 ms)
+    √ 兼容调用方传旧 resolver 参数时忽略其姓名解析函数（0 次调用）
+    √ 无 user.id（仅有 realName / null / 空 id）→ not_authenticated，零 SQL (2 ms)
+    √ 未绑定 users.employee_id：拒绝且不返回他人 employee_id；底层 resolver 业务码 403 / EMPLOYEE_NOT_BOUND (1 ms)
+    √ 账号不存在 / 账号停用 → not_authenticated (1 ms)
+    √ employee 不存在或已删除 → employee_not_found；存在但无有效任职 → no_current_assignment
+    √ 数据库查询异常 → lookup_failed（不抛栈、不泄露 SQL）
+    √ 快照返回 employee_id 与绑定不符或返回多行 → lookup_failed（防御性拒绝） (4 ms)
+  GET /api/current-employee 路由契约
+    √ 权威绑定成功：HTTP 200 且 data.context 来自绑定 employee_id（忽略伪造 realName） (6 ms)
+    √ 未绑定/无登录/无任职/异常：统一 HTTP 422 + { resolved:false, reason } 安全提示 (16 ms)
+
+PASS __tests__/hazard-edit-delete-boundary.unit.test.js
+  WP-04 普通编辑边界
+    √ 1. 普通更新不能修改 status（显式 -3，零 SQL） (2 ms)
+    √ 2. 普通更新不能修改复查字段（reviewerId / reviewResult / reviewDate / isResolved） (1 ms)
+    √ 2b. 整改结果字段不得夹带进普通编辑（rectification / rectifyDate / correctorId） (1 ms)
+    √ 3. discovered 普通编辑放行且 UPDATE 不含状态/复查列 (1 ms)
+    √ 4. processing 普通编辑仍放行
+    √ 5. pending_review 禁止敏感写入且无部分更新
+    √ 6. closed 禁止敏感写入且无部分更新 (1 ms)
+    √ 8. null / 空串 / 未知状态一律只读
+  WP-04 状态流转与删除边界
+    √ 3b. discovered 可提交整改；其它状态拒绝（事务回滚）
+    √ 4b. processing 可提交复查；discovered 拒绝（事务回滚） (1 ms)
+    √ 7. 删除仅 discovered；pending_review / closed / 异常状态拒绝 (1 ms)
+    √ 9. review / close 为受控事务入口（FIX-09）：非法入参与越界状态均拒绝且零写入 (1 ms)
+
+PASS __tests__/hazard-ac-integration-contract.unit.test.js
+  C 页面真实 URL → A 服务端保护（经 express 路由与 controller 的真实 HTTP 调用）
+    √ 1. discovered：PUT /api/hazards/9/rectify 成功，hazard 真实推进到 processing (13 ms)
+    √ 2. processing：PUT /api/hazards/9/submit-review 成功，推进到 pending_review (3 ms)
+    √ 3. discovered 直接提交复查：业务 -3，零 UPDATE，ROLLBACK，零审计/通知 (3 ms)
+    √ 4. pending_review 再次整改：业务 -3，零 UPDATE（C 页面此时也无按钮） (6 ms)
+    √ 5. closed 整改与提交复查均拒绝：业务 -3，零 UPDATE (7 ms)
+    √ 6. 未知状态 fail-closed：既不能整改也不能提交复查 (5 ms)
+    √ 7. pending_review 调用 review 写入口：业务 -3，零连接、零 SQL、零审计 (3 ms)
+    √ 8. 任意状态调用 close 写入口：业务 -3，零连接、零 SQL (3 ms)
+    √ 9. 数据库不可用（内存降级）：状态写入 fail-closed，不伪造成功 (7 ms)
+    √ 10. 事务中途失败：HTTP 返回 -1，hazard 状态无部分提交，已 ROLLBACK (3 ms)
+    √ 11. 通用编辑接口夹带 status / 复查字段被拒绝（页面普通表单无法越权改状态） (3 ms)
+    √ 12. A+C 集成候选未引入标准整改域路由（B 未合入的运行时证明） (3 ms)
+    √ 13. C 页面所需四个旧域端点均真实存在（review/close 存在但恒 -3） (12 ms)
+
+PASS __tests__/w2-b-employee-resolver.unit.test.js
+  W2-B01 employeeResolver：client 透传、显式 ID 核验、删除姓名解析
+    √ 导出契约：移除 resolveEmployeeByName，保留 resolveEmployee/isNameConsistent 并新增核验器与薄封装 (1 ms)
+    √ 不传 client 时保持 pool.query，employeeId 命中返回原结构 (1 ms)
+    √ 传入 client 时三键查询全部仅经 client.query，pool.query 0 次；同 ID 合并成功 (1 ms)
+    √ code+id 跨键冲突返回 id_code_conflict（事务 client） (1 ms)
+    √ 原 reason 码保持：missing / not_found / multiple / lookup_failed (1 ms)
+    √ verifyExplicitEmployeeId 非正整数或缺失返回 invalid_employee_id 且不查库 (1 ms)
+    √ verifyExplicitEmployeeId 使用唯一规范 SQL、client 透传、返回嵌套 employee 字段
+    √ verifyExplicitEmployeeId 0 行/多行/异常 fail-closed (1 ms)
+    √ 薄封装 getVerifiedEmployeeId / requireVerifiedEmployeeId 行为 (1 ms)
+    √ 源码已删除 resolveEmployeeByName 定义 (1 ms)
+
+PASS __tests__/inspection-production-boundary.unit.test.js
+  生产执行写接口：未登录 401
+    √ 创建检查记录 未登录 401 (9 ms)
+    √ 批量创建检查记录 未登录 401 (3 ms)
+    √ 开始检查任务 未登录 401 (5 ms)
+    √ 完成检查任务 未登录 401 (3 ms)
+    √ 提交隐患整改 未登录 401 (3 ms)
+  生产执行写接口：hse_manager 403 且无写副作用
+    √ 创建检查记录 hse_manager 403 (4 ms)
+    √ 批量创建检查记录 hse_manager 403 (8 ms)
+    √ 开始检查任务 hse_manager 403 (4 ms)
+    √ 完成检查任务 hse_manager 403 (4 ms)
+    √ 提交隐患整改 hse_manager 403 (4 ms)
+  生产执行写接口：viewer 与 production 越权 403
+    √ 创建检查记录 viewer 403 (5 ms)
+    √ 批量创建检查记录 viewer 403 (3 ms)
+    √ 开始检查任务 viewer 403 (4 ms)
+    √ 完成检查任务 viewer 403 (3 ms)
+    √ 提交隐患整改 viewer 403 (3 ms)
+  admin 保留管理授权（路由可达，不被角色门禁拦截）
+    √ 创建检查记录 admin 不被 401/403 拦截 (5 ms)
+    √ 批量创建检查记录 admin 不被 401/403 拦截 (4 ms)
+    √ 开始检查任务 admin 不被 401/403 拦截 (3 ms)
+    √ 完成检查任务 admin 不被 401/403 拦截 (3 ms)
+    √ 提交隐患整改 admin 不被 401/403 拦截 (4 ms)
+  hse_manager 监督与复核权限保留
+    √ 复核隐患 hse_manager 不被 401/403 拦截 (4 ms)
+    √ 审核检查任务 hse_manager 不被 401/403 拦截 (3 ms)
+    √ 关闭隐患 hse_manager 不被 401/403 拦截 (4 ms)
+    √ 查看检查计划 hse_manager 不被 401/403 拦截 (3 ms)
+
+PASS __tests__/hazardResolvedMapping.unit.test.js
+  statusToIsResolved
+    √ closed 视为已解决 (1 ms)
+    √ 历史词表仍兼容
+    √ 流程中间态与未知值视为未解决
+  buildIsResolvedSql
+    √ 「是」展开为状态集合 IN 条件（标准终态在首位） (1 ms)
+    √ 「否」包含空状态并取补集
+    √ 占位符序号连续，可与后续条件拼接不冲突 (1 ms)
+    √ FIX-01：历史「已关闭/已整改/已验收」也算已解决（读取兼容，非写入值）
+
+PASS __tests__/w2-b-employee-profile-identity.unit.test.js
+  W2-B17 employeeProfileService 驾驶员身份仅按本行 employment_relation（禁止同名回退）
+    √ is_driver=true SQL 不含跨员工子查询/x.name = e.name，直接使用本行 e.employment_relation NOT IN (1 ms)
+    √ is_driver=false 与非驾驶员筛选不注入该条件，其它条件/参数结构不变 (1 ms)
+    √ 源码不再包含跨员工 employment_relation 回退子查询 (1 ms)
+
+Test Suites: 10 passed, 10 total
+Tests:       138 passed, 138 total
+Snapshots:   0 total
+Time:        2.556 s
+Ran all test suites matching __tests__/hazardResolvedMapping.unit.test.js|__tests__/hazardStateGuard.unit.test.js|__tests__/hazard-edit-delete-boundary.unit.test.js|__tests__/hazardTransitionAudit.unit.test.js|__tests__/inspection-production-boundary.unit.test.js|__tests__/w2-b-employee-profile-identity.unit.test.js|__tests__/w2-b-employee-resolver.unit.test.js|__tests__/lineBpersonnelOrgIsolation.unit.test.js|__tests__/fix02-induction-and-st.unit.test.js|__tests__/current-employee-authority-chain.unit.test.js|__tests__/hazard-ac-integration-contract.unit.test.js.

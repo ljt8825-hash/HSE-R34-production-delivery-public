@@ -1,0 +1,67 @@
+  console.warn
+    [rule-engine] HISTORICAL_BACKFILL：周期 24 以历史补录模式执行（规则配置有效期不阻断；操作者=1，角色=admin，来源=x）
+
+    [0m [90m 161 |[39m   [36mif[39m (mode [33m===[39m [32m'backfill'[39m) {
+     [90m 162 |[39m     [36mconst[39m op [33m=[39m backfill[33m.[39mauth[33m?[39m[33m.[39moperator [33m||[39m {}[33m;[39m
+    [31m[1m>[22m[39m[90m 163 |[39m     console[33m.[39mwarn([32m`[rule-engine] HISTORICAL_BACKFILL：周期 ${cycleId} 以历史补录模式执行（规则配置有效期不阻断；操作者=${op.name || op.id || 'unknown'}，角色=${op.role || 'n/a'}，来源=${backfill.auth?.businessSource || 'n/a'}）`[39m)[33m;[39m
+     [90m     |[39m             [31m[1m^[22m[39m
+     [90m 164 |[39m   }
+     [90m 165 |[39m
+     [90m 166 |[39m   [90m// 1) 周期加载与状态守卫[39m[0m
+
+      at Object.warn [as runCycleAdapters] (services/ruleEngine/engine.js:163:13)
+      at Object.runCycleAdapters (services/__tests__/fix03-auto-gate-hardening.unit.test.js:117:28)
+
+  console.log
+    [monthly-ledger-import] 自动考核已停用，跳过台账喂数
+
+      at Object.log [as runMonthlyLedgerImport] (services/monthlyLedgerImportScheduler.js:58:15)
+
+  console.log
+    [training-ledger-auto] 自动考核已停用，跳过培训台账自动生成
+
+      at Object.log [as runAutoInit] (services/trainingLedgerAutoInitScheduler.js:57:15)
+
+PASS services/__tests__/fix03-auto-gate-hardening.unit.test.js
+  FIX03 · 开关取值解析（config/autoAssessmentGate）
+    √ 缺失 = undefined -> false (2 ms)
+    √ 空串 = "" -> false
+    √ yes = "yes" -> false
+    √ on = "on" -> false (1 ms)
+    √ 1 = "1" -> false (1 ms)
+    √ false = "false" -> false
+    √ 0 = "0" -> false
+    √ TRUE = "TRUE" -> true (1 ms)
+    √ 带空格 = "  true  " -> true (1 ms)
+    √ true = "true" -> true (1 ms)
+    √ 授权角色白名单：仅 admin/system_admin/hse_manager 通过 (1 ms)
+    √ 授权上下文：角色 + 业务来源齐全才可签发；缺来源/角色拒绝
+    √ 授权上下文伪造对象（非签发）不被识别为有效
+    √ resolveBackfillMode：字符串 executionMode/backfill 不开启 backfill；伪造 auth 拒绝
+  FIX03 · 规则引擎门面（executionMode 字符串不可绕过）
+    √ 关闭态：runCycleAdapters 字符串 backfill 不绕过，返回 disabled (5 ms)
+    √ 关闭态：伪造 backfillAuth 返回 403 拒绝
+    √ 有效授权：backfill 上下文进入，不受关闭开关拦截（仍受周期守卫） (163 ms)
+  FIX03 · 评分服务 executeScoring / executeBackfillScoring
+    √ executeScoring 关闭态返回 AUTO_ASSESSMENT_DISABLED，不调引擎/网格 (6 ms)
+    √ executeBackfillScoring：普通角色被拒，不产生调用 (1 ms)
+    √ executeBackfillScoring：缺业务来源被拒 (1 ms)
+    √ executeBackfillScoring：授权角色 + 业务来源 -> 带授权上下文调网格/引擎并留审计 (2 ms)
+  FIX03 · 喂数调度关闭态跳过
+    √ 月度台账导入调度：关闭态 skipped=auto-assessment-disabled (4 ms)
+    √ 培训台账自动生成调度：关闭态 skippedRun=auto-assessment-disabled (6 ms)
+    √ WPS Pull 调度：关闭态 skipped=auto-assessment-disabled (3 ms)
+
+PASS services/__tests__/fix03-engine-primitives.unit.test.js
+  FIX03 · 评分引擎自动原语 fail-closed（关闭态零写库）
+    √ addAutoDeduction 关闭态直接返回 null，不查不写 (6 ms)
+    √ removeAutoDeduction 关闭态返回 false，不查不写
+    √ fillMissingDeductionsForTarget / Legacy 关闭态返回 skipped，零 SQL (1 ms)
+    √ recalculateCycle 关闭态返回 skipped，不读目标表 (1 ms)
+    √ recalculateCycle 伪造 backfillAuth -> rejected；有效授权可进入（不被开关拦截） (1 ms)
+
+Test Suites: 2 passed, 2 total
+Tests:       29 passed, 29 total
+Snapshots:   0 total
+Time:        0.726 s, estimated 2 s
+Ran all test suites matching services/__tests__/fix03-auto-gate-hardening.unit.test.js|services/__tests__/fix03-engine-primitives.unit.test.js.

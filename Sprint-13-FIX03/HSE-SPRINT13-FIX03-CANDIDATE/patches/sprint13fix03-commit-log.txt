@@ -1,0 +1,64 @@
+0d87fcc3677922f189b238ba90be0a3a65512c3d 7cda3868f191d2b67a5a3581706c78020c366e08 8aab5c50a8f069e009d5e57b15498cadc3b6a2e5
+Author: Wave2 Local Agent <wave2-local@local.invalid> 2026-12-30T12:36:23+08:00
+Committer: Wave2 Local Agent <wave2-local@local.invalid> 2026-12-30T13:05:31+08:00
+
+    fix(fix03-wp-c): 对齐权威 Compose 编排并补齐 Outbox Worker 部署/回滚核对与备份密码来源
+
+- deploy.sh: 修复 show_result 缺失 echo 前缀导致的语法错误；新增 wait_worker_running 核对 hse-outbox-worker 容器 running（healthcheck 已禁用，不读 Health.Status，非硬门禁）
+- rollback.sh: 回滚元数据可选采集 hse-outbox-worker（缺失记 null 不中止）；回滚后核对 Worker 容器 running（非硬门禁）
+- CI(ci-cd.yml/deploy.yml): 部署步骤改指权威编排 deploy/docker-compose.production.yml 与 hse-* 服务名，纳入 hse-outbox-worker
+- backup-db.sh/cron-backup.sh: 密码来源优先 POSTGRES_PASSWORD、兜底 DB_PASSWORD，并向 pg_dump 注入 PGPASSWORD
+- 仅静态/语法验证（bash -n、js-yaml 解析）；无 Docker 运行态，运行态结论 EXTERNAL_BLOCKED
+
+67566544519e3ec58690a5383352028b128039fa ef4d61e2d1d3853378354c93ccbe66c06377e86c 0d87fcc3677922f189b238ba90be0a3a65512c3d
+Author: Wave2 Local Agent <wave2-local@local.invalid> 2026-12-30T12:58:28+08:00
+Committer: Wave2 Local Agent <wave2-local@local.invalid> 2026-12-30T13:05:31+08:00
+
+    fix(fix03-wp-a): 封堵自动考核开关绕过并加固 backfill 授权边界
+
+- 评分引擎 addAutoDeduction/removeAutoDeduction/fillMissing*/recalculateCycle 关闭态 fail-closed 零写库
+- 废弃字符串 executionMode=backfill 绕过，resolveBackfillMode 只认服务端内部签发的 backfillAuth 上下文，伪造上下文 403
+- executeScoring 删除按周期日期隐式 backfill 旁路，关闭态返回 AUTO_ASSESSMENT_DISABLED
+- 新增受信补录入口 POST /scoring/backfill：角色白名单+必填业务来源+审计+内部签发授权
+- 月度台账/培训台账/WPS 喂数调度关闭态跳过并返回 auto-assessment-disabled
+- 新增 FIX03 专项单测，更新既有闸门相关断言
+
+21fc03167b75e670dbc4cc82cb45659e42b8887a 486eef46f889acdb904987c2527dcfa6d014b79e 67566544519e3ec58690a5383352028b128039fa
+Author: Wave2 Local Agent <wave2-local@local.invalid> 2026-12-30T12:41:48+08:00
+Committer: Wave2 Local Agent <wave2-local@local.invalid> 2026-12-30T13:06:22+08:00
+
+    fix(fix03-wp-b): 监督角色权限与跨组织访问收口（D-1/D-5 保守实现）
+
+- 未决闸门拆分全局管理(admin/system_admin)与公司级监督(hse_manager)：
+  hse_manager 跨组织宽读前须解析有效在职组织归属；归属不可解析 → 403 ORG_SCOPE_UNRESOLVED；
+  可解析则挂载 hardenedOrgScope 供服务层行级过滤；非监督角色维持 403 PERMISSION_PENDING_APPROVAL。
+- D-5：员工历史 /history/employee/:id、组织树 /departments/tree、/departments 接入待审批闸门。
+- D-1：township_manager 隐患列表/详情/导出按本乡镇组织子树行级收敛（复用 hazardScope 身份链），归属不可解析 fail-closed。
+- 注册表 9 个特征码全部 approved=false；不新增角色、不扩大 admin/system_admin 权限、不改 JWT/login/auth。
+- 新增 pendingApprovalGuard 单元测试（11 例）。
+
+d719770fe4daf27c5d25c00f970d5332c5e121f8 702fbc77b768fb8f5b2d31783a165b0ed9067031 21fc03167b75e670dbc4cc82cb45659e42b8887a
+Author: Wave2 Local Agent <wave2-local@local.invalid> 2026-12-30T13:03:52+08:00
+Committer: Wave2 Local Agent <wave2-local@local.invalid> 2026-12-30T13:06:23+08:00
+
+    fix(fix03-wp-b): hse_manager 员工域服务层组织子树行级收敛与未绑定 fail-closed 补强
+
+- 新增 supervisionScope 解析监督组织范围；员工域选择器/档案/证件/画像/历史/部门员工按本组织子树 SQL 收敛，越界详情按不存在处理
+- 三违/事故/巡检/隐患记录路由叠加监督归属守卫，未绑定/不可解析组织归属的 hse_manager 403 fail-closed
+- 岗位清单/培训要求无可靠组织归属列，hse_manager 维持 pending fail-closed；admin/system_admin 全局行为不变
+- 既有 Jest 契约回归通过；隔离探针 PASS、指纹零写入
+
+2529361425f693401980b16dcc5a5d92df346349 2170bf7259f7b24bbc23968fc4d7702e8b943e40 d719770fe4daf27c5d25c00f970d5332c5e121f8
+Author: Wave2 Local Agent <wave2-local@local.invalid> 2026-12-30T13:07:15+08:00
+Committer: Wave2 Local Agent <wave2-local@local.invalid> 2026-12-30T13:07:15+08:00
+
+    chore(fix03): regenerate t3 schema compat audit after WP-A/WP-B/WP-C integration (scannedJsFiles 1103->1108)
+
+
+21e6c36dd0e4ae95cd6f481eb8673a8413c49fff e049e1118642e70418f972e5a907feebe99fd6a3 2529361425f693401980b16dcc5a5d92df346349
+Author: Wave2 Local Agent <wave2-local@local.invalid> 2026-12-30T13:16:12+08:00
+Committer: Wave2 Local Agent <wave2-local@local.invalid> 2026-12-30T13:16:12+08:00
+
+    fix(fix03): preserve FIX02 resolveAutoAssessmentGate(env) contract (reason missing/invalid/enabled) after WP-A hardening
+
+

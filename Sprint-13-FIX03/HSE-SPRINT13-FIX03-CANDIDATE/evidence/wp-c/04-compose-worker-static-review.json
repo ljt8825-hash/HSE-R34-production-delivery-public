@@ -1,0 +1,207 @@
+{
+  "composeFile": "deploy/docker-compose.production.yml",
+  "services": {
+    "hse-frontend": {
+      "exists": true,
+      "restart": "unless-stopped",
+      "replicas": null,
+      "readOnly": false,
+      "healthcheckDisabled": false,
+      "healthcheckTest": [
+        "CMD-SHELL",
+        "wget -q -O /dev/null http://127.0.0.1/ || exit 1"
+      ],
+      "dependsOn": [
+        {
+          "service": "hse-backend",
+          "condition": "service_healthy"
+        },
+        {
+          "service": "hse-db",
+          "condition": "service_healthy"
+        }
+      ],
+      "envFile": null,
+      "securityOpt": [
+        "no-new-privileges:true"
+      ],
+      "capDrop": [
+        "ALL"
+      ],
+      "command": null,
+      "ports": [
+        "80:80"
+      ]
+    },
+    "hse-backend": {
+      "exists": true,
+      "restart": "unless-stopped",
+      "replicas": null,
+      "readOnly": false,
+      "healthcheckDisabled": false,
+      "healthcheckTest": [
+        "CMD",
+        "node",
+        "-e",
+        "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      ],
+      "dependsOn": [
+        {
+          "service": "hse-db",
+          "condition": "service_healthy"
+        }
+      ],
+      "envFile": [
+        "../.env.production"
+      ],
+      "securityOpt": [
+        "no-new-privileges:true"
+      ],
+      "capDrop": [
+        "ALL"
+      ],
+      "command": null,
+      "ports": [
+        "127.0.0.1:3000:3000"
+      ]
+    },
+    "hse-outbox-worker": {
+      "exists": true,
+      "restart": "unless-stopped",
+      "replicas": 1,
+      "readOnly": true,
+      "healthcheckDisabled": true,
+      "healthcheckTest": null,
+      "dependsOn": [
+        {
+          "service": "hse-db",
+          "condition": "service_healthy"
+        }
+      ],
+      "envFile": [
+        "../.env.production"
+      ],
+      "securityOpt": [
+        "no-new-privileges:true"
+      ],
+      "capDrop": [
+        "ALL"
+      ],
+      "command": [
+        "node",
+        "scripts/run-outbox-worker.cjs"
+      ],
+      "ports": null
+    },
+    "hse-db": {
+      "exists": true,
+      "restart": "unless-stopped",
+      "replicas": null,
+      "readOnly": false,
+      "healthcheckDisabled": false,
+      "healthcheckTest": [
+        "CMD-SHELL",
+        "pg_isready -U ${DB_USER:-hse_app} -d ${DB_NAME:-safety_dashboard}"
+      ],
+      "dependsOn": [],
+      "envFile": null,
+      "securityOpt": null,
+      "capDrop": null,
+      "command": null,
+      "ports": [
+        "127.0.0.1:5432:5432"
+      ]
+    },
+    "backup": {
+      "exists": true,
+      "restart": null,
+      "replicas": null,
+      "readOnly": false,
+      "healthcheckDisabled": false,
+      "healthcheckTest": null,
+      "dependsOn": [
+        {
+          "service": "hse-db",
+          "condition": "service_healthy"
+        }
+      ],
+      "envFile": null,
+      "securityOpt": null,
+      "capDrop": null,
+      "command": null,
+      "ports": null
+    }
+  },
+  "worker": {
+    "evidenceSurface": {
+      "stateMachine": "pg_sync_outbox.status: pending / retry_wait / processing / done / dead；映射表 sync_status: pending / synced / error / manual_review",
+      "countersPerRunOnce": "claimed, done, retry_wait, dead, skipped_duplicate, lease_lost, manual_review, released（runOnce summary JSON）",
+      "heartbeat": "OUTBOX_HEARTBEAT_INTERVAL_MS；批内尾部行续租 UPDATE locked_at；租约过期回收由 claimBatch 识别",
+      "leaseGuard": "所有状态 CAS 带 status='processing' AND locked_by=workerId；租约丢失零 map 写入",
+      "idempotency": "mapRow.sync_status=synced 时 skipped_duplicate；upsert feishu_record_id/sync_hash",
+      "gracefulExit": "SIGTERM/SIGINT → runtime.stop 中断退避、等待在途、releaseUnprocessed 归还租约、关闭自有 Pool；二次信号强制退出",
+      "adminStatsEndpoint": "GET /api/admin/outbox/stats（admin/system_admin）：outboxByStatus / mapByStatus / oldestPendingAgeSeconds",
+      "runtimeStateExposed": false,
+      "runtimeStateNote": "runtime.getState()（runsCompleted/consecutiveErrors/lastSuccessAt/lastSummary/workerId）仅进程内，独立 Worker 容器无 HTTP 端点暴露；/api/health 不含 Worker 运行态。"
+    },
+    "gaps": []
+  },
+  "invariants": [
+    {
+      "idx": 1,
+      "ok": true,
+      "detail": "Worker 服务定义存在"
+    },
+    {
+      "idx": 2,
+      "ok": true,
+      "detail": "Worker 命令 = node scripts/run-outbox-worker.cjs"
+    },
+    {
+      "idx": 3,
+      "ok": true,
+      "detail": "Worker healthcheck.disable=true（不伪造 healthy）"
+    },
+    {
+      "idx": 4,
+      "ok": true,
+      "detail": "Worker restart=unless-stopped"
+    },
+    {
+      "idx": 5,
+      "ok": true,
+      "detail": "Worker 单副本 replicas=1"
+    },
+    {
+      "idx": 6,
+      "ok": true,
+      "detail": "Worker read_only=true"
+    },
+    {
+      "idx": 7,
+      "ok": true,
+      "detail": "Worker depends_on hse-db service_healthy"
+    },
+    {
+      "idx": 8,
+      "ok": true,
+      "detail": "Worker 不监听宿主/栈内 HTTP 端口"
+    },
+    {
+      "idx": 9,
+      "ok": true,
+      "detail": "Backend depends_on hse-db service_healthy"
+    },
+    {
+      "idx": 10,
+      "ok": true,
+      "detail": "Frontend depends_on hse-backend service_healthy"
+    },
+    {
+      "idx": 11,
+      "ok": true,
+      "detail": "DB 端口仅绑回环"
+    }
+  ],
+  "invariantsAllOk": true
+}

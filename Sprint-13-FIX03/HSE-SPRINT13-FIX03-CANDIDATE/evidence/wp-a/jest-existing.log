@@ -1,0 +1,155 @@
+  console.error
+    [assessment-event] 事件登记失败（fail-closed，不静默放行）: connection refused
+
+    [0m [90m 129 |[39m     }
+     [90m 130 |[39m     [90m// fail-closed：事件日志不可用（DB 连接失败等）不再静默降级为未登记处理[39m
+    [31m[1m>[22m[39m[90m 131 |[39m     console[33m.[39merror([32m'[assessment-event] 事件登记失败（fail-closed，不静默放行）:'[39m[33m,[39m e[33m.[39mmessage)[33m;[39m
+     [90m     |[39m             [31m[1m^[22m[39m
+     [90m 132 |[39m     [36mthrow[39m e[33m;[39m
+     [90m 133 |[39m   }
+     [90m 134 |[39m[0m
+
+      at Object.error [as consume] (services/assessmentEventService.js:131:13)
+      at Object.<anonymous> (services/__tests__/assessmentEventService.unit.test.js:98:5)
+
+PASS services/__tests__/assessmentEventService.unit.test.js
+  assessmentEventService · consume 状态机
+    √ 新事件：登记 pending → 分发成功 → applied，返回 ok (4 ms)
+    √ 唯一键冲突 23505 → duplicate-event，不再分发、不回写 (1 ms)
+    √ 登记 DB 失败（非唯一键冲突）→ fail-closed 抛错，不分发 (56 ms)
+    √ 分发失败 → failed，retry_count 累加，错误信息落库，退避用 make_interval 数字秒 (2 ms)
+  assessmentEventService · 补偿领取 retryPendingEvents（并发安全）
+    √ 单事务内 FOR UPDATE SKIP LOCKED 领取并置 processing，成功置 applied (2 ms)
+    √ 第 1 条成功、第 2 条再次失败：replayed=1，failures=1，失败条回写 failed (1 ms)
+    √ 领取事务异常时 ROLLBACK 并释放客户端，不吞错 (1 ms)
+    √ 超过 maxRetries 的事件不在领取 SQL 条件中被遗漏（SQL 含 retry_count 与 stale 领取条件） (1 ms)
+  assessmentEventService · listEvents 只读回读
+    √ 带 status 过滤时 WHERE 含 status，参数绑定正确 (1 ms)
+
+  console.log
+    [assessment-scheduler] 自动确保考核周期存在（当月+上月兜底）
+
+      at Object.log [as createScheduledCycles] (services/assessmentScheduler.js:59:11)
+
+  console.log
+    [assessment-scheduler] 周期创建结果 2026-09: {"ok":true,"skipped":"cycle-exists","cycleId":999}
+
+      at Object.log [as createScheduledCycles] (services/assessmentScheduler.js:64:15)
+
+  console.log
+    [assessment-scheduler] 周期创建结果 2026-08: {"ok":true,"skipped":"cycle-exists","cycleId":999}
+
+      at Object.log [as createScheduledCycles] (services/assessmentScheduler.js:64:15)
+
+  console.log
+    [assessment-scheduler] 自动确保考核周期存在（当月+上月兜底）
+
+      at Object.log [as createScheduledCycles] (services/assessmentScheduler.js:59:11)
+
+  console.log
+    [assessment-scheduler] 周期创建结果 2026-09: {"ok":true,"cycleId":100,"synced":{"inserted":0,"removed":0}}
+
+      at Object.log [as createScheduledCycles] (services/assessmentScheduler.js:64:15)
+
+  console.log
+    [assessment-scheduler] 周期创建结果 2026-08: {"ok":true,"cycleId":100,"synced":{"inserted":0,"removed":0}}
+
+      at Object.log [as createScheduledCycles] (services/assessmentScheduler.js:64:15)
+
+  console.log
+    [assessment-scheduler] 网格巡查校验完成: cycles=1 scanned=10 affected=5
+
+      at Object.log [as runGridCheck] (services/assessmentScheduler.js:420:11)
+
+PASS services/__tests__/assessmentScheduler.unit.test.js
+  getScheduledTargetMonths（纯函数）
+    √ 2026-09-01 → 当月 {2026,9} + 上月 {2026,8} (2 ms)
+    √ 2026-01-15 跨年 → 当月 {2026,1} + 上月 {2025,12} (1 ms)
+    √ 2026-12-31 年末 → 当月 {2026,12} + 上月 {2026,11}
+    √ 默认参数（new Date()）返回两项
+  createScheduledCycles（当月+上月兜底，幂等跳过）
+    √ 9/1 触发：当月与上月各被尝试一次；已存在时 skipped 不报错、不插入 (11 ms)
+    √ 周期不存在时调用 INSERT（建当月），且仅建一项 (2 ms)
+  runGridCheck（3 天收尾宽限 WHERE）
+    √ memory-mode：isConnected=false 直接跳过 (1 ms)
+    √ 选中窗口含今天 + 刚结束 3 天内的周期，并聚合 upsert 结果 (1 ms)
+  cycleBoundary（本地午夜边界，禁止 Date.UTC）
+    √ 2026-09 返回本地 00:00:00 / 23:59:59.999 且月末借位正确 (1 ms)
+    √ 2026-12（年末）月末 = 12-31，month 索引自动借位不溢出到下年
+    √ 2025-01（年初）月末 = 1-31，始终落在传入年份 (1 ms)
+    √ 边界为本地墙钟（非 UTC）：start 的本地小时必为 0（与 Date.UTC 方案区分）
+  SCHEDULER_ENABLED 外置
+    √ 导出值存在（默认由 env 决定，非硬编码 true） (1 ms)
+    √ node-cron 的 schedule 可通过 initAssessmentScheduler 调用（验证注册可用）
+
+FAIL services/__tests__/assessmentScoringEngine.fill.unit.test.js
+  旧路开关（默认=现状，env 未设）
+    × 仅 training fetch 执行并产生培训补扣；accident 不再走 config/legacy 路径 (4 ms)
+  LEGACY_TRAINING_FILL=false（停用培训补扣路）
+    √ training fetch 不被调用、不产生培训补扣；accident 亦不在路径（零补扣） (1 ms)
+  LEGACY_ACCIDENT_VETO=false（停用事故否决路）
+    × accident fetch 不被调用、不产生否决；training 路仍运行 (1 ms)
+  两开关同时关闭
+    √ 两条旧路均跳过，无 fetch、无补扣
+
+  ● 旧路开关（默认=现状，env 未设） › 仅 training fetch 执行并产生培训补扣；accident 不再走 config/legacy 路径
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: true
+    Received: false
+
+      80 |     const r = await engineDefault.fillMissingDeductionsForTarget(CYCLE, TARGET);
+      81 |     const sqls = issuedSqls();
+    > 82 |     expect(sqls.some((s) => s.includes('training_records'))).toBe(true);
+         |                                                              ^
+      83 |     expect(sqls.some((s) => s.includes('accidents'))).toBe(false); // 事故否决已移出，不走本路径
+      84 |     expect(insertCount()).toBe(1); // 仅培训补扣
+      85 |     expect(r.added).toBe(1);
+
+      at Object.toBe (services/__tests__/assessmentScoringEngine.fill.unit.test.js:82:62)
+
+  ● LEGACY_ACCIDENT_VETO=false（停用事故否决路） › accident fetch 不被调用、不产生否决；training 路仍运行
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: true
+    Received: false
+
+      115 |     const sqls = issuedSqls();
+      116 |     expect(sqls.some((s) => s.includes('accidents'))).toBe(false);
+    > 117 |     expect(sqls.some((s) => s.includes('training_records'))).toBe(true);
+          |                                                              ^
+      118 |     expect(insertCount()).toBe(1); // 仅培训补扣
+      119 |     expect(r.added).toBe(1);
+      120 |   });
+
+      at Object.toBe (services/__tests__/assessmentScoringEngine.fill.unit.test.js:117:62)
+
+  console.log
+    [assessment-scheduler] 自动考核已停用（HSE_AUTO_ASSESSMENT_ENABLED 未显式置 true，fail-closed）；定时调度未注册
+
+      at Object.log [as initAssessmentScheduler] (services/assessmentScheduler.js:434:13)
+
+PASS services/__tests__/autoAssessmentDisabled.unit.test.js
+  事件服务（assessmentEventService）· 关闭态
+    √ publish 不入队、不调度消费 (1 ms)
+    √ consume 不登记事件日志、不分发自动扣分
+    √ retryPendingEvents 不领取、不重放 (1 ms)
+  网格缺巡服务（gridUncheckedDeductionService）· 关闭态
+    √ syncGridUncheckedDeductions 不转调规则引擎
+    √ FIX03：伪造 executionMode=backfill 字符串参数被忽略，仍按关闭态拒绝，不转调引擎 (1 ms)
+    √ FIX03：伪造的 backfillAuth 对象（非受信签发）被拒绝，不转调引擎
+  考核调度器（assessmentScheduler）· 关闭态
+    √ initAssessmentScheduler 不注册任何定时任务 (3 ms)
+    √ runDailyCheck 早退，不重算/不重放/不扫描 (1 ms)
+    √ runGridCheck 早退，不同步缺巡扣分
+    √ scanOverdueDeductions 早退，不触发超期扣分 (1 ms)
+  责任传导服务（assessmentMonthlyChainService）· 关闭态
+    √ generateChain 返回 409 停用描述符，不写传导扣分 (1 ms)
+
+Test Suites: 1 failed, 3 passed, 4 total
+Tests:       2 failed, 36 passed, 38 total
+Snapshots:   0 total
+Time:        1.166 s
+Ran all test suites matching services/__tests__/autoAssessmentDisabled.unit.test.js|services/__tests__/assessmentScoringEngine.fill.unit.test.js|services/__tests__/assessmentEventService.unit.test.js|services/__tests__/assessmentScheduler.unit.test.js.

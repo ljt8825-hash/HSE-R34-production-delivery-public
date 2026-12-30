@@ -1,0 +1,206 @@
+diff --git a/.github/workflows/ci-cd.yml b/.github/workflows/ci-cd.yml
+index f2ab262..a5d102a 100644
+--- a/.github/workflows/ci-cd.yml
++++ b/.github/workflows/ci-cd.yml
+@@ -351,11 +351,11 @@ jobs:
+ 
+             cd $APP_DIR
+ 
+-            # 拉取最新镜像
+-            docker compose pull frontend backend
++            # 拉取最新镜像（权威编排：deploy/docker-compose.production.yml；服务名 hse-*）
++            docker compose -f deploy/docker-compose.production.yml --env-file .env.production pull hse-frontend hse-backend
+ 
+-            # 使用生产配置启动
+-            docker compose -f docker-compose.yml -f docker-compose.production.yml up -d frontend backend nginx
++            # 使用生产配置启动（含独立 Outbox Worker；nginx 反代内置于 hse-frontend 镜像）
++            docker compose -f deploy/docker-compose.production.yml --env-file .env.production up -d hse-frontend hse-backend hse-outbox-worker
+ 
+             # 执行数据库迁移（如果有迁移脚本）
+             if [ -d "sql" ] && [ "$ENV" != "development" ]; then
+diff --git a/.github/workflows/deploy.yml b/.github/workflows/deploy.yml
+index 87ab3d7..2d68b5d 100644
+--- a/.github/workflows/deploy.yml
++++ b/.github/workflows/deploy.yml
+@@ -130,8 +130,9 @@ jobs:
+           key: ${{ secrets.SERVER_SSH_KEY }}
+           script: |
+             cd /opt/hse-app
+-            docker compose pull frontend
+-            docker compose -f docker-compose.yml -f docker-compose.production.yml up -d frontend nginx
++            # 权威编排：deploy/docker-compose.production.yml；服务名 hse-frontend（nginx 反代内置于前端镜像）
++            docker compose -f deploy/docker-compose.production.yml --env-file .env.production pull hse-frontend
++            docker compose -f deploy/docker-compose.production.yml --env-file .env.production up -d hse-frontend
+             docker image prune -f
+ 
+       # ---- 部署通知（Slack / 飞书可选） ----
+diff --git a/deploy/backup-db.sh b/deploy/backup-db.sh
+index 7467b3f..f454f56 100644
+--- a/deploy/backup-db.sh
++++ b/deploy/backup-db.sh
+@@ -43,13 +43,18 @@ DB_PORT="5432"
+ DB_NAME="safety_dashboard"
+ DB_USER="hse_app"
+ 
+-# 从 .env.production 读取密码（如果存在）
++# 从 .env.production 读取密码：权威模型 POSTGRES_PASSWORD 为唯一数据库密码来源，
++# 兼容读取旧 DB_PASSWORD 作为兜底（两者不应同时存在且不一致）。
+ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+ PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+ ENV_FILE="$PROJECT_ROOT/.env.production"
+ 
++DB_PASSWORD=""
+ if [ -f "$ENV_FILE" ]; then
+-  DB_PASSWORD=$(grep -E "^DB_PASSWORD=" "$ENV_FILE" | head -1 | cut -d'=' -f2- || echo "")
++  DB_PASSWORD=$(grep -E "^POSTGRES_PASSWORD=" "$ENV_FILE" | head -1 | cut -d'=' -f2- || true)
++  if [ -z "$DB_PASSWORD" ]; then
++    DB_PASSWORD=$(grep -E "^DB_PASSWORD=" "$ENV_FILE" | head -1 | cut -d'=' -f2- || true)
++  fi
+ fi
+ 
+ # 备份存储目录
+@@ -129,7 +134,7 @@ do_backup() {
+   # --format=plain: 纯文本 SQL 格式
+   # --no-owner: 不设置所有权（恢复时使用当前用户）
+   # --no-privileges: 不导出权限
+-  docker exec "$DB_CONTAINER" \
++  docker exec -e PGPASSWORD="$DB_PASSWORD" "$DB_CONTAINER" \
+     pg_dump \
+       -U "$DB_USER" \
+       -d "$DB_NAME" \
+diff --git a/deploy/cron-backup.sh b/deploy/cron-backup.sh
+index 4f19994..cfbcfd6 100644
+--- a/deploy/cron-backup.sh
++++ b/deploy/cron-backup.sh
+@@ -80,13 +80,20 @@ backup_via_docker_exec() {
+   mkdir -p "$BACKUP_DIR"
+   local backup_file="$BACKUP_DIR/hse_backup_full_${TIMESTAMP}.sql.gz"
+ 
+-  # 读取数据库密码
++  # 读取数据库密码：权威模型 POSTGRES_PASSWORD 为唯一来源，兼容旧 DB_PASSWORD 兜底
+   local db_password=""
+   local env_file="$PROJECT_ROOT/.env.production"
+   if [ -f "$env_file" ]; then
+-    db_password=$(grep -E "^DB_PASSWORD=" "$env_file" | head -1 | cut -d'=' -f2- || echo "")
+-  elif [ -f "$PROJECT_ROOT/.env" ]; then
+-    db_password=$(grep -E "^DB_PASSWORD=" "$PROJECT_ROOT/.env" | head -1 | cut -d'=' -f2- || echo "")
++    db_password=$(grep -E "^POSTGRES_PASSWORD=" "$env_file" | head -1 | cut -d'=' -f2- || true)
++    if [ -z "$db_password" ]; then
++      db_password=$(grep -E "^DB_PASSWORD=" "$env_file" | head -1 | cut -d'=' -f2- || true)
++    fi
++  fi
++  if [ -z "$db_password" ] && [ -f "$PROJECT_ROOT/.env" ]; then
++    db_password=$(grep -E "^POSTGRES_PASSWORD=" "$PROJECT_ROOT/.env" | head -1 | cut -d'=' -f2- || true)
++    if [ -z "$db_password" ]; then
++      db_password=$(grep -E "^DB_PASSWORD=" "$PROJECT_ROOT/.env" | head -1 | cut -d'=' -f2- || true)
++    fi
+   fi
+ 
+   # 执行备份（通过 docker exec + pg_dump + 管道压缩）
+diff --git a/deploy/deploy.sh b/deploy/deploy.sh
+index 3f84ed2..f043b9d 100644
+--- a/deploy/deploy.sh
++++ b/deploy/deploy.sh
+@@ -187,6 +187,37 @@ wait_healthy() {
+   echo ""
+ }
+ 
++# ---- 步骤5b: 核对独立 Outbox Worker 容器运行态 ----
++# Worker 无 HTTP API，权威编排中 healthcheck.disable=true（不伪造 healthy），
++# 因此这里只核对容器 State.Status == running，不读取 Health.Status。
++# Worker 为下游独立进程：其 fail-closed 退出（飞书凭据缺失等）不作为前端/后端可用性的硬门禁，
++# 异常时输出日志指引，由运维结合 docker logs 与 Outbox 积压核对。
++wait_worker_running() {
++  local worker="hse-outbox-worker"
++  local max_wait=60
++  local interval=5
++  local elapsed=0
++  local status
++
++  info "检查 Outbox Worker 容器运行态..."
++  while [ $elapsed -lt $max_wait ]; do
++    status=$(docker inspect --format='{{.State.Status}}' "$worker" 2>/dev/null || echo "not_found")
++    if [ "$status" = "running" ]; then
++      ok "$worker 容器运行中"
++      return 0
++    fi
++    if [ "$status" = "exited" ] || [ "$status" = "dead" ]; then
++      warn "$worker 容器状态: $status（Worker 可能 fail-closed 退出，请执行 docker logs $worker 核对）"
++      return 1
++    fi
++    sleep $interval
++    elapsed=$((elapsed + interval))
++  done
++
++  warn "$worker 在 ${max_wait}s 内未进入 running（当前: ${status:-starting}）；请执行 docker logs $worker 核对"
++  return 1
++}
++
+ # ---- 步骤6: 显示部署结果 ----
+ show_result() {
+   echo ""
+@@ -206,9 +237,9 @@ show_result() {
+   echo "    - 停止服务: ./deploy/deploy.sh --down"
+   echo "    - 重启服务: cd deploy && docker compose -f docker-compose.production.yml restart"
+   echo "    - 备份数据库: ./deploy/backup-db.sh"
+-    - 启动监控: ./monitoring/start.sh"
+-    echo ""
+-    echo "============================================================"
++  echo "    - 启动监控: ./monitoring/start.sh"
++  echo ""
++  echo "============================================================"
+ }
+ 
+ # ---- 步骤7: 启动监控服务（可选） ----
+@@ -287,6 +318,7 @@ main() {
+   build_images "$@"
+   start_services
+   wait_healthy
++  wait_worker_running || true
+   show_result
+ 
+   # 如果带 --with-monitoring，额外启动监控服务
+diff --git a/deploy/rollback.sh b/deploy/rollback.sh
+index e830fe7..cdd8117 100644
+--- a/deploy/rollback.sh
++++ b/deploy/rollback.sh
+@@ -348,6 +348,21 @@ backup_current_config() {
+     container_entries+="    $meta"
+   done
+ 
++  # Outbox Worker 为后期独立服务：旧版本栈可能不存在该容器，缺失时记 null，不中止回滚
++  local worker_meta
++  if worker_meta=$(collect_container_metadata "hse-outbox-worker"); then
++    if [ -n "$container_entries" ]; then
++      container_entries+=$',\n'
++    fi
++    container_entries+="    $worker_meta"
++  else
++    info "未检测到 hse-outbox-worker 容器，回滚元数据中该容器记为 null"
++    if [ -n "$container_entries" ]; then
++      container_entries+=$',\n'
++    fi
++    container_entries+="    null"
++  fi
++
+   {
+     printf '{\n'
+     printf '  "schemaVersion": 1,\n'
+@@ -530,6 +545,17 @@ health_check() {
+ 
+   echo ""
+ 
++  # Worker 无 HTTP 健康检查（权威编排 healthcheck.disable=true）：仅核对容器 running，
++  # 不作为回滚成败的硬门禁；异常时输出日志指引，由运维结合 Outbox 积压核对。
++  info "检查 hse-outbox-worker 容器运行态..."
++  local worker_status
++  worker_status=$(docker inspect --format='{{.State.Status}}' hse-outbox-worker 2>/dev/null || echo "not_found")
++  if [ "$worker_status" = "running" ]; then
++    ok "hse-outbox-worker 容器运行中"
++  else
++    warn "hse-outbox-worker 状态: ${worker_status}（非硬门禁；请执行 docker logs hse-outbox-worker 与 Outbox 积压核对）"
++  fi
++
+   if [ "$all_healthy" = false ]; then
+     return 1
+   fi

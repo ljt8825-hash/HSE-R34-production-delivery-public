@@ -1,0 +1,54 @@
+[DB] PostgreSQL 连接池初始化成功
+fixture: {"cycleDisabled":"1","targetDisabled":"1","violationDisabled":"2","cycleEnabled":"2","targetEnabled":"2","violationEnabled":"3"}
+
+=== 场景 A · 默认（env 未配置） (env=<unset>, enabled=false) ===
+breakdown: {"total":0,"auto_rows":0,"manual_rows":0,"transmission_rows":0,"transmission_flagged":0}
+fingerprint before/after md5: e3b0c44298fc1c14 e3b0c44298fc1c14
+
+=== 场景 B · 配置缺失（空串） (env=, enabled=false) ===
+breakdown: {"total":0,"auto_rows":0,"manual_rows":0,"transmission_rows":0,"transmission_flagged":0}
+fingerprint before/after md5: e3b0c44298fc1c14 e3b0c44298fc1c14
+
+=== 场景 C1 · 非法值 yes (env=yes, enabled=false) ===
+breakdown: {"total":0,"auto_rows":0,"manual_rows":0,"transmission_rows":0,"transmission_flagged":0}
+fingerprint before/after md5: e3b0c44298fc1c14 e3b0c44298fc1c14
+
+=== 场景 C2 · 非法值 on (env=on, enabled=false) ===
+breakdown: {"total":0,"auto_rows":0,"manual_rows":0,"transmission_rows":0,"transmission_flagged":0}
+fingerprint before/after md5: e3b0c44298fc1c14 e3b0c44298fc1c14
+
+=== 场景 C3 · 非法值 1 (env=1, enabled=false) ===
+breakdown: {"total":0,"auto_rows":0,"manual_rows":0,"transmission_rows":0,"transmission_flagged":0}
+fingerprint before/after md5: e3b0c44298fc1c14 e3b0c44298fc1c14
+
+=== 场景 D · 显式 false (env=false, enabled=false) ===
+breakdown: {"total":0,"auto_rows":0,"manual_rows":0,"transmission_rows":0,"transmission_flagged":0}
+fingerprint before/after md5: e3b0c44298fc1c14 e3b0c44298fc1c14
+
+=== J · 人工 MANUAL 链 ===
+breakdown: {"total":2,"auto_rows":0,"manual_rows":2,"transmission_rows":0,"transmission_flagged":0}
+recalc: {"ok":true,"scoreAuto":100,"scoreTotal":"100.00","grade":"A"}
+[assessment-scheduler] 每日校验完成: cycles=2 targets=2 diffs=0 retried=0 scanned={"rectOverdue":0,"violationUnclosed":0,"taskOverdue":0,"meetingAbsent":0}
+[assessment-scheduler] 会议缺席扫描不可用，跳过: relation "meeting_records" does not exist
+[assessment-scheduler] 周期#2 网格缺巡同步失败: invalid input syntax for type date: "2026-12"
+[assessment-scheduler] 周期#1 网格缺巡同步失败: invalid input syntax for type date: "2026-12"
+[assessment-scheduler] 网格巡查校验完成: cycles=0 scanned=0 affected=0
+[assessment-scheduler] 会议缺席扫描不可用，跳过: relation "meeting_records" does not exist
+
+=== 场景 E · 启用态 ===
+breakdown: {"total":1,"auto_rows":1,"manual_rows":0,"transmission_rows":0,"transmission_flagged":0}
+engineLive: {"ok":true,"cycleId":"2","dryRun":false,"executionMode":"live","scanned":2,"assessed":1,"affected":1,"details":[{"employeeId":"1","employeeName":"Sprint10 Admin","checkSource":"company","checkSourceText":"公司查处","rawScore":1,"isTransmission":false,"cappedScore":1,"action":"updated"}],"skipped":[{"employeeId":"2","name":"Sprint10 Manager","reason":"not-assessment-target"}],"adapters":[{"key":"violat
+[monthly-ledger-import] 自动考核已停用，跳过台账喂数
+[training-ledger-auto] 自动考核已停用，跳过培训台账自动生成
+
+=== H · 喂数调度关闭态跳过 === {"ledger":{"skipped":true,"reason":"auto-assessment-disabled"},"training":{"skippedRun":true,"reason":"auto-assessment-disabled"},"wps":{"skipped":true,"reason":"disabled"}}
+
+=== I · 伪造参数无效 === md5 e3b0c44298fc1c14 e3b0c44298fc1c14
+[rule-engine] HISTORICAL_BACKFILL：周期 2 以历史补录模式执行（规则配置有效期不阻断；操作者=Sprint10 Admin，角色=admin，来源=历史台账补录 2026-12（FIX03 WP-A 探针））
+2026-12-30 13:01:08.899 [33mwarn[39m: [assessment-scoring] 补录：网格未巡查扫描失败（不阻断）: invalid input syntax for type date: "2026-12" {"service":"safety-dashboard-server","version":"4.1","env":"development"}
+
+=== G · 人工历史补录授权 ===
+ok: {"cycleId":"2","scoredCount":1,"scoreVersion":6,"status":"pending_review","gridUnchecked":null,"executionMode":"backfill","businessSource":"历史台账补录 2026-12（FIX03 WP-A 探针）"}
+audit: {"id":"7","module":"assessment_monthly","operation_type":"HISTORICAL_BACKFILL","target_type":"SCORE","target_id":"2","target_desc":"FIX03-WPA-ENABLED-2026-12","operator_id":"1","operator_name":"Sprint10 Admin","operator_role":"admin","operation_detail":{"failed":[],"remark":"隔离库探针授权补录","version":6,"recalculated":1,"scored_count":1,"execution_mode":"backfill","grid_unchecked":null,"business_source":"历史台账补录 2026-12（FIX03 WP-A 探针）"},"operation_reason":"人工历史补录评分（来源：历史台账补录 2026-12（FIX03 WP-A 探针））","ip_address":"127.0.0.1","user_agent":null,"operation_time":"2026-12-30T05:01:09.313Z"}
+
+=== 断言汇总 === {"assertions":146,"passed":146,"allPass":true}

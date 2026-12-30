@@ -1,0 +1,4001 @@
+diff --git a/.github/workflows/ci-cd.yml b/.github/workflows/ci-cd.yml
+index f2ab262..a5d102a 100644
+--- a/.github/workflows/ci-cd.yml
++++ b/.github/workflows/ci-cd.yml
+@@ -351,11 +351,11 @@ jobs:
+ 
+             cd $APP_DIR
+ 
+-            # 拉取最新镜像
+-            docker compose pull frontend backend
++            # 拉取最新镜像（权威编排：deploy/docker-compose.production.yml；服务名 hse-*）
++            docker compose -f deploy/docker-compose.production.yml --env-file .env.production pull hse-frontend hse-backend
+ 
+-            # 使用生产配置启动
+-            docker compose -f docker-compose.yml -f docker-compose.production.yml up -d frontend backend nginx
++            # 使用生产配置启动（含独立 Outbox Worker；nginx 反代内置于 hse-frontend 镜像）
++            docker compose -f deploy/docker-compose.production.yml --env-file .env.production up -d hse-frontend hse-backend hse-outbox-worker
+ 
+             # 执行数据库迁移（如果有迁移脚本）
+             if [ -d "sql" ] && [ "$ENV" != "development" ]; then
+diff --git a/.github/workflows/deploy.yml b/.github/workflows/deploy.yml
+index 87ab3d7..2d68b5d 100644
+--- a/.github/workflows/deploy.yml
++++ b/.github/workflows/deploy.yml
+@@ -130,8 +130,9 @@ jobs:
+           key: ${{ secrets.SERVER_SSH_KEY }}
+           script: |
+             cd /opt/hse-app
+-            docker compose pull frontend
+-            docker compose -f docker-compose.yml -f docker-compose.production.yml up -d frontend nginx
++            # 权威编排：deploy/docker-compose.production.yml；服务名 hse-frontend（nginx 反代内置于前端镜像）
++            docker compose -f deploy/docker-compose.production.yml --env-file .env.production pull hse-frontend
++            docker compose -f deploy/docker-compose.production.yml --env-file .env.production up -d hse-frontend
+             docker image prune -f
+ 
+       # ---- 部署通知（Slack / 飞书可选） ----
+diff --git a/deploy/backup-db.sh b/deploy/backup-db.sh
+index 7467b3f..f454f56 100644
+--- a/deploy/backup-db.sh
++++ b/deploy/backup-db.sh
+@@ -43,13 +43,18 @@ DB_PORT="5432"
+ DB_NAME="safety_dashboard"
+ DB_USER="hse_app"
+ 
+-# 从 .env.production 读取密码（如果存在）
++# 从 .env.production 读取密码：权威模型 POSTGRES_PASSWORD 为唯一数据库密码来源，
++# 兼容读取旧 DB_PASSWORD 作为兜底（两者不应同时存在且不一致）。
+ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+ PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+ ENV_FILE="$PROJECT_ROOT/.env.production"
+ 
++DB_PASSWORD=""
+ if [ -f "$ENV_FILE" ]; then
+-  DB_PASSWORD=$(grep -E "^DB_PASSWORD=" "$ENV_FILE" | head -1 | cut -d'=' -f2- || echo "")
++  DB_PASSWORD=$(grep -E "^POSTGRES_PASSWORD=" "$ENV_FILE" | head -1 | cut -d'=' -f2- || true)
++  if [ -z "$DB_PASSWORD" ]; then
++    DB_PASSWORD=$(grep -E "^DB_PASSWORD=" "$ENV_FILE" | head -1 | cut -d'=' -f2- || true)
++  fi
+ fi
+ 
+ # 备份存储目录
+@@ -129,7 +134,7 @@ do_backup() {
+   # --format=plain: 纯文本 SQL 格式
+   # --no-owner: 不设置所有权（恢复时使用当前用户）
+   # --no-privileges: 不导出权限
+-  docker exec "$DB_CONTAINER" \
++  docker exec -e PGPASSWORD="$DB_PASSWORD" "$DB_CONTAINER" \
+     pg_dump \
+       -U "$DB_USER" \
+       -d "$DB_NAME" \
+diff --git a/deploy/cron-backup.sh b/deploy/cron-backup.sh
+index 4f19994..cfbcfd6 100644
+--- a/deploy/cron-backup.sh
++++ b/deploy/cron-backup.sh
+@@ -80,13 +80,20 @@ backup_via_docker_exec() {
+   mkdir -p "$BACKUP_DIR"
+   local backup_file="$BACKUP_DIR/hse_backup_full_${TIMESTAMP}.sql.gz"
+ 
+-  # 读取数据库密码
++  # 读取数据库密码：权威模型 POSTGRES_PASSWORD 为唯一来源，兼容旧 DB_PASSWORD 兜底
+   local db_password=""
+   local env_file="$PROJECT_ROOT/.env.production"
+   if [ -f "$env_file" ]; then
+-    db_password=$(grep -E "^DB_PASSWORD=" "$env_file" | head -1 | cut -d'=' -f2- || echo "")
+-  elif [ -f "$PROJECT_ROOT/.env" ]; then
+-    db_password=$(grep -E "^DB_PASSWORD=" "$PROJECT_ROOT/.env" | head -1 | cut -d'=' -f2- || echo "")
++    db_password=$(grep -E "^POSTGRES_PASSWORD=" "$env_file" | head -1 | cut -d'=' -f2- || true)
++    if [ -z "$db_password" ]; then
++      db_password=$(grep -E "^DB_PASSWORD=" "$env_file" | head -1 | cut -d'=' -f2- || true)
++    fi
++  fi
++  if [ -z "$db_password" ] && [ -f "$PROJECT_ROOT/.env" ]; then
++    db_password=$(grep -E "^POSTGRES_PASSWORD=" "$PROJECT_ROOT/.env" | head -1 | cut -d'=' -f2- || true)
++    if [ -z "$db_password" ]; then
++      db_password=$(grep -E "^DB_PASSWORD=" "$PROJECT_ROOT/.env" | head -1 | cut -d'=' -f2- || true)
++    fi
+   fi
+ 
+   # 执行备份（通过 docker exec + pg_dump + 管道压缩）
+diff --git a/deploy/deploy.sh b/deploy/deploy.sh
+index 3f84ed2..f043b9d 100644
+--- a/deploy/deploy.sh
++++ b/deploy/deploy.sh
+@@ -187,6 +187,37 @@ wait_healthy() {
+   echo ""
+ }
+ 
++# ---- 步骤5b: 核对独立 Outbox Worker 容器运行态 ----
++# Worker 无 HTTP API，权威编排中 healthcheck.disable=true（不伪造 healthy），
++# 因此这里只核对容器 State.Status == running，不读取 Health.Status。
++# Worker 为下游独立进程：其 fail-closed 退出（飞书凭据缺失等）不作为前端/后端可用性的硬门禁，
++# 异常时输出日志指引，由运维结合 docker logs 与 Outbox 积压核对。
++wait_worker_running() {
++  local worker="hse-outbox-worker"
++  local max_wait=60
++  local interval=5
++  local elapsed=0
++  local status
++
++  info "检查 Outbox Worker 容器运行态..."
++  while [ $elapsed -lt $max_wait ]; do
++    status=$(docker inspect --format='{{.State.Status}}' "$worker" 2>/dev/null || echo "not_found")
++    if [ "$status" = "running" ]; then
++      ok "$worker 容器运行中"
++      return 0
++    fi
++    if [ "$status" = "exited" ] || [ "$status" = "dead" ]; then
++      warn "$worker 容器状态: $status（Worker 可能 fail-closed 退出，请执行 docker logs $worker 核对）"
++      return 1
++    fi
++    sleep $interval
++    elapsed=$((elapsed + interval))
++  done
++
++  warn "$worker 在 ${max_wait}s 内未进入 running（当前: ${status:-starting}）；请执行 docker logs $worker 核对"
++  return 1
++}
++
+ # ---- 步骤6: 显示部署结果 ----
+ show_result() {
+   echo ""
+@@ -206,9 +237,9 @@ show_result() {
+   echo "    - 停止服务: ./deploy/deploy.sh --down"
+   echo "    - 重启服务: cd deploy && docker compose -f docker-compose.production.yml restart"
+   echo "    - 备份数据库: ./deploy/backup-db.sh"
+-    - 启动监控: ./monitoring/start.sh"
+-    echo ""
+-    echo "============================================================"
++  echo "    - 启动监控: ./monitoring/start.sh"
++  echo ""
++  echo "============================================================"
+ }
+ 
+ # ---- 步骤7: 启动监控服务（可选） ----
+@@ -287,6 +318,7 @@ main() {
+   build_images "$@"
+   start_services
+   wait_healthy
++  wait_worker_running || true
+   show_result
+ 
+   # 如果带 --with-monitoring，额外启动监控服务
+diff --git a/deploy/rollback.sh b/deploy/rollback.sh
+index e830fe7..cdd8117 100644
+--- a/deploy/rollback.sh
++++ b/deploy/rollback.sh
+@@ -348,6 +348,21 @@ backup_current_config() {
+     container_entries+="    $meta"
+   done
+ 
++  # Outbox Worker 为后期独立服务：旧版本栈可能不存在该容器，缺失时记 null，不中止回滚
++  local worker_meta
++  if worker_meta=$(collect_container_metadata "hse-outbox-worker"); then
++    if [ -n "$container_entries" ]; then
++      container_entries+=$',\n'
++    fi
++    container_entries+="    $worker_meta"
++  else
++    info "未检测到 hse-outbox-worker 容器，回滚元数据中该容器记为 null"
++    if [ -n "$container_entries" ]; then
++      container_entries+=$',\n'
++    fi
++    container_entries+="    null"
++  fi
++
+   {
+     printf '{\n'
+     printf '  "schemaVersion": 1,\n'
+@@ -530,6 +545,17 @@ health_check() {
+ 
+   echo ""
+ 
++  # Worker 无 HTTP 健康检查（权威编排 healthcheck.disable=true）：仅核对容器 running，
++  # 不作为回滚成败的硬门禁；异常时输出日志指引，由运维结合 Outbox 积压核对。
++  info "检查 hse-outbox-worker 容器运行态..."
++  local worker_status
++  worker_status=$(docker inspect --format='{{.State.Status}}' hse-outbox-worker 2>/dev/null || echo "not_found")
++  if [ "$worker_status" = "running" ]; then
++    ok "hse-outbox-worker 容器运行中"
++  else
++    warn "hse-outbox-worker 状态: ${worker_status}（非硬门禁；请执行 docker logs hse-outbox-worker 与 Outbox 积压核对）"
++  fi
++
+   if [ "$all_healthy" = false ]; then
+     return 1
+   fi
+diff --git a/server/.env.example b/server/.env.example
+index b0219f6..878bb11 100644
+--- a/server/.env.example
++++ b/server/.env.example
+@@ -154,12 +154,18 @@ WPS_SYNC_CRON=*/15 * * * *
+ WPS_GRID_DATA_SOURCE=false
+ 
+ # ============================================================
+-# 月度自动考核隔离开关（FIX02 WP-A，fail-closed 默认关闭）
++# 月度自动考核隔离开关（FIX02 WP-A，FIX03 WP-A 加固；fail-closed 默认关闭）
+ # 仅隔离自动通路：定时扫描 / 事件驱动扣分·撤销·传导 / 规则引擎自动扣分门面 /
+-# 台账导入后自动缺巡同步 / 责任传导自动生成。人工业务（三违登记·整改·复核·关闭、
+-# 人工考核登记·审核·调整·人工评分、人工历史补录）不受本开关影响。
+-# 取值口径：仅严格 'true'（trim+小写）才启用；缺失 / 空值 / 1 / yes / on 等异常写法
+-# 一律按关闭处理。解锁前置条件见 FIX01 B4 恢复方案，未满足前必须保持 false/不配置。
++# 台账导入后自动缺巡同步 / 责任传导自动生成 / 自动补扣回填 / 喂数调度。
++# 人工业务（三违登记·整改·复核·关闭、人工考核登记·审核·调整·解锁、人工评分快照汇总）
++# 不受本开关影响。
++# 取值口径：仅严格 'true'（trim+小写）才启用；缺失 / 空串 / '1' / yes / on / false 等
++# 任何其他写法一律按关闭处理。解锁前置条件见 FIX01 B4 恢复方案，未满足前必须保持 false/不配置。
++#
++# FIX03 WP-A：人工历史补录（backfill）改由独立受信入口 POST /scoring/backfill 执行：
++#   仅高权限角色（admin/system_admin/hse_manager）、必填业务来源（补录依据）、留审计；
++#   服务端内部签发 backfill 授权上下文，引擎/网格服务只认该上下文；请求参数中的
++#   executionMode / backfill / historical / force 一律忽略，普通用户无法自行开启补录。
+ # ============================================================
+ HSE_AUTO_ASSESSMENT_ENABLED=false
+ 
+diff --git a/server/__tests__/inspection-production-boundary.unit.test.js b/server/__tests__/inspection-production-boundary.unit.test.js
+index 31253bd..9acf142 100644
+--- a/server/__tests__/inspection-production-boundary.unit.test.js
++++ b/server/__tests__/inspection-production-boundary.unit.test.js
+@@ -52,7 +52,11 @@ beforeEach(() => {
+     if (/SELECT id, username, role, real_name, is_active FROM users WHERE id = \$1/i.test(s)) {
+       return { rows: [authUser] };
+     }
+-    if (/SELECT employee_id FROM users WHERE id = \$1/i.test(s)) return { rows: [{ employee_id: 1001 }] };
++    if (/employee_id, is_active FROM (public\.)?users/i.test(s)) return { rows: [{ employee_id: 1001, is_active: true }] };
++    // FIX03-WP-B：模拟 hse_manager 账号已绑定在职组织归属（本隔离测试身份链可解析）；
++    // 未绑定/无在职指派的 hse_manager 读访问按新口径 fail-closed 403（见交付报告）。
++    if (/employee_assignment/i.test(s)) return { rows: [{ org_unit_id: 901 }] };
++    if (/hse_org_unit/i.test(s)) return { rows: [{ id: 901 }] };
+     if (/^\s*(INSERT|UPDATE|DELETE)/i.test(s)) {
+       writeQueries.push(s);
+       return { rows: [{ id: 1 }] };
+diff --git a/server/config/autoAssessmentGate.js b/server/config/autoAssessmentGate.js
+index 766ede8..64c7f5c 100644
+--- a/server/config/autoAssessmentGate.js
++++ b/server/config/autoAssessmentGate.js
+@@ -1,34 +1,41 @@
+ 'use strict';
+ 
+ /**
+- * 自动考核隔离开关（HSE-Sprint-13-FIX02 WP-A）
+- * ============================================================================
+- * 背景：首批上线范围内，三违「自动扣分 / 自动撤销 / 自动传导 / 自动快照重算」属于
+- * 尚未完成可靠性验证的后置能力（FIX01 B4），不得作为已完成能力对外开放。本模块
+- * 在生产代码层提供一个 **fail-closed（默认关闭）** 的统一开关，供所有自动考核
+- * 生产通路在写库前统一判定。
++ * 月度自动考核隔离开关（FIX02 WP-A，FIX03 WP-A 加固）
+  *
+- * 判定口径（fail-closed）：
+- *   - 环境变量 `HSE_AUTO_ASSESSMENT_ENABLED` 缺失、空值、或非严格 `true` 取值
+- *     （`1` / `yes` / `on` / `TRUE` 以外的异常写法）一律按 **关闭** 处理；
+- *   - 仅当取值经过 trim + 小写化后严格等于 `'true'` 才判定启用；
+- *   - 本模块为纯函数，不读库、不发日志副作用，便于离线单测三态（关闭/缺失/异常）。
++ * 环境变量：HSE_AUTO_ASSESSMENT_ENABLED
++ * 取值口径：仅 trim 后小写化严格等于 'true' 才视为启用；
++ *           缺失 / 空串 / 'yes' / 'on' / '1' / 'false' / 其他任何写法一律按关闭处理（fail-closed）。
+  *
+- * 隔离边界（重要）：
+- *   - 被本开关隔离的是 **自动通路**：定时扫描、事件驱动扣分/撤销/传导、规则引擎
+- *     自动扣分门面、台账导入后的自动缺巡同步、责任传导自动生成。
+- *   - **人工业务完全不受本开关影响**：三违人工登记/整改/复核/关闭、人工考核登记、
+- *     人工审核通过/驳回/调整/解锁、人工历史补录（executionMode='backfill'）、
+- *     人工评分快照汇总，均不经过本开关判定。
++ * 关闭态（默认）下必须拦截的自动通路：
++ *   - 事件服务：publish 入队、consume 登记/分发、pending 事件重放；
++ *   - 规则引擎：runCycleAdapters / runCycleAutoDeductions 全部自动扣分适配器；
++ *   - 网格缺巡扣分服务：syncGridUncheckedDeductions；
++ *   - 考核调度器：周期创建、每日校验、网格校验、超期扫描、补偿重放；
++ *   - 责任传导服务：generateChain 自动传导扣分；
++ *   - 台账导入后联动：导入完成后的自动缺巡同步；
++ *   - 喂数调度：安全文化 / 三违 / 培训台账自动喂数；
++ *   - 评分引擎自动原语：addAutoDeduction / removeAutoDeduction / 补扣回填（fillMissing*）/
++ *     recalculateCycle 批量快照重算。
+  *
+- * 解锁条件（不在本模块内实现）：WP-B 可靠性隔离实测 PASS + 经理岗权威台账到位或
+- * 书面豁免 + 候选迁移入账本 + 独立验收签字后，由运维在生产配置显式置
+- * `HSE_AUTO_ASSESSMENT_ENABLED=true`，按「功能开关 + 角色授权 + 公告」三步灰度开放。
+- * ============================================================================
++ * 人工业务（三违登记·整改·复核·关闭、人工扣分登记·审核·调整·解锁、人工评分快照汇总、
++ * 人工历史补录受信入口）不受本开关影响。
++ *
++ * FIX03 WP-A 新增：人工历史补录（backfill）授权上下文
++ *   - 外部请求体 / query 中的 executionMode / backfill / historical / force 等参数一律不被采信；
++ *   - 只有经受信服务入口（角色校验 + 业务来源 + 审计）在服务端内部签发的授权上下文
++ *     （createManualBackfillAuthorization 产物）才能进入 backfill 通路；
++ *   - 授权上下文单次有效、带有效期（默认 10 分钟），不可由外部参数伪造。
+  */
+ 
+ const ENV_KEY = 'HSE_AUTO_ASSESSMENT_ENABLED';
+ 
++// 允许执行人工历史补录的既有高权限角色（fail-closed 白名单；不新增角色）
++const BACKFILL_AUTHORIZED_ROLES = Object.freeze(['admin', 'system_admin', 'hse_manager']);
++
++// 授权上下文有效期（毫秒）
++const BACKFILL_AUTH_TTL_MS = 10 * 60 * 1000;
++
+ /**
+  * 归一化环境取值：trim + 小写化；空输入返回空串。
+  * @param {unknown} value
+@@ -40,7 +47,8 @@ function normalizeEnvValue(value) {
+ }
+ 
+ /**
+- * 解析开关状态（含判定原因，供日志/排障/单测使用）。
++ * 解析当前开关状态（每次调用现读 env，便于测试切换）。
++ * 保留 FIX02 契约：可注入 env 对象；返回 enabled / reason('enabled'|'missing'|'invalid') / envKey / raw。
+  * @param {NodeJS.ProcessEnv} [env] 可注入环境变量（默认 process.env）
+  * @returns {{ enabled: boolean, reason: 'enabled'|'missing'|'invalid', envKey: string, raw: unknown }}
+  */
+@@ -58,16 +66,116 @@ function resolveAutoAssessmentGate(env) {
+ }
+ 
+ /**
+- * 是否启用自动考核通路（fail-closed）。
+  * @param {NodeJS.ProcessEnv} [env]
+- * @returns {boolean}
++ * @returns {boolean} 自动考核通路是否启用；缺失/空串/非法值一律 false。
+  */
+ function isAutoAssessmentEnabled(env) {
+   return resolveAutoAssessmentGate(env).enabled;
+ }
+ 
++/**
++ * 人工历史补录允许角色白名单（只读副本导出，供路由层与服务层复用同一口径）。
++ */
++function getBackfillAuthorizedRoles() {
++  return [...BACKFILL_AUTHORIZED_ROLES];
++}
++
++/**
++ * 校验操作者角色是否具备人工历史补录权限。
++ * @param {{ id?:number|string, name?:string, role?:string }|null|undefined} operator
++ * @returns {boolean}
++ */
++function isBackfillAuthorizedOperator(operator) {
++  const role = String(operator?.role || '').trim().toLowerCase();
++  return BACKFILL_AUTHORIZED_ROLES.includes(role);
++}
++
++/**
++ * 在受信服务入口内部签发人工历史补录授权上下文。
++ * 仅本模块可构造该结构；外部传入的普通对象一律不被识别为授权上下文。
++ *
++ * @param {object} args
++ * @param {{ id?:number|string, name?:string, role?:string, ip?:string }} args.operator
++ * @param {string} args.businessSource 必填：补录依据 / 业务来源（非空，去空格后长度 ≥ 1）
++ * @param {number|string} [args.cycleId] 关联考核周期
++ * @returns {{ ok: true, auth: object } | { ok: false, reason: string, code: string }}
++ */
++function createManualBackfillAuthorization({ operator, businessSource, cycleId } = {}) {
++  if (!isBackfillAuthorizedOperator(operator)) {
++    return { ok: false, code: 403, reason: 'backfill-role-not-authorized' };
++  }
++  const source = String(businessSource == null ? '' : businessSource).trim();
++  if (!source) {
++    return { ok: false, code: 400, reason: 'backfill-business-source-required' };
++  }
++  const now = Date.now();
++  const auth = {
++    __kind: 'hse-manual-backfill-auth',
++    version: 1,
++    operator: {
++      id: operator?.id != null ? Number(operator.id) || operator.id : null,
++      name: String(operator?.name || '').trim() || null,
++      role: String(operator?.role || '').trim(),
++      ip: operator?.ip || null,
++    },
++    businessSource: source.slice(0, 500),
++    cycleId: cycleId != null ? Number(cycleId) || cycleId : null,
++    issuedAt: now,
++    expiresAt: now + BACKFILL_AUTH_TTL_MS,
++  };
++  return { ok: true, auth };
++}
++
++/**
++ * 校验授权上下文是否真实有效（结构 + 有效期）。
++ * @param {object|null|undefined} auth
++ * @returns {boolean}
++ */
++function isValidManualBackfillAuthorization(auth) {
++  if (!auth || typeof auth !== 'object') return false;
++  if (auth.__kind !== 'hse-manual-backfill-auth') return false;
++  if (typeof auth.expiresAt !== 'number') return false;
++  if (!auth.operator || typeof auth.operator.role !== 'string') return false;
++  if (!BACKFILL_AUTHORIZED_ROLES.includes(auth.operator.role)) return false;
++  if (typeof auth.businessSource !== 'string' || auth.businessSource.trim() === '') return false;
++  return Date.now() <= auth.expiresAt;
++}
++
++/**
++ * 解析一次引擎 / 网格同步调用的执行模式。
++ *
++ * 安全口径：
++ *   - 仅 opts.backfillAuth 为有效授权上下文时，才判定为 backfill；
++ *   - opts.executionMode / opts.backfill / opts.historical 等外部可传字符串一律忽略，
++ *     不参与模式判定（普通调用方、自动任务、HTTP 请求体/query 无法据此开启 backfill）；
++ *   - 携带了无效授权上下文（伪造对象、过期、角色不符）时，返回 rejection 而非静默放行。
++ *
++ * @param {object} [opts]
++ * @param {object} [opts.backfillAuth] 受信入口签发的授权上下文
++ * @returns {{ mode: 'live'|'backfill', auth: object|null, rejected: boolean, reason?: string }}
++ */
++function resolveBackfillMode(opts) {
++  const o = opts || {};
++  // 显式传入了非 null 的 backfillAuth：必须通过有效性校验
++  if (o.backfillAuth != null) {
++    if (isValidManualBackfillAuthorization(o.backfillAuth)) {
++      return { mode: 'backfill', auth: o.backfillAuth, rejected: false };
++    }
++    return { mode: 'live', auth: null, rejected: true, reason: 'backfill-authorization-invalid' };
++  }
++  // 外部参数（executionMode/backfill/historical 等）不得开启 backfill
++  return { mode: 'live', auth: null, rejected: false };
++}
++
+ module.exports = {
+   ENV_KEY,
++  BACKFILL_AUTHORIZED_ROLES,
++  BACKFILL_AUTH_TTL_MS,
+   resolveAutoAssessmentGate,
+   isAutoAssessmentEnabled,
++  getBackfillAuthorizedRoles,
++  isBackfillAuthorizedOperator,
++  createManualBackfillAuthorization,
++  isValidManualBackfillAuthorization,
++  resolveBackfillMode,
+ };
+diff --git a/server/controllers/assessmentMonthlyController.js b/server/controllers/assessmentMonthlyController.js
+index 18afb31..069ab41 100644
+--- a/server/controllers/assessmentMonthlyController.js
++++ b/server/controllers/assessmentMonthlyController.js
+@@ -89,6 +89,7 @@ async function getMetric(req, res) { return run(req, res, () => metricService.ge
+ //  4. 评分引擎
+ // ================================================================
+ async function executeScoring(req, res) { return run(req, res, () => scoringService.executeScoring(shared.getUserInfo(req), req.body)); }
++async function backfillScoring(req, res) { return run(req, res, () => scoringService.executeBackfillScoring(shared.getUserInfo(req), req.body)); }
+ async function getScoringProgress(req, res) { return run(req, res, () => scoringService.getScoringProgress(req.params.cycleId)); }
+ async function recalculateScoring(req, res) { return run(req, res, () => scoringService.recalculateScoring(shared.getUserInfo(req), req.body)); }
+ 
+@@ -161,7 +162,7 @@ module.exports = {
+   // 3 metrics
+   listMetrics, getMetric,
+   // 4 scoring
+-  executeScoring, getScoringProgress, recalculateScoring,
++  executeScoring, backfillScoring, getScoringProgress, recalculateScoring,
+   // 5 deductions
+   listDeductions, getDeduction, createDeduction, updateDeduction, deleteDeduction,
+   // 6 review
+diff --git a/server/controllers/hse-certificates.js b/server/controllers/hse-certificates.js
+index 34da3ad..b433b1d 100644
+--- a/server/controllers/hse-certificates.js
++++ b/server/controllers/hse-certificates.js
+@@ -7,12 +7,15 @@ const { success, error } = require('../middleware/response');
+ const { buildListResponse, buildDetailResponse, camelKeys } = require('../utils/commonResponse');
+ const { auditLog } = require('../routes/audit');
+ const employeeCertificateService = require('../services/employeeCertificateService');
++const { resolveSupervisionScope } = require('../services/supervisionScope');
+ 
+ // GET /certificates — 分页查询证件
+ async function listCertificates(req, res) {
+   try {
+     if (!isConnected()) return buildListResponse(res, [], 0, 1, 20, undefined, { camelCase: true });
+-    const result = await employeeCertificateService.listCertificates(req.query);
++    const scope = await resolveSupervisionScope(req);
++    if (scope.denied) return res.status(scope.status).json(error(scope.code, scope.reason));
++    const result = await employeeCertificateService.listCertificates(req.query, scope);
+     buildListResponse(res, result.rows, result.total, result.pageNum, result.limitNum, undefined, { camelCase: true });
+   } catch (err) {
+     res.json(error(-1, err.message));
+@@ -34,7 +37,9 @@ async function getCertificateStats(req, res) {
+ async function getCertificate(req, res) {
+   try {
+     if (!isConnected()) return res.json(error(-2, '数据库未连接'));
+-    const result = await employeeCertificateService.getCertificate(req.params.id);
++    const scope = await resolveSupervisionScope(req);
++    if (scope.denied) return res.status(scope.status).json(error(scope.code, scope.reason));
++    const result = await employeeCertificateService.getCertificate(req.params.id, scope);
+     if (result.error) return res.json(error(result.error, result.message));
+     buildDetailResponse(res, result.row, undefined, { camelCase: true });
+   } catch (err) {
+@@ -46,7 +51,9 @@ async function getCertificate(req, res) {
+ async function listCertificatesByEmployee(req, res) {
+   try {
+     if (!isConnected()) return res.json(success(camelKeys({ list: [] })));
+-    const rows = await employeeCertificateService.listCertificatesByEmployee(req.params.employeeId);
++    const scope = await resolveSupervisionScope(req);
++    if (scope.denied) return res.status(scope.status).json(error(scope.code, scope.reason));
++    const rows = await employeeCertificateService.listCertificatesByEmployee(req.params.employeeId, scope);
+     res.json(success({ list: rows.map(camelKeys), total: rows.length }));
+   } catch (err) {
+     res.json(error(-1, err.message));
+diff --git a/server/controllers/hse-history.js b/server/controllers/hse-history.js
+index c3f2d13..b208f51 100644
+--- a/server/controllers/hse-history.js
++++ b/server/controllers/hse-history.js
+@@ -6,11 +6,14 @@ const { isConnected } = require('../config/db');
+ const { success, error } = require('../middleware/response');
+ const { camelKeys } = require('../utils/commonResponse');
+ const employeeHistoryService = require('../services/employeeHistoryService');
++const { resolveSupervisionScope } = require('../services/supervisionScope');
+ 
+ async function listEmployeeHistory(req, res) {
+   try {
+     if (!isConnected()) return res.json(error(-1, '数据库未连接'));
+-    const rows = await employeeHistoryService.listEmployeeHistory(req.params.employeeId);
++    const scope = await resolveSupervisionScope(req);
++    if (scope.denied) return res.status(scope.status).json(error(scope.code, scope.reason));
++    const rows = await employeeHistoryService.listEmployeeHistory(req.params.employeeId, scope);
+     res.json(success(rows.map(camelKeys), '查询成功'));
+   } catch (err) {
+     res.json(error(-1, err.message));
+diff --git a/server/controllers/hse-org-tree.js b/server/controllers/hse-org-tree.js
+index cdbfe0f..47dfa71 100644
+--- a/server/controllers/hse-org-tree.js
++++ b/server/controllers/hse-org-tree.js
+@@ -7,6 +7,7 @@ const { success, error } = require('../middleware/response');
+ const { buildListResponse, buildDetailResponse, camelKeys } = require('../utils/commonResponse');
+ const { auditLog } = require('../routes/audit');
+ const orgTreeService = require('../services/orgTreeService');
++const { resolveSupervisionScope } = require('../services/supervisionScope');
+ 
+ async function getOrgTree(req, res) {
+   try {
+@@ -32,7 +33,9 @@ async function listDepartments(req, res) {
+ async function listDepartmentEmployees(req, res) {
+   try {
+     if (!isConnected()) return res.json(success(camelKeys({ list: [], total: 0 }), '数据库未连接'));
+-    const result = await orgTreeService.listDepartmentEmployees({ rawId: req.params.id, query: req.query });
++    const scope = await resolveSupervisionScope(req);
++    if (scope.denied) return res.status(scope.status).json(error(scope.code, scope.reason));
++    const result = await orgTreeService.listDepartmentEmployees({ rawId: req.params.id, query: req.query }, scope);
+     if (result.error) return res.json(error(result.error, result.message));
+     if (result.empty) {
+       return buildListResponse(res, [], 0, result.pageNum, result.limitNum, '查询成功', { camelCase: false });
+diff --git a/server/controllers/hse-profile-center.js b/server/controllers/hse-profile-center.js
+index 3e0b66f..3bd2411 100644
+--- a/server/controllers/hse-profile-center.js
++++ b/server/controllers/hse-profile-center.js
+@@ -8,12 +8,15 @@ const { camelKeys } = require('../utils/commonResponse');
+ const { decryptFields } = require('../middleware/encryption');
+ const { ENCRYPT_FIELDS } = require('../routes/hse-employee/_shared');
+ const employeeProfileService = require('../services/employeeProfileService');
++const { resolveSupervisionScope } = require('../services/supervisionScope');
+ 
+ // GET /employees/profile/list — 员工档案列表
+ async function getProfileList(req, res) {
+   try {
+     if (!isConnected()) return res.json(success(camelKeys({ list: [], total: 0, page: 1, pageSize: 20 }), '数据库未连接'));
+-    const result = await employeeProfileService.getProfileList(req.query);
++    const scope = await resolveSupervisionScope(req);
++    if (scope.denied) return res.status(scope.status).json(error(scope.code, scope.reason));
++    const result = await employeeProfileService.getProfileList(req.query, scope);
+     res.json(success(result, '查询成功'));
+   } catch (err) {
+     res.json(error(-1, err.message));
+@@ -42,7 +45,9 @@ async function getRosterVersion(req, res) {
+ async function getProfileDetail(req, res) {
+   try {
+     if (!isConnected()) return res.json(error(-1, '数据库未连接'));
+-    const result = await employeeProfileService.getProfileDetail(req.params.id);
++    const scope = await resolveSupervisionScope(req);
++    if (scope.denied) return res.status(scope.status).json(error(scope.code, scope.reason));
++    const result = await employeeProfileService.getProfileDetail(req.params.id, scope);
+     if (result.error) return res.json(error(result.error, result.message));
+     // decryptMiddleware 只处理 data.data 顶层，而 id_card/phone 位于 basic 内，此处手动解密扁平 basic
+     const decryptedEmp = decryptFields(result.basic, ENCRYPT_FIELDS);
+@@ -56,8 +61,11 @@ async function getProfileDetail(req, res) {
+ async function getProfileAssignments(req, res) {
+   try {
+     if (!isConnected()) return res.json(error(-1, '数据库未连接'));
+-    const rows = await employeeProfileService.getProfileAssignments(req.params.id);
+-    res.json(success(rows, '查询成功'));
++    const scope = await resolveSupervisionScope(req);
++    if (scope.denied) return res.status(scope.status).json(error(scope.code, scope.reason));
++    const result = await employeeProfileService.getProfileAssignments(req.params.id, scope);
++    if (result.error) return res.json(error(result.error, result.message));
++    res.json(success(result, '查询成功'));
+   } catch (err) {
+     res.json(error(-1, err.message));
+   }
+@@ -67,7 +75,10 @@ async function getProfileAssignments(req, res) {
+ async function getDriverInfo(req, res) {
+   try {
+     if (!isConnected()) return res.json(error(-1, '数据库未连接'));
+-    const result = await employeeProfileService.getDriverInfo(req.params.id);
++    const scope = await resolveSupervisionScope(req);
++    if (scope.denied) return res.status(scope.status).json(error(scope.code, scope.reason));
++    const result = await employeeProfileService.getDriverInfo(req.params.id, scope);
++    if (result.error) return res.json(error(result.error, result.message));
+     res.json(success(camelKeys(result), '查询成功'));
+   } catch (err) {
+     res.json(error(-1, err.message));
+diff --git a/server/controllers/hse-safety-profiles.js b/server/controllers/hse-safety-profiles.js
+index 18acf91..8c4bfab 100644
+--- a/server/controllers/hse-safety-profiles.js
++++ b/server/controllers/hse-safety-profiles.js
+@@ -7,12 +7,15 @@ const { success, error } = require('../middleware/response');
+ const { buildListResponse, buildDetailResponse, camelKeys } = require('../utils/commonResponse');
+ const { auditLog } = require('../routes/audit');
+ const safetyProfileService = require('../services/safetyProfileService');
++const { resolveSupervisionScope } = require('../services/supervisionScope');
+ 
+ // GET /safety-profiles — 分页查询一人一档
+ async function listSafetyProfiles(req, res) {
+   try {
+     if (!isConnected()) return buildListResponse(res, [], 0, 1, 20, undefined, { camelCase: true });
+-    const result = await safetyProfileService.listSafetyProfiles(req.query);
++    const scope = await resolveSupervisionScope(req);
++    if (scope.denied) return res.status(scope.status).json(error(scope.code, scope.reason));
++    const result = await safetyProfileService.listSafetyProfiles(req.query, scope);
+     buildListResponse(res, result.rows, result.total, result.pageNum, result.limitNum, undefined, { camelCase: true });
+   } catch (err) {
+     res.json(error(-1, err.message));
+@@ -34,7 +37,9 @@ async function getSafetyProfileStats(req, res) {
+ async function getEmployeeSafetyProfile(req, res) {
+   try {
+     if (!isConnected()) return res.json(error(-2, '数据库未连接'));
+-    const result = await safetyProfileService.getEmployeeSafetyProfile(req.params.employeeId, req.user?.id || null);
++    const scope = await resolveSupervisionScope(req);
++    if (scope.denied) return res.status(scope.status).json(error(scope.code, scope.reason));
++    const result = await safetyProfileService.getEmployeeSafetyProfile(req.params.employeeId, req.user?.id || null, scope);
+     if (result.error) return res.json(error(result.error, result.message));
+     res.json(success(camelKeys({
+       profile: result.profile,
+diff --git a/server/controllers/hse-selector.js b/server/controllers/hse-selector.js
+index 5b3222a..57d2885 100644
+--- a/server/controllers/hse-selector.js
++++ b/server/controllers/hse-selector.js
+@@ -6,12 +6,15 @@ const { isConnected } = require('../config/db');
+ const { success, error } = require('../middleware/response');
+ const { buildDetailResponse, camelKeys } = require('../utils/commonResponse');
+ const employeeSelectorService = require('../services/employeeSelectorService');
++const { resolveSupervisionScope } = require('../services/supervisionScope');
+ 
+ // GET /employees/selector — 员工选择列表
+ async function listSelector(req, res) {
+   try {
+     if (!isConnected()) return res.json(success([], '数据库未连接'));
+-    const rows = await employeeSelectorService.listSelector(req.query);
++    const scope = await resolveSupervisionScope(req);
++    if (scope.denied) return res.status(scope.status).json(error(scope.code, scope.reason));
++    const rows = await employeeSelectorService.listSelector(req.query, scope);
+     res.json(success(rows.map(camelKeys), '查询成功'));
+   } catch (err) {
+     res.json(error(-1, err.message));
+@@ -22,7 +25,9 @@ async function listSelector(req, res) {
+ async function getSelectorById(req, res) {
+   try {
+     if (!isConnected()) return res.json(error(-1, '数据库未连接'));
+-    const result = await employeeSelectorService.getSelectorById(req.params.id);
++    const scope = await resolveSupervisionScope(req);
++    if (scope.denied) return res.status(scope.status).json(error(scope.code, scope.reason));
++    const result = await employeeSelectorService.getSelectorById(req.params.id, scope);
+     if (result.error) return res.json(error(result.error, result.message));
+     buildDetailResponse(res, result.row, '查询成功', { camelCase: true });
+   } catch (err) {
+@@ -34,8 +39,10 @@ async function getSelectorById(req, res) {
+ async function batchSelector(req, res) {
+   try {
+     if (!isConnected()) return res.json(success([], '数据库未连接'));
++    const scope = await resolveSupervisionScope(req);
++    if (scope.denied) return res.status(scope.status).json(error(scope.code, scope.reason));
+     const ids = req.body && req.body.ids;
+-    const result = await employeeSelectorService.batchSelector(ids);
++    const result = await employeeSelectorService.batchSelector(ids, scope);
+     if (result.message) return res.json(success([], result.message));
+     res.json(success(result.rows.map(camelKeys), '查询成功'));
+   } catch (err) {
+diff --git a/server/db/audit/t3-schema-compat-audit.json b/server/db/audit/t3-schema-compat-audit.json
+index 8cbaf5a..9fd5a86 100644
+--- a/server/db/audit/t3-schema-compat-audit.json
++++ b/server/db/audit/t3-schema-compat-audit.json
+@@ -66,9 +66,9 @@
+     ]
+   },
+   "summary": {
+-    "scannedJsFiles": 1103,
++    "scannedJsFiles": 1108,
+     "scannedSqlSourceFiles": 203,
+-    "totalOccurrences": 3408,
++    "totalOccurrences": 3416,
+     "distinctTargetTablesWithReferences": [
+       "employee",
+       "employee_assignment",
+@@ -108,11 +108,11 @@
+         ]
+       },
+       "employee_assignment": {
+-        "totalOccurrences": 1293,
+-        "columnReferences": 1065,
+-        "tableReferences": 138,
++        "totalOccurrences": 1301,
++        "columnReferences": 1071,
++        "tableReferences": 140,
+         "joinReferences": 90,
+-        "runtimeStaticOccurrences": 1112,
++        "runtimeStaticOccurrences": 1120,
+         "runtimeDynamicOccurrences": 17,
+         "testOnlyOccurrences": 164,
+         "distinctColumnsReferenced": [
+@@ -4159,7 +4159,7 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/services/assessmentScoringEngine.js",
+-      "line": 146,
++      "line": 150,
+       "refType": "table",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -4471,7 +4471,7 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/services/employeeCertificateService.js",
+-      "line": 56,
++      "line": 83,
+       "refType": "join",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -4484,7 +4484,7 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/services/employeeCertificateService.js",
+-      "line": 57,
++      "line": 84,
+       "refType": "column",
+       "codeCategory": "runtime-dynamic",
+       "attribution": "single-table-unqualified",
+@@ -4498,7 +4498,7 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/services/employeeCertificateService.js",
+-      "line": 66,
++      "line": 93,
+       "refType": "join",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -4511,7 +4511,7 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/services/employeeCertificateService.js",
+-      "line": 67,
++      "line": 94,
+       "refType": "column",
+       "codeCategory": "runtime-dynamic",
+       "attribution": "single-table-unqualified",
+@@ -4525,7 +4525,7 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/services/employeeCertificateService.js",
+-      "line": 105,
++      "line": 132,
+       "refType": "join",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -4538,7 +4538,7 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/services/employeeCertificateService.js",
+-      "line": 144,
++      "line": 178,
+       "refType": "table",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -4551,7 +4551,7 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/services/employeeCertificateService.js",
+-      "line": 232,
++      "line": 266,
+       "refType": "join",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -4564,7 +4564,7 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/services/employeeCertificateService.js",
+-      "line": 237,
++      "line": 271,
+       "refType": "column",
+       "codeCategory": "runtime-dynamic",
+       "attribution": "single-table-unqualified",
+@@ -4578,7 +4578,7 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/services/employeeCertificateService.js",
+-      "line": 249,
++      "line": 283,
+       "refType": "join",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -4591,7 +4591,7 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/services/employeeHistoryService.js",
+-      "line": 28,
++      "line": 35,
+       "refType": "join",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -4956,7 +4956,7 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/services/employeeProfileService.js",
+-      "line": 59,
++      "line": 75,
+       "refType": "join",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -4969,7 +4969,7 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/services/employeeProfileService.js",
+-      "line": 90,
++      "line": 106,
+       "refType": "join",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -4982,7 +4982,7 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/services/employeeProfileService.js",
+-      "line": 110,
++      "line": 126,
+       "refType": "join",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -4995,7 +4995,7 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/services/employeeProfileService.js",
+-      "line": 129,
++      "line": 145,
+       "refType": "table",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -5008,7 +5008,7 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/services/employeeProfileService.js",
+-      "line": 147,
++      "line": 163,
+       "refType": "join",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -5021,7 +5021,7 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/services/employeeProfileService.js",
+-      "line": 172,
++      "line": 197,
+       "refType": "join",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -6587,7 +6587,7 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/services/orgTreeService.js",
+-      "line": 370,
++      "line": 378,
+       "refType": "table",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -6600,7 +6600,7 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/services/orgTreeService.js",
+-      "line": 384,
++      "line": 392,
+       "refType": "table",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -6907,7 +6907,7 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/services/safetyProfileService.js",
+-      "line": 102,
++      "line": 114,
+       "refType": "join",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -6920,7 +6920,7 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/services/safetyProfileService.js",
+-      "line": 103,
++      "line": 115,
+       "refType": "column",
+       "codeCategory": "runtime-dynamic",
+       "attribution": "single-table-unqualified",
+@@ -6934,7 +6934,7 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/services/safetyProfileService.js",
+-      "line": 113,
++      "line": 125,
+       "refType": "join",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -6947,7 +6947,7 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/services/safetyProfileService.js",
+-      "line": 114,
++      "line": 126,
+       "refType": "column",
+       "codeCategory": "runtime-dynamic",
+       "attribution": "single-table-unqualified",
+@@ -6961,7 +6961,7 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/services/safetyProfileService.js",
+-      "line": 153,
++      "line": 171,
+       "refType": "join",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -6974,7 +6974,7 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/services/safetyProfileService.js",
+-      "line": 164,
++      "line": 182,
+       "refType": "table",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -6987,7 +6987,7 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/services/safetyProfileService.js",
+-      "line": 212,
++      "line": 230,
+       "refType": "table",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -10833,6 +10833,19 @@
+       "area": "services",
+       "clause": "FROM"
+     },
++    {
++      "table": "employee_assignment",
++      "column": null,
++      "file": "server/services/employeeCertificateService.js",
++      "line": 71,
++      "refType": "table",
++      "codeCategory": "runtime-static",
++      "attribution": "explicit-qualified",
++      "sqlSnippet": "EXISTS ( SELECT 1 FROM employee_assignment ea WHERE ea.employee_id = c.employee_id AND ea.is_current = TRUE AND COALESCE(ea.is_deleted, false) = FALSE AND ea.status = 'active' AND ea.org_unit_id = ANY($${paramIdx}::bigint[]))",
++      "sourceKind": "js-string-literal",
++      "area": "services",
++      "clause": "FROM"
++    },
+     {
+       "table": "employee_assignment",
+       "column": null,
+@@ -10928,7 +10941,7 @@
+       "table": "employee_assignment",
+       "column": null,
+       "file": "server/services/employeeProfileService.js",
+-      "line": 60,
++      "line": 76,
+       "refType": "join",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -10941,7 +10954,7 @@
+       "table": "employee_assignment",
+       "column": null,
+       "file": "server/services/employeeProfileService.js",
+-      "line": 91,
++      "line": 107,
+       "refType": "join",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -10954,7 +10967,7 @@
+       "table": "employee_assignment",
+       "column": null,
+       "file": "server/services/employeeProfileService.js",
+-      "line": 111,
++      "line": 127,
+       "refType": "join",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -10967,7 +10980,7 @@
+       "table": "employee_assignment",
+       "column": null,
+       "file": "server/services/employeeProfileService.js",
+-      "line": 143,
++      "line": 159,
+       "refType": "table",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -10980,7 +10993,7 @@
+       "table": "employee_assignment",
+       "column": null,
+       "file": "server/services/employeeProfileService.js",
+-      "line": 168,
++      "line": 193,
+       "refType": "table",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -10993,7 +11006,7 @@
+       "table": "employee_assignment",
+       "column": null,
+       "file": "server/services/employeeProfileService.js",
+-      "line": 184,
++      "line": 210,
+       "refType": "table",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -11319,7 +11332,7 @@
+       "table": "employee_assignment",
+       "column": null,
+       "file": "server/services/hazardService.js",
+-      "line": 637,
++      "line": 660,
+       "refType": "table",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -11332,7 +11345,7 @@
+       "table": "employee_assignment",
+       "column": null,
+       "file": "server/services/hazardService.js",
+-      "line": 649,
++      "line": 672,
+       "refType": "join",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -11345,7 +11358,7 @@
+       "table": "employee_assignment",
+       "column": null,
+       "file": "server/services/hazardService.js",
+-      "line": 651,
++      "line": 674,
+       "refType": "column",
+       "codeCategory": "runtime-dynamic",
+       "attribution": "single-table-unqualified",
+@@ -11697,7 +11710,7 @@
+       "table": "employee_assignment",
+       "column": null,
+       "file": "server/services/orgTreeService.js",
+-      "line": 371,
++      "line": 379,
+       "refType": "join",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -11710,7 +11723,7 @@
+       "table": "employee_assignment",
+       "column": null,
+       "file": "server/services/orgTreeService.js",
+-      "line": 385,
++      "line": 393,
+       "refType": "join",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -11797,6 +11810,19 @@
+       "area": "services",
+       "clause": "FROM"
+     },
++    {
++      "table": "employee_assignment",
++      "column": null,
++      "file": "server/services/safetyProfileService.js",
++      "line": 102,
++      "refType": "table",
++      "codeCategory": "runtime-static",
++      "attribution": "explicit-qualified",
++      "sqlSnippet": "EXISTS ( SELECT 1 FROM employee_assignment ea WHERE ea.employee_id = sp.employee_id AND ea.is_current = TRUE AND COALESCE(ea.is_deleted, false) = FALSE AND ea.status = 'active' AND ea.org_unit_id = ANY($${paramIdx}::bigint[]))",
++      "sourceKind": "js-string-literal",
++      "area": "services",
++      "clause": "FROM"
++    },
+     {
+       "table": "employee_assignment",
+       "column": null,
+@@ -12795,7 +12821,7 @@
+       "table": "employee_assignment",
+       "column": "dept_name",
+       "file": "server/services/employeeProfileService.js",
+-      "line": 77,
++      "line": 93,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -12808,7 +12834,7 @@
+       "table": "employee_assignment",
+       "column": "dept_name",
+       "file": "server/services/employeeProfileService.js",
+-      "line": 108,
++      "line": 124,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -12821,7 +12847,7 @@
+       "table": "employee_assignment",
+       "column": "dept_name",
+       "file": "server/services/employeeProfileService.js",
+-      "line": 139,
++      "line": 155,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -12834,7 +12860,7 @@
+       "table": "employee_assignment",
+       "column": "dept_name",
+       "file": "server/services/employeeProfileService.js",
+-      "line": 163,
++      "line": 188,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -13844,6 +13870,19 @@
+       "area": "services",
+       "clause": "SELECT"
+     },
++    {
++      "table": "employee_assignment",
++      "column": "employee_id",
++      "file": "server/services/employeeCertificateService.js",
++      "line": 72,
++      "refType": "column",
++      "codeCategory": "runtime-static",
++      "attribution": "explicit-qualified",
++      "sqlSnippet": "EXISTS ( SELECT 1 FROM employee_assignment ea WHERE ea.employee_id = c.employee_id AND ea.is_current = TRUE AND COALESCE(ea.is_deleted, false) = FALSE AND ea.status = 'active' AND ea.org_unit_id = ANY($${paramIdx}::bigint[]))",
++      "sourceKind": "js-string-literal",
++      "area": "services",
++      "clause": "WHERE"
++    },
+     {
+       "table": "employee_assignment",
+       "column": "employee_id",
+@@ -13926,7 +13965,7 @@
+       "table": "employee_assignment",
+       "column": "employee_id",
+       "file": "server/services/employeeProfileService.js",
+-      "line": 60,
++      "line": 76,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -13939,7 +13978,7 @@
+       "table": "employee_assignment",
+       "column": "employee_id",
+       "file": "server/services/employeeProfileService.js",
+-      "line": 91,
++      "line": 107,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -13952,7 +13991,7 @@
+       "table": "employee_assignment",
+       "column": "employee_id",
+       "file": "server/services/employeeProfileService.js",
+-      "line": 111,
++      "line": 127,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -13965,7 +14004,7 @@
+       "table": "employee_assignment",
+       "column": "employee_id",
+       "file": "server/services/employeeProfileService.js",
+-      "line": 148,
++      "line": 164,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -13978,7 +14017,7 @@
+       "table": "employee_assignment",
+       "column": "employee_id",
+       "file": "server/services/employeeProfileService.js",
+-      "line": 173,
++      "line": 198,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -13991,7 +14030,7 @@
+       "table": "employee_assignment",
+       "column": "employee_id",
+       "file": "server/services/employeeProfileService.js",
+-      "line": 185,
++      "line": 211,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -14290,7 +14329,7 @@
+       "table": "employee_assignment",
+       "column": "employee_id",
+       "file": "server/services/hazardService.js",
+-      "line": 649,
++      "line": 672,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -14706,7 +14745,7 @@
+       "table": "employee_assignment",
+       "column": "employee_id",
+       "file": "server/services/orgTreeService.js",
+-      "line": 371,
++      "line": 379,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -14719,7 +14758,7 @@
+       "table": "employee_assignment",
+       "column": "employee_id",
+       "file": "server/services/orgTreeService.js",
+-      "line": 385,
++      "line": 393,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -14793,6 +14832,19 @@
+       "area": "services",
+       "clause": "WHERE"
+     },
++    {
++      "table": "employee_assignment",
++      "column": "employee_id",
++      "file": "server/services/safetyProfileService.js",
++      "line": 103,
++      "refType": "column",
++      "codeCategory": "runtime-static",
++      "attribution": "explicit-qualified",
++      "sqlSnippet": "EXISTS ( SELECT 1 FROM employee_assignment ea WHERE ea.employee_id = sp.employee_id AND ea.is_current = TRUE AND COALESCE(ea.is_deleted, false) = FALSE AND ea.status = 'active' AND ea.org_unit_id = ANY($${paramIdx}::bigint[]))",
++      "sourceKind": "js-string-literal",
++      "area": "services",
++      "clause": "WHERE"
++    },
+     {
+       "table": "employee_assignment",
+       "column": "employee_id",
+@@ -15226,7 +15278,7 @@
+       "table": "employee_assignment",
+       "column": "end_date",
+       "file": "server/services/employeeProfileService.js",
+-      "line": 142,
++      "line": 158,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -15239,7 +15291,7 @@
+       "table": "employee_assignment",
+       "column": "end_date",
+       "file": "server/services/employeeProfileService.js",
+-      "line": 162,
++      "line": 187,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -15876,7 +15928,7 @@
+       "table": "employee_assignment",
+       "column": "id",
+       "file": "server/services/employeeProfileService.js",
+-      "line": 161,
++      "line": 186,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -16873,6 +16925,19 @@
+       "area": "services",
+       "clause": "WHERE"
+     },
++    {
++      "table": "employee_assignment",
++      "column": "is_current",
++      "file": "server/services/employeeCertificateService.js",
++      "line": 72,
++      "refType": "column",
++      "codeCategory": "runtime-static",
++      "attribution": "explicit-qualified",
++      "sqlSnippet": "EXISTS ( SELECT 1 FROM employee_assignment ea WHERE ea.employee_id = c.employee_id AND ea.is_current = TRUE AND COALESCE(ea.is_deleted, false) = FALSE AND ea.status = 'active' AND ea.org_unit_id = ANY($${paramIdx}::bigint[]))",
++      "sourceKind": "js-string-literal",
++      "area": "services",
++      "clause": "WHERE"
++    },
+     {
+       "table": "employee_assignment",
+       "column": "is_current",
+@@ -16994,7 +17059,7 @@
+       "table": "employee_assignment",
+       "column": "is_current",
+       "file": "server/services/employeeProfileService.js",
+-      "line": 60,
++      "line": 76,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -17007,7 +17072,7 @@
+       "table": "employee_assignment",
+       "column": "is_current",
+       "file": "server/services/employeeProfileService.js",
+-      "line": 91,
++      "line": 107,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -17020,7 +17085,7 @@
+       "table": "employee_assignment",
+       "column": "is_current",
+       "file": "server/services/employeeProfileService.js",
+-      "line": 112,
++      "line": 128,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -17033,7 +17098,7 @@
+       "table": "employee_assignment",
+       "column": "is_current",
+       "file": "server/services/employeeProfileService.js",
+-      "line": 148,
++      "line": 164,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -17046,7 +17111,7 @@
+       "table": "employee_assignment",
+       "column": "is_current",
+       "file": "server/services/employeeProfileService.js",
+-      "line": 162,
++      "line": 187,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -17059,7 +17124,7 @@
+       "table": "employee_assignment",
+       "column": "is_current",
+       "file": "server/services/employeeProfileService.js",
+-      "line": 185,
++      "line": 211,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -17384,7 +17449,7 @@
+       "table": "employee_assignment",
+       "column": "is_current",
+       "file": "server/services/hazardService.js",
+-      "line": 649,
++      "line": 672,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -17731,6 +17796,19 @@
+       "area": "services",
+       "clause": "WHERE"
+     },
++    {
++      "table": "employee_assignment",
++      "column": "is_current",
++      "file": "server/services/safetyProfileService.js",
++      "line": 103,
++      "refType": "column",
++      "codeCategory": "runtime-static",
++      "attribution": "explicit-qualified",
++      "sqlSnippet": "EXISTS ( SELECT 1 FROM employee_assignment ea WHERE ea.employee_id = sp.employee_id AND ea.is_current = TRUE AND COALESCE(ea.is_deleted, false) = FALSE AND ea.status = 'active' AND ea.org_unit_id = ANY($${paramIdx}::bigint[]))",
++      "sourceKind": "js-string-literal",
++      "area": "services",
++      "clause": "WHERE"
++    },
+     {
+       "table": "employee_assignment",
+       "column": "is_current",
+@@ -18771,6 +18849,19 @@
+       "area": "services",
+       "clause": "WHERE"
+     },
++    {
++      "table": "employee_assignment",
++      "column": "is_deleted",
++      "file": "server/services/employeeCertificateService.js",
++      "line": 73,
++      "refType": "column",
++      "codeCategory": "runtime-static",
++      "attribution": "explicit-qualified",
++      "sqlSnippet": "EXISTS ( SELECT 1 FROM employee_assignment ea WHERE ea.employee_id = c.employee_id AND ea.is_current = TRUE AND COALESCE(ea.is_deleted, false) = FALSE AND ea.status = 'active' AND ea.org_unit_id = ANY($${paramIdx}::bigint[]))",
++      "sourceKind": "js-string-literal",
++      "area": "services",
++      "clause": "WHERE"
++    },
+     {
+       "table": "employee_assignment",
+       "column": "is_deleted",
+@@ -18814,7 +18905,7 @@
+       "table": "employee_assignment",
+       "column": "is_deleted",
+       "file": "server/services/employeeProfileService.js",
+-      "line": 60,
++      "line": 76,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -18827,7 +18918,7 @@
+       "table": "employee_assignment",
+       "column": "is_deleted",
+       "file": "server/services/employeeProfileService.js",
+-      "line": 91,
++      "line": 107,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -18840,7 +18931,7 @@
+       "table": "employee_assignment",
+       "column": "is_deleted",
+       "file": "server/services/employeeProfileService.js",
+-      "line": 112,
++      "line": 128,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -18853,7 +18944,7 @@
+       "table": "employee_assignment",
+       "column": "is_deleted",
+       "file": "server/services/employeeProfileService.js",
+-      "line": 148,
++      "line": 164,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -18866,7 +18957,7 @@
+       "table": "employee_assignment",
+       "column": "is_deleted",
+       "file": "server/services/employeeProfileService.js",
+-      "line": 173,
++      "line": 198,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -18879,7 +18970,7 @@
+       "table": "employee_assignment",
+       "column": "is_deleted",
+       "file": "server/services/employeeProfileService.js",
+-      "line": 185,
++      "line": 211,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -19525,6 +19616,19 @@
+       "area": "services",
+       "clause": "WHERE"
+     },
++    {
++      "table": "employee_assignment",
++      "column": "is_deleted",
++      "file": "server/services/safetyProfileService.js",
++      "line": 104,
++      "refType": "column",
++      "codeCategory": "runtime-static",
++      "attribution": "explicit-qualified",
++      "sqlSnippet": "EXISTS ( SELECT 1 FROM employee_assignment ea WHERE ea.employee_id = sp.employee_id AND ea.is_current = TRUE AND COALESCE(ea.is_deleted, false) = FALSE AND ea.status = 'active' AND ea.org_unit_id = ANY($${paramIdx}::bigint[]))",
++      "sourceKind": "js-string-literal",
++      "area": "services",
++      "clause": "WHERE"
++    },
+     {
+       "table": "employee_assignment",
+       "column": "is_deleted",
+@@ -20036,7 +20140,7 @@
+       "table": "employee_assignment",
+       "column": "is_primary",
+       "file": "server/services/employeeProfileService.js",
+-      "line": 60,
++      "line": 76,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -20049,7 +20153,7 @@
+       "table": "employee_assignment",
+       "column": "is_primary",
+       "file": "server/services/employeeProfileService.js",
+-      "line": 91,
++      "line": 107,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -20062,7 +20166,7 @@
+       "table": "employee_assignment",
+       "column": "is_primary",
+       "file": "server/services/employeeProfileService.js",
+-      "line": 112,
++      "line": 128,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -20075,7 +20179,7 @@
+       "table": "employee_assignment",
+       "column": "is_primary",
+       "file": "server/services/employeeProfileService.js",
+-      "line": 148,
++      "line": 164,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -20088,7 +20192,7 @@
+       "table": "employee_assignment",
+       "column": "is_primary",
+       "file": "server/services/employeeProfileService.js",
+-      "line": 162,
++      "line": 187,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -20101,7 +20205,7 @@
+       "table": "employee_assignment",
+       "column": "is_primary",
+       "file": "server/services/employeeProfileService.js",
+-      "line": 185,
++      "line": 211,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -20582,7 +20686,7 @@
+       "table": "employee_assignment",
+       "column": "operation_unit_id",
+       "file": "server/services/employeeProfileService.js",
+-      "line": 138,
++      "line": 154,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -20595,7 +20699,7 @@
+       "table": "employee_assignment",
+       "column": "operation_unit_id",
+       "file": "server/services/employeeProfileService.js",
+-      "line": 145,
++      "line": 161,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -20608,7 +20712,7 @@
+       "table": "employee_assignment",
+       "column": "operation_unit_id",
+       "file": "server/services/employeeProfileService.js",
+-      "line": 161,
++      "line": 186,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -20621,7 +20725,7 @@
+       "table": "employee_assignment",
+       "column": "operation_unit_id",
+       "file": "server/services/employeeProfileService.js",
+-      "line": 170,
++      "line": 195,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -21492,7 +21596,7 @@
+       "table": "employee_assignment",
+       "column": "org_unit_id",
+       "file": "server/services/employeeProfileService.js",
+-      "line": 71,
++      "line": 87,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -21505,7 +21609,7 @@
+       "table": "employee_assignment",
+       "column": "org_unit_id",
+       "file": "server/services/employeeProfileService.js",
+-      "line": 137,
++      "line": 153,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -21518,7 +21622,7 @@
+       "table": "employee_assignment",
+       "column": "org_unit_id",
+       "file": "server/services/employeeProfileService.js",
+-      "line": 144,
++      "line": 160,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -21531,7 +21635,7 @@
+       "table": "employee_assignment",
+       "column": "org_unit_id",
+       "file": "server/services/employeeProfileService.js",
+-      "line": 161,
++      "line": 186,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -21544,7 +21648,7 @@
+       "table": "employee_assignment",
+       "column": "org_unit_id",
+       "file": "server/services/employeeProfileService.js",
+-      "line": 169,
++      "line": 194,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -22025,7 +22129,7 @@
+       "table": "employee_assignment",
+       "column": "org_unit_id",
+       "file": "server/services/orgTreeService.js",
+-      "line": 372,
++      "line": 380,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -22038,7 +22142,7 @@
+       "table": "employee_assignment",
+       "column": "org_unit_id",
+       "file": "server/services/orgTreeService.js",
+-      "line": 386,
++      "line": 394,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -22922,7 +23026,7 @@
+       "table": "employee_assignment",
+       "column": "position_id",
+       "file": "server/services/employeeProfileService.js",
+-      "line": 78,
++      "line": 94,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -22935,7 +23039,7 @@
+       "table": "employee_assignment",
+       "column": "position_id",
+       "file": "server/services/employeeProfileService.js",
+-      "line": 140,
++      "line": 156,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -22948,7 +23052,7 @@
+       "table": "employee_assignment",
+       "column": "position_id",
+       "file": "server/services/employeeProfileService.js",
+-      "line": 146,
++      "line": 162,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -22961,7 +23065,7 @@
+       "table": "employee_assignment",
+       "column": "position_id",
+       "file": "server/services/employeeProfileService.js",
+-      "line": 161,
++      "line": 186,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -22974,7 +23078,7 @@
+       "table": "employee_assignment",
+       "column": "position_id",
+       "file": "server/services/employeeProfileService.js",
+-      "line": 171,
++      "line": 196,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -23117,7 +23221,7 @@
+       "table": "employee_assignment",
+       "column": "position_id",
+       "file": "server/services/hazardService.js",
+-      "line": 650,
++      "line": 673,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -23286,7 +23390,7 @@
+       "table": "employee_assignment",
+       "column": "position_id",
+       "file": "server/services/orgTreeService.js",
+-      "line": 382,
++      "line": 390,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -23299,7 +23403,7 @@
+       "table": "employee_assignment",
+       "column": "position_id",
+       "file": "server/services/orgTreeService.js",
+-      "line": 387,
++      "line": 395,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -23780,7 +23884,7 @@
+       "table": "employee_assignment",
+       "column": "remark",
+       "file": "server/services/employeeProfileService.js",
+-      "line": 162,
++      "line": 187,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -23793,7 +23897,7 @@
+       "table": "employee_assignment",
+       "column": "remark",
+       "file": "server/services/employeeProfileService.js",
+-      "line": 183,
++      "line": 209,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -24105,7 +24209,7 @@
+       "table": "employee_assignment",
+       "column": "start_date",
+       "file": "server/services/employeeProfileService.js",
+-      "line": 82,
++      "line": 98,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -24118,7 +24222,7 @@
+       "table": "employee_assignment",
+       "column": "start_date",
+       "file": "server/services/employeeProfileService.js",
+-      "line": 93,
++      "line": 109,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -24131,7 +24235,7 @@
+       "table": "employee_assignment",
+       "column": "start_date",
+       "file": "server/services/employeeProfileService.js",
+-      "line": 142,
++      "line": 158,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -24144,7 +24248,7 @@
+       "table": "employee_assignment",
+       "column": "start_date",
+       "file": "server/services/employeeProfileService.js",
+-      "line": 162,
++      "line": 187,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -24157,7 +24261,7 @@
+       "table": "employee_assignment",
+       "column": "start_date",
+       "file": "server/services/employeeProfileService.js",
+-      "line": 174,
++      "line": 199,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -24235,7 +24339,7 @@
+       "table": "employee_assignment",
+       "column": "start_date",
+       "file": "server/services/orgTreeService.js",
+-      "line": 382,
++      "line": 390,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -24859,7 +24963,7 @@
+       "table": "employee_assignment",
+       "column": "status",
+       "file": "server/services/employeeProfileService.js",
+-      "line": 142,
++      "line": 158,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -24872,7 +24976,7 @@
+       "table": "employee_assignment",
+       "column": "status",
+       "file": "server/services/employeeProfileService.js",
+-      "line": 162,
++      "line": 187,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -25587,7 +25691,7 @@
+       "table": "employee_assignment",
+       "column": "supervisor_id",
+       "file": "server/services/employeeProfileService.js",
+-      "line": 141,
++      "line": 157,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -25600,7 +25704,7 @@
+       "table": "employee_assignment",
+       "column": "supervisor_id",
+       "file": "server/services/employeeProfileService.js",
+-      "line": 147,
++      "line": 163,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -25613,7 +25717,7 @@
+       "table": "employee_assignment",
+       "column": "supervisor_id",
+       "file": "server/services/employeeProfileService.js",
+-      "line": 172,
++      "line": 197,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -27580,7 +27684,7 @@
+       "table": "hse_org_unit",
+       "column": null,
+       "file": "server/services/employeeProfileService.js",
+-      "line": 144,
++      "line": 160,
+       "refType": "join",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -27593,7 +27697,7 @@
+       "table": "hse_org_unit",
+       "column": null,
+       "file": "server/services/employeeProfileService.js",
+-      "line": 169,
++      "line": 194,
+       "refType": "join",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -27802,7 +27906,7 @@
+       "table": "hse_org_unit",
+       "column": null,
+       "file": "server/services/hazardService.js",
+-      "line": 289,
++      "line": 312,
+       "refType": "table",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -27815,7 +27919,7 @@
+       "table": "hse_org_unit",
+       "column": null,
+       "file": "server/services/hazardService.js",
+-      "line": 290,
++      "line": 313,
+       "refType": "join",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -27828,7 +27932,7 @@
+       "table": "hse_org_unit",
+       "column": null,
+       "file": "server/services/hazardService.js",
+-      "line": 326,
++      "line": 349,
+       "refType": "table",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -27841,7 +27945,7 @@
+       "table": "hse_org_unit",
+       "column": null,
+       "file": "server/services/hazardService.js",
+-      "line": 636,
++      "line": 659,
+       "refType": "join",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -28101,7 +28205,7 @@
+       "table": "hse_org_unit",
+       "column": null,
+       "file": "server/services/orgTreeService.js",
+-      "line": 372,
++      "line": 380,
+       "refType": "join",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -28114,7 +28218,7 @@
+       "table": "hse_org_unit",
+       "column": null,
+       "file": "server/services/orgTreeService.js",
+-      "line": 386,
++      "line": 394,
+       "refType": "join",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -28127,7 +28231,7 @@
+       "table": "hse_org_unit",
+       "column": null,
+       "file": "server/services/orgTreeService.js",
+-      "line": 430,
++      "line": 438,
+       "refType": "table",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -28140,7 +28244,7 @@
+       "table": "hse_org_unit",
+       "column": null,
+       "file": "server/services/orgTreeService.js",
+-      "line": 475,
++      "line": 483,
+       "refType": "table",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -30935,7 +31039,7 @@
+       "table": "hse_org_unit",
+       "column": "id",
+       "file": "server/services/employeeProfileService.js",
+-      "line": 144,
++      "line": 160,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -30948,7 +31052,7 @@
+       "table": "hse_org_unit",
+       "column": "id",
+       "file": "server/services/employeeProfileService.js",
+-      "line": 169,
++      "line": 194,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -31247,7 +31351,7 @@
+       "table": "hse_org_unit",
+       "column": "id",
+       "file": "server/services/hazardService.js",
+-      "line": 290,
++      "line": 313,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -31260,7 +31364,7 @@
+       "table": "hse_org_unit",
+       "column": "id",
+       "file": "server/services/hazardService.js",
+-      "line": 326,
++      "line": 349,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "single-table-unqualified",
+@@ -31273,7 +31377,7 @@
+       "table": "hse_org_unit",
+       "column": "id",
+       "file": "server/services/hazardService.js",
+-      "line": 326,
++      "line": 349,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "single-table-unqualified",
+@@ -31780,7 +31884,7 @@
+       "table": "hse_org_unit",
+       "column": "id",
+       "file": "server/services/orgTreeService.js",
+-      "line": 372,
++      "line": 380,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -31793,7 +31897,7 @@
+       "table": "hse_org_unit",
+       "column": "id",
+       "file": "server/services/orgTreeService.js",
+-      "line": 386,
++      "line": 394,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -31806,7 +31910,7 @@
+       "table": "hse_org_unit",
+       "column": "id",
+       "file": "server/services/orgTreeService.js",
+-      "line": 430,
++      "line": 438,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "single-table-unqualified",
+@@ -31819,7 +31923,7 @@
+       "table": "hse_org_unit",
+       "column": "id",
+       "file": "server/services/orgTreeService.js",
+-      "line": 475,
++      "line": 483,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "single-table-unqualified",
+@@ -33301,7 +33405,7 @@
+       "table": "hse_org_unit",
+       "column": "is_deleted",
+       "file": "server/services/employeeProfileService.js",
+-      "line": 144,
++      "line": 160,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -33314,7 +33418,7 @@
+       "table": "hse_org_unit",
+       "column": "is_deleted",
+       "file": "server/services/employeeProfileService.js",
+-      "line": 169,
++      "line": 194,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -33665,7 +33769,7 @@
+       "table": "hse_org_unit",
+       "column": "is_deleted",
+       "file": "server/services/orgTreeService.js",
+-      "line": 430,
++      "line": 438,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "single-table-unqualified",
+@@ -33678,7 +33782,7 @@
+       "table": "hse_org_unit",
+       "column": "is_deleted",
+       "file": "server/services/orgTreeService.js",
+-      "line": 475,
++      "line": 483,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "single-table-unqualified",
+@@ -34601,7 +34705,7 @@
+       "table": "hse_org_unit",
+       "column": "org_code",
+       "file": "server/services/employeeProfileService.js",
+-      "line": 137,
++      "line": 153,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -34614,7 +34718,7 @@
+       "table": "hse_org_unit",
+       "column": "org_code",
+       "file": "server/services/employeeProfileService.js",
+-      "line": 164,
++      "line": 189,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -35901,7 +36005,7 @@
+       "table": "hse_org_unit",
+       "column": "org_name",
+       "file": "server/services/employeeProfileService.js",
+-      "line": 137,
++      "line": 153,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -35914,7 +36018,7 @@
+       "table": "hse_org_unit",
+       "column": "org_name",
+       "file": "server/services/employeeProfileService.js",
+-      "line": 164,
++      "line": 189,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -36057,7 +36161,7 @@
+       "table": "hse_org_unit",
+       "column": "org_name",
+       "file": "server/services/hazardService.js",
+-      "line": 288,
++      "line": 311,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -36070,7 +36174,7 @@
+       "table": "hse_org_unit",
+       "column": "org_name",
+       "file": "server/services/hazardService.js",
+-      "line": 291,
++      "line": 314,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -36083,7 +36187,7 @@
+       "table": "hse_org_unit",
+       "column": "org_name",
+       "file": "server/services/hazardService.js",
+-      "line": 326,
++      "line": 349,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "single-table-unqualified",
+@@ -36096,7 +36200,7 @@
+       "table": "hse_org_unit",
+       "column": "org_name",
+       "file": "server/services/hazardService.js",
+-      "line": 634,
++      "line": 657,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -36109,7 +36213,7 @@
+       "table": "hse_org_unit",
+       "column": "org_name",
+       "file": "server/services/hazardService.js",
+-      "line": 641,
++      "line": 664,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -36525,7 +36629,7 @@
+       "table": "hse_org_unit",
+       "column": "org_name",
+       "file": "server/services/orgTreeService.js",
+-      "line": 430,
++      "line": 438,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "single-table-unqualified",
+@@ -36538,7 +36642,7 @@
+       "table": "hse_org_unit",
+       "column": "org_name",
+       "file": "server/services/orgTreeService.js",
+-      "line": 475,
++      "line": 483,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "single-table-unqualified",
+@@ -37435,7 +37539,7 @@
+       "table": "hse_org_unit",
+       "column": "org_path",
+       "file": "server/services/employeeProfileService.js",
+-      "line": 137,
++      "line": 153,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -37487,7 +37591,7 @@
+       "table": "hse_org_unit",
+       "column": "org_path",
+       "file": "server/services/orgTreeService.js",
+-      "line": 382,
++      "line": 390,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -38306,7 +38410,7 @@
+       "table": "hse_org_unit",
+       "column": "org_type",
+       "file": "server/services/employeeProfileService.js",
+-      "line": 137,
++      "line": 153,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -38436,7 +38540,7 @@
+       "table": "hse_org_unit",
+       "column": "org_type",
+       "file": "server/services/hazardService.js",
+-      "line": 291,
++      "line": 314,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -39177,7 +39281,7 @@
+       "table": "hse_org_unit",
+       "column": "parent_id",
+       "file": "server/services/hazardService.js",
+-      "line": 290,
++      "line": 313,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -42770,7 +42874,7 @@
+       "table": "users",
+       "column": null,
+       "file": "server/routes/violations/main.js",
+-      "line": 46,
++      "line": 47,
+       "refType": "table",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -43397,7 +43501,7 @@
+       "table": "users",
+       "column": null,
+       "file": "server/services/employeeHistoryService.js",
+-      "line": 29,
++      "line": 36,
+       "refType": "join",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -48672,7 +48776,7 @@
+       },
+       {
+         "file": "server/services/employeeProfileService.js",
+-        "line": 82,
++        "line": 98,
+         "tokens": [
+           "hire_date"
+         ],
+diff --git a/server/middleware/pendingApprovalGuard.js b/server/middleware/pendingApprovalGuard.js
+index 93eb0b0..f59a02d 100644
+--- a/server/middleware/pendingApprovalGuard.js
++++ b/server/middleware/pendingApprovalGuard.js
+@@ -20,10 +20,26 @@
+  *   - 既有已闭环契约（隐患/三违/事故/网格）的路由守卫不在本闸门覆盖范围。
+  */
+ 
++// 复用既有唯一身份链（users.employee_id → employee_assignment active current → hse_org_unit 子树）。
++const { resolveIdentityOrgScope } = require('../services/hazardScope');
++
+ // 既有授权的监督角色（复用既有体系，不新增、不放宽）。
+ // 这些角色在 FIX01 及更早验收中已被授予监督/管理视角；本闸门不改变其既有权限。
+ const SUPERVISION_ROLES = ['admin', 'system_admin', 'hse_manager'];
+ 
++// 既有全局管理权限角色（FIX03 保持既有全局管理口径，不扩大、不做组织行级收敛）。
++// system_admin 持 '*' 通配；admin 为 HSE 管理员（既有全局管理视角）。
++const GLOBAL_MANAGEMENT_ROLES = ['system_admin', 'admin'];
++
++// FIX03-WP-B：公司级监督角色（hse_manager）在 D-2/D-6 跨组织可见口径未获书面批准前，
++// 不得因监督身份默认获得全量跨组织宽读：
++//   - 账号能解析出有效在职组织归属 → 挂载 hardenedOrgScope（供服务层行级过滤使用）；
++//   - 无法解析出组织归属（未绑定员工 / 无在职指派 / 身份失效）→ fail-closed 403 ORG_SCOPE_UNRESOLVED。
++// 本闸门只做身份归属判定，不新增角色、不放宽权限。
++const SUPERVISION_NON_GLOBAL_ROLES = SUPERVISION_ROLES.filter(
++  (r) => !GLOBAL_MANAGEMENT_ROLES.includes(r)
++);
++
+ /**
+  * 未决特征码注册表。
+  * approved 默认全部 false（未获业务书面批准）；只有决策表登记书面批准后才可置 true。
+@@ -31,19 +47,23 @@ const SUPERVISION_ROLES = ['admin', 'system_admin', 'hse_manager'];
+  */
+ const PENDING_APPROVAL_REGISTRY = {
+   // G-1/G-6：员工选择器——全量选人清单，无组织行级收敛
+-  'WPC02-EMP-SELECTOR': { approved: false, basis: 'G-1/G-6 员工选择器跨组织可见范围待业务裁定' },
++  'WPC02-EMP-SELECTOR': { approved: false, basis: 'G-1/G-6 员工选择器跨组织可见范围待业务裁定', hseManager: 'org' },
+   // G-1/G-6：员工档案/花名册详情与驾驶信息
+-  'WPC02-EMP-PROFILE': { approved: false, basis: 'G-1/G-6 员工档案跨组织可见范围待业务裁定' },
++  'WPC02-EMP-PROFILE': { approved: false, basis: 'G-1/G-6 员工档案跨组织可见范围待业务裁定', hseManager: 'org' },
+   // G-1：部门下员工清单（组织结构 + 人员挂接）
+-  'WPC02-EMP-DEPT-EMPLOYEES': { approved: false, basis: 'G-1 部门-人员挂接跨组织可见范围待业务裁定' },
++  'WPC02-EMP-DEPT-EMPLOYEES': { approved: false, basis: 'G-1 部门-人员挂接跨组织可见范围待业务裁定', hseManager: 'org' },
+   // G-1/G-6：员工证件台账宽读
+-  'WPC02-EMP-CERTIFICATE': { approved: false, basis: 'G-1/G-6 证件台账跨组织可见范围待业务裁定' },
++  'WPC02-EMP-CERTIFICATE': { approved: false, basis: 'G-1/G-6 证件台账跨组织可见范围待业务裁定', hseManager: 'org' },
+   // G-1/G-6：员工/岗位安全画像宽读
+-  'WPC02-EMP-SAFETY-PROFILE': { approved: false, basis: 'G-1/G-6 安全画像跨组织可见范围待业务裁定' },
+-  // G-1：岗位清单宽读
+-  'WPC02-POSITION-LIST': { approved: false, basis: 'G-1 岗位清单跨组织可见范围待业务裁定' },
+-  // G-1/G-6：岗位培训要求宽读
+-  'WPC02-TRAINING-REQ': { approved: false, basis: 'G-1/G-6 岗位培训要求跨组织可见范围待业务裁定' },
++  'WPC02-EMP-SAFETY-PROFILE': { approved: false, basis: 'G-1/G-6 安全画像跨组织可见范围待业务裁定', hseManager: 'org' },
++  // D-5：员工人事变动历史（employee_history）宽读，组织/本人可见口径待业务裁定
++  'WPC02-EMP-HISTORY': { approved: false, basis: 'D-5 员工人事变动历史跨组织/本人可见口径待业务裁定', hseManager: 'org' },
++  // D-5：组织树 / 部门扁平清单（hse_org_unit + department 班组叶子）宽读
++  'WPC02-ORG-TREE': { approved: false, basis: 'D-5 组织树/部门清单跨组织可见口径待业务裁定', hseManager: 'org' },
++  // 岗位清单、岗位培训要求属岗位主数据，无可靠 hse_org_unit 归属列；D-2/D-6 口径未批准前，
++  // 监督角色也不默认宽读（fail-closed）：hseManager='pending'。
++  'WPC02-POSITION-LIST': { approved: false, basis: 'G-1 岗位清单跨组织可见范围待业务裁定', hseManager: 'pending' },
++  'WPC02-TRAINING-REQ': { approved: false, basis: 'G-1/G-6 岗位培训要求跨组织可见范围待业务裁定', hseManager: 'pending' },
+ };
+ 
+ /**
+@@ -59,7 +79,7 @@ function isRegistered(featureCode) {
+  * @returns {import('express').RequestHandler}
+  */
+ function pendingApprovalGuard(featureCode) {
+-  return (req, res, next) => {
++  return async (req, res, next) => {
+     // 1) 身份由上游 authMiddleware 解析；无身份 → 401（fail-closed，不匿名放行）
+     if (!req.user) {
+       return res.status(401).json({
+@@ -86,12 +106,52 @@ function pendingApprovalGuard(featureCode) {
+       return next();
+     }
+ 
+-    // 4) 既有监督角色放行（不扩大其权限，仅不被本闸门拦截）
+-    if (SUPERVISION_ROLES.includes(req.user.role)) {
++    // 4) 既有全局管理角色放行（保持既有全局管理口径，本闸门不做组织收敛、不扩大权限）
++    if (GLOBAL_MANAGEMENT_ROLES.includes(req.user.role)) {
++      return next();
++    }
++
++    // 5) 公司级监督角色（hse_manager）：跨组织宽读口径未获书面批准前，
++    //    必须能解析出有效在职组织归属；归属不可解析 → fail-closed，不默认全量放行。
++    if (SUPERVISION_NON_GLOBAL_ROLES.includes(req.user.role)) {
++      // 岗位主数据类端点无可靠组织归属列，无法安全行级收敛 → 监督角色同样 fail-closed。
++      if (entry.hseManager === 'pending') {
++        return res.status(403).json({
++          success: false,
++          code: 'PERMISSION_PENDING_APPROVAL',
++          message: '该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）',
++          data: { feature: featureCode, basis: entry.basis },
++        });
++      }
++      let orgScope;
++      try {
++        orgScope = await resolveIdentityOrgScope(req.user);
++      } catch (err) {
++        return res.status(503).json({
++          success: false,
++          code: 'ORG_SCOPE_UNRESOLVED',
++          message: '解析组织归属失败，已保守拒绝访问（fail-closed）',
++          data: { feature: featureCode, basis: entry.basis },
++        });
++      }
++      if (!orgScope.allowed) {
++        return res.status(403).json({
++          success: false,
++          code: 'ORG_SCOPE_UNRESOLVED',
++          message: orgScope.reason || '当前账号组织归属无法确认，已保守拒绝跨组织访问',
++          data: { feature: featureCode, basis: entry.basis },
++        });
++      }
++      // 归属可解析：挂载范围上下文供服务层行级过滤（不在本闸门编造业务可见范围）。
++      req.hardenedOrgScope = {
++        employeeId: orgScope.employeeId,
++        orgUnitIds: orgScope.orgUnitIds,
++        baseOrgUnitIds: orgScope.baseOrgUnitIds,
++      };
+       return next();
+     }
+ 
+-    // 5) 其余角色：未决敏感跨组织读取，保守拒绝
++    // 6) 其余角色：未决敏感跨组织读取，保守拒绝
+     return res.status(403).json({
+       success: false,
+       code: 'PERMISSION_PENDING_APPROVAL',
+@@ -106,6 +166,8 @@ function pendingApprovalGuard(featureCode) {
+ 
+ module.exports = {
+   SUPERVISION_ROLES,
++  GLOBAL_MANAGEMENT_ROLES,
++  SUPERVISION_NON_GLOBAL_ROLES,
+   PENDING_APPROVAL_REGISTRY,
+   isRegistered,
+   pendingApprovalGuard,
+diff --git a/server/middleware/pendingApprovalGuard.unit.test.js b/server/middleware/pendingApprovalGuard.unit.test.js
+new file mode 100644
+index 0000000..1004bd2
+--- /dev/null
++++ b/server/middleware/pendingApprovalGuard.unit.test.js
+@@ -0,0 +1,126 @@
++/**
++ * FIX03-WP-B：pendingApprovalGuard 单元测试（不连库）
++ *
++ * 覆盖：
++ *  - 无身份 401；未登记特征码 503 fail-closed；
++ *  - 全局管理角色 admin/system_admin 直接放行；
++ *  - hse_manager 组织归属可解析 → 放行并挂载 hardenedOrgScope；归属不可解析 → 403 ORG_SCOPE_UNRESOLVED；
++ *  - 其余角色 403 PERMISSION_PENDING_APPROVAL；
++ *  - 注册表 approved=true 时按既有口径放行。
++ */
++jest.mock('../services/hazardScope', () => ({
++  resolveIdentityOrgScope: jest.fn(),
++}));
++
++const { resolveIdentityOrgScope } = require('../services/hazardScope');
++const {
++  pendingApprovalGuard,
++  PENDING_APPROVAL_REGISTRY,
++  GLOBAL_MANAGEMENT_ROLES,
++} = require('./pendingApprovalGuard');
++
++function resStub() {
++  return {
++    statusCode: null,
++    body: null,
++    status(code) { this.statusCode = code; return this; },
++    json(payload) { this.body = payload; return this; },
++  };
++}
++
++function run(req) {
++  const res = resStub();
++  let nextCalled = false;
++  const next = () => { nextCalled = true; };
++  const mw = pendingApprovalGuard('WPC02-EMP-SELECTOR');
++  return Promise.resolve(mw(req, res, next)).then(() => ({ res, nextCalled }));
++}
++
++beforeEach(() => {
++  jest.clearAllMocks();
++});
++
++describe('pendingApprovalGuard · FIX03-WP-B', () => {
++  it('无 req.user 返回 401，不放行', async () => {
++    const { res, nextCalled } = await run({});
++    expect(res.statusCode).toBe(401);
++    expect(nextCalled).toBe(false);
++  });
++
++  it('未登记特征码返回 503 fail-closed', async () => {
++    const req = { user: { id: 1, role: 'production' } };
++    const res = resStub();
++    let nextCalled = false;
++    const mw = pendingApprovalGuard('NOT-REGISTERED');
++    await Promise.resolve(mw(req, res, () => { nextCalled = true; }));
++    expect(res.statusCode).toBe(503);
++    expect(res.body.code).toBe('PENDING_APPROVAL_GATE_MISCONFIGURED');
++    expect(nextCalled).toBe(false);
++  });
++
++  it('admin 全局管理角色直接放行（不做组织收敛）', async () => {
++    const { res, nextCalled } = await run({ user: { id: 1, role: 'admin' } });
++    expect(nextCalled).toBe(true);
++    expect(res.statusCode).toBeNull();
++  });
++
++  it('system_admin 全局管理角色直接放行', async () => {
++    const { res, nextCalled } = await run({ user: { id: 2, role: 'system_admin' } });
++    expect(nextCalled).toBe(true);
++  });
++
++  it('hse_manager 组织归属可解析 → 放行并挂载 hardenedOrgScope', async () => {
++    resolveIdentityOrgScope.mockResolvedValue({
++      restricted: true, allowed: true, orgUnitIds: [10, 11], baseOrgUnitIds: [10], employeeId: 5, reason: null,
++    });
++    const req = { user: { id: 3, role: 'hse_manager' } };
++    const { res, nextCalled } = await run(req);
++    expect(nextCalled).toBe(true);
++    expect(req.hardenedOrgScope).toEqual({ employeeId: 5, orgUnitIds: [10, 11], baseOrgUnitIds: [10] });
++    expect(res.statusCode).toBeNull();
++  });
++
++  it('hse_manager 组织归属不可解析 → 403 ORG_SCOPE_UNRESOLVED', async () => {
++    resolveIdentityOrgScope.mockResolvedValue({
++      restricted: true, allowed: false, orgUnitIds: null, baseOrgUnitIds: [], employeeId: null,
++      reason: '当前账号无有效在职组织归属',
++    });
++    const { res, nextCalled } = await run({ user: { id: 4, role: 'hse_manager' } });
++    expect(res.statusCode).toBe(403);
++    expect(res.body.code).toBe('ORG_SCOPE_UNRESOLVED');
++    expect(nextCalled).toBe(false);
++  });
++
++  it('hse_manager 身份链解析异常 → 503 fail-closed', async () => {
++    resolveIdentityOrgScope.mockRejectedValue(new Error('db down'));
++    const { res, nextCalled } = await run({ user: { id: 4, role: 'hse_manager' } });
++    expect(res.statusCode).toBe(503);
++    expect(res.body.code).toBe('ORG_SCOPE_UNRESOLVED');
++    expect(nextCalled).toBe(false);
++  });
++
++  it('其余角色（production）403 PERMISSION_PENDING_APPROVAL', async () => {
++    const { res, nextCalled } = await run({ user: { id: 5, role: 'production' } });
++    expect(res.statusCode).toBe(403);
++    expect(res.body.code).toBe('PERMISSION_PENDING_APPROVAL');
++    expect(nextCalled).toBe(false);
++  });
++
++  it('其余角色（grid_inspector）403 PERMISSION_PENDING_APPROVAL', async () => {
++    const { res, nextCalled } = await run({ user: { id: 6, role: 'grid_inspector' } });
++    expect(res.statusCode).toBe(403);
++    expect(nextCalled).toBe(false);
++  });
++
++  it('注册表全部特征码 approved=false（未获业务书面批准）', () => {
++    for (const [code, entry] of Object.entries(PENDING_APPROVAL_REGISTRY)) {
++      expect(entry.approved).toBe(false);
++    }
++    expect(Object.keys(PENDING_APPROVAL_REGISTRY)).toHaveLength(9);
++  });
++
++  it('全局管理角色集合不含 hse_manager', () => {
++    expect(GLOBAL_MANAGEMENT_ROLES).toEqual(expect.arrayContaining(['admin', 'system_admin']));
++    expect(GLOBAL_MANAGEMENT_ROLES).not.toContain('hse_manager');
++  });
++});
+diff --git a/server/middleware/supervisionScopeGuard.js b/server/middleware/supervisionScopeGuard.js
+new file mode 100644
+index 0000000..c285e8f
+--- /dev/null
++++ b/server/middleware/supervisionScopeGuard.js
+@@ -0,0 +1,38 @@
++/**
++ * FIX03-WP-B：监督角色组织归属守卫（事故/三违/巡检等既有角色闸门域）
++ *
++ * 与 pendingApprovalGuard 互补：本守卫不做角色放行决策（放行仍由既有 requireRole 决定），
++ * 仅对公司级监督角色 hse_manager 追加一条 fail-closed 约束：
++ *   - 身份可解析出有效在职组织归属 → 挂载 req.hardenedScope，放行；
++ *   - 未绑定 / 无在职指派 / 身份失效 → 403 ORG_SCOPE_UNRESOLVED（不默认跨组织放行）。
++ * 全局管理角色（admin/system_admin）不受影响；其余角色维持既有闸门行为。
++ *
++ * 注意：本守卫只保证「不可解析归属的监督账号被拒绝」；hse_manager 绑定组织后的服务层行级
++ * SQL 收敛属 D-3 待批口径，未在本守卫内实施（见交付报告缺口）。
++ */
++const { resolveSupervisionScope } = require('../services/supervisionScope');
++
++function supervisionScopeGuard() {
++  return async (req, res, next) => {
++    try {
++      const scope = await resolveSupervisionScope(req);
++      if (scope.denied) {
++        return res.status(scope.status).json({
++          success: false,
++          code: scope.code,
++          message: scope.reason || '当前账号组织归属无法确认，已保守拒绝访问',
++        });
++      }
++      req.hardenedScope = scope;
++      return next();
++    } catch (err) {
++      return res.status(503).json({
++        success: false,
++        code: 'ORG_SCOPE_UNRESOLVED',
++        message: '解析组织归属失败，已保守拒绝访问（fail-closed）',
++      });
++    }
++  };
++}
++
++module.exports = { supervisionScopeGuard };
+diff --git a/server/routes/accidents/main.js b/server/routes/accidents/main.js
+index 980ea78..a215d7e 100644
+--- a/server/routes/accidents/main.js
++++ b/server/routes/accidents/main.js
+@@ -9,6 +9,7 @@ const express = require('express');
+ const router = express.Router();
+ 
+ const { requireRole } = require('../../middleware/auth');
++const { supervisionScopeGuard } = require('../../middleware/supervisionScopeGuard');
+ const { validateBody } = require('../../middleware/validate');
+ const { uploadDocument } = require('../../middleware/upload');
+ const { createAccidentSchema, updateAccidentSchema } = require('../../schemas/accidents');
+@@ -50,7 +51,7 @@ router.get('/stats/yearly', ACCIDENT_READER, ctl.statsYearly);
+ router.get('/unsettled', ACCIDENT_READER, ctl.unsettled);
+ router.get('/stats', ACCIDENT_READER, ctl.statsLegacy);
+ router.get('/export', requireRole('admin', 'hse_manager'), ctl.exportCsv);
+-router.get('/', ACCIDENT_READER, ctl.list);
++router.get('/', ACCIDENT_READER, supervisionScopeGuard(), ctl.list);
+ router.get('/teams', ACCIDENT_READER, ctl.teams);
+ router.get('/personnel-search', ACCIDENT_READER, ctl.personnelSearch);
+ router.get('/suggest-team', ACCIDENT_READER, ctl.suggestTeam);
+@@ -58,7 +59,7 @@ router.get('/category-nature', ACCIDENT_READER, ctl.categoryNature);
+ router.get('/suggest-party', ACCIDENT_READER, ctl.suggestParty);
+ 
+ // ---- CRUD ----
+-router.get('/:id', ACCIDENT_READER, ctl.detail);
++router.get('/:id', ACCIDENT_READER, supervisionScopeGuard(), ctl.detail);
+ router.post('/', requireRole('admin', 'hse_manager'), validateBody(createAccidentSchema), ctl.create);
+ router.put('/:id', requireRole('admin', 'hse_manager'), validateBody(updateAccidentSchema), ctl.update);
+ router.delete('/:id', requireRole('admin', 'hse_manager'), ctl.remove);
+diff --git a/server/routes/hse-assessment-monthly/main.js b/server/routes/hse-assessment-monthly/main.js
+index 38646d7..20ebaef 100644
+--- a/server/routes/hse-assessment-monthly/main.js
++++ b/server/routes/hse-assessment-monthly/main.js
+@@ -13,7 +13,7 @@
+ const express = require('express');
+ const router = express.Router();
+ 
+-const { authMiddleware, optionalAuthMiddleware, requirePermission } = require('../../middleware/auth');
++const { authMiddleware, optionalAuthMiddleware, requirePermission, requireRole } = require('../../middleware/auth');
+ const { auditMiddleware } = require('../audit');
+ 
+ const c = require('../../controllers/assessmentMonthlyController');
+@@ -42,6 +42,9 @@ router.get('/metrics/:id', authMiddleware, c.getMetric);
+ 
+ // ==================== 4. 评分引擎 ====================
+ router.post('/scoring/execute', authMiddleware, requirePermission('hse:training:create'), c.executeScoring);
++// FIX03 WP-A：人工历史补录评分（受信授权入口）。角色白名单守卫 + 审计留痕；
++// 业务来源（补录依据）由服务端校验。不接受请求参数中的 executionMode/backfill 开关。
++router.post('/scoring/backfill', authMiddleware, requireRole('admin', 'system_admin', 'hse_manager'), auditMiddleware('assessment-monthly', 'HISTORICAL_BACKFILL'), c.backfillScoring);
+ router.get('/scoring/progress/:cycleId', authMiddleware, c.getScoringProgress);
+ router.post('/scoring/recalculate', authMiddleware, requirePermission('hse:training:create'), c.recalculateScoring);
+ 
+diff --git a/server/routes/hse-employee/history.js b/server/routes/hse-employee/history.js
+index 3716b6a..cb5ce4e 100644
+--- a/server/routes/hse-employee/history.js
++++ b/server/routes/hse-employee/history.js
+@@ -8,8 +8,9 @@ const express = require('express');
+ const router = express.Router();
+ 
+ const { listEmployeeHistory } = require('../../controllers/hse-history');
++const { pendingApprovalGuard } = require('../../middleware/pendingApprovalGuard');
+ 
+-// GET /history/employee/:employeeId — 员工人事变动历史
+-router.get('/history/employee/:employeeId', listEmployeeHistory);
++// D-5 闸门：员工人事变动历史跨组织/本人可见口径未获业务书面确认，非全局管理角色保守关闭（fail-closed）
++router.get('/history/employee/:employeeId', pendingApprovalGuard('WPC02-EMP-HISTORY'), listEmployeeHistory);
+ 
+ module.exports = router;
+diff --git a/server/routes/hse-employee/inspection-center.js b/server/routes/hse-employee/inspection-center.js
+index 68de3da..597ecd0 100644
+--- a/server/routes/hse-employee/inspection-center.js
++++ b/server/routes/hse-employee/inspection-center.js
+@@ -8,6 +8,7 @@ const express = require('express');
+ const router = express.Router();
+ 
+ const { requireRole, requirePermission } = require('../../middleware/auth');
++const { supervisionScopeGuard } = require('../../middleware/supervisionScopeGuard');
+ const {
+   applyProductionScope,
+   requireOwnInspectionTask,
+@@ -72,6 +73,14 @@ const {
+   confirmHazardRecord,
+ } = require('../../controllers/hse-inspection-center');
+ 
++// FIX03-WP-B：监督角色组织归属守卫（仅对 hse_manager 生效；admin/system_admin/其余角色直通）。
++// 未绑定/无在职指派/身份失效的 hse_manager 读访问 fail-closed 403；绑定组织后的服务层行级
++// 收敛属 D-3 待批口径，未在本路由实施（见交付报告缺口）。
++router.use((req, res, next) => {
++  if (req.method === 'GET') return supervisionScopeGuard()(req, res, next);
++  return next();
++});
++
+ // ============================================================
+ // 一、inspection_plan — 检查计划
+ // ============================================================
+diff --git a/server/routes/hse-employee/org-tree.js b/server/routes/hse-employee/org-tree.js
+index 63f03c3..56fb010 100644
+--- a/server/routes/hse-employee/org-tree.js
++++ b/server/routes/hse-employee/org-tree.js
+@@ -20,11 +20,14 @@ const {
+   deleteDepartment,
+ } = require('../../controllers/hse-org-tree');
+ 
++// D-5 闸门：组织树 / 部门清单跨组织可见口径未获业务书面确认，非全局管理角色保守关闭（fail-closed）
++const orgTreeGate = pendingApprovalGuard('WPC02-ORG-TREE');
++
+ // GET /departments/tree — 重组部门树（阶段1：hse_org_unit 骨架 + department 班组叶子）
+-router.get('/departments/tree', getOrgTree);
++router.get('/departments/tree', orgTreeGate, getOrgTree);
+ 
+ // GET /departments — 部门扁平列表
+-router.get('/departments', listDepartments);
++router.get('/departments', orgTreeGate, listDepartments);
+ 
+ // GET /departments/:id/employees — 查询部门下的员工列表
+ // WPC02 闸门：部门-人员挂接跨组织可见口径未获业务书面确认，非监督角色保守关闭（fail-closed）
+diff --git a/server/routes/violations/main.js b/server/routes/violations/main.js
+index 997dfca..97b30c2 100644
+--- a/server/routes/violations/main.js
++++ b/server/routes/violations/main.js
+@@ -15,6 +15,7 @@
+ const express = require('express');
+ const router = express.Router();
+ const { requireRole } = require('../../middleware/auth');
++const { supervisionScopeGuard } = require('../../middleware/supervisionScopeGuard');
+ const ctl = require('../../controllers/violationController');
+ 
+ const READ = requireRole('admin', 'hse_manager');
+@@ -61,16 +62,16 @@ async function guardOwnInspectedRecord(req, res, next) {
+ }
+ 
+ // 1-3. 列表 + 统计 + 筛选选项（均先于 /:id）
+-router.get('/', READ, ctl.list);
+-router.get('/stats', READ, ctl.stats);
+-router.get('/filter-options', READ, ctl.filterOptions);
++router.get('/', READ, supervisionScopeGuard(), ctl.list);
++router.get('/stats', READ, supervisionScopeGuard(), ctl.stats);
++router.get('/filter-options', READ, supervisionScopeGuard(), ctl.filterOptions);
+ 
+ // 4a. 证据链（E-08-01：vr→candidate→gir→deduction→audit，只读；先于 /:id 注册）
+ //     MOBILE-05：追加 grid_inspector（行级守卫收紧为本人检查的记录）
+-router.get('/:id/evidence-chain', MOBILE_ITEM_READ, guardOwnInspectedRecord, ctl.evidenceChain);
++router.get('/:id/evidence-chain', MOBILE_ITEM_READ, supervisionScopeGuard(), guardOwnInspectedRecord, ctl.evidenceChain);
+ 
+ // 4b. 单条详情（MOBILE-05：追加 grid_inspector，同上行级守卫）
+-router.get('/:id', MOBILE_ITEM_READ, guardOwnInspectedRecord, ctl.detail);
++router.get('/:id', MOBILE_ITEM_READ, supervisionScopeGuard(), guardOwnInspectedRecord, ctl.detail);
+ 
+ // 5. 新建（写限权；MOBILE-05：追加 grid_inspector——手机端现场提交，身份仍服务端派生）
+ router.post('/', requireRole('admin', 'hse_manager', 'grid_inspector'), ctl.create);
+diff --git a/server/services/__tests__/assessmentScoringEngine.fill.unit.test.js b/server/services/__tests__/assessmentScoringEngine.fill.unit.test.js
+index 7682648..4ef89ed 100644
+--- a/server/services/__tests__/assessmentScoringEngine.fill.unit.test.js
++++ b/server/services/__tests__/assessmentScoringEngine.fill.unit.test.js
+@@ -37,7 +37,11 @@ function requireFreshEngine(envOverrides = {}) {
+   return mod;
+ }
+ 
+-// 默认引擎（env 未设，开关均应为 true = 现状）
++// 本文件验证旧补填路的 LEGACY_* 行为；FIX03 后自动考核默认关闭，
++// 必须显式置 HSE_AUTO_ASSESSMENT_ENABLED=true（调用期保持），补填原语才放行（否则 fail-closed 零写库）。
++process.env.HSE_AUTO_ASSESSMENT_ENABLED = 'true';
++
++// 默认引擎（自动考核开关启用，LEGACY_* 均未设 = 现状）
+ const engineDefault = requireFreshEngine();
+ 
+ const CYCLE = { id: 43, start_time: new Date(2026, 8, 1), end_time: new Date(2026, 8, 30, 23, 59, 59, 999) };
+diff --git a/server/services/__tests__/autoAssessmentDisabled.unit.test.js b/server/services/__tests__/autoAssessmentDisabled.unit.test.js
+index 6a7e82d..9cc23ab 100644
+--- a/server/services/__tests__/autoAssessmentDisabled.unit.test.js
++++ b/server/services/__tests__/autoAssessmentDisabled.unit.test.js
+@@ -78,10 +78,18 @@ describe('网格缺巡服务（gridUncheckedDeductionService）· 关闭态', ()
+     expect(engine.runCycleAutoDeductions).not.toHaveBeenCalled();
+   });
+ 
+-  test('人工历史补录（backfill）不经过本开关（可转调）', async () => {
+-    engine.runCycleAutoDeductions.mockResolvedValueOnce({ ok: true, affected: 0 });
+-    await grid.syncGridUncheckedDeductions(24, { executionMode: 'backfill' });
+-    expect(engine.runCycleAutoDeductions).toHaveBeenCalledWith(24, { dryRun: false, executionMode: 'backfill' });
++  test('FIX03：伪造 executionMode=backfill 字符串参数被忽略，仍按关闭态拒绝，不转调引擎', async () => {
++    const res = await grid.syncGridUncheckedDeductions(24, { executionMode: 'backfill', backfill: true });
++    expect(res.ok).toBe(false);
++    expect(res.skipped).toBe('auto-assessment-disabled');
++    expect(engine.runCycleAutoDeductions).not.toHaveBeenCalled();
++  });
++
++  test('FIX03：伪造的 backfillAuth 对象（非受信签发）被拒绝，不转调引擎', async () => {
++    const res = await grid.syncGridUncheckedDeductions(24, { backfillAuth: { __kind: 'hse-manual-backfill-auth', operator: { role: 'admin' } } });
++    expect(res.ok).toBe(false);
++    expect(res.code).toBe(403);
++    expect(engine.runCycleAutoDeductions).not.toHaveBeenCalled();
+   });
+ });
+ 
+diff --git a/server/services/__tests__/fix03-auto-gate-hardening.unit.test.js b/server/services/__tests__/fix03-auto-gate-hardening.unit.test.js
+new file mode 100644
+index 0000000..ef023d7
+--- /dev/null
++++ b/server/services/__tests__/fix03-auto-gate-hardening.unit.test.js
+@@ -0,0 +1,233 @@
++'use strict';
++
++/**
++ * FIX03 WP-A · 自动考核开关加固专项单测（不连真实库）
++ *
++ * 覆盖：
++ *   1. 开关取值解析：缺失/空串/yes/on/1/false/大小写/trim → 关闭；严格 'true' 才启用；
++ *   2. 补填原语 fail-closed：关闭态 addAutoDeduction/removeAutoDeduction/fillMissing* 零写库；
++ *   3. recalculateCycle：关闭态跳过；有效 backfill 授权放行；伪造授权拒绝；
++ *   4. 规则引擎门面：外部 executionMode 字符串不得开启 backfill；伪造授权 403；
++ *   5. 评分服务 executeScoring：关闭态返回 AUTO_ASSESSMENT_DISABLED，不触发扣分/快照；
++ *   6. 人工历史补录 executeBackfillScoring：角色不足/缺业务来源被拒；授权角色 + 业务来源
++ *      走 backfill 授权上下文并留审计；
++ *   7. 喂数调度（台账导入/培训/WPS Pull）：关闭态 skipped=auto-assessment-disabled。
++ */
++
++describe('FIX03 · 开关取值解析（config/autoAssessmentGate）', () => {
++  const gate = require('../../config/autoAssessmentGate');
++
++  const cases = [
++    ['缺失', undefined, false],
++    ['空串', '', false],
++    ['yes', 'yes', false],
++    ['on', 'on', false],
++    ['1', '1', false],
++    ['false', 'false', false],
++    ['0', '0', false],
++    ['TRUE', 'TRUE', true],
++    ['带空格', '  true  ', true],
++    ['true', 'true', true],
++  ];
++
++  test.each(cases)('%s = %j -> %s', (_label, raw, expected) => {
++    if (raw === undefined) delete process.env.HSE_AUTO_ASSESSMENT_ENABLED;
++    else process.env.HSE_AUTO_ASSESSMENT_ENABLED = raw;
++    expect(gate.isAutoAssessmentEnabled()).toBe(expected);
++  });
++
++  test('授权角色白名单：仅 admin/system_admin/hse_manager 通过', () => {
++    expect(gate.isBackfillAuthorizedOperator({ role: 'admin' })).toBe(true);
++    expect(gate.isBackfillAuthorizedOperator({ role: 'system_admin' })).toBe(true);
++    expect(gate.isBackfillAuthorizedOperator({ role: 'hse_manager' })).toBe(true);
++    expect(gate.isBackfillAuthorizedOperator({ role: 'production' })).toBe(false);
++    expect(gate.isBackfillAuthorizedOperator({ role: 'grid_inspector' })).toBe(false);
++    expect(gate.isBackfillAuthorizedOperator(null)).toBe(false);
++  });
++
++  test('授权上下文：角色 + 业务来源齐全才可签发；缺来源/角色拒绝', () => {
++    const ok = gate.createManualBackfillAuthorization({ operator: { id: 1, name: '张', role: 'admin' }, businessSource: '补录依据A', cycleId: 7 });
++    expect(ok.ok).toBe(true);
++    expect(gate.isValidManualBackfillAuthorization(ok.auth)).toBe(true);
++
++    const noSource = gate.createManualBackfillAuthorization({ operator: { role: 'admin' }, businessSource: '   ' });
++    expect(noSource.ok).toBe(false);
++    expect(noSource.code).toBe(400);
++
++    const badRole = gate.createManualBackfillAuthorization({ operator: { role: 'production' }, businessSource: 'x' });
++    expect(badRole.ok).toBe(false);
++    expect(badRole.code).toBe(403);
++  });
++
++  test('授权上下文伪造对象（非签发）不被识别为有效', () => {
++    expect(gate.isValidManualBackfillAuthorization({ __kind: 'hse-manual-backfill-auth', operator: { role: 'admin' }, businessSource: 'x' })).toBe(false);
++    expect(gate.isValidManualBackfillAuthorization(null)).toBe(false);
++  });
++
++  test('resolveBackfillMode：字符串 executionMode/backfill 不开启 backfill；伪造 auth 拒绝', () => {
++    expect(gate.resolveBackfillMode({ executionMode: 'backfill' }).mode).toBe('live');
++    expect(gate.resolveBackfillMode({ backfill: true, historical: true }).mode).toBe('live');
++    expect(gate.resolveBackfillMode({ backfillAuth: { operator: { role: 'admin' } } }).rejected).toBe(true);
++  });
++});
++
++describe('FIX03 · 规则引擎门面（executionMode 字符串不可绕过）', () => {
++  jest.mock('../../config/db', () => ({ pool: { query: jest.fn() }, isConnected: jest.fn(() => true) }));
++  jest.mock('../assessmentScoringEngine', () => ({ recalculateTarget: jest.fn(async () => ({ ok: true })) }));
++  jest.mock('../ruleEngine/ruleLoader', () => ({ getRuleByAdapterKey: jest.fn(), getRuleByCode: jest.fn() }));
++  jest.mock('../ruleEngine/ruleValidity', () => ({ isRuleEffectiveForWindow: jest.fn(() => true) }));
++  jest.mock('../ruleEngine/adapterRegistry', () => ({ getAdapter: jest.fn(), listActiveAdapterKeys: jest.fn(() => []), registerAdapter: jest.fn() }));
++  jest.mock('../ruleEngine/deductionWriter', () => ({ createDeductionWriter: jest.fn(() => ({})) }));
++  jest.mock('../ruleEngine/categoryCap', () => ({ applyCap: jest.fn(async () => ({ cappedScore: 0 })), roleFromPosition: jest.fn(() => 'manager') }));
++  jest.mock('../ruleEngine/runLogger', () => ({ recordRuleRun: jest.fn() }));
++
++  const gate = require('../../config/autoAssessmentGate');
++
++  beforeEach(() => {
++    delete process.env.HSE_AUTO_ASSESSMENT_ENABLED;
++    jest.clearAllMocks();
++  });
++
++  function freshEngine() {
++    let mod;
++    jest.isolateModules(() => { mod = require('../ruleEngine/engine'); });
++    return mod;
++  }
++
++  test('关闭态：runCycleAdapters 字符串 backfill 不绕过，返回 disabled', async () => {
++    const engine = freshEngine();
++    const r = await engine.runCycleAdapters(24, { executionMode: 'backfill' });
++    expect(r.ok).toBe(false);
++    expect(r.reason).toBe('auto-assessment-disabled');
++  });
++
++  test('关闭态：伪造 backfillAuth 返回 403 拒绝', async () => {
++    const engine = freshEngine();
++    const r = await engine.runCycleAdapters(24, { backfillAuth: { operator: { role: 'admin' } } });
++    expect(r.ok).toBe(false);
++    expect(r.code).toBe(403);
++    expect(r.reason).toBe('backfill-authorization-invalid');
++  });
++
++  test('有效授权：backfill 上下文进入，不受关闭开关拦截（仍受周期守卫）', async () => {
++    const db = require('../../config/db');
++    const auth = gate.createManualBackfillAuthorization({ operator: { id: 1, role: 'admin' }, businessSource: 'x', cycleId: 24 }).auth;
++    db.pool.query.mockResolvedValueOnce({ rows: [{ id: 24, status: 'in_progress' }] });
++    const engine = freshEngine();
++    const r = await engine.runCycleAdapters(24, { backfillAuth: auth });
++    // 有效授权应通过开关与授权校验；后续空适配器短路属于测试替身行为，不属于门禁绕过。
++    expect(r.reason).not.toBe('auto-assessment-disabled');
++    expect(r.reason).not.toBe('backfill-authorization-invalid');
++  });
++});
++
++describe('FIX03 · 评分服务 executeScoring / executeBackfillScoring', () => {
++  jest.mock('../../config/db', () => ({ pool: { query: jest.fn() } }));
++
++  const mockAudit = jest.fn();
++  const mockSharedPool = { query: jest.fn() };
++  jest.mock('../assessmentMonthlyShared', () => ({
++    pool: mockSharedPool,
++    logger: { warn: jest.fn(), error: jest.fn(), info: jest.fn() },
++    TABLES: { cycle: 'hse_assessment_cycle', target: 'hse_assessment_target', deduction: 'hse_assessment_deduction', score: 'hse_assessment_score' },
++    CYCLE_STATUS: { FROZEN: 'frozen', NOT_STARTED: 'not_started', PENDING_REVIEW: 'pending_review' },
++    TARGET_STATUS: { SCORED: 'scored' },
++    DEDUCTION_SOURCE: { AUTO: 'auto' },
++    recordAudit: mockAudit,
++  }));
++  jest.mock('../assessmentScoringEngine', () => ({ recalculateCycle: jest.fn(async () => []) }));
++  jest.mock('../gridUncheckedDeductionService', () => ({ syncGridUncheckedDeductions: jest.fn(async () => ({ ok: true, scanned: 0, affected: 0 })) }));
++
++  const engine = require('../assessmentScoringEngine');
++  const grid = require('../gridUncheckedDeductionService');
++
++  beforeEach(() => {
++    delete process.env.HSE_AUTO_ASSESSMENT_ENABLED;
++    jest.clearAllMocks();
++  });
++
++  function freshService() {
++    let mod;
++    jest.isolateModules(() => { mod = require('../assessmentMonthlyScoringService'); });
++    return mod;
++  }
++
++  test('executeScoring 关闭态返回 AUTO_ASSESSMENT_DISABLED，不调引擎/网格', async () => {
++    const svc = freshService();
++    const r = await svc.executeScoring({ id: 1, role: 'admin' }, { cycle_id: 7, executionMode: 'backfill' });
++    expect(r.__t).toBe('error');
++    expect(r.code).toBe(403);
++    expect(r.data.errorCode).toBe('AUTO_ASSESSMENT_DISABLED');
++    expect(engine.recalculateCycle).not.toHaveBeenCalled();
++    expect(grid.syncGridUncheckedDeductions).not.toHaveBeenCalled();
++  });
++
++  test('executeBackfillScoring：普通角色被拒，不产生调用', async () => {
++    const svc = freshService();
++    const r = await svc.executeBackfillScoring({ id: 2, role: 'production' }, { cycle_id: 7, business_source: '补录' });
++    expect(r.__t).toBe('error');
++    expect(r.code).toBe(403);
++    expect(engine.recalculateCycle).not.toHaveBeenCalled();
++  });
++
++  test('executeBackfillScoring：缺业务来源被拒', async () => {
++    const svc = freshService();
++    const r = await svc.executeBackfillScoring({ id: 1, role: 'admin' }, { cycle_id: 7 });
++    expect(r.__t).toBe('error');
++    expect(r.code).toBe(400);
++    expect(engine.recalculateCycle).not.toHaveBeenCalled();
++  });
++
++  test('executeBackfillScoring：授权角色 + 业务来源 -> 带授权上下文调网格/引擎并留审计', async () => {
++    mockSharedPool.query.mockResolvedValue({ rows: [{ id: 7, cycle_code: 'HSE-CYCLE-202608', status: 'in_progress' }] });
++    const svc = freshService();
++    const r = await svc.executeBackfillScoring(
++      { id: 1, name: '管理员', role: 'admin' },
++      { cycle_id: 7, business_source: '历史台账补录 2026-08' },
++    );
++    expect(r.__t).toBe('json');
++    expect(r.payload.executionMode).toBe('backfill');
++    expect(grid.syncGridUncheckedDeductions).toHaveBeenCalledTimes(1);
++    const gridArg = grid.syncGridUncheckedDeductions.mock.calls[0][1];
++    expect(gridArg.backfillAuth).toBeTruthy();
++    expect(gridArg.backfillAuth.businessSource).toBe('历史台账补录 2026-08');
++    const engineArg = engine.recalculateCycle.mock.calls[0][1];
++    expect(engineArg.backfillAuth).toBeTruthy();
++    expect(mockAudit).toHaveBeenCalled();
++    expect(mockAudit.mock.calls[0][3]).toBe('HISTORICAL_BACKFILL');
++  });
++});
++
++describe('FIX03 · 喂数调度关闭态跳过', () => {
++  jest.mock('../../config/db', () => ({ pool: { query: jest.fn() }, isConnected: jest.fn(() => true) }));
++  jest.mock('../safetyCultureImport', () => ({ runImport: jest.fn(async () => ({ imported: 1 })) }));
++  jest.mock('../sanweiAnalysisImport', () => ({ runImport: jest.fn(async () => ({ imported: 1 })) }));
++  jest.mock('node-cron', () => ({ schedule: jest.fn(() => ({ stop: jest.fn() })) }));
++  jest.mock('../wpsGridSyncService', () => ({ isEnabled: jest.fn(() => true) }));
++
++  beforeEach(() => {
++    delete process.env.HSE_AUTO_ASSESSMENT_ENABLED;
++    jest.clearAllMocks();
++  });
++
++  test('月度台账导入调度：关闭态 skipped=auto-assessment-disabled', async () => {
++    const svc = require('../monthlyLedgerImportScheduler');
++    const r = await svc.runMonthlyLedgerImport();
++    expect(r.skipped).toBe(true);
++    expect(r.reason).toBe('auto-assessment-disabled');
++  });
++
++  test('培训台账自动生成调度：关闭态 skippedRun=auto-assessment-disabled', async () => {
++    const svc = require('../trainingLedgerAutoInitScheduler');
++    const r = await svc.runAutoInit();
++    expect(r.skippedRun).toBe(true);
++    expect(r.reason).toBe('auto-assessment-disabled');
++  });
++
++  test('WPS Pull 调度：关闭态 skipped=auto-assessment-disabled', async () => {
++    const svc = require('../wpsGridSyncScheduler');
++    const r = await svc.runPull();
++    expect(r.skipped).toBe(true);
++    expect(r.reason).toBe('auto-assessment-disabled');
++  });
++});
+diff --git a/server/services/__tests__/fix03-engine-primitives.unit.test.js b/server/services/__tests__/fix03-engine-primitives.unit.test.js
+new file mode 100644
+index 0000000..d434f3a
+--- /dev/null
++++ b/server/services/__tests__/fix03-engine-primitives.unit.test.js
+@@ -0,0 +1,71 @@
++'use strict';
++
++/**
++ * FIX03 WP-A · 评分引擎自动原语 fail-closed 专项（独立文件，避免与其他 describe 的 jest.mock 串扰）
++ * 不连真实库：mock db / 分类服务 / 类别上限 / 三违活源聚合。
++ */
++
++jest.mock('../../config/db', () => ({ pool: { query: jest.fn(), connect: jest.fn() }, isConnected: jest.fn(() => true) }));
++jest.mock('../violationAssessmentService', () => ({ getEmployeeSanweiTotal: jest.fn(async () => 0) }));
++jest.mock('../assessmentRuleCategoryService', () => ({ resolveRuleForDeductionRows: jest.fn(async () => []) }));
++jest.mock('../ruleEngine/categoryCap', () => ({ getCategoryCap: jest.fn(async () => Infinity), roleFromPosition: jest.fn(() => 'manager') }));
++
++const db = require('../../config/db');
++
++function freshEngine() {
++  let mod;
++  jest.isolateModules(() => { mod = require('../assessmentScoringEngine'); });
++  return mod;
++}
++
++describe('FIX03 · 评分引擎自动原语 fail-closed（关闭态零写库）', () => {
++  beforeEach(() => {
++    delete process.env.HSE_AUTO_ASSESSMENT_ENABLED;
++    jest.clearAllMocks();
++  });
++
++  test('addAutoDeduction 关闭态直接返回 null，不查不写', async () => {
++    const engine = freshEngine();
++    const r = await engine.addAutoDeduction({ targetId: 1, cycleId: 2, metricCode: 'M', suggestedScore: 1 });
++    expect(r).toBeNull();
++    expect(db.pool.query).not.toHaveBeenCalled();
++  });
++
++  test('removeAutoDeduction 关闭态返回 false，不查不写', async () => {
++    const engine = freshEngine();
++    const r = await engine.removeAutoDeduction({ targetId: 1, cycleId: 2, metricCode: 'M' });
++    expect(r).toBe(false);
++    expect(db.pool.query).not.toHaveBeenCalled();
++  });
++
++  test('fillMissingDeductionsForTarget / Legacy 关闭态返回 skipped，零 SQL', async () => {
++    const engine = freshEngine();
++    const cycle = { id: 2, start_time: new Date(2026, 8, 1), end_time: new Date(2026, 8, 30) };
++    const target = { id: 1, employee_id: 'E001' };
++    const a = await engine.fillMissingDeductionsForTarget(cycle, target);
++    const b = await engine.fillMissingDeductionsLegacy(cycle, target);
++    expect(a).toEqual({ added: 0, skipped: 'auto-assessment-disabled' });
++    expect(b).toEqual({ added: 0, skipped: 'auto-assessment-disabled' });
++    expect(db.pool.query).not.toHaveBeenCalled();
++  });
++
++  test('recalculateCycle 关闭态返回 skipped，不读目标表', async () => {
++    const engine = freshEngine();
++    const r = await engine.recalculateCycle(2);
++    expect(r).toEqual([{ skipped: 'auto-assessment-disabled' }]);
++    expect(db.pool.query).not.toHaveBeenCalled();
++  });
++
++  test('recalculateCycle 伪造 backfillAuth -> rejected；有效授权可进入（不被开关拦截）', async () => {
++    const gate = require('../../config/autoAssessmentGate');
++    const auth = gate.createManualBackfillAuthorization({ operator: { id: 1, name: 'a', role: 'admin' }, businessSource: 'x', cycleId: 2 }).auth;
++    const engine = freshEngine();
++
++    const rej = await engine.recalculateCycle(2, { backfillAuth: { operator: { role: 'admin' } } });
++    expect(rej).toEqual([{ skipped: 'backfill-authorization-invalid' }]);
++
++    db.pool.query.mockResolvedValueOnce({ rows: [] });
++    const ok = await engine.recalculateCycle(2, { backfillAuth: auth });
++    expect(ok).toEqual([]);
++  });
++});
+diff --git a/server/services/assessmentMonthlyScoringService.js b/server/services/assessmentMonthlyScoringService.js
+index 8059dfc..f661957 100644
+--- a/server/services/assessmentMonthlyScoringService.js
++++ b/server/services/assessmentMonthlyScoringService.js
+@@ -19,8 +19,24 @@ const {
+ } = require('./assessmentMonthlyShared');
+ const engine = require('./assessmentScoringEngine');
+ const gridUncheckedDeduction = require('./gridUncheckedDeductionService');
++const {
++  isAutoAssessmentEnabled,
++  isBackfillAuthorizedOperator,
++  createManualBackfillAuthorization,
++} = require('../config/autoAssessmentGate');
++
++// 关闭态自动考核业务错误码（对外响应 data.errorCode）
++const GATE_DISABLED_ERROR = {
++  __t: 'error',
++  code: 403,
++  message: '自动考核已停用（HSE_AUTO_ASSESSMENT_ENABLED 未启用），不执行自动扣分与自动快照',
++  data: { errorCode: 'AUTO_ASSESSMENT_DISABLED' },
++};
+ 
+-// 4.1 执行自动评分
++// 4.1 执行自动评分（LIVE 通路；受统一开关 fail-closed 保护）
++// FIX03 WP-A：删除按周期 end_time 日期隐式派生 backfill 的旁路；关闭态不产生任何
++//   自动扣分 / 自动撤销 / 自动传导 / 自动快照变化。请求体中的 executionMode/backfill/
++//   historical/force 等参数一律忽略，普通业务用户无法经请求参数开启自动通路或伪装补录。
+ async function executeScoring(user, body) {
+   try {
+     const { cycle_id } = body;
+@@ -29,6 +45,11 @@ async function executeScoring(user, body) {
+       return { __t: 'error', code: 400, message: '周期ID不能为空' };
+     }
+ 
++    // FIX02 WP-A：LIVE 自动评分通路统一开关；关闭态 fail-closed 直接返回业务错误码。
++    if (!isAutoAssessmentEnabled()) {
++      return GATE_DISABLED_ERROR;
++    }
++
+     const cycleResult = await pool.query(
+       `SELECT * FROM ${TABLES.cycle} WHERE id = $1 AND is_deleted = FALSE`,
+       [cycle_id]
+@@ -45,22 +66,10 @@ async function executeScoring(user, body) {
+       return { __t: 'error', code: 409, message: '未启动的周期不可评分，请先启动周期' };
+     }
+ 
+-    // 当场扫描「网格未巡查」缺次扣分（幂等 upsert，随后统一重算）
+-    // P2-B1-E-08-04-R2 LIVE / HISTORICAL_BACKFILL 语义边界：
+-    //   本 API 是唯一「人工对任意周期触发评分」的入口。
+-    //   - 周期窗口已整体结束超过调度宽限（end_time + 3 天 < now）→ 该周期属于
+-    //     「业务上早已完成考核、系统只是数字化录入/纠错」→ executionMode='backfill'，
+-    //     规则配置有效期（valid_from/valid_to）不阻断；审计记录显式标记 historical_backfill。
+-    //   - 其余（当期 / 宽限期内）→ 'live'，规则配置有效期严格生效。
+-    //   scheduler（assessmentScheduler）只跑当期+宽限 3 天，永远走 LIVE，不经过本分支。
+-    const GRACE_MS = 3 * 24 * 60 * 60 * 1000; // 与调度宽限窗口一致（3 天）
+-    const endMs = cycle.end_time ? new Date(cycle.end_time).getTime() : null;
+-    const isHistoricalBackfill = endMs != null && Date.now() > endMs + GRACE_MS;
+-    const executionMode = isHistoricalBackfill ? 'backfill' : 'live';
+-
++    // 当场扫描「网格未巡查」缺次扣分（幂等 upsert，随后统一重算）；固定 LIVE 模式。
+     let uncheckedSync = null;
+     try {
+-      uncheckedSync = await gridUncheckedDeduction.syncGridUncheckedDeductions(cycle_id, { executionMode });
++      uncheckedSync = await gridUncheckedDeduction.syncGridUncheckedDeductions(cycle_id);
+     } catch (e) {
+       logger.warn(`[assessment-scoring] 网格未巡查扫描失败（不阻断评分）: ${e.message}`);
+     }
+@@ -112,12 +121,8 @@ async function executeScoring(user, body) {
+     await recordAudit(user.id, user.name, user.role, 'CALCULATE', 'SCORE', cycle_id, cycle.cycle_code,
+       { scored_count: scoredCount, version: newVersion, engine: 'event-driven', recalculated: okResults.length, failed,
+         grid_unchecked: gridUncheckedInfo,
+-        // R2：LIVE / HISTORICAL_BACKFILL 审计留痕（补录模式必须显式可见）
+-        execution_mode: executionMode,
+-        historical_backfill: isHistoricalBackfill },
+-      isHistoricalBackfill
+-        ? '执行自动评分（历史补录模式：规则配置有效期不阻断）'
+-        : '执行自动评分（事件引擎口径）', user.ip);
++        execution_mode: 'live', historical_backfill: false },
++      '执行自动评分（事件引擎口径，LIVE）', user.ip);
+ 
+     return {
+       __t: 'json',
+@@ -127,7 +132,7 @@ async function executeScoring(user, body) {
+         score_version: newVersion,
+         status: CYCLE_STATUS.PENDING_REVIEW,
+         grid_unchecked: gridUncheckedInfo,
+-        execution_mode: executionMode,
++        execution_mode: 'live',
+       }),
+       message: '自动评分执行完成',
+     };
+@@ -137,6 +142,146 @@ async function executeScoring(user, body) {
+   }
+ }
+ 
++// 4.1b 人工历史补录评分（受信显式授权入口）
++// FIX03 WP-A：与 LIVE 通路分离。仅高权限角色（admin/system_admin/hse_manager）、
++// 必填业务来源（补录依据）、留审计留痕后，由本服务内部签发 backfill 授权上下文，
++// 引擎/网格服务只认该上下文；请求参数中的 executionMode/backfill 等不得开启补录。
++// 本入口即使自动考核开关处于关闭态也允许执行（人工纠错动作），但全程记录操作者/角色/来源/结果。
++async function executeBackfillScoring(user, body) {
++  try {
++    const { cycle_id, business_source: rawSource, remark } = body || {};
++
++    if (!cycle_id) {
++      return { __t: 'error', code: 400, message: '周期ID不能为空' };
++    }
++    const businessSource = String(rawSource == null ? '' : rawSource).trim();
++    if (!businessSource) {
++      return {
++        __t: 'error', code: 400,
++        message: '业务来源（补录依据）不能为空',
++        data: { errorCode: 'BACKFILL_BUSINESS_SOURCE_REQUIRED' },
++      };
++    }
++
++    // 角色 fail-closed 白名单校验（路由层另有 requireRole 守卫，服务层双保险）
++    if (!isBackfillAuthorizedOperator(user)) {
++      return {
++        __t: 'error', code: 403,
++        message: '权限不足，仅高权限角色可执行历史补录',
++        data: { errorCode: 'BACKFILL_ROLE_NOT_AUTHORIZED' },
++      };
++    }
++
++    const authResult = createManualBackfillAuthorization({
++      operator: user,
++      businessSource,
++      cycleId: cycle_id,
++    });
++    if (!authResult.ok) {
++      return {
++        __t: 'error', code: authResult.code || 403,
++        message: authResult.reason === 'backfill-business-source-required'
++          ? '业务来源（补录依据）不能为空' : '历史补录授权无效',
++        data: { errorCode: authResult.reason || 'BACKFILL_AUTH_INVALID' },
++      };
++    }
++    const backfillAuth = authResult.auth;
++
++    const cycleResult = await pool.query(
++      `SELECT * FROM ${TABLES.cycle} WHERE id = $1 AND is_deleted = FALSE`,
++      [cycle_id]
++    );
++    if (cycleResult.rows.length === 0) {
++      return { __t: 'error', code: 404, message: '考核周期不存在' };
++    }
++    const cycle = cycleResult.rows[0];
++    if (cycle.status === CYCLE_STATUS.FROZEN) {
++      return { __t: 'error', code: 409, message: '已冻结的周期不可补录评分' };
++    }
++    if (cycle.status === CYCLE_STATUS.NOT_STARTED) {
++      return { __t: 'error', code: 409, message: '未启动的周期不可补录评分，请先启动周期' };
++    }
++
++    let uncheckedSync = null;
++    try {
++      uncheckedSync = await gridUncheckedDeduction.syncGridUncheckedDeductions(cycle_id, { backfillAuth });
++    } catch (e) {
++      logger.warn(`[assessment-scoring] 补录：网格未巡查扫描失败（不阻断）: ${e.message}`);
++    }
++
++    const results = await engine.recalculateCycle(cycle_id, { backfillAuth });
++    const okResults = results.filter((r) => r && r.ok === true);
++    const failed = results
++      .filter((r) => !(r && r.ok === true))
++      .map((r) => `#${r.targetId}:${r.reason || r.error || 'fail'}`);
++
++    await pool.query(
++      `UPDATE ${TABLES.target}
++       SET status = $1, updated_at = NOW()
++       WHERE cycle_id = $2 AND is_deleted = FALSE
++         AND score_auto IS NOT NULL AND status <> $1`,
++      [TARGET_STATUS.SCORED, cycle_id]
++    );
++
++    const scoredCountResult = await pool.query(
++      `SELECT count(*)::int AS cnt FROM ${TABLES.target}
++       WHERE cycle_id = $1 AND is_deleted = FALSE AND status = $2`,
++      [cycle_id, TARGET_STATUS.SCORED]
++    );
++    const scoredCount = scoredCountResult.rows[0].cnt;
++
++    await pool.query(
++      `UPDATE ${TABLES.cycle}
++       SET status = $1, scored_count = $2
++       WHERE id = $3`,
++      [CYCLE_STATUS.PENDING_REVIEW, scoredCount, cycle_id]
++    );
++
++    const newVersionResult = await pool.query(
++      `SELECT COALESCE(MAX(score_version),0)::int AS v FROM ${TABLES.target} WHERE cycle_id = $1`,
++      [cycle_id]
++    );
++    const newVersion = newVersionResult.rows[0].v;
++
++    const gridUncheckedInfo = uncheckedSync
++      ? {
++          ok: !!uncheckedSync.ok,
++          reason: uncheckedSync.ok ? null : (uncheckedSync.reason || 'unknown'),
++          scanned: uncheckedSync.scanned || 0,
++          affected: uncheckedSync.affected || 0,
++          dryRun: !!uncheckedSync.dryRun,
++        }
++      : null;
++
++    await recordAudit(
++      user.id, user.name, user.role, 'HISTORICAL_BACKFILL', 'SCORE', cycle_id, cycle.cycle_code,
++      {
++        scored_count: scoredCount, version: newVersion, execution_mode: 'backfill',
++        business_source: businessSource, remark: remark != null ? String(remark).slice(0, 500) : null,
++        recalculated: okResults.length, failed, grid_unchecked: gridUncheckedInfo,
++      },
++      `人工历史补录评分（来源：${businessSource}）`, user.ip,
++    );
++
++    return {
++      __t: 'json',
++      payload: camelKeys({
++        cycle_id,
++        scored_count: scoredCount,
++        score_version: newVersion,
++        status: CYCLE_STATUS.PENDING_REVIEW,
++        grid_unchecked: gridUncheckedInfo,
++        execution_mode: 'backfill',
++        business_source: businessSource,
++      }),
++      message: '历史补录评分完成',
++    };
++  } catch (e) {
++    logger.error(`[assessment-scoring] 历史补录失败: ${e.message}`);
++    return { __t: 'error', code: 500, message: '历史补录评分失败' };
++  }
++}
++
+ // 4.2 查询评分进度
+ async function getScoringProgress(cycleId) {
+   try {
+@@ -253,6 +398,7 @@ async function recalculateScoring(user, body) {
+ 
+ module.exports = {
+   executeScoring,
++  executeBackfillScoring,
+   getScoringProgress,
+   recalculateScoring,
+ };
+\ No newline at end of file
+diff --git a/server/services/assessmentScoringEngine.js b/server/services/assessmentScoringEngine.js
+index 3844af1..6bd41c2 100644
+--- a/server/services/assessmentScoringEngine.js
++++ b/server/services/assessmentScoringEngine.js
+@@ -18,6 +18,10 @@ const { pool, isConnected } = require('../config/db');
+ const { resolveRuleForDeductionRows } = require('./assessmentRuleCategoryService');
+ const { getCategoryCap, roleFromPosition } = require('./ruleEngine/categoryCap');
+ const { getEmployeeSanweiTotal } = require('./violationAssessmentService');
++const {
++  isAutoAssessmentEnabled,
++  resolveBackfillMode,
++} = require('../config/autoAssessmentGate');
+ 
+ // ============================================================
+ // 常量
+@@ -199,6 +203,10 @@ async function addAutoDeduction({
+   targetId, cycleId, metricCode, deductionItem, deductionType = 'auto_deduction',
+   sourceTable, sourceId, sourceDetail = {}, suggestedScore,
+ }) {
++  // FIX03 WP-A：自动扣分原语 fail-closed 防御。
++  // 自动考核开关关闭态，任何调用方（事件/调度/旧回填路）均不得经本原语写入自动扣分行；
++  // 人工流程不经由本原语写库（人工扣分登记直接落 manual 源明细），故关闭态零误伤。
++  if (!isAutoAssessmentEnabled()) return null;
+   const existing = await findAutoDeduction({ targetId, cycleId, metricCode, sourceTable, sourceId });
+   if (existing) return null;
+ 
+@@ -291,6 +299,8 @@ async function ensureTargetScoreRecord(targetId, cycleId) {
+  * 撤销一条自动扣分明细（软删除 + 记录撤销，幂等）
+  */
+ async function removeAutoDeduction({ targetId, cycleId, metricCode, sourceTable, sourceId }) {
++  // FIX03 WP-A：自动撤销原语 fail-closed 防御；关闭态零撤销、零写库。
++  if (!isAutoAssessmentEnabled()) return false;
+   const existing = await findAutoDeduction({ targetId, cycleId, metricCode, sourceTable, sourceId });
+   if (!existing) return false;
+   await pool.query(
+@@ -482,8 +492,17 @@ async function recalculateTarget(cycleId, targetId, executor = pool, opts = {})
+ 
+ /**
+  * 重算本周期全部考核对象（幂等，供手动“同步数据”/定时任务调用）
++ * FIX03 WP-A：LIVE 批量快照重算受统一开关保护；关闭态不产生任何自动快照变化。
++ * 受信人工历史补录可经 opts.backfillAuth 授权上下文进入；外部字符串参数不得开启。
+  */
+-async function recalculateCycle(cycleId) {
++async function recalculateCycle(cycleId, opts = {}) {
++  const backfill = resolveBackfillMode(opts);
++  if (backfill.rejected) {
++    return [{ skipped: backfill.reason || 'backfill-authorization-invalid' }];
++  }
++  if (backfill.mode !== 'backfill' && !isAutoAssessmentEnabled()) {
++    return [{ skipped: 'auto-assessment-disabled' }];
++  }
+   const tR = await pool.query(
+     `SELECT id FROM hse_assessment_target WHERE cycle_id = $1 AND is_deleted = FALSE`,
+     [cycleId]
+@@ -720,6 +739,8 @@ function resolveVetoMetric(source, row) {
+  */
+ async function fillMissingDeductionsForTarget(cycle, target) {
+   if (!cycle || !target) return { added: 0 };
++  // FIX03 WP-A：历史补扣/回填原语 fail-closed；关闭态零写库、零补扣。
++  if (!isAutoAssessmentEnabled()) return { added: 0, skipped: 'auto-assessment-disabled' };
+   const start = cycle.start_time;
+   const end = cycle.end_time;
+ 
+@@ -773,6 +794,8 @@ async function fillMissingDeductionsForTarget(cycle, target) {
+  */
+ async function fillMissingDeductionsLegacy(cycle, target) {
+   if (!cycle || !target) return { added: 0 };
++  // FIX03 WP-A：历史补扣/回填原语 fail-closed；关闭态零写库、零补扣。
++  if (!isAutoAssessmentEnabled()) return { added: 0, skipped: 'auto-assessment-disabled' };
+   const start = cycle.start_time;
+   const end = cycle.end_time;
+   // 查看是否事故否决字段
+diff --git a/server/services/employeeCertificateService.js b/server/services/employeeCertificateService.js
+index 24e8497..03d1ca5 100644
+--- a/server/services/employeeCertificateService.js
++++ b/server/services/employeeCertificateService.js
+@@ -3,6 +3,22 @@
+  * 从 hse-employee/certificates.js route 内联 handler 迁移 —— 行为逐字节不变
+  */
+ const { pool } = require('../config/db');
++const { resolveEmployeeOrgUnitIds } = require('./hazardScope');
++
++// FIX03-WP-B：受限监督范围下，员工是否归属本组织子树（DB 解析其在职组织）。
++async function employeeInScopeDb(scope, employeeId) {
++  if (!scope || scope.unrestricted) return true;
++  if (!employeeInScope(scope, employeeId)) return false;
++  const emp = await resolveEmployeeOrgUnitIds(employeeId);
++  if (!emp.ok) return false;
++  return emp.orgUnitIds.some((id) => (scope.orgUnitIds || []).includes(id));
++}
++
++function employeeInScope(scope, employeeId) {
++  if (!scope || scope.unrestricted) return true;
++  if (employeeId === null || employeeId === undefined) return false;
++  return Array.isArray(scope.orgUnitIds) && scope.orgUnitIds.length > 0;
++}
+ 
+ const VALID_CERT_CATEGORIES = [
+   'special_operation', 'safety_qualification', 'health',
+@@ -11,7 +27,7 @@ const VALID_CERT_CATEGORIES = [
+ const VALID_CERT_STATUS = ['valid', 'expired', 'revoked', 'pending_review', 'invalid'];
+ 
+ // GET /certificates — 分页查询证件
+-async function listCertificates(query) {
++async function listCertificates(query, scope) {
+   const { page = 1, pageSize = 20, employeeId, category, status, keyword, isSpecialOperation, expiringDays } = query;
+   const pageNum = Math.max(1, parseInt(page) || 1);
+   const limitNum = Math.min(Math.max(1, parseInt(pageSize) || 10), 200);
+@@ -49,6 +65,17 @@ async function listCertificates(query) {
+     conditions.push(`c.expire_date IS NOT NULL AND c.expire_date >= CURRENT_DATE AND c.expire_date <= CURRENT_DATE + INTERVAL '${days} days'`);
+   }
+ 
++  // FIX03-WP-B：受限监督范围仅返回本组织子树内员工的证件。
++  if (scope && !scope.unrestricted) {
++    conditions.push(`EXISTS (
++      SELECT 1 FROM employee_assignment ea
++      WHERE ea.employee_id = c.employee_id AND ea.is_current = TRUE
++        AND COALESCE(ea.is_deleted, false) = FALSE AND ea.status = 'active'
++        AND ea.org_unit_id = ANY($${paramIdx}::bigint[]))`);
++    params.push(scope.orgUnitIds);
++    paramIdx++;
++  }
++
+   const whereClause = conditions.join(' AND ');
+ 
+   const countResult = await pool.query(
+@@ -98,7 +125,7 @@ async function getCertificateStats() {
+ }
+ 
+ // GET /certificates/:id — 证件详情
+-async function getCertificate(id) {
++async function getCertificate(id, scope) {
+   const result = await pool.query(
+     `SELECT c.*, e.name AS employee_name, e.employee_code
+      FROM employee_certificate c
+@@ -107,11 +134,18 @@ async function getCertificate(id) {
+     [id]
+   );
+   if (result.rows.length === 0) return { error: -2, message: '证件不存在' };
++  // FIX03-WP-B：越界员工证件按不存在处理（不泄露存在性）。
++  if (scope && !scope.unrestricted && !(await employeeInScopeDb(scope, result.rows[0].employee_id))) {
++    return { error: -2, message: '证件不存在' };
++  }
+   return { row: result.rows[0] };
+ }
+ 
+ // GET /certificates/employee/:employeeId — 查询某员工的所有证件
+-async function listCertificatesByEmployee(employeeId) {
++async function listCertificatesByEmployee(employeeId, scope) {
++  if (scope && !scope.unrestricted && !(await employeeInScopeDb(scope, employeeId))) {
++    return [];
++  }
+   const result = await pool.query(
+     `SELECT * FROM employee_certificate
+      WHERE employee_id = $1 AND is_deleted = false
+diff --git a/server/services/employeeHistoryService.js b/server/services/employeeHistoryService.js
+index 4c80422..16f7d17 100644
+--- a/server/services/employeeHistoryService.js
++++ b/server/services/employeeHistoryService.js
+@@ -5,9 +5,16 @@
+  */
+ 
+ const { pool } = require('../config/db');
++const { resolveEmployeeOrgUnitIds } = require('./hazardScope');
+ 
+ // GET /history/employee/:employeeId — 员工人事变动历史
+-async function listEmployeeHistory(employeeId) {
++async function listEmployeeHistory(employeeId, scope) {
++  // FIX03-WP-B：受限监督范围下，越界员工历史不返回（不泄露存在性）。
++  if (scope && !scope.unrestricted) {
++    const emp = await resolveEmployeeOrgUnitIds(employeeId);
++    const inScope = emp.ok && emp.orgUnitIds.some((id) => (scope.orgUnitIds || []).includes(id));
++    if (!inScope) return [];
++  }
+   const result = await pool.query(
+     `SELECT eh.id, eh.employee_id, eh.event_type, eh.event_date,
+             eh.before_dept_id, eh.after_dept_id,
+diff --git a/server/services/employeeProfileService.js b/server/services/employeeProfileService.js
+index fe737c0..f35d2a5 100644
+--- a/server/services/employeeProfileService.js
++++ b/server/services/employeeProfileService.js
+@@ -3,9 +3,18 @@
+  * 从 hse-employee/profile-center.js route 内联 handler 迁移 —— 行为逐字节不变
+  */
+ const { pool } = require('../config/db');
++const { resolveEmployeeOrgUnitIds } = require('./hazardScope');
++
++// FIX03-WP-B：受限监督范围下，员工在职组织归属必须落在本组织子树内。
++async function employeeInScopeDb(scope, id) {
++  if (!scope || scope.unrestricted) return true;
++  const emp = await resolveEmployeeOrgUnitIds(id);
++  if (!emp.ok || !emp.orgUnitIds) return false;
++  return emp.orgUnitIds.some((orgId) => (scope.orgUnitIds || []).includes(orgId));
++}
+ 
+ // GET /employees/profile/list — 员工档案列表（分页 + 搜索 + 筛选）
+-async function getProfileList(query) {
++async function getProfileList(query, scope) {
+   const { page = 1, pageSize = 20, keyword, org_unit_id, position_id, is_driver, status } = query;
+   const pageNum = Math.max(1, parseInt(page) || 1);
+   const limitNum = Math.min(Math.max(1, parseInt(pageSize) || 10), 200);
+@@ -51,6 +60,13 @@ async function getProfileList(query) {
+     }
+   }
+ 
++  // FIX03-WP-B：受限监督范围按本组织子树收敛（ea 为当前在职主指派）。
++  if (scope && !scope.unrestricted) {
++    conditions.push(`ea.org_unit_id = ANY($${paramIdx}::bigint[])`);
++    params.push(scope.orgUnitIds);
++    paramIdx++;
++  }
++
+   const whereClause = conditions.join(' AND ');
+ 
+   const countResult = await pool.query(
+@@ -117,7 +133,7 @@ async function getRosterVersion(scope) {
+ }
+ 
+ // GET /employees/profile/:id — 员工档案详情（基本 + 当前组织）
+-async function getProfileDetail(id) {
++async function getProfileDetail(id, scope) {
+   const empResult = await pool.query(
+     `SELECT e.id, e.employee_code, e.name, e.gender, e.birth_date, e.phone, e.id_card,
+             e.person_type, e.person_category, e.is_public_welfare,
+@@ -149,14 +165,23 @@ async function getProfileDetail(id) {
+     [parseInt(id)]
+   );
+ 
++  const currentOrg = currentResult.rows.length > 0 ? currentResult.rows[0] : null;
++  // FIX03-WP-B：受限监督范围下，越界员工按不存在处理（不泄露存在性）。
++  if (scope && !scope.unrestricted) {
++    const orgId = currentOrg && currentOrg.org_unit_id != null ? Number(currentOrg.org_unit_id) : null;
++    if (orgId === null || !(scope.orgUnitIds || []).includes(orgId)) {
++      return { error: -2, message: '员工不存在' };
++    }
++  }
+   return {
+     basic: emp,
+-    currentOrg: currentResult.rows.length > 0 ? currentResult.rows[0] : null,
++    currentOrg,
+   };
+ }
+ 
+ // GET /employees/profile/:id/assignments — 员工任职历史列表
+-async function getProfileAssignments(id) {
++async function getProfileAssignments(id, scope) {
++  if (!(await employeeInScopeDb(scope, id))) return { error: -2, message: '员工不存在' };
+   const result = await pool.query(
+     `SELECT ea.id, ea.org_unit_id, ea.operation_unit_id, ea.position_id,
+             ea.is_primary, ea.is_current, ea.status, ea.start_date, ea.end_date, ea.remark,
+@@ -178,7 +203,8 @@ async function getProfileAssignments(id) {
+ }
+ 
+ // GET /employees/profile/:id/driver-info — 员工驾驶员信息（从 employee_assignment.remark 解析）
+-async function getDriverInfo(id) {
++async function getDriverInfo(id, scope) {
++  if (!(await employeeInScopeDb(scope, id))) return { error: -2, message: '员工不存在' };
+   const result = await pool.query(
+     `SELECT ea.remark
+      FROM employee_assignment ea
+diff --git a/server/services/employeeSelectorService.js b/server/services/employeeSelectorService.js
+index b6c716e..756c0f0 100644
+--- a/server/services/employeeSelectorService.js
++++ b/server/services/employeeSelectorService.js
+@@ -5,7 +5,7 @@
+ const { pool } = require('../config/db');
+ 
+ // GET /employees/selector — 员工选择列表（精简字段，关键词 + 组织/岗位/驾驶员筛选）
+-async function listSelector(query) {
++async function listSelector(query, scope) {
+   const { keyword, org_unit_id, position_id, is_driver, limit = 20 } = query;
+   const limitNum = Math.min(Math.max(1, parseInt(limit) || 20), 100);
+ 
+@@ -34,6 +34,13 @@ async function listSelector(query) {
+     conditions.push(`(ev.position_name IS NULL OR (ev.position_name NOT ILIKE '%驾驶员%' AND ev.position_name NOT ILIKE '%司机%'))`);
+   }
+ 
++  // FIX03-WP-B：受限监督范围按本组织子树收敛（视图已有 org_unit_id）。
++  if (scope && !scope.unrestricted) {
++    conditions.push(`ev.org_unit_id = ANY($${paramIdx}::bigint[])`);
++    params.push(scope.orgUnitIds);
++    paramIdx++;
++  }
++
+   const whereClause = conditions.join(' AND ');
+ 
+   const result = await pool.query(
+@@ -52,7 +59,7 @@ async function listSelector(query) {
+ }
+ 
+ // GET /employees/selector/:id — 员工选择单条查询（已选择员工回显）
+-async function getSelectorById(id) {
++async function getSelectorById(id, scope) {
+   const result = await pool.query(
+     `SELECT ev.employee_id, ev.employee_code, ev.name, ev.gender,
+             ev.org_unit_id, ev.org_name,
+@@ -63,11 +70,16 @@ async function getSelectorById(id) {
+     [parseInt(id)]
+   );
+   if (result.rows.length === 0) return { error: -2, message: '员工不存在' };
++  // FIX03-WP-B：受限监督范围下，越界员工按不存在处理（不泄露存在性）。
++  if (scope && !scope.unrestricted && result.rows[0].org_unit_id != null
++    && !(scope.orgUnitIds || []).includes(Number(result.rows[0].org_unit_id))) {
++    return { error: -2, message: '员工不存在' };
++  }
+   return { row: result.rows[0] };
+ }
+ 
+ // POST /employees/selector/batch — 员工选择批量查询（批量回显）
+-async function batchSelector(ids) {
++async function batchSelector(ids, scope) {
+   if (!Array.isArray(ids) || ids.length === 0) return { rows: [], message: 'ID列表为空' };
+   const intIds = ids.map((id) => parseInt(id)).filter((id) => Number.isFinite(id) && id > 0);
+   if (intIds.length === 0) return { rows: [], message: '无效ID' };
+@@ -82,7 +94,11 @@ async function batchSelector(ids) {
+      ORDER BY ev.name ASC`,
+     [intIds]
+   );
+-  return { rows: result.rows };
++  // FIX03-WP-B：受限监督范围下，仅返回本组织子树内员工。
++  const rows = (scope && !scope.unrestricted)
++    ? result.rows.filter((r) => r.org_unit_id != null && (scope.orgUnitIds || []).includes(Number(r.org_unit_id)))
++    : result.rows;
++  return { rows };
+ }
+ 
+ module.exports = {
+diff --git a/server/services/gridUncheckedDeductionService.js b/server/services/gridUncheckedDeductionService.js
+index b6aac15..4c60009 100644
+--- a/server/services/gridUncheckedDeductionService.js
++++ b/server/services/gridUncheckedDeductionService.js
+@@ -26,7 +26,10 @@ const { runCycleAutoDeductions } = require('./ruleEngine/engine');
+ const { getRuleByAdapterKey, getRuleByCode } = require('./ruleEngine/ruleLoader');
+ const { getCategoryCap } = require('./ruleEngine/categoryCap');
+ const gridUncheckedAdapter = require('./ruleEngine/adapters/gridUncheckedAdapter');
+-const { isAutoAssessmentEnabled } = require('../config/autoAssessmentGate');
++const {
++  isAutoAssessmentEnabled,
++  resolveBackfillMode,
++} = require('../config/autoAssessmentGate');
+ 
+ const ADAPTER_KEY = 'grid_unchecked';
+ const RULE_CATEGORY = '三违管理';
+@@ -41,17 +44,28 @@ const RULE_CATEGORY = '三违管理';
+  * @param {number} cycleId 考核周期 id
+  * @param {object} [opts]
+  * @param {boolean} [opts.dryRun] 只算不写库，返回 details 供人工核对
+- * @param {string}  [opts.executionMode] 'backfill' 仅限人工历史补录入口显式传入
+- *                                        （scheduler/导入联动一律不传 = LIVE）
++ * @param {object}  [opts.backfillAuth] 受信补录入口签发的授权上下文；外部传入的
++ *        executionMode/backfill/historical 等字符串参数一律忽略，不得开启 backfill。
+  * @returns {object} { ok, cycleId, scanned, affected, details, skipped, dryRun, adapters }
+  */
+-async function syncGridUncheckedDeductions(cycleId, { dryRun = false, executionMode } = {}) {
++async function syncGridUncheckedDeductions(cycleId, opts = {}) {
++  const { dryRun = false, backfillAuth } = opts || {};
+   if (!isConnected()) return { ok: false, reason: 'memory-mode', adapters: [] };
+-  // FIX02 WP-A：fail-closed 开关（LIVE 自动通路）；人工历史补录 backfill 不经过本开关。
+-  if (executionMode !== 'backfill' && !isAutoAssessmentEnabled()) {
++
++  // FIX03 WP-A：backfill 模式仅由有效授权上下文开启；伪造/过期/角色不符一律拒绝。
++  const backfill = resolveBackfillMode(opts);
++  if (backfill.rejected) {
++    return {
++      ok: false, code: 403, reason: backfill.reason || 'backfill-authorization-invalid',
++      cycleId, scanned: 0, affected: 0, adapters: [],
++    };
++  }
++
++  // FIX02 WP-A：fail-closed 开关（LIVE 自动通路）；受信人工历史补录 backfill 不经过本开关。
++  if (backfill.mode !== 'backfill' && !isAutoAssessmentEnabled()) {
+     return { ok: false, skipped: 'auto-assessment-disabled', cycleId, scanned: 0, affected: 0, adapters: [] };
+   }
+-  return runCycleAutoDeductions(cycleId, { dryRun: !!dryRun, executionMode });
++  return runCycleAutoDeductions(cycleId, { dryRun: !!dryRun, backfillAuth: backfill.auth });
+ }
+ 
+ // ===== 以下导出为兼容保留（内部转调规则引擎新模块），供历史脚本使用 =====
+diff --git a/server/services/hazardService.js b/server/services/hazardService.js
+index bfe4a27..9f1929f 100644
+--- a/server/services/hazardService.js
++++ b/server/services/hazardService.js
+@@ -32,10 +32,17 @@ const hseRules = require('../config/hseRules');
+ const {
+   MESSAGES: SCOPE_MESSAGES,
+   resolveHazardScope,
++  resolveIdentityOrgScope,
+   canAccessHazard,
+   scopeClause,
+ } = require('./hazardScope');
+ 
++// FIX03-WP-B / D-1：除 production 外，township_manager 的隐患可读范围同样可由
++// 可信身份链（active current assignment → hse_org_unit 子树）确定，按本乡镇子树行级收敛；
++// 归属不可解析时 fail-closed。其余角色（admin/system_admin/hse_manager 等监督角色）
++// 既有语义不在本轮变更范围内（D-3 待业务书面裁定）。
++const HAZARD_TOWNSHIP_SCOPE_ROLES = ['production', 'township_manager'];
++
+ const ok = (payload, message) => ({ __t: 'json', payload, message });
+ const err = (code, message) => ({ __t: 'json', error: { code, message } });
+ const notFound = (msg) => err(-2, msg);
+@@ -44,11 +51,27 @@ const notFound = (msg) => err(-2, msg);
+ const forbidden = (message) => ({ __t: 'json', error: { code: 403, message }, httpStatus: 403 });
+ 
+ /**
+- * 解析当前请求的隐患数据范围；production 未解析出范围时直接返回 403 描述符。
++ * 解析当前请求的隐患数据范围；受限角色（production / township_manager）未解析出
++ * 范围时直接返回 403 描述符。
+  * 返回 { scope, deny }：deny 非空表示调用方应直接返回该描述符。
+  */
+ async function resolveScopeOrDeny(req) {
+-  const scope = await resolveHazardScope(req && req.user);
++  const user = req && req.user;
++  let scope;
++  if (user && HAZARD_TOWNSHIP_SCOPE_ROLES.includes(user.role)) {
++    // D-1 FIX03：乡镇负责人按本乡镇组织子树行级收敛；身份/组织归属不可解析 → fail-closed。
++    const resolved = await resolveIdentityOrgScope(user);
++    scope = {
++      restricted: true,
++      allowed: resolved.allowed,
++      orgUnitIds: resolved.orgUnitIds,
++      baseOrgUnitIds: resolved.baseOrgUnitIds,
++      employeeId: resolved.employeeId,
++      reason: resolved.reason,
++    };
++  } else {
++    scope = await resolveHazardScope(user);
++  }
+   if (scope.restricted && !scope.allowed) {
+     return { scope, deny: forbidden(scope.reason || SCOPE_MESSAGES.RESOLVE_FAILED) };
+   }
+diff --git a/server/services/monthlyLedgerImportScheduler.js b/server/services/monthlyLedgerImportScheduler.js
+index c6ea68b..cef787c 100644
+--- a/server/services/monthlyLedgerImportScheduler.js
++++ b/server/services/monthlyLedgerImportScheduler.js
+@@ -14,6 +14,7 @@ const cron = require('node-cron');
+ const { isConnected, pool } = require('../config/db');
+ const safetyCultureImport = require('./safetyCultureImport');
+ const sanweiImport = require('./sanweiAnalysisImport');
++const { isAutoAssessmentEnabled } = require('../config/autoAssessmentGate');
+ 
+ // ============================================================
+ // 配置
+@@ -51,6 +52,12 @@ async function runMonthlyLedgerImport(now = new Date()) {
+   if (running) return { skipped: true, reason: 'already-running' };
+   running = true;
+   try {
++    // FIX03 WP-A：本调度喂入安全文化/三违月度台账，是 safety_culture / sanwei_excel 自动适配器的
++    // 考核源数据；自动考核开关关闭时不再喂数（避免在自动通路停用期间累积陈旧考核源）。
++    if (!isAutoAssessmentEnabled()) {
++      console.log('[monthly-ledger-import] 自动考核已停用，跳过台账喂数');
++      return { skipped: true, reason: 'auto-assessment-disabled' };
++    }
+     if (!isConnected()) {
+       console.log('[monthly-ledger-import] 未连接数据库(memory-mode)，跳过月度台账导入');
+       return { skipped: true, reason: 'memory-mode' };
+diff --git a/server/services/orgTreeService.js b/server/services/orgTreeService.js
+index c798ca4..04ea535 100644
+--- a/server/services/orgTreeService.js
++++ b/server/services/orgTreeService.js
+@@ -276,7 +276,7 @@ async function listDepartments() {
+ }
+ 
+ // GET /departments/:id/employees — 查询部门下的员工列表
+-async function listDepartmentEmployees({ rawId, query }) {
++async function listDepartmentEmployees({ rawId, query }, scope) {
+   const { page = 1, pageSize = 20 } = query;
+   const pageNum = Math.max(1, parseInt(page) || 1);
+   const limitNum = Math.min(Math.max(1, parseInt(pageSize) || 10), 200);
+@@ -358,6 +358,14 @@ async function listDepartmentEmployees({ rawId, query }) {
+     return { empty: true, total: 0, rows: [], pageNum, limitNum };
+   }
+ 
++  // FIX03-WP-B：受限监督范围下，目标组织必须落在本组织子树内，交集为空 → 空列表。
++  if (scope && !scope.unrestricted) {
++    orgUnitIds = orgUnitIds.filter((id) => (scope.orgUnitIds || []).includes(id));
++    if (orgUnitIds.length === 0) {
++      return { empty: true, total: 0, rows: [], pageNum, limitNum };
++    }
++  }
++
+   if (orgUnitIds.length > 0) {
+     conditions.push(`ou.id = ANY($${paramIdx})`);
+     params.push(orgUnitIds);
+diff --git a/server/services/ruleEngine/engine.js b/server/services/ruleEngine/engine.js
+index e0cf68d..305328e 100644
+--- a/server/services/ruleEngine/engine.js
++++ b/server/services/ruleEngine/engine.js
+@@ -21,7 +21,10 @@ const { getAdapter, listActiveAdapterKeys, registerAdapter } = require('./adapte
+ const { createDeductionWriter } = require('./deductionWriter');
+ const { applyCap, roleFromPosition } = require('./categoryCap');
+ const { recordRuleRun } = require('./runLogger');
+-const { isAutoAssessmentEnabled } = require('../../config/autoAssessmentGate');
++const {
++  isAutoAssessmentEnabled,
++  resolveBackfillMode,
++} = require('../../config/autoAssessmentGate');
+ 
+ // 参与 affected 统计的写入动作（locked / noop 不计入变更）
+ const CHANGED_ACTIONS = new Set(['inserted', 'revived', 'updated']);
+@@ -129,14 +132,25 @@ async function resolveTasks(adapterKeys) {
+  *   { ok, cycleId, dryRun, executionMode, scanned, assessed, affected, details, skipped,
+  *     adapters: [{ key, ok, reason, scanned, assessed, affected, deducted }] }
+  */
+-async function runCycleAdapters(cycleId, { adapterKeys, dryRun = false, executionMode = 'live' } = {}) {
++async function runCycleAdapters(cycleId, opts = {}) {
++  const { adapterKeys, dryRun = false, backfillAuth } = opts || {};
+   if (!isConnected()) return { ok: false, reason: 'memory-mode', adapters: [] };
+-  const mode = executionMode === 'backfill' ? 'backfill' : 'live';
++
++  // FIX03 WP-A：执行模式仅由受信入口签发的授权上下文决定；
++  // 外部传入的 executionMode/backfill/historical 等字符串参数一律忽略，不得开启 backfill。
++  const backfill = resolveBackfillMode(opts);
++  if (backfill.rejected) {
++    return {
++      ok: false, code: 403, reason: backfill.reason || 'backfill-authorization-invalid', cycleId, dryRun,
++      scanned: 0, assessed: 0, affected: 0, details: [], skipped: [], adapters: [],
++    };
++  }
++  const mode = backfill.mode;
+ 
+   // FIX02 WP-A：自动考核 fail-closed 开关。
+   // LIVE 自动通路（scheduler / 事件重扫 / 导入联动 / 当期评分门面）在开关关闭时
+   // 一律不扫描、不落库、不撤销、不重算快照。
+-  // HISTORICAL_BACKFILL（executionMode='backfill'）是人工显式历史补录入口，不经过本开关。
++  // HISTORICAL_BACKFILL（受信授权上下文）是人工显式历史补录入口，不经过本开关。
+   if (mode !== 'backfill' && !isAutoAssessmentEnabled()) {
+     return {
+       ok: false, reason: 'auto-assessment-disabled', cycleId, dryRun,
+@@ -145,7 +159,8 @@ async function runCycleAdapters(cycleId, { adapterKeys, dryRun = false, executio
+   }
+ 
+   if (mode === 'backfill') {
+-    console.warn(`[rule-engine] HISTORICAL_BACKFILL：周期 ${cycleId} 以历史补录模式执行（规则配置有效期不阻断，须人工入口触发）`);
++    const op = backfill.auth?.operator || {};
++    console.warn(`[rule-engine] HISTORICAL_BACKFILL：周期 ${cycleId} 以历史补录模式执行（规则配置有效期不阻断；操作者=${op.name || op.id || 'unknown'}，角色=${op.role || 'n/a'}，来源=${backfill.auth?.businessSource || 'n/a'}）`);
+   }
+ 
+   // 1) 周期加载与状态守卫
+@@ -353,9 +368,12 @@ async function runCycleAdapters(cycleId, { adapterKeys, dryRun = false, executio
+  *                                       scheduler/自动触发点一律不传（= LIVE）。
+  * @returns {Promise<object>} 同 runCycleAdapters 返回形状（含 adapters 明细）
+  */
+-async function runCycleAutoDeductions(cycleId, { dryRun = false, executionMode } = {}) {
+-  const mode = executionMode === 'backfill' ? 'backfill' : undefined;
+-  return runCycleAdapters(cycleId, { adapterKeys: [...AUTO_DEDUCTION_ADAPTERS], dryRun, ...(mode ? { executionMode: mode } : {}) });
++async function runCycleAutoDeductions(cycleId, opts = {}) {
++  return runCycleAdapters(cycleId, {
++    adapterKeys: [...AUTO_DEDUCTION_ADAPTERS],
++    dryRun: !!opts?.dryRun,
++    backfillAuth: opts?.backfillAuth,
++  });
+ }
+ 
+ module.exports = {
+diff --git a/server/services/safetyProfileService.js b/server/services/safetyProfileService.js
+index 7cd6876..7fe6269 100644
+--- a/server/services/safetyProfileService.js
++++ b/server/services/safetyProfileService.js
+@@ -3,6 +3,7 @@
+  * 从 hse-employee/safety-profiles.js route 内联 handler 迁移 —— 行为逐字节不变
+  */
+ const { pool } = require('../config/db');
++const { resolveEmployeeOrgUnitIds } = require('./hazardScope');
+ 
+ const VALID_RISK_LEVELS = ['low', 'medium', 'high', 'critical', 'unknown'];
+ const VALID_ASSESSMENT_METHODS = ['manual', 'auto_calculated', 'hybrid'];
+@@ -64,7 +65,7 @@ function calculatePositionRiskLevel(profile) {
+ }
+ 
+ // GET /safety-profiles — 分页查询一人一档
+-async function listSafetyProfiles(query) {
++async function listSafetyProfiles(query, scope) {
+   const { page = 1, pageSize = 20, riskLevel, qualification, healthStatus, keyword } = query;
+   const pageNum = Math.max(1, parseInt(page) || 1);
+   const limitNum = Math.min(Math.max(1, parseInt(pageSize) || 10), 200);
+@@ -95,6 +96,17 @@ async function listSafetyProfiles(query) {
+     paramIdx++;
+   }
+ 
++  // FIX03-WP-B：受限监督范围仅返回本组织子树内员工的画像。
++  if (scope && !scope.unrestricted) {
++    conditions.push(`EXISTS (
++      SELECT 1 FROM employee_assignment ea
++      WHERE ea.employee_id = sp.employee_id AND ea.is_current = TRUE
++        AND COALESCE(ea.is_deleted, false) = FALSE AND ea.status = 'active'
++        AND ea.org_unit_id = ANY($${paramIdx}::bigint[]))`);
++    params.push(scope.orgUnitIds);
++    paramIdx++;
++  }
++
+   const whereClause = conditions.join(' AND ');
+ 
+   const countResult = await pool.query(
+@@ -145,7 +157,13 @@ async function getSafetyProfileStats() {
+ }
+ 
+ // GET /safety-profiles/employee/:employeeId — 查询某员工一人一档
+-async function getEmployeeSafetyProfile(employeeId, userId) {
++async function getEmployeeSafetyProfile(employeeId, userId, scope) {
++  // FIX03-WP-B：受限监督范围下，越界员工按不存在处理（且不得触发空画像插入）。
++  if (scope && !scope.unrestricted) {
++    const emp = await resolveEmployeeOrgUnitIds(employeeId);
++    const inScope = emp.ok && emp.orgUnitIds.some((id) => (scope.orgUnitIds || []).includes(id));
++    if (!inScope) return { error: -2, message: '员工不存在' };
++  }
+   const result = await pool.query(
+     `SELECT sp.*, e.name AS employee_name, e.employee_code, e.gender, e.birth_date,
+             CASE WHEN e.birth_date IS NOT NULL THEN EXTRACT(YEAR FROM age(e.birth_date))::INT ELSE NULL END AS age
+diff --git a/server/services/supervisionScope.js b/server/services/supervisionScope.js
+new file mode 100644
+index 0000000..a464977
+--- /dev/null
++++ b/server/services/supervisionScope.js
+@@ -0,0 +1,74 @@
++/**
++ * FIX03-WP-B：监督角色组织范围解析（员工域服务层行级收敛共用）
++ *
++ * 口径：
++ *  - 全局管理角色（admin / system_admin）：既有全局管理视角，不做组织收敛（unrestricted）。
++ *  - 公司级监督角色（hse_manager）：复用既有唯一身份链 resolveIdentityOrgScope，
++ *      归属可解析 → 给出 orgUnitIds（本组织子树）；归属不可解析 → denied（fail-closed）。
++ *  - 其余角色：已被 pendingApprovalGuard 在路由层拦截；进入服务层时按 unrestricted 处理，
++ *    不重复判定（避免第二套角色分叉）。
++ *
++ * 本模块只读组织数据，不修改任何业务数据；不新增角色、不扩大权限。
++ */
++const { resolveIdentityOrgScope } = require('./hazardScope');
++
++const GLOBAL_MANAGEMENT_ROLES = ['system_admin', 'admin'];
++const HSE_MANAGER_ROLE = 'hse_manager';
++
++function isGlobalManagement(role) {
++  return GLOBAL_MANAGEMENT_ROLES.includes(role);
++}
++
++/**
++ * 解析当前请求的监督组织范围。
++ * @param {object} req express 请求对象（req.user 由 authMiddleware 注入）
++ * @returns {Promise<{
++ *   unrestricted: boolean,     // true：不追加组织条件（全局管理或非监督角色）
++ *   denied: boolean,          // true：应拒绝访问（401/403）
++ *   status: number,          // denied 时的建议 HTTP 状态
++ *   code: string,            // denied 时的响应码
++ *   reason: string|null,
++ *   orgUnitIds: number[]|null,
++ *   baseOrgUnitIds: number[],
++ *   employeeId: number|null,
++ * }>}
++ */
++async function resolveSupervisionScope(req) {
++  const user = req && req.user;
++  if (!user) {
++    return { unrestricted: true, denied: true, status: 401, code: 'UNAUTHORIZED', reason: '请先登录', orgUnitIds: null, baseOrgUnitIds: [], employeeId: null };
++  }
++  if (isGlobalManagement(user.role)) {
++    return { unrestricted: true, denied: false, status: 200, code: null, reason: null, orgUnitIds: null, baseOrgUnitIds: [], employeeId: null };
++  }
++  if (user.role === HSE_MANAGER_ROLE) {
++    const s = await resolveIdentityOrgScope(user);
++    if (!s.allowed) {
++      return { unrestricted: false, denied: true, status: 403, code: 'ORG_SCOPE_UNRESOLVED', reason: s.reason, orgUnitIds: null, baseOrgUnitIds: [], employeeId: null };
++    }
++    return { unrestricted: false, denied: false, status: 200, code: null, reason: null, orgUnitIds: s.orgUnitIds, baseOrgUnitIds: s.baseOrgUnitIds, employeeId: s.employeeId };
++  }
++  // 其余角色：路由闸门已拦截，服务层不再分叉。
++  return { unrestricted: true, denied: false, status: 200, code: null, reason: null, orgUnitIds: null, baseOrgUnitIds: [], employeeId: null };
++}
++
++/**
++ * 员工是否落在给定组织范围内。
++ * @param {object} scope resolveSupervisionScope 的结果
++ * @param {number|string|null|undefined} employeeId
++ * @returns {boolean} unrestricted 恒为 true；受限 scope 要求员工在职组织归属落在 orgUnitIds 内。
++ */
++function employeeInScope(scope, employeeId) {
++  if (!scope || scope.unrestricted) return true;
++  if (scope.denied) return false;
++  if (employeeId === null || employeeId === undefined || employeeId === '') return false;
++  return Array.isArray(scope.orgUnitIds) && scope.orgUnitIds.length > 0;
++}
++
++module.exports = {
++  GLOBAL_MANAGEMENT_ROLES,
++  HSE_MANAGER_ROLE,
++  isGlobalManagement,
++  resolveSupervisionScope,
++  employeeInScope,
++};
+diff --git a/server/services/trainingLedgerAutoInitScheduler.js b/server/services/trainingLedgerAutoInitScheduler.js
+index 7460b1b..d26ba99 100644
+--- a/server/services/trainingLedgerAutoInitScheduler.js
++++ b/server/services/trainingLedgerAutoInitScheduler.js
+@@ -14,6 +14,7 @@
+ 
+ const cron = require('node-cron');
+ const { isConnected, pool } = require('../config/db');
++const { isAutoAssessmentEnabled } = require('../config/autoAssessmentGate');
+ 
+ // ============================================================
+ // 配置
+@@ -50,6 +51,12 @@ async function runAutoInit(now = new Date()) {
+   if (running) return { skippedRun: true, reason: 'already-running' };
+   running = true;
+   try {
++    // FIX03 WP-A：本调度喂入培训台账月度源数据，是 training_ledger 自动适配器的考核源；
++    // 自动考核开关关闭时不再自动喂数（人工手工导入台账不受影响）。
++    if (!isAutoAssessmentEnabled()) {
++      console.log('[training-ledger-auto] 自动考核已停用，跳过培训台账自动生成');
++      return { skippedRun: true, reason: 'auto-assessment-disabled' };
++    }
+     if (!isConnected()) {
+       console.log('[training-ledger-auto] 未连接数据库(memory-mode)，跳过培训台账自动生成');
+       return { skippedRun: true, reason: 'memory-mode' };
+diff --git a/server/services/wpsGridSyncScheduler.js b/server/services/wpsGridSyncScheduler.js
+index dcf0770..d449bfb 100644
+--- a/server/services/wpsGridSyncScheduler.js
++++ b/server/services/wpsGridSyncScheduler.js
+@@ -14,6 +14,7 @@
+  */
+ const cron = require('node-cron');
+ const svc = require('./wpsGridSyncService');
++const { isAutoAssessmentEnabled } = require('../config/autoAssessmentGate');
+ 
+ // WPS-PG-SYNC-05-E-0 R1：显式双闸（fail-closed）——仅显式 'true' 才允许 Scheduler 注册；
+ // 未设置/'false'/''/'0'/其他任意值一律关闭（不得使用 `!== 'false'` 这类默认开启语义）。
+@@ -28,6 +29,9 @@ let running = false;
+ /** 单次执行（单向 WPS → PG）。未启用时**休眠返回**，绝不做任何上行/下行/删除动作。 */
+ async function runPull() {
+   if (!svc.isEnabled()) return { skipped: true, reason: 'disabled' };
++  // FIX03 WP-A：本 Pull 写入网格巡查台账源数据，供 grid_unchecked / sanwei_candidate 自动适配器读取；
++  // 自动考核开关关闭时不再自动喂入（源台账的人工录入/人工审核不受影响）。
++  if (!isAutoAssessmentEnabled()) return { skipped: true, reason: 'auto-assessment-disabled' };
+   if (running) return { skipped: true, reason: 'already-running' };
+   running = true;
+   const t0 = Date.now();

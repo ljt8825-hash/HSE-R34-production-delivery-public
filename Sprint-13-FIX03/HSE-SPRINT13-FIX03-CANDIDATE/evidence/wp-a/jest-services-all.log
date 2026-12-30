@@ -1,0 +1,283 @@
+  console.error
+    [gridEmployeeCodeResolver] public.employee 查询失败: db down
+
+    [0m [90m 80 |[39m   } [36mcatch[39m (e) {
+     [90m 81 |[39m     [36mif[39m (logger [33m&&[39m [36mtypeof[39m logger[33m.[39merror [33m===[39m [32m'function'[39m) {
+    [31m[1m>[22m[39m[90m 82 |[39m       logger[33m.[39merror([32m'[gridEmployeeCodeResolver] public.employee 查询失败:'[39m[33m,[39m e [33m&&[39m e[33m.[39mmessage)[33m;[39m
+     [90m    |[39m              [31m[1m^[22m[39m
+     [90m 83 |[39m     }
+     [90m 84 |[39m     [36mreturn[39m { status[33m:[39m [33mCODE_ATTR_STATUS[39m[33m.[39m[33mPENDING[39m[33m,[39m reason[33m:[39m [33mCODE_ATTR_REASON[39m[33m.[39m[33mLOOKUP_ERROR[39m[33m,[39m employeeId[33m:[39m [36mnull[39m[33m,[39m gridId[33m:[39m [36mnull[39m }[33m;[39m
+     [90m 85 |[39m   }[0m
+
+      at Object.error [as resolveByEmployeeCode] (services/gridEmployeeCodeResolver.js:82:14)
+      at Object.<anonymous> (services/__tests__/gridEmployeeCodeResolver.unit.test.js:134:13)
+
+PASS services/__tests__/gridEmployeeCodeResolver.unit.test.js
+  √ T1 valid employee_code → attributed（employee.id + 唯一 grid） (4 ms)
+  √ T1b trim：前后空白不影响解析
+  √ T2 empty employee_code（null / "" / 空白）→ pending 且不查库 (3 ms)
+  √ T3 unknown employee_code（0 行）→ pending (1 ms)
+  √ T4 deleted employee（is_deleted=true ⇒ 查询 0 行）→ pending (1 ms)
+  √ T5 multiple match（同码 >1 行）→ pending，绝不任选其一
+  √ T5b 非法 employee.id（非安全整数）→ pending (1 ms)
+  √ T5c 查询异常 → fail-closed pending（不抛错） (26 ms)
+  √ T6 no grid（0 个 live grid）→ pending (1 ms)
+  √ T7 multiple grid（>1 个 live grid）→ pending，禁止猜测
+  √ T8 已有 inspector_employee_id → 不覆盖（写计划为空）
+  √ T8b 已有 grid_id → 不覆盖（写计划为空）
+  √ T8c applyWritePlan 的 SQL 层再次断言两列同 NULL（双重护栏） (1 ms)
+  √ T8d 不允许部分写入（缺 grid_id 或 inspector_employee_id 时 rowCount=0，不执行 UPDATE） (1 ms)
+  √ T8e 非 mobile_h5 来源 → 不自动归因（禁止历史批量回填）
+  √ T9 inspector_employee_id 写入的是 employee.id，绝不是 employee_code
+  √ T9b Pull Engine 投影与 DTO 永不产出受保护列（含 employee_code 新字段） (2 ms)
+  √ T9c WPS「员工编码」映射到 PG employee_code（唯一命名，无 employeeCode 双轨）
+  T10 sync_hash 不变量
+    √ T10a 冻结 hash 列数恒为 18，前 18 列与冻结字面量逐字节一致
+    √ T10b employee_code 位于非 hash 段（hash 标志为 false） (1 ms)
+    √ T10c 追加 employee_code 后 canonicalHash 逐字节不变
+    √ T10d 同一 PG 行重算 hash 与该行 dto 中 employee_code 无关 (1 ms)
+  接入既有富化链（gridEnrichmentService）
+    √ E1 带 employee_code 的记录走新路径并归属
+    √ E2 无 employee_code 的历史记录行为不变（仍 PENDING_CREATOR）
+    √ E3 employee_code 存在但查无此人 → PENDING_EMPLOYEE_CODE，不回落 creator 路径
+    √ E4 employee_code 解析到人但多网格 → PENDING_CODE_GRID
+    √ E5 共享账号 creator 的 UNTRUSTED 判定保持最高优先级
+    √ E6 已有 inspector_employee_id → 永不重算 / 永不覆盖 (1 ms)
+    √ E7 buildWrites 仍只在两列同 NULL 时产出归属写入
+    √ E8 enrichAfterInsert 端到端（stub db）写出正确 writes (1 ms)
+    √ E9 employee.id 不存在（bridge 指向已删员工）→ PENDING_EMPLOYEE，不归因 (1 ms)
+
+  console.warn
+    [rule-engine] HISTORICAL_BACKFILL：周期 24 以历史补录模式执行（规则配置有效期不阻断；操作者=1，角色=admin，来源=x）
+
+    [0m [90m 161 |[39m   [36mif[39m (mode [33m===[39m [32m'backfill'[39m) {
+     [90m 162 |[39m     [36mconst[39m op [33m=[39m backfill[33m.[39mauth[33m?[39m[33m.[39moperator [33m||[39m {}[33m;[39m
+    [31m[1m>[22m[39m[90m 163 |[39m     console[33m.[39mwarn([32m`[rule-engine] HISTORICAL_BACKFILL：周期 ${cycleId} 以历史补录模式执行（规则配置有效期不阻断；操作者=${op.name || op.id || 'unknown'}，角色=${op.role || 'n/a'}，来源=${backfill.auth?.businessSource || 'n/a'}）`[39m)[33m;[39m
+     [90m     |[39m             [31m[1m^[22m[39m
+     [90m 164 |[39m   }
+     [90m 165 |[39m
+     [90m 166 |[39m   [90m// 1) 周期加载与状态守卫[39m[0m
+
+      at Object.warn [as runCycleAdapters] (services/ruleEngine/engine.js:163:13)
+      at Object.runCycleAdapters (services/__tests__/fix03-auto-gate-hardening.unit.test.js:117:28)
+
+  console.log
+    [monthly-ledger-import] 自动考核已停用，跳过台账喂数
+
+      at Object.log [as runMonthlyLedgerImport] (services/monthlyLedgerImportScheduler.js:58:15)
+
+  console.log
+    [training-ledger-auto] 自动考核已停用，跳过培训台账自动生成
+
+      at Object.log [as runAutoInit] (services/trainingLedgerAutoInitScheduler.js:57:15)
+
+PASS services/__tests__/fix03-auto-gate-hardening.unit.test.js
+  FIX03 · 开关取值解析（config/autoAssessmentGate）
+    √ 缺失 = undefined -> false (1 ms)
+    √ 空串 = "" -> false (1 ms)
+    √ yes = "yes" -> false
+    √ on = "on" -> false (1 ms)
+    √ 1 = "1" -> false
+    √ false = "false" -> false (1 ms)
+    √ 0 = "0" -> false
+    √ TRUE = "TRUE" -> true
+    √ 带空格 = "  true  " -> true
+    √ true = "true" -> true (1 ms)
+    √ 授权角色白名单：仅 admin/system_admin/hse_manager 通过
+    √ 授权上下文：角色 + 业务来源齐全才可签发；缺来源/角色拒绝 (1 ms)
+    √ 授权上下文伪造对象（非签发）不被识别为有效
+    √ resolveBackfillMode：字符串 executionMode/backfill 不开启 backfill；伪造 auth 拒绝 (1 ms)
+  FIX03 · 规则引擎门面（executionMode 字符串不可绕过）
+    √ 关闭态：runCycleAdapters 字符串 backfill 不绕过，返回 disabled (6 ms)
+    √ 关闭态：伪造 backfillAuth 返回 403 拒绝 (1 ms)
+    √ 有效授权：backfill 上下文进入，不受关闭开关拦截（仍受周期守卫） (134 ms)
+  FIX03 · 评分服务 executeScoring / executeBackfillScoring
+    √ executeScoring 关闭态返回 AUTO_ASSESSMENT_DISABLED，不调引擎/网格 (7 ms)
+    √ executeBackfillScoring：普通角色被拒，不产生调用 (2 ms)
+    √ executeBackfillScoring：缺业务来源被拒 (1 ms)
+    √ executeBackfillScoring：授权角色 + 业务来源 -> 带授权上下文调网格/引擎并留审计 (2 ms)
+  FIX03 · 喂数调度关闭态跳过
+    √ 月度台账导入调度：关闭态 skipped=auto-assessment-disabled (4 ms)
+    √ 培训台账自动生成调度：关闭态 skippedRun=auto-assessment-disabled (4 ms)
+    √ WPS Pull 调度：关闭态 skipped=auto-assessment-disabled (2 ms)
+
+PASS services/__tests__/trainingShared.memoryInit.unit.test.js
+  trainingShared.initMemoryData（内存降级初始化）
+    √ 场景1：无培训计划但存在无计划培训记录，重复初始化不得清空记录 (1 ms)
+    √ 场景2：有培训计划且有培训记录，计划口径与参训口径正确 (1 ms)
+    √ 场景3：无计划且无记录，重复初始化稳定为 0 且不报错 (1 ms)
+    √ 场景4：重复调用初始化，已有计划与记录均保留且数组引用不变
+    √ 场景5：数据库断连（内存降级）时统计来自内存真实数据 (1 ms)
+    √ 场景6：同一员工重复参训去重（有计划按员工+计划；无计划按员工+日期+类型）
+
+PASS services/__tests__/trainingStatsService.unit.test.js
+  getStats — PostgreSQL 模式
+    √ 返回统计卡基础字段与结果/类型分布 (2 ms)
+    √ 月度趋势 SQL 使用 to_char 且 LIMIT 12（pg DATE 返回 Date 坑规避）
+    √ 全部为空数据时 passRate=0、扩展字段为空集合 (1 ms)
+    √ 单位分布 SQL 排除空 dept 并按 count 倒序
+  getStats — 内存降级与数据库同口径（B-FIX-01/02）
+    √ 内存模式返回完整统计字段且语义与数据库一致 (1 ms)
+    √ 未实施计划不得计入已完成；已完成计划无参训记录也不算已实施
+  getStats — 数据库模式去重口径（B-FIX-02）
+    √ 记录条数、去重参训人数、计划实施数分别独立计算
+  getStats — 内存降级模式
+    √ 扩展字段返回安全默认值（不抛错、不依赖 DB） (1 ms)
+
+  console.log
+    [assessment-scheduler] 自动考核已停用（HSE_AUTO_ASSESSMENT_ENABLED 未显式置 true，fail-closed）；定时调度未注册
+
+      at Object.log [as initAssessmentScheduler] (services/assessmentScheduler.js:434:13)
+
+PASS services/__tests__/autoAssessmentDisabled.unit.test.js
+  事件服务（assessmentEventService）· 关闭态
+    √ publish 不入队、不调度消费
+    √ consume 不登记事件日志、不分发自动扣分
+    √ retryPendingEvents 不领取、不重放 (1 ms)
+  网格缺巡服务（gridUncheckedDeductionService）· 关闭态
+    √ syncGridUncheckedDeductions 不转调规则引擎
+    √ FIX03：伪造 executionMode=backfill 字符串参数被忽略，仍按关闭态拒绝，不转调引擎
+    √ FIX03：伪造的 backfillAuth 对象（非受信签发）被拒绝，不转调引擎
+  考核调度器（assessmentScheduler）· 关闭态
+    √ initAssessmentScheduler 不注册任何定时任务 (4 ms)
+    √ runDailyCheck 早退，不重算/不重放/不扫描 (1 ms)
+    √ runGridCheck 早退，不同步缺巡扣分
+    √ scanOverdueDeductions 早退，不触发超期扣分 (1 ms)
+  责任传导服务（assessmentMonthlyChainService）· 关闭态
+    √ generateChain 返回 409 停用描述符，不写传导扣分 (1 ms)
+
+  console.warn
+    [assessment-scoring] 旧培训补扣路已停用 (LEGACY_TRAINING_FILL=false)
+
+    [0m [90m 673 |[39m   [36mif[39m ([33m![39m_legacyFillWarned[kind]) {
+     [90m 674 |[39m     _legacyFillWarned[kind] [33m=[39m [36mtrue[39m[33m;[39m
+    [31m[1m>[22m[39m[90m 675 |[39m     console[33m.[39mwarn([32m`[assessment-scoring] 旧${kind === 'training' ? '培训补扣' : '事故否决'}路已停用 (${envKey}=false)`[39m)[33m;[39m
+     [90m     |[39m             [31m[1m^[22m[39m
+     [90m 676 |[39m   }
+     [90m 677 |[39m }
+     [90m 678 |[39m[0m
+
+      at warn (services/assessmentScoringEngine.js:675:13)
+      at warnLegacyFillOnce (services/assessmentScoringEngine.js:830:5)
+
+  console.warn
+    [assessment-scoring] 旧培训补扣路已停用 (LEGACY_TRAINING_FILL=false)
+
+    [0m [90m 673 |[39m   [36mif[39m ([33m![39m_legacyFillWarned[kind]) {
+     [90m 674 |[39m     _legacyFillWarned[kind] [33m=[39m [36mtrue[39m[33m;[39m
+    [31m[1m>[22m[39m[90m 675 |[39m     console[33m.[39mwarn([32m`[assessment-scoring] 旧${kind === 'training' ? '培训补扣' : '事故否决'}路已停用 (${envKey}=false)`[39m)[33m;[39m
+     [90m     |[39m             [31m[1m^[22m[39m
+     [90m 676 |[39m   }
+     [90m 677 |[39m }
+     [90m 678 |[39m[0m
+
+      at warn (services/assessmentScoringEngine.js:675:13)
+      at warnLegacyFillOnce (services/assessmentScoringEngine.js:830:5)
+
+PASS services/__tests__/assessmentScoringEngine.fill.unit.test.js
+  旧路开关（默认=现状，env 未设）
+    √ 仅 training fetch 执行并产生培训补扣；accident 不再走 config/legacy 路径 (1 ms)
+  LEGACY_TRAINING_FILL=false（停用培训补扣路）
+    √ training fetch 不被调用、不产生培训补扣；accident 亦不在路径（零补扣） (8 ms)
+  LEGACY_ACCIDENT_VETO=false（停用事故否决路）
+    √ accident fetch 不被调用、不产生否决；training 路仍运行 (1 ms)
+  两开关同时关闭
+    √ 两条旧路均跳过，无 fetch、无补扣 (6 ms)
+
+  console.error
+    [assessment-event] 事件登记失败（fail-closed，不静默放行）: connection refused
+
+    [0m [90m 129 |[39m     }
+     [90m 130 |[39m     [90m// fail-closed：事件日志不可用（DB 连接失败等）不再静默降级为未登记处理[39m
+    [31m[1m>[22m[39m[90m 131 |[39m     console[33m.[39merror([32m'[assessment-event] 事件登记失败（fail-closed，不静默放行）:'[39m[33m,[39m e[33m.[39mmessage)[33m;[39m
+     [90m     |[39m             [31m[1m^[22m[39m
+     [90m 132 |[39m     [36mthrow[39m e[33m;[39m
+     [90m 133 |[39m   }
+     [90m 134 |[39m[0m
+
+      at Object.error [as consume] (services/assessmentEventService.js:131:13)
+      at Object.<anonymous> (services/__tests__/assessmentEventService.unit.test.js:98:5)
+
+PASS services/__tests__/assessmentEventService.unit.test.js
+  assessmentEventService · consume 状态机
+    √ 新事件：登记 pending → 分发成功 → applied，返回 ok (1 ms)
+    √ 唯一键冲突 23505 → duplicate-event，不再分发、不回写
+    √ 登记 DB 失败（非唯一键冲突）→ fail-closed 抛错，不分发 (16 ms)
+    √ 分发失败 → failed，retry_count 累加，错误信息落库，退避用 make_interval 数字秒
+  assessmentEventService · 补偿领取 retryPendingEvents（并发安全）
+    √ 单事务内 FOR UPDATE SKIP LOCKED 领取并置 processing，成功置 applied
+    √ 第 1 条成功、第 2 条再次失败：replayed=1，failures=1，失败条回写 failed
+    √ 领取事务异常时 ROLLBACK 并释放客户端，不吞错 (1 ms)
+    √ 超过 maxRetries 的事件不在领取 SQL 条件中被遗漏（SQL 含 retry_count 与 stale 领取条件）
+  assessmentEventService · listEvents 只读回读
+    √ 带 status 过滤时 WHERE 含 status，参数绑定正确
+
+  console.log
+    [assessment-scheduler] 自动确保考核周期存在（当月+上月兜底）
+
+      at Object.log [as createScheduledCycles] (services/assessmentScheduler.js:59:11)
+
+  console.log
+    [assessment-scheduler] 周期创建结果 2026-09: {"ok":true,"skipped":"cycle-exists","cycleId":999}
+
+      at Object.log [as createScheduledCycles] (services/assessmentScheduler.js:64:15)
+
+  console.log
+    [assessment-scheduler] 周期创建结果 2026-08: {"ok":true,"skipped":"cycle-exists","cycleId":999}
+
+      at Object.log [as createScheduledCycles] (services/assessmentScheduler.js:64:15)
+
+  console.log
+    [assessment-scheduler] 自动确保考核周期存在（当月+上月兜底）
+
+      at Object.log [as createScheduledCycles] (services/assessmentScheduler.js:59:11)
+
+  console.log
+    [assessment-scheduler] 周期创建结果 2026-09: {"ok":true,"cycleId":100,"synced":{"inserted":0,"removed":0}}
+
+      at Object.log [as createScheduledCycles] (services/assessmentScheduler.js:64:15)
+
+  console.log
+    [assessment-scheduler] 周期创建结果 2026-08: {"ok":true,"cycleId":100,"synced":{"inserted":0,"removed":0}}
+
+      at Object.log [as createScheduledCycles] (services/assessmentScheduler.js:64:15)
+
+  console.log
+    [assessment-scheduler] 网格巡查校验完成: cycles=1 scanned=10 affected=5
+
+      at Object.log [as runGridCheck] (services/assessmentScheduler.js:420:11)
+
+PASS services/__tests__/assessmentScheduler.unit.test.js
+  getScheduledTargetMonths（纯函数）
+    √ 2026-09-01 → 当月 {2026,9} + 上月 {2026,8} (1 ms)
+    √ 2026-01-15 跨年 → 当月 {2026,1} + 上月 {2025,12} (2 ms)
+    √ 2026-12-31 年末 → 当月 {2026,12} + 上月 {2026,11}
+    √ 默认参数（new Date()）返回两项 (1 ms)
+  createScheduledCycles（当月+上月兜底，幂等跳过）
+    √ 9/1 触发：当月与上月各被尝试一次；已存在时 skipped 不报错、不插入 (3 ms)
+    √ 周期不存在时调用 INSERT（建当月），且仅建一项 (1 ms)
+  runGridCheck（3 天收尾宽限 WHERE）
+    √ memory-mode：isConnected=false 直接跳过 (1 ms)
+    √ 选中窗口含今天 + 刚结束 3 天内的周期，并聚合 upsert 结果
+  cycleBoundary（本地午夜边界，禁止 Date.UTC）
+    √ 2026-09 返回本地 00:00:00 / 23:59:59.999 且月末借位正确
+    √ 2026-12（年末）月末 = 12-31，month 索引自动借位不溢出到下年 (1 ms)
+    √ 2025-01（年初）月末 = 1-31，始终落在传入年份
+    √ 边界为本地墙钟（非 UTC）：start 的本地小时必为 0（与 Date.UTC 方案区分）
+  SCHEDULER_ENABLED 外置
+    √ 导出值存在（默认由 env 决定，非硬编码 true）
+    √ node-cron 的 schedule 可通过 initAssessmentScheduler 调用（验证注册可用） (1 ms)
+
+PASS services/__tests__/fix03-engine-primitives.unit.test.js
+  FIX03 · 评分引擎自动原语 fail-closed（关闭态零写库）
+    √ addAutoDeduction 关闭态直接返回 null，不查不写 (2 ms)
+    √ removeAutoDeduction 关闭态返回 false，不查不写 (1 ms)
+    √ fillMissingDeductionsForTarget / Legacy 关闭态返回 skipped，零 SQL
+    √ recalculateCycle 关闭态返回 skipped，不读目标表 (1 ms)
+    √ recalculateCycle 伪造 backfillAuth -> rejected；有效授权可进入（不被开关拦截） (1 ms)
+
+Test Suites: 9 passed, 9 total
+Tests:       112 passed, 112 total
+Snapshots:   0 total
+Time:        1.111 s
+Ran all test suites matching services/__tests__.

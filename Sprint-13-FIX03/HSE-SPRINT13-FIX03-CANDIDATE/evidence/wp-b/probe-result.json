@@ -1,0 +1,2146 @@
+{
+  "startedAt": "2026-12-30T05:00:45.822Z",
+  "base": "http://127.0.0.1:15861",
+  "pg": {
+    "host": "127.0.0.1",
+    "port": 55435,
+    "user": "postgres",
+    "database": "test_hse_fix03_wpb"
+  },
+  "login": {
+    "admin": {
+      "status": 200,
+      "code": 0,
+      "success": true
+    },
+    "system_admin": {
+      "status": 200,
+      "code": 0,
+      "success": true
+    },
+    "hse_manager_bound": {
+      "status": 200,
+      "code": 0,
+      "success": true
+    },
+    "hse_manager_unbound": {
+      "status": 200,
+      "code": 0,
+      "success": true
+    },
+    "grid_inspector": {
+      "status": 200,
+      "code": 0,
+      "success": true
+    },
+    "township_manager_orgA": {
+      "status": 200,
+      "code": 0,
+      "success": true
+    },
+    "township_manager_orgB": {
+      "status": 200,
+      "code": 0,
+      "success": true
+    },
+    "production_orgA": {
+      "status": 200,
+      "code": 0,
+      "success": true
+    },
+    "production_orgB": {
+      "status": 200,
+      "code": 0,
+      "success": true
+    },
+    "nobind": {
+      "status": 200,
+      "code": 0,
+      "success": true
+    },
+    "noorg": {
+      "status": 200,
+      "code": 0,
+      "success": true
+    },
+    "resigned": {
+      "status": 200,
+      "code": 0,
+      "success": true
+    },
+    "disabled": {
+      "status": 403,
+      "code": 403,
+      "success": false,
+      "tokenPresent": false
+    }
+  },
+  "gated": [
+    {
+      "feature": "WPC02-EMP-SELECTOR",
+      "method": "GET",
+      "path": "/api/hse/employee/employees/selector",
+      "role": "admin",
+      "expectedStatus": 200,
+      "actualStatus": 200,
+      "actualCode": 0,
+      "verdict": "PASS",
+      "message": "查询成功"
+    },
+    {
+      "feature": "WPC02-EMP-SELECTOR",
+      "method": "GET",
+      "path": "/api/hse/employee/employees/selector",
+      "role": "system_admin",
+      "expectedStatus": 200,
+      "actualStatus": 200,
+      "actualCode": 0,
+      "verdict": "PASS",
+      "message": "查询成功"
+    },
+    {
+      "feature": "WPC02-EMP-SELECTOR",
+      "method": "GET",
+      "path": "/api/hse/employee/employees/selector",
+      "role": "hse_manager_bound",
+      "expectedStatus": 200,
+      "actualStatus": 200,
+      "actualCode": 0,
+      "verdict": "PASS",
+      "message": "查询成功"
+    },
+    {
+      "feature": "WPC02-EMP-SELECTOR",
+      "method": "GET",
+      "path": "/api/hse/employee/employees/selector",
+      "role": "hse_manager_unbound",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "ORG_SCOPE_UNRESOLVED",
+      "verdict": "PASS",
+      "message": "当前账号无有效在职组织归属（employee_assignment），无法确认数据范围，已拒绝访问隐患数据"
+    },
+    {
+      "feature": "WPC02-EMP-SELECTOR",
+      "method": "GET",
+      "path": "/api/hse/employee/employees/selector",
+      "role": "grid_inspector",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-EMP-SELECTOR",
+      "method": "GET",
+      "path": "/api/hse/employee/employees/selector",
+      "role": "township_manager_orgA",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-EMP-SELECTOR",
+      "method": "GET",
+      "path": "/api/hse/employee/employees/selector",
+      "role": "township_manager_orgB",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-EMP-SELECTOR",
+      "method": "GET",
+      "path": "/api/hse/employee/employees/selector",
+      "role": "production_orgA",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-EMP-SELECTOR",
+      "method": "GET",
+      "path": "/api/hse/employee/employees/selector",
+      "role": "production_orgB",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-EMP-SELECTOR",
+      "method": "GET",
+      "path": "/api/hse/employee/employees/selector",
+      "role": "nobind",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": 403,
+      "verdict": "PASS",
+      "message": "当前账号未绑定员工身份（users.employee_id 为空），无法确认组织归属，已拒绝访问本单位隐患数据"
+    },
+    {
+      "feature": "WPC02-EMP-SELECTOR",
+      "method": "GET",
+      "path": "/api/hse/employee/employees/selector",
+      "role": "noorg",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": 403,
+      "verdict": "PASS",
+      "message": "当前账号无有效在职组织归属（employee_assignment），无法确认数据范围，已拒绝访问隐患数据"
+    },
+    {
+      "feature": "WPC02-EMP-SELECTOR",
+      "method": "GET",
+      "path": "/api/hse/employee/employees/selector",
+      "role": "resigned",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": 403,
+      "verdict": "PASS",
+      "message": "当前账号无有效在职组织归属（employee_assignment），无法确认数据范围，已拒绝访问隐患数据"
+    },
+    {
+      "feature": "WPC02-EMP-SELECTOR",
+      "method": "GET",
+      "path": "/api/hse/employee/employees/selector",
+      "role": "disabled",
+      "expectedStatus": 401,
+      "actualStatus": 401,
+      "actualCode": 401,
+      "verdict": "PASS",
+      "message": "未提供认证令牌"
+    },
+    {
+      "feature": "WPC02-EMP-SELECTOR",
+      "method": "GET",
+      "path": "/api/hse/employee/employees/selector",
+      "role": "NO_TOKEN",
+      "expectedStatus": 401,
+      "actualStatus": 401,
+      "actualCode": 401,
+      "verdict": "PASS"
+    },
+    {
+      "feature": "WPC02-EMP-PROFILE",
+      "method": "GET",
+      "path": "/api/hse/employee/employees/profile/list",
+      "role": "admin",
+      "expectedStatus": 200,
+      "actualStatus": 200,
+      "actualCode": 0,
+      "verdict": "PASS",
+      "message": "查询成功"
+    },
+    {
+      "feature": "WPC02-EMP-PROFILE",
+      "method": "GET",
+      "path": "/api/hse/employee/employees/profile/list",
+      "role": "system_admin",
+      "expectedStatus": 200,
+      "actualStatus": 200,
+      "actualCode": 0,
+      "verdict": "PASS",
+      "message": "查询成功"
+    },
+    {
+      "feature": "WPC02-EMP-PROFILE",
+      "method": "GET",
+      "path": "/api/hse/employee/employees/profile/list",
+      "role": "hse_manager_bound",
+      "expectedStatus": 200,
+      "actualStatus": 200,
+      "actualCode": 0,
+      "verdict": "PASS",
+      "message": "查询成功"
+    },
+    {
+      "feature": "WPC02-EMP-PROFILE",
+      "method": "GET",
+      "path": "/api/hse/employee/employees/profile/list",
+      "role": "hse_manager_unbound",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "ORG_SCOPE_UNRESOLVED",
+      "verdict": "PASS",
+      "message": "当前账号无有效在职组织归属（employee_assignment），无法确认数据范围，已拒绝访问隐患数据"
+    },
+    {
+      "feature": "WPC02-EMP-PROFILE",
+      "method": "GET",
+      "path": "/api/hse/employee/employees/profile/list",
+      "role": "grid_inspector",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-EMP-PROFILE",
+      "method": "GET",
+      "path": "/api/hse/employee/employees/profile/list",
+      "role": "township_manager_orgA",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-EMP-PROFILE",
+      "method": "GET",
+      "path": "/api/hse/employee/employees/profile/list",
+      "role": "township_manager_orgB",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-EMP-PROFILE",
+      "method": "GET",
+      "path": "/api/hse/employee/employees/profile/list",
+      "role": "production_orgA",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-EMP-PROFILE",
+      "method": "GET",
+      "path": "/api/hse/employee/employees/profile/list",
+      "role": "production_orgB",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-EMP-PROFILE",
+      "method": "GET",
+      "path": "/api/hse/employee/employees/profile/list",
+      "role": "nobind",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-EMP-PROFILE",
+      "method": "GET",
+      "path": "/api/hse/employee/employees/profile/list",
+      "role": "noorg",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-EMP-PROFILE",
+      "method": "GET",
+      "path": "/api/hse/employee/employees/profile/list",
+      "role": "resigned",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-EMP-PROFILE",
+      "method": "GET",
+      "path": "/api/hse/employee/employees/profile/list",
+      "role": "disabled",
+      "expectedStatus": 401,
+      "actualStatus": 401,
+      "actualCode": 401,
+      "verdict": "PASS",
+      "message": "未提供认证令牌"
+    },
+    {
+      "feature": "WPC02-EMP-PROFILE",
+      "method": "GET",
+      "path": "/api/hse/employee/employees/profile/list",
+      "role": "NO_TOKEN",
+      "expectedStatus": 401,
+      "actualStatus": 401,
+      "actualCode": 401,
+      "verdict": "PASS"
+    },
+    {
+      "feature": "WPC02-EMP-DEPT-EMPLOYEES",
+      "method": "GET",
+      "path": "/api/hse/employee/departments/1/employees",
+      "role": "admin",
+      "expectedStatus": 200,
+      "actualStatus": 200,
+      "actualCode": -1,
+      "verdict": "PASS",
+      "message": "column \"org_unit_id\" does not exist"
+    },
+    {
+      "feature": "WPC02-EMP-DEPT-EMPLOYEES",
+      "method": "GET",
+      "path": "/api/hse/employee/departments/1/employees",
+      "role": "system_admin",
+      "expectedStatus": 200,
+      "actualStatus": 200,
+      "actualCode": -1,
+      "verdict": "PASS",
+      "message": "column \"org_unit_id\" does not exist"
+    },
+    {
+      "feature": "WPC02-EMP-DEPT-EMPLOYEES",
+      "method": "GET",
+      "path": "/api/hse/employee/departments/1/employees",
+      "role": "hse_manager_bound",
+      "expectedStatus": 200,
+      "actualStatus": 200,
+      "actualCode": -1,
+      "verdict": "PASS",
+      "message": "column \"org_unit_id\" does not exist"
+    },
+    {
+      "feature": "WPC02-EMP-DEPT-EMPLOYEES",
+      "method": "GET",
+      "path": "/api/hse/employee/departments/1/employees",
+      "role": "hse_manager_unbound",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "ORG_SCOPE_UNRESOLVED",
+      "verdict": "PASS",
+      "message": "当前账号无有效在职组织归属（employee_assignment），无法确认数据范围，已拒绝访问隐患数据"
+    },
+    {
+      "feature": "WPC02-EMP-DEPT-EMPLOYEES",
+      "method": "GET",
+      "path": "/api/hse/employee/departments/1/employees",
+      "role": "grid_inspector",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-EMP-DEPT-EMPLOYEES",
+      "method": "GET",
+      "path": "/api/hse/employee/departments/1/employees",
+      "role": "township_manager_orgA",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-EMP-DEPT-EMPLOYEES",
+      "method": "GET",
+      "path": "/api/hse/employee/departments/1/employees",
+      "role": "township_manager_orgB",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-EMP-DEPT-EMPLOYEES",
+      "method": "GET",
+      "path": "/api/hse/employee/departments/1/employees",
+      "role": "production_orgA",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-EMP-DEPT-EMPLOYEES",
+      "method": "GET",
+      "path": "/api/hse/employee/departments/1/employees",
+      "role": "production_orgB",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-EMP-DEPT-EMPLOYEES",
+      "method": "GET",
+      "path": "/api/hse/employee/departments/1/employees",
+      "role": "nobind",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-EMP-DEPT-EMPLOYEES",
+      "method": "GET",
+      "path": "/api/hse/employee/departments/1/employees",
+      "role": "noorg",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-EMP-DEPT-EMPLOYEES",
+      "method": "GET",
+      "path": "/api/hse/employee/departments/1/employees",
+      "role": "resigned",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-EMP-DEPT-EMPLOYEES",
+      "method": "GET",
+      "path": "/api/hse/employee/departments/1/employees",
+      "role": "disabled",
+      "expectedStatus": 401,
+      "actualStatus": 401,
+      "actualCode": 401,
+      "verdict": "PASS",
+      "message": "未提供认证令牌"
+    },
+    {
+      "feature": "WPC02-EMP-DEPT-EMPLOYEES",
+      "method": "GET",
+      "path": "/api/hse/employee/departments/1/employees",
+      "role": "NO_TOKEN",
+      "expectedStatus": 401,
+      "actualStatus": 401,
+      "actualCode": 401,
+      "verdict": "PASS"
+    },
+    {
+      "feature": "WPC02-EMP-CERTIFICATE",
+      "method": "GET",
+      "path": "/api/hse/employee/certificates",
+      "role": "admin",
+      "expectedStatus": 200,
+      "actualStatus": 200,
+      "actualCode": 0,
+      "verdict": "PASS",
+      "message": "查询成功"
+    },
+    {
+      "feature": "WPC02-EMP-CERTIFICATE",
+      "method": "GET",
+      "path": "/api/hse/employee/certificates",
+      "role": "system_admin",
+      "expectedStatus": 200,
+      "actualStatus": 200,
+      "actualCode": 0,
+      "verdict": "PASS",
+      "message": "查询成功"
+    },
+    {
+      "feature": "WPC02-EMP-CERTIFICATE",
+      "method": "GET",
+      "path": "/api/hse/employee/certificates",
+      "role": "hse_manager_bound",
+      "expectedStatus": 200,
+      "actualStatus": 200,
+      "actualCode": 0,
+      "verdict": "PASS",
+      "message": "查询成功"
+    },
+    {
+      "feature": "WPC02-EMP-CERTIFICATE",
+      "method": "GET",
+      "path": "/api/hse/employee/certificates",
+      "role": "hse_manager_unbound",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "ORG_SCOPE_UNRESOLVED",
+      "verdict": "PASS",
+      "message": "当前账号无有效在职组织归属（employee_assignment），无法确认数据范围，已拒绝访问隐患数据"
+    },
+    {
+      "feature": "WPC02-EMP-CERTIFICATE",
+      "method": "GET",
+      "path": "/api/hse/employee/certificates",
+      "role": "grid_inspector",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-EMP-CERTIFICATE",
+      "method": "GET",
+      "path": "/api/hse/employee/certificates",
+      "role": "township_manager_orgA",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-EMP-CERTIFICATE",
+      "method": "GET",
+      "path": "/api/hse/employee/certificates",
+      "role": "township_manager_orgB",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-EMP-CERTIFICATE",
+      "method": "GET",
+      "path": "/api/hse/employee/certificates",
+      "role": "production_orgA",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-EMP-CERTIFICATE",
+      "method": "GET",
+      "path": "/api/hse/employee/certificates",
+      "role": "production_orgB",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-EMP-CERTIFICATE",
+      "method": "GET",
+      "path": "/api/hse/employee/certificates",
+      "role": "nobind",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-EMP-CERTIFICATE",
+      "method": "GET",
+      "path": "/api/hse/employee/certificates",
+      "role": "noorg",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-EMP-CERTIFICATE",
+      "method": "GET",
+      "path": "/api/hse/employee/certificates",
+      "role": "resigned",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-EMP-CERTIFICATE",
+      "method": "GET",
+      "path": "/api/hse/employee/certificates",
+      "role": "disabled",
+      "expectedStatus": 401,
+      "actualStatus": 401,
+      "actualCode": 401,
+      "verdict": "PASS",
+      "message": "未提供认证令牌"
+    },
+    {
+      "feature": "WPC02-EMP-CERTIFICATE",
+      "method": "GET",
+      "path": "/api/hse/employee/certificates",
+      "role": "NO_TOKEN",
+      "expectedStatus": 401,
+      "actualStatus": 401,
+      "actualCode": 401,
+      "verdict": "PASS"
+    },
+    {
+      "feature": "WPC02-EMP-SAFETY-PROFILE",
+      "method": "GET",
+      "path": "/api/hse/employee/safety-profiles",
+      "role": "admin",
+      "expectedStatus": 200,
+      "actualStatus": 200,
+      "actualCode": 0,
+      "verdict": "PASS",
+      "message": "查询成功"
+    },
+    {
+      "feature": "WPC02-EMP-SAFETY-PROFILE",
+      "method": "GET",
+      "path": "/api/hse/employee/safety-profiles",
+      "role": "system_admin",
+      "expectedStatus": 200,
+      "actualStatus": 200,
+      "actualCode": 0,
+      "verdict": "PASS",
+      "message": "查询成功"
+    },
+    {
+      "feature": "WPC02-EMP-SAFETY-PROFILE",
+      "method": "GET",
+      "path": "/api/hse/employee/safety-profiles",
+      "role": "hse_manager_bound",
+      "expectedStatus": 200,
+      "actualStatus": 200,
+      "actualCode": 0,
+      "verdict": "PASS",
+      "message": "查询成功"
+    },
+    {
+      "feature": "WPC02-EMP-SAFETY-PROFILE",
+      "method": "GET",
+      "path": "/api/hse/employee/safety-profiles",
+      "role": "hse_manager_unbound",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "ORG_SCOPE_UNRESOLVED",
+      "verdict": "PASS",
+      "message": "当前账号无有效在职组织归属（employee_assignment），无法确认数据范围，已拒绝访问隐患数据"
+    },
+    {
+      "feature": "WPC02-EMP-SAFETY-PROFILE",
+      "method": "GET",
+      "path": "/api/hse/employee/safety-profiles",
+      "role": "grid_inspector",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-EMP-SAFETY-PROFILE",
+      "method": "GET",
+      "path": "/api/hse/employee/safety-profiles",
+      "role": "township_manager_orgA",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-EMP-SAFETY-PROFILE",
+      "method": "GET",
+      "path": "/api/hse/employee/safety-profiles",
+      "role": "township_manager_orgB",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-EMP-SAFETY-PROFILE",
+      "method": "GET",
+      "path": "/api/hse/employee/safety-profiles",
+      "role": "production_orgA",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-EMP-SAFETY-PROFILE",
+      "method": "GET",
+      "path": "/api/hse/employee/safety-profiles",
+      "role": "production_orgB",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-EMP-SAFETY-PROFILE",
+      "method": "GET",
+      "path": "/api/hse/employee/safety-profiles",
+      "role": "nobind",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-EMP-SAFETY-PROFILE",
+      "method": "GET",
+      "path": "/api/hse/employee/safety-profiles",
+      "role": "noorg",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-EMP-SAFETY-PROFILE",
+      "method": "GET",
+      "path": "/api/hse/employee/safety-profiles",
+      "role": "resigned",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-EMP-SAFETY-PROFILE",
+      "method": "GET",
+      "path": "/api/hse/employee/safety-profiles",
+      "role": "disabled",
+      "expectedStatus": 401,
+      "actualStatus": 401,
+      "actualCode": 401,
+      "verdict": "PASS",
+      "message": "未提供认证令牌"
+    },
+    {
+      "feature": "WPC02-EMP-SAFETY-PROFILE",
+      "method": "GET",
+      "path": "/api/hse/employee/safety-profiles",
+      "role": "NO_TOKEN",
+      "expectedStatus": 401,
+      "actualStatus": 401,
+      "actualCode": 401,
+      "verdict": "PASS"
+    },
+    {
+      "feature": "WPC02-POSITION-LIST",
+      "method": "GET",
+      "path": "/api/hse/employee/positions",
+      "role": "admin",
+      "expectedStatus": 200,
+      "actualStatus": 200,
+      "actualCode": 0,
+      "verdict": "PASS",
+      "message": "查询成功"
+    },
+    {
+      "feature": "WPC02-POSITION-LIST",
+      "method": "GET",
+      "path": "/api/hse/employee/positions",
+      "role": "system_admin",
+      "expectedStatus": 200,
+      "actualStatus": 200,
+      "actualCode": 0,
+      "verdict": "PASS",
+      "message": "查询成功"
+    },
+    {
+      "feature": "WPC02-POSITION-LIST",
+      "method": "GET",
+      "path": "/api/hse/employee/positions",
+      "role": "hse_manager_bound",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-POSITION-LIST",
+      "method": "GET",
+      "path": "/api/hse/employee/positions",
+      "role": "hse_manager_unbound",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-POSITION-LIST",
+      "method": "GET",
+      "path": "/api/hse/employee/positions",
+      "role": "grid_inspector",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-POSITION-LIST",
+      "method": "GET",
+      "path": "/api/hse/employee/positions",
+      "role": "township_manager_orgA",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-POSITION-LIST",
+      "method": "GET",
+      "path": "/api/hse/employee/positions",
+      "role": "township_manager_orgB",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-POSITION-LIST",
+      "method": "GET",
+      "path": "/api/hse/employee/positions",
+      "role": "production_orgA",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-POSITION-LIST",
+      "method": "GET",
+      "path": "/api/hse/employee/positions",
+      "role": "production_orgB",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-POSITION-LIST",
+      "method": "GET",
+      "path": "/api/hse/employee/positions",
+      "role": "nobind",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-POSITION-LIST",
+      "method": "GET",
+      "path": "/api/hse/employee/positions",
+      "role": "noorg",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-POSITION-LIST",
+      "method": "GET",
+      "path": "/api/hse/employee/positions",
+      "role": "resigned",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-POSITION-LIST",
+      "method": "GET",
+      "path": "/api/hse/employee/positions",
+      "role": "disabled",
+      "expectedStatus": 401,
+      "actualStatus": 401,
+      "actualCode": 401,
+      "verdict": "PASS",
+      "message": "未提供认证令牌"
+    },
+    {
+      "feature": "WPC02-POSITION-LIST",
+      "method": "GET",
+      "path": "/api/hse/employee/positions",
+      "role": "NO_TOKEN",
+      "expectedStatus": 401,
+      "actualStatus": 401,
+      "actualCode": 401,
+      "verdict": "PASS"
+    },
+    {
+      "feature": "WPC02-TRAINING-REQ",
+      "method": "GET",
+      "path": "/api/hse/employee/position-training-requirements",
+      "role": "admin",
+      "expectedStatus": 200,
+      "actualStatus": 200,
+      "actualCode": 0,
+      "verdict": "PASS",
+      "message": "查询成功"
+    },
+    {
+      "feature": "WPC02-TRAINING-REQ",
+      "method": "GET",
+      "path": "/api/hse/employee/position-training-requirements",
+      "role": "system_admin",
+      "expectedStatus": 200,
+      "actualStatus": 200,
+      "actualCode": 0,
+      "verdict": "PASS",
+      "message": "查询成功"
+    },
+    {
+      "feature": "WPC02-TRAINING-REQ",
+      "method": "GET",
+      "path": "/api/hse/employee/position-training-requirements",
+      "role": "hse_manager_bound",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-TRAINING-REQ",
+      "method": "GET",
+      "path": "/api/hse/employee/position-training-requirements",
+      "role": "hse_manager_unbound",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-TRAINING-REQ",
+      "method": "GET",
+      "path": "/api/hse/employee/position-training-requirements",
+      "role": "grid_inspector",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-TRAINING-REQ",
+      "method": "GET",
+      "path": "/api/hse/employee/position-training-requirements",
+      "role": "township_manager_orgA",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-TRAINING-REQ",
+      "method": "GET",
+      "path": "/api/hse/employee/position-training-requirements",
+      "role": "township_manager_orgB",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-TRAINING-REQ",
+      "method": "GET",
+      "path": "/api/hse/employee/position-training-requirements",
+      "role": "production_orgA",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-TRAINING-REQ",
+      "method": "GET",
+      "path": "/api/hse/employee/position-training-requirements",
+      "role": "production_orgB",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-TRAINING-REQ",
+      "method": "GET",
+      "path": "/api/hse/employee/position-training-requirements",
+      "role": "nobind",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-TRAINING-REQ",
+      "method": "GET",
+      "path": "/api/hse/employee/position-training-requirements",
+      "role": "noorg",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-TRAINING-REQ",
+      "method": "GET",
+      "path": "/api/hse/employee/position-training-requirements",
+      "role": "resigned",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-TRAINING-REQ",
+      "method": "GET",
+      "path": "/api/hse/employee/position-training-requirements",
+      "role": "disabled",
+      "expectedStatus": 401,
+      "actualStatus": 401,
+      "actualCode": 401,
+      "verdict": "PASS",
+      "message": "未提供认证令牌"
+    },
+    {
+      "feature": "WPC02-TRAINING-REQ",
+      "method": "GET",
+      "path": "/api/hse/employee/position-training-requirements",
+      "role": "NO_TOKEN",
+      "expectedStatus": 401,
+      "actualStatus": 401,
+      "actualCode": 401,
+      "verdict": "PASS"
+    },
+    {
+      "feature": "WPC02-ORG-TREE",
+      "method": "GET",
+      "path": "/api/hse/employee/departments/tree",
+      "role": "admin",
+      "expectedStatus": 200,
+      "actualStatus": 200,
+      "actualCode": -1,
+      "verdict": "PASS",
+      "message": "column d.org_unit_id does not exist"
+    },
+    {
+      "feature": "WPC02-ORG-TREE",
+      "method": "GET",
+      "path": "/api/hse/employee/departments/tree",
+      "role": "system_admin",
+      "expectedStatus": 200,
+      "actualStatus": 200,
+      "actualCode": -1,
+      "verdict": "PASS",
+      "message": "column d.org_unit_id does not exist"
+    },
+    {
+      "feature": "WPC02-ORG-TREE",
+      "method": "GET",
+      "path": "/api/hse/employee/departments/tree",
+      "role": "hse_manager_bound",
+      "expectedStatus": 200,
+      "actualStatus": 200,
+      "actualCode": -1,
+      "verdict": "PASS",
+      "message": "column d.org_unit_id does not exist"
+    },
+    {
+      "feature": "WPC02-ORG-TREE",
+      "method": "GET",
+      "path": "/api/hse/employee/departments/tree",
+      "role": "hse_manager_unbound",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "ORG_SCOPE_UNRESOLVED",
+      "verdict": "PASS",
+      "message": "当前账号无有效在职组织归属（employee_assignment），无法确认数据范围，已拒绝访问隐患数据"
+    },
+    {
+      "feature": "WPC02-ORG-TREE",
+      "method": "GET",
+      "path": "/api/hse/employee/departments/tree",
+      "role": "grid_inspector",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-ORG-TREE",
+      "method": "GET",
+      "path": "/api/hse/employee/departments/tree",
+      "role": "township_manager_orgA",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-ORG-TREE",
+      "method": "GET",
+      "path": "/api/hse/employee/departments/tree",
+      "role": "township_manager_orgB",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-ORG-TREE",
+      "method": "GET",
+      "path": "/api/hse/employee/departments/tree",
+      "role": "production_orgA",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-ORG-TREE",
+      "method": "GET",
+      "path": "/api/hse/employee/departments/tree",
+      "role": "production_orgB",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-ORG-TREE",
+      "method": "GET",
+      "path": "/api/hse/employee/departments/tree",
+      "role": "nobind",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-ORG-TREE",
+      "method": "GET",
+      "path": "/api/hse/employee/departments/tree",
+      "role": "noorg",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-ORG-TREE",
+      "method": "GET",
+      "path": "/api/hse/employee/departments/tree",
+      "role": "resigned",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-ORG-TREE",
+      "method": "GET",
+      "path": "/api/hse/employee/departments/tree",
+      "role": "disabled",
+      "expectedStatus": 401,
+      "actualStatus": 401,
+      "actualCode": 401,
+      "verdict": "PASS",
+      "message": "未提供认证令牌"
+    },
+    {
+      "feature": "WPC02-ORG-TREE",
+      "method": "GET",
+      "path": "/api/hse/employee/departments/tree",
+      "role": "NO_TOKEN",
+      "expectedStatus": 401,
+      "actualStatus": 401,
+      "actualCode": 401,
+      "verdict": "PASS"
+    },
+    {
+      "feature": "WPC02-ORG-TREE",
+      "method": "GET",
+      "path": "/api/hse/employee/departments",
+      "role": "admin",
+      "expectedStatus": 200,
+      "actualStatus": 200,
+      "actualCode": -1,
+      "verdict": "PASS",
+      "message": "column \"org_unit_id\" does not exist"
+    },
+    {
+      "feature": "WPC02-ORG-TREE",
+      "method": "GET",
+      "path": "/api/hse/employee/departments",
+      "role": "system_admin",
+      "expectedStatus": 200,
+      "actualStatus": 200,
+      "actualCode": -1,
+      "verdict": "PASS",
+      "message": "column \"org_unit_id\" does not exist"
+    },
+    {
+      "feature": "WPC02-ORG-TREE",
+      "method": "GET",
+      "path": "/api/hse/employee/departments",
+      "role": "hse_manager_bound",
+      "expectedStatus": 200,
+      "actualStatus": 200,
+      "actualCode": -1,
+      "verdict": "PASS",
+      "message": "column \"org_unit_id\" does not exist"
+    },
+    {
+      "feature": "WPC02-ORG-TREE",
+      "method": "GET",
+      "path": "/api/hse/employee/departments",
+      "role": "hse_manager_unbound",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "ORG_SCOPE_UNRESOLVED",
+      "verdict": "PASS",
+      "message": "当前账号无有效在职组织归属（employee_assignment），无法确认数据范围，已拒绝访问隐患数据"
+    },
+    {
+      "feature": "WPC02-ORG-TREE",
+      "method": "GET",
+      "path": "/api/hse/employee/departments",
+      "role": "grid_inspector",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-ORG-TREE",
+      "method": "GET",
+      "path": "/api/hse/employee/departments",
+      "role": "township_manager_orgA",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-ORG-TREE",
+      "method": "GET",
+      "path": "/api/hse/employee/departments",
+      "role": "township_manager_orgB",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-ORG-TREE",
+      "method": "GET",
+      "path": "/api/hse/employee/departments",
+      "role": "production_orgA",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-ORG-TREE",
+      "method": "GET",
+      "path": "/api/hse/employee/departments",
+      "role": "production_orgB",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-ORG-TREE",
+      "method": "GET",
+      "path": "/api/hse/employee/departments",
+      "role": "nobind",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-ORG-TREE",
+      "method": "GET",
+      "path": "/api/hse/employee/departments",
+      "role": "noorg",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-ORG-TREE",
+      "method": "GET",
+      "path": "/api/hse/employee/departments",
+      "role": "resigned",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-ORG-TREE",
+      "method": "GET",
+      "path": "/api/hse/employee/departments",
+      "role": "disabled",
+      "expectedStatus": 401,
+      "actualStatus": 401,
+      "actualCode": 401,
+      "verdict": "PASS",
+      "message": "未提供认证令牌"
+    },
+    {
+      "feature": "WPC02-ORG-TREE",
+      "method": "GET",
+      "path": "/api/hse/employee/departments",
+      "role": "NO_TOKEN",
+      "expectedStatus": 401,
+      "actualStatus": 401,
+      "actualCode": 401,
+      "verdict": "PASS"
+    },
+    {
+      "feature": "WPC02-EMP-HISTORY",
+      "method": "GET",
+      "path": "/api/hse/employee/history/employee/7",
+      "role": "admin",
+      "expectedStatus": 200,
+      "actualStatus": 200,
+      "actualCode": 0,
+      "verdict": "PASS",
+      "message": "查询成功"
+    },
+    {
+      "feature": "WPC02-EMP-HISTORY",
+      "method": "GET",
+      "path": "/api/hse/employee/history/employee/7",
+      "role": "system_admin",
+      "expectedStatus": 200,
+      "actualStatus": 200,
+      "actualCode": 0,
+      "verdict": "PASS",
+      "message": "查询成功"
+    },
+    {
+      "feature": "WPC02-EMP-HISTORY",
+      "method": "GET",
+      "path": "/api/hse/employee/history/employee/7",
+      "role": "hse_manager_bound",
+      "expectedStatus": 200,
+      "actualStatus": 200,
+      "actualCode": 0,
+      "verdict": "PASS",
+      "message": "查询成功"
+    },
+    {
+      "feature": "WPC02-EMP-HISTORY",
+      "method": "GET",
+      "path": "/api/hse/employee/history/employee/7",
+      "role": "hse_manager_unbound",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "ORG_SCOPE_UNRESOLVED",
+      "verdict": "PASS",
+      "message": "当前账号无有效在职组织归属（employee_assignment），无法确认数据范围，已拒绝访问隐患数据"
+    },
+    {
+      "feature": "WPC02-EMP-HISTORY",
+      "method": "GET",
+      "path": "/api/hse/employee/history/employee/7",
+      "role": "grid_inspector",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-EMP-HISTORY",
+      "method": "GET",
+      "path": "/api/hse/employee/history/employee/7",
+      "role": "township_manager_orgA",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-EMP-HISTORY",
+      "method": "GET",
+      "path": "/api/hse/employee/history/employee/7",
+      "role": "township_manager_orgB",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-EMP-HISTORY",
+      "method": "GET",
+      "path": "/api/hse/employee/history/employee/7",
+      "role": "production_orgA",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-EMP-HISTORY",
+      "method": "GET",
+      "path": "/api/hse/employee/history/employee/7",
+      "role": "production_orgB",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-EMP-HISTORY",
+      "method": "GET",
+      "path": "/api/hse/employee/history/employee/7",
+      "role": "nobind",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-EMP-HISTORY",
+      "method": "GET",
+      "path": "/api/hse/employee/history/employee/7",
+      "role": "noorg",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-EMP-HISTORY",
+      "method": "GET",
+      "path": "/api/hse/employee/history/employee/7",
+      "role": "resigned",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "PERMISSION_PENDING_APPROVAL",
+      "verdict": "PASS",
+      "message": "该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）"
+    },
+    {
+      "feature": "WPC02-EMP-HISTORY",
+      "method": "GET",
+      "path": "/api/hse/employee/history/employee/7",
+      "role": "disabled",
+      "expectedStatus": 401,
+      "actualStatus": 401,
+      "actualCode": 401,
+      "verdict": "PASS",
+      "message": "未提供认证令牌"
+    },
+    {
+      "feature": "WPC02-EMP-HISTORY",
+      "method": "GET",
+      "path": "/api/hse/employee/history/employee/7",
+      "role": "NO_TOKEN",
+      "expectedStatus": 401,
+      "actualStatus": 401,
+      "actualCode": 401,
+      "verdict": "PASS"
+    }
+  ],
+  "hazards": [
+    {
+      "kind": "list",
+      "role": "admin",
+      "totalHazard": 3,
+      "actualStatus": 200,
+      "actualCode": 0,
+      "rows": 3,
+      "message": "查询成功"
+    },
+    {
+      "kind": "list",
+      "role": "system_admin",
+      "totalHazard": 3,
+      "actualStatus": 200,
+      "actualCode": 0,
+      "rows": 3,
+      "message": "查询成功"
+    },
+    {
+      "kind": "list",
+      "role": "hse_manager_bound",
+      "totalHazard": 3,
+      "actualStatus": 200,
+      "actualCode": 0,
+      "rows": 3,
+      "message": "查询成功"
+    },
+    {
+      "kind": "list",
+      "role": "hse_manager_unbound",
+      "totalHazard": 3,
+      "actualStatus": 200,
+      "actualCode": 0,
+      "rows": 3,
+      "message": "查询成功"
+    },
+    {
+      "kind": "list",
+      "role": "township_manager_orgA",
+      "totalHazard": 3,
+      "actualStatus": 200,
+      "actualCode": 0,
+      "rows": 1,
+      "message": "查询成功"
+    },
+    {
+      "kind": "list",
+      "role": "township_manager_orgB",
+      "totalHazard": 3,
+      "actualStatus": 200,
+      "actualCode": 0,
+      "rows": 1,
+      "message": "查询成功"
+    },
+    {
+      "kind": "list",
+      "role": "production_orgA",
+      "totalHazard": 3,
+      "actualStatus": 200,
+      "actualCode": 0,
+      "rows": 1,
+      "message": "查询成功"
+    },
+    {
+      "kind": "list",
+      "role": "production_orgB",
+      "totalHazard": 3,
+      "actualStatus": 200,
+      "actualCode": 0,
+      "rows": 1,
+      "message": "查询成功"
+    },
+    {
+      "kind": "detail",
+      "role": "township_manager_orgA",
+      "hazardId": "7",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": 403,
+      "verdict": "PASS",
+      "message": "无权访问或操作其他单位的隐患数据"
+    },
+    {
+      "kind": "detail",
+      "role": "township_manager_orgB",
+      "hazardId": "6",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": 403,
+      "verdict": "PASS",
+      "message": "无权访问或操作其他单位的隐患数据"
+    },
+    {
+      "kind": "detail",
+      "role": "production_orgA",
+      "hazardId": "7",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": 403,
+      "verdict": "PASS",
+      "message": "无权访问或操作其他单位的隐患数据"
+    },
+    {
+      "kind": "detail",
+      "role": "production_orgB",
+      "hazardId": "6",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": 403,
+      "verdict": "PASS",
+      "message": "无权访问或操作其他单位的隐患数据"
+    }
+  ],
+  "orgScope": [
+    {
+      "kind": "detail",
+      "ep": "selector",
+      "inScopeEmp": "33",
+      "outEmp": "35",
+      "inStatus": 200,
+      "inCode": 0,
+      "outStatus": 200,
+      "outCode": -2,
+      "outEmpty": true,
+      "verdict": "PASS"
+    },
+    {
+      "kind": "detail",
+      "ep": "profile",
+      "inScopeEmp": "33",
+      "outEmp": "35",
+      "inStatus": 200,
+      "inCode": 0,
+      "outStatus": 200,
+      "outCode": -2,
+      "outEmpty": true,
+      "verdict": "PASS"
+    },
+    {
+      "kind": "detail",
+      "ep": "certificates",
+      "inScopeEmp": "33",
+      "outEmp": "35",
+      "inStatus": 200,
+      "inCode": 0,
+      "outStatus": 200,
+      "outCode": 0,
+      "outEmpty": true,
+      "verdict": "PASS"
+    },
+    {
+      "kind": "detail",
+      "ep": "safety-profile",
+      "inScopeEmp": "33",
+      "outEmp": "35",
+      "inStatus": 200,
+      "inCode": 0,
+      "outStatus": 200,
+      "outCode": -2,
+      "outEmpty": true,
+      "verdict": "PASS"
+    },
+    {
+      "kind": "detail",
+      "ep": "history",
+      "inScopeEmp": "33",
+      "outEmp": "35",
+      "inStatus": 200,
+      "inCode": 0,
+      "outStatus": 200,
+      "outCode": 0,
+      "outEmpty": true,
+      "verdict": "PASS"
+    },
+    {
+      "kind": "list",
+      "ep": "selector",
+      "status": 200,
+      "rows": 4,
+      "codes": [
+        "WPB03-EMP06",
+        "WPB03-EMP03",
+        "WPB03-EMP05",
+        "WPB03-EMP07"
+      ],
+      "leaked": [],
+      "verdict": "PASS"
+    },
+    {
+      "kind": "list",
+      "ep": "profile",
+      "status": 200,
+      "rows": 4,
+      "codes": [
+        "WPB03-EMP03",
+        "WPB03-EMP05",
+        "WPB03-EMP06",
+        "WPB03-EMP07"
+      ],
+      "leaked": [],
+      "verdict": "PASS"
+    },
+    {
+      "kind": "list",
+      "ep": "certificates",
+      "status": 200,
+      "rows": 0,
+      "codes": [],
+      "leaked": [],
+      "verdict": "PASS"
+    },
+    {
+      "kind": "list",
+      "ep": "safety-profiles",
+      "status": 200,
+      "rows": 1,
+      "codes": [
+        "WPB03-EMP07"
+      ],
+      "leaked": [],
+      "verdict": "PASS"
+    }
+  ],
+  "inspectionRead": [
+    {
+      "role": "admin",
+      "expectedStatus": 200,
+      "actualStatus": 200,
+      "actualCode": 0,
+      "rows": 0,
+      "verdict": "PASS"
+    },
+    {
+      "role": "system_admin",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": 403,
+      "rows": null,
+      "verdict": "PASS"
+    },
+    {
+      "role": "hse_manager_bound",
+      "expectedStatus": 200,
+      "actualStatus": 200,
+      "actualCode": 0,
+      "rows": 0,
+      "verdict": "PASS"
+    },
+    {
+      "role": "hse_manager_unbound",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "ORG_SCOPE_UNRESOLVED",
+      "rows": null,
+      "verdict": "PASS"
+    },
+    {
+      "role": "grid_inspector",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": 403,
+      "rows": null,
+      "verdict": "PASS"
+    },
+    {
+      "role": "township_manager_orgA",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": 403,
+      "rows": null,
+      "verdict": "PASS"
+    },
+    {
+      "role": "production_orgA",
+      "expectedStatus": 200,
+      "actualStatus": 200,
+      "actualCode": 0,
+      "rows": 0,
+      "verdict": "PASS"
+    },
+    {
+      "role": "production_orgB",
+      "expectedStatus": 200,
+      "actualStatus": 200,
+      "actualCode": 0,
+      "rows": 0,
+      "verdict": "PASS"
+    }
+  ],
+  "regressionRead": [
+    {
+      "label": "violations_list",
+      "role": "admin",
+      "expectedStatus": 200,
+      "actualStatus": 200,
+      "actualCode": 0,
+      "verdict": "PASS"
+    },
+    {
+      "label": "violations_list",
+      "role": "system_admin",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": 403,
+      "verdict": "PASS"
+    },
+    {
+      "label": "violations_list",
+      "role": "hse_manager_bound",
+      "expectedStatus": 200,
+      "actualStatus": 200,
+      "actualCode": 0,
+      "verdict": "PASS"
+    },
+    {
+      "label": "violations_list",
+      "role": "hse_manager_unbound",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "ORG_SCOPE_UNRESOLVED",
+      "verdict": "PASS"
+    },
+    {
+      "label": "violations_list",
+      "role": "township_manager_orgA",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": 403,
+      "verdict": "PASS"
+    },
+    {
+      "label": "violations_list",
+      "role": "production_orgA",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": 403,
+      "verdict": "PASS"
+    },
+    {
+      "label": "accidents_list",
+      "role": "admin",
+      "expectedStatus": 200,
+      "actualStatus": 200,
+      "actualCode": 0,
+      "verdict": "PASS"
+    },
+    {
+      "label": "accidents_list",
+      "role": "system_admin",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": 403,
+      "verdict": "PASS"
+    },
+    {
+      "label": "accidents_list",
+      "role": "hse_manager_bound",
+      "expectedStatus": 200,
+      "actualStatus": 200,
+      "actualCode": 0,
+      "verdict": "PASS"
+    },
+    {
+      "label": "accidents_list",
+      "role": "hse_manager_unbound",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": "ORG_SCOPE_UNRESOLVED",
+      "verdict": "PASS"
+    },
+    {
+      "label": "accidents_list",
+      "role": "township_manager_orgA",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": 403,
+      "verdict": "PASS"
+    },
+    {
+      "label": "accidents_list",
+      "role": "production_orgA",
+      "expectedStatus": 403,
+      "actualStatus": 403,
+      "actualCode": 403,
+      "verdict": "PASS"
+    }
+  ],
+  "regressionWrite": [
+    {
+      "label": "inspector_POST_violations_entry_blocked",
+      "actualStatus": 200,
+      "actualCode": -1,
+      "verdict": "PASS",
+      "message": "查处来源为必填项（公司查处 / 乡镇查处 / 自查自纠）"
+    },
+    {
+      "label": "productionA_POST_violations_403",
+      "actualStatus": 403,
+      "actualCode": 403,
+      "verdict": "PASS",
+      "message": "权限不足，无法执行此操作"
+    },
+    {
+      "label": "townA_POST_accidents_403",
+      "actualStatus": 403,
+      "actualCode": 403,
+      "verdict": "PASS",
+      "message": "权限不足，无法执行此操作"
+    }
+  ],
+  "fingerprint": {
+    "t0": {
+      "users": {
+        "count": 16,
+        "hash": "dae4d6b75b93bbfd417a417062e8d1c3"
+      },
+      "employee": {
+        "count": 14,
+        "hash": "01aaee5626fa5fa6762a35cedd77fb60"
+      },
+      "hse_org_unit": {
+        "count": 3,
+        "hash": "177e6997bfeda7fbc608c3dbe51b9a5c"
+      },
+      "employee_assignment": {
+        "count": 7,
+        "hash": "b19f4d732747ac747a104b26859bc6b1"
+      },
+      "employee_certificate": {
+        "count": 0,
+        "hash": null
+      },
+      "hazards": {
+        "count": 3,
+        "hash": "860fd84aa7fb4ad8d8fb9d4253bdaacf"
+      },
+      "violation_records": {
+        "count": 2,
+        "hash": "30d66eeff488e36764cdead387fca5f6"
+      },
+      "accidents": {
+        "count": 2,
+        "hash": "76a278c76baa2641bb7f6eab4dbde5cc"
+      },
+      "grid_inspection_records": {
+        "count": 2,
+        "hash": "de2c8dd8b82f915d0bfd318156ecc5d2"
+      },
+      "wechat_user_bindings": {
+        "count": 8,
+        "hash": "21e5b61994982a16c46dc500f84c2c91"
+      },
+      "hse_assessment_deduction": {
+        "count": 0,
+        "hash": null
+      },
+      "token_blacklist": {
+        "count": 0,
+        "hash": null
+      },
+      "sys_operation_log": {
+        "count": 84,
+        "hash": "0e891ab5f45c1364088cb9c8de40e3f7"
+      },
+      "pg_sync_outbox": {
+        "count": 0,
+        "hash": null
+      }
+    },
+    "t1": {
+      "users": {
+        "count": 16,
+        "hash": "dae4d6b75b93bbfd417a417062e8d1c3"
+      },
+      "employee": {
+        "count": 14,
+        "hash": "01aaee5626fa5fa6762a35cedd77fb60"
+      },
+      "hse_org_unit": {
+        "count": 3,
+        "hash": "177e6997bfeda7fbc608c3dbe51b9a5c"
+      },
+      "employee_assignment": {
+        "count": 7,
+        "hash": "b19f4d732747ac747a104b26859bc6b1"
+      },
+      "employee_certificate": {
+        "count": 0,
+        "hash": null
+      },
+      "hazards": {
+        "count": 3,
+        "hash": "860fd84aa7fb4ad8d8fb9d4253bdaacf"
+      },
+      "violation_records": {
+        "count": 2,
+        "hash": "30d66eeff488e36764cdead387fca5f6"
+      },
+      "accidents": {
+        "count": 2,
+        "hash": "76a278c76baa2641bb7f6eab4dbde5cc"
+      },
+      "grid_inspection_records": {
+        "count": 2,
+        "hash": "de2c8dd8b82f915d0bfd318156ecc5d2"
+      },
+      "wechat_user_bindings": {
+        "count": 8,
+        "hash": "21e5b61994982a16c46dc500f84c2c91"
+      },
+      "hse_assessment_deduction": {
+        "count": 0,
+        "hash": null
+      },
+      "token_blacklist": {
+        "count": 0,
+        "hash": null
+      },
+      "sys_operation_log": {
+        "count": 84,
+        "hash": "0e891ab5f45c1364088cb9c8de40e3f7"
+      },
+      "pg_sync_outbox": {
+        "count": 0,
+        "hash": null
+      }
+    },
+    "changes": [],
+    "noChange": true
+  },
+  "verdicts": {
+    "pass": true,
+    "failures": []
+  },
+  "finishedAt": "2026-12-30T05:00:51.897Z"
+}

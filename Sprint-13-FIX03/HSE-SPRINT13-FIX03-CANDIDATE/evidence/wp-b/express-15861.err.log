@@ -1,0 +1,97 @@
+[FATAL] import.js: PYTHON_PATH 环境变量未设置，智能导入功能不可用
+[查询错误] 1ms | SELECT ev.employee_id AS id, ev.employee_code, ev.name,
+            e.gender,
+            CASE WHEN e.birth_date IS NOT NULL THEN EXTRACT(YEAR FROM AGE(e.birth_date))::int END AS age,
+            ea.org_unit_id,
+            ev.org_name, ev.org_type,
+            ev.org_code,
+            ev.operation_unit_id,
+            ev.unit_name,
+            ev.unit_type,
+            COALESCE(ea.dept_name, ev.org_name) AS dept_name,
+            ea.position_id,
+            ev.position_name,
+            ev.posi... | 错误: column ea.dept_name does not exist
+[查询错误] 1ms | SELECT ev.employee_id AS id, ev.employee_code, ev.name,
+            e.gender,
+            CASE WHEN e.birth_date IS NOT NULL THEN EXTRACT(YEAR FROM AGE(e.birth_date))::int END AS age,
+            ea.org_unit_id,
+            ev.org_name, ev.org_type,
+            ev.org_code,
+            ev.operation_unit_id,
+            ev.unit_name,
+            ev.unit_type,
+            COALESCE(ea.dept_name, ev.org_name) AS dept_name,
+            ea.position_id,
+            ev.position_name,
+            ev.posi... | 错误: column ea.dept_name does not exist
+[查询错误] 1ms | SELECT ev.employee_id AS id, ev.employee_code, ev.name,
+            e.gender,
+            CASE WHEN e.birth_date IS NOT NULL THEN EXTRACT(YEAR FROM AGE(e.birth_date))::int END AS age,
+            ea.org_unit_id,
+            ev.org_name, ev.org_type,
+            ev.org_code,
+            ev.operation_unit_id,
+            ev.unit_name,
+            ev.unit_type,
+            COALESCE(ea.dept_name, ev.org_name) AS dept_name,
+            ea.position_id,
+            ev.position_name,
+            ev.posi... | 错误: column ea.dept_name does not exist
+[查询错误] 1ms | SELECT name, org_unit_id FROM department WHERE id = $1 AND is_deleted = false | 错误: column "org_unit_id" does not exist
+[查询错误] 1ms | SELECT name, org_unit_id FROM department WHERE id = $1 AND is_deleted = false | 错误: column "org_unit_id" does not exist
+[查询错误] 1ms | SELECT name, org_unit_id FROM department WHERE id = $1 AND is_deleted = false | 错误: column "org_unit_id" does not exist
+[查询错误] 1ms | SELECT d.id, d.dept_code, d.name, d.short_name, d.parent_id, d.level, d.path, d.township,
+            d.manager_id, d.safety_manager_id, d.headcount, d.sort_order, d.status, d.description,
+            d.org_unit_id
+     FROM department d
+     WHERE d.is_deleted = false AND d.status = 'active'
+       AND d.name ~ '(一|二|三|四|五|六|七|八|九|十)班$|^车队$|^片区$|.*片区$'
+     ORDER BY d.sort_order ASC, d.id ASC | 错误: column d.org_unit_id does not exist
+[查询错误] 1ms | SELECT d.id, d.dept_code, d.name, d.short_name, d.parent_id, d.level, d.path, d.township,
+            d.manager_id, d.safety_manager_id, d.headcount, d.sort_order, d.status, d.description,
+            d.org_unit_id
+     FROM department d
+     WHERE d.is_deleted = false AND d.status = 'active'
+       AND d.name ~ '(一|二|三|四|五|六|七|八|九|十)班$|^车队$|^片区$|.*片区$'
+     ORDER BY d.sort_order ASC, d.id ASC | 错误: column d.org_unit_id does not exist
+[查询错误] 0ms | SELECT d.id, d.dept_code, d.name, d.short_name, d.parent_id, d.level, d.path, d.township,
+            d.manager_id, d.safety_manager_id, d.headcount, d.sort_order, d.status, d.description,
+            d.org_unit_id
+     FROM department d
+     WHERE d.is_deleted = false AND d.status = 'active'
+       AND d.name ~ '(一|二|三|四|五|六|七|八|九|十)班$|^车队$|^片区$|.*片区$'
+     ORDER BY d.sort_order ASC, d.id ASC | 错误: column d.org_unit_id does not exist
+[查询错误] 1ms | SELECT id, dept_code, name, short_name, parent_id, level, path, township,
+            manager_id, safety_manager_id, headcount, sort_order, status, description,
+            org_unit_id
+     FROM department WHERE is_deleted = false ORDER BY level ASC, sort_order ASC | 错误: column "org_unit_id" does not exist
+[查询错误] 0ms | SELECT id, dept_code, name, short_name, parent_id, level, path, township,
+            manager_id, safety_manager_id, headcount, sort_order, status, description,
+            org_unit_id
+     FROM department WHERE is_deleted = false ORDER BY level ASC, sort_order ASC | 错误: column "org_unit_id" does not exist
+[查询错误] 1ms | SELECT id, dept_code, name, short_name, parent_id, level, path, township,
+            manager_id, safety_manager_id, headcount, sort_order, status, description,
+            org_unit_id
+     FROM department WHERE is_deleted = false ORDER BY level ASC, sort_order ASC | 错误: column "org_unit_id" does not exist
+[查询错误] 2ms | SELECT v.employee_id, v.name, v.operation_unit_id, v.unit_name, v.position_name,
+       v.org_unit_id, v.org_name, v.supervisor_id, v.supervisor_name,
+       ea.dept_name
+           FROM v_employee_current v
+           LEFT JOIN employee_assignment ea ON ea.id = v.assignment_id
+           WHERE v.employee_id = $1 AND v.is_current = true AND (v.employee_deleted = false OR v.employee_deleted IS NULL)
+           LIMIT 1 | 错误: column ea.dept_name does not exist
+[查询错误] 1ms | SELECT v.employee_id, v.name, v.operation_unit_id, v.unit_name, v.position_name,
+       v.org_unit_id, v.org_name, v.supervisor_id, v.supervisor_name,
+       ea.dept_name
+           FROM v_employee_current v
+           LEFT JOIN employee_assignment ea ON ea.id = v.assignment_id
+           WHERE v.employee_id = $1 AND v.is_current = true AND (v.employee_deleted = false OR v.employee_deleted IS NULL)
+           LIMIT 1 | 错误: column ea.dept_name does not exist
+[查询错误] 1ms | SELECT v.employee_id, v.name, v.operation_unit_id, v.unit_name, v.position_name,
+       v.org_unit_id, v.org_name, v.supervisor_id, v.supervisor_name,
+       ea.dept_name
+           FROM v_employee_current v
+           LEFT JOIN employee_assignment ea ON ea.id = v.assignment_id
+           WHERE v.employee_id = $1 AND v.is_current = true AND (v.employee_deleted = false OR v.employee_deleted IS NULL)
+           LIMIT 1 | 错误: column ea.dept_name does not exist
