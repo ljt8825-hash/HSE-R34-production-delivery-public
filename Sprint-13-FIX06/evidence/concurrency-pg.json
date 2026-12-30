@@ -1,0 +1,440 @@
+{
+  "database": "test_hse_fix06_iso",
+  "total": 11,
+  "passed": 11,
+  "failed": 0,
+  "results": [
+    {
+      "name": "A1_two_admins_concurrent_review_same_hazard",
+      "ok": true,
+      "detail": {
+        "status": "closed",
+        "okCount": 1,
+        "conflictCount": 1,
+        "before": {
+          "outbox": 3,
+          "audit": 3,
+          "versions": 3,
+          "hazard": {
+            "id": "26",
+            "status": "pending_review",
+            "assigned_to_employee_id": "1",
+            "assigned_by_employee_id": "1",
+            "review_result": null,
+            "rectify_note": "FIX06 rectify",
+            "is_deleted": false
+          }
+        },
+        "after": {
+          "outbox": 4,
+          "audit": 4,
+          "versions": 4,
+          "hazard": {
+            "id": "26",
+            "status": "closed",
+            "assigned_to_employee_id": "1",
+            "assigned_by_employee_id": "1",
+            "review_result": "通过",
+            "rectify_note": "FIX06 rectify",
+            "is_deleted": false
+          }
+        }
+      }
+    },
+    {
+      "name": "A2_two_admins_concurrent_assign_same_hazard",
+      "ok": true,
+      "detail": {
+        "status": "processing",
+        "winnerCode": "SP10-E002",
+        "before": {
+          "outbox": 1,
+          "audit": 1,
+          "versions": 1,
+          "hazard": {
+            "id": "27",
+            "status": "discovered",
+            "assigned_to_employee_id": null,
+            "assigned_by_employee_id": null,
+            "review_result": null,
+            "rectify_note": null,
+            "is_deleted": false
+          }
+        },
+        "after": {
+          "outbox": 2,
+          "audit": 2,
+          "versions": 2,
+          "hazard": {
+            "id": "27",
+            "status": "processing",
+            "assigned_to_employee_id": "2",
+            "assigned_by_employee_id": "1",
+            "review_result": null,
+            "rectify_note": null,
+            "is_deleted": false
+          }
+        }
+      }
+    },
+    {
+      "name": "A3_rectify_vs_review_concurrent_race",
+      "ok": true,
+      "detail": {
+        "reviewOk": true,
+        "status": "closed",
+        "okCount": 2,
+        "before": {
+          "outbox": 2,
+          "audit": 2,
+          "versions": 2,
+          "hazard": {
+            "id": "28",
+            "status": "processing",
+            "assigned_to_employee_id": "1",
+            "assigned_by_employee_id": "1",
+            "review_result": null,
+            "rectify_note": null,
+            "is_deleted": false
+          }
+        },
+        "after": {
+          "outbox": 4,
+          "audit": 4,
+          "versions": 4,
+          "hazard": {
+            "id": "28",
+            "status": "closed",
+            "assigned_to_employee_id": "1",
+            "assigned_by_employee_id": "1",
+            "review_result": "通过",
+            "rectify_note": "FIX06 rectify",
+            "is_deleted": false
+          }
+        }
+      }
+    },
+    {
+      "name": "A4_duplicate_submit_same_client_request_id",
+      "ok": true,
+      "detail": {
+        "hazardId": "29",
+        "flags": [
+          false,
+          true
+        ],
+        "rowCount": 1,
+        "counts": {
+          "outbox": 1,
+          "audit": 1,
+          "versions": 1,
+          "hazard": {
+            "id": "29",
+            "status": "discovered",
+            "assigned_to_employee_id": null,
+            "assigned_by_employee_id": null,
+            "review_result": null,
+            "rectify_note": null,
+            "is_deleted": false
+          }
+        }
+      }
+    },
+    {
+      "name": "A5_closed_hazard_operations_rejected",
+      "ok": true,
+      "detail": {
+        "before": {
+          "outbox": 4,
+          "audit": 4,
+          "versions": 4,
+          "hazard": {
+            "id": "31",
+            "status": "closed",
+            "assigned_to_employee_id": "1",
+            "assigned_by_employee_id": "1",
+            "review_result": "通过",
+            "rectify_note": "FIX06 rectify",
+            "is_deleted": false
+          }
+        },
+        "after": {
+          "outbox": 4,
+          "audit": 4,
+          "versions": 4,
+          "hazard": {
+            "id": "31",
+            "status": "closed",
+            "assigned_to_employee_id": "1",
+            "assigned_by_employee_id": "1",
+            "review_result": "通过",
+            "rectify_note": "FIX06 rectify",
+            "is_deleted": false
+          }
+        },
+        "responses": [
+          "INVALID_STATE",
+          "INVALID_STATE",
+          "INVALID_STATE"
+        ]
+      }
+    },
+    {
+      "name": "A6_unauthorized_concurrent_operations_rejected",
+      "ok": true,
+      "detail": {
+        "codes": [
+          "HAZARD_REVIEW_FORBIDDEN",
+          "HAZARD_REVIEW_FORBIDDEN",
+          "HAZARD_ASSIGN_FORBIDDEN",
+          "HAZARD_RECTIFY_FORBIDDEN"
+        ],
+        "before": {
+          "outbox": 3,
+          "audit": 3,
+          "versions": 3,
+          "hazard": {
+            "id": "32",
+            "status": "pending_review",
+            "assigned_to_employee_id": "1",
+            "assigned_by_employee_id": "1",
+            "review_result": null,
+            "rectify_note": "FIX06 rectify",
+            "is_deleted": false
+          }
+        },
+        "after": {
+          "outbox": 3,
+          "audit": 3,
+          "versions": 3,
+          "hazard": {
+            "id": "32",
+            "status": "pending_review",
+            "assigned_to_employee_id": "1",
+            "assigned_by_employee_id": "1",
+            "review_result": null,
+            "rectify_note": "FIX06 rectify",
+            "is_deleted": false
+          }
+        }
+      }
+    },
+    {
+      "name": "A7_outbox_failure_rolls_back_all",
+      "ok": true,
+      "detail": {
+        "before": {
+          "outbox": 1,
+          "audit": 1,
+          "versions": 1,
+          "hazard": {
+            "id": "33",
+            "status": "discovered",
+            "assigned_to_employee_id": null,
+            "assigned_by_employee_id": null,
+            "review_result": null,
+            "rectify_note": null,
+            "is_deleted": false
+          }
+        },
+        "afterFail": {
+          "outbox": 1,
+          "audit": 1,
+          "versions": 1,
+          "hazard": {
+            "id": "33",
+            "status": "discovered",
+            "assigned_to_employee_id": null,
+            "assigned_by_employee_id": null,
+            "review_result": null,
+            "rectify_note": null,
+            "is_deleted": false
+          }
+        },
+        "afterRetry": {
+          "outbox": 2,
+          "audit": 2,
+          "versions": 2,
+          "hazard": {
+            "id": "33",
+            "status": "processing",
+            "assigned_to_employee_id": "1",
+            "assigned_by_employee_id": "1",
+            "review_result": null,
+            "rectify_note": null,
+            "is_deleted": false
+          }
+        }
+      }
+    },
+    {
+      "name": "A8_commit_failure_rolls_back_all",
+      "ok": true,
+      "detail": {
+        "before": {
+          "outbox": 1,
+          "audit": 1,
+          "versions": 1,
+          "hazard": {
+            "id": "34",
+            "status": "discovered",
+            "assigned_to_employee_id": null,
+            "assigned_by_employee_id": null,
+            "review_result": null,
+            "rectify_note": null,
+            "is_deleted": false
+          }
+        },
+        "afterFail": {
+          "outbox": 1,
+          "audit": 1,
+          "versions": 1,
+          "hazard": {
+            "id": "34",
+            "status": "discovered",
+            "assigned_to_employee_id": null,
+            "assigned_by_employee_id": null,
+            "review_result": null,
+            "rectify_note": null,
+            "is_deleted": false
+          }
+        },
+        "retryOk": true
+      }
+    },
+    {
+      "name": "A9_db_connection_interrupted_rolls_back_all",
+      "ok": true,
+      "detail": {
+        "terminatedPid": 6312,
+        "error": "terminating connection due to administrator command",
+        "before": {
+          "outbox": 1,
+          "audit": 1,
+          "versions": 1,
+          "hazard": {
+            "id": "35",
+            "status": "discovered",
+            "assigned_to_employee_id": null,
+            "assigned_by_employee_id": null,
+            "review_result": null,
+            "rectify_note": null,
+            "is_deleted": false
+          }
+        },
+        "afterFail": {
+          "outbox": 1,
+          "audit": 1,
+          "versions": 1,
+          "hazard": {
+            "id": "35",
+            "status": "discovered",
+            "assigned_to_employee_id": null,
+            "assigned_by_employee_id": null,
+            "review_result": null,
+            "rectify_note": null,
+            "is_deleted": false
+          }
+        }
+      }
+    },
+    {
+      "name": "A10_old_state_replay_and_transition_conflict",
+      "ok": true,
+      "detail": {
+        "pending": {
+          "outbox": 3,
+          "audit": 3,
+          "versions": 3,
+          "hazard": {
+            "id": "36",
+            "status": "pending_review",
+            "assigned_to_employee_id": "1",
+            "assigned_by_employee_id": "1",
+            "review_result": null,
+            "rectify_note": "FIX06 rectify",
+            "is_deleted": false
+          }
+        },
+        "afterClose": {
+          "outbox": 4,
+          "audit": 4,
+          "versions": 4,
+          "hazard": {
+            "id": "36",
+            "status": "closed",
+            "assigned_to_employee_id": "1",
+            "assigned_by_employee_id": "1",
+            "review_result": "通过",
+            "rectify_note": "FIX06 rectify",
+            "is_deleted": false
+          }
+        },
+        "final": {
+          "outbox": 4,
+          "audit": 4,
+          "versions": 4,
+          "hazard": {
+            "id": "36",
+            "status": "closed",
+            "assigned_to_employee_id": "1",
+            "assigned_by_employee_id": "1",
+            "review_result": "通过",
+            "rectify_note": "FIX06 rectify",
+            "is_deleted": false
+          }
+        },
+        "replayCode": "INVALID_STATE"
+      }
+    },
+    {
+      "name": "A11_review_reject_then_state_conflict",
+      "ok": true,
+      "detail": {
+        "before": {
+          "outbox": 3,
+          "audit": 3,
+          "versions": 3,
+          "hazard": {
+            "id": "37",
+            "status": "pending_review",
+            "assigned_to_employee_id": "1",
+            "assigned_by_employee_id": "1",
+            "review_result": null,
+            "rectify_note": "FIX06 rectify",
+            "is_deleted": false
+          }
+        },
+        "mid": {
+          "outbox": 4,
+          "audit": 4,
+          "versions": 4,
+          "hazard": {
+            "id": "37",
+            "status": "processing",
+            "assigned_to_employee_id": "1",
+            "assigned_by_employee_id": "1",
+            "review_result": "不通过",
+            "rectify_note": "FIX06 rectify",
+            "is_deleted": false
+          }
+        },
+        "end": {
+          "outbox": 4,
+          "audit": 4,
+          "versions": 4,
+          "hazard": {
+            "id": "37",
+            "status": "processing",
+            "assigned_to_employee_id": "1",
+            "assigned_by_employee_id": "1",
+            "review_result": "不通过",
+            "rectify_note": "FIX06 rectify",
+            "is_deleted": false
+          }
+        },
+        "replayCode": "INVALID_STATE"
+      }
+    }
+  ]
+}

@@ -1,0 +1,48 @@
+# ============================================================
+# Dockerfile.backend — HSE 安全管理系统后端 (Node.js)
+# 基于 Node.js 24 生产镜像，仅安装生产依赖
+# 宁津环卫 HSE 安全管理系统 v4.1
+# ============================================================
+
+FROM node:24-slim
+
+# 设置时区
+ENV TZ=Asia/Shanghai
+
+# 创建非 root 用户运行应用（安全最佳实践）
+RUN groupadd --system --gid 1001 nodejs && \
+    useradd --system --uid 1001 --gid nodejs --shell /bin/false nodejs
+
+WORKDIR /app
+
+# 先复制依赖声明文件，利用 Docker 缓存层
+COPY server/package*.json ./
+
+# 仅安装生产依赖（排除 devDependencies）
+RUN npm ci --production && npm cache clean --force
+
+# 复制后端源代码
+COPY server/ ./
+
+# 创建上传目录并设置权限
+RUN mkdir -p uploads/documents uploads/excel uploads/file-records uploads/hazards uploads/images && \
+    chown -R nodejs:nodejs /app
+
+# 切换到非 root 用户
+USER nodejs
+
+# 暴露 API 服务端口
+EXPOSE 3000
+
+# 健康检查（每15秒检测一次，超时5秒，连续3次失败标记不健康）
+# Sprint-07 WP-B：node:24-slim 默认不包含 curl，改用镜像内必然存在的 Node.js 内置 fetch 探活，
+# 避免 HEALTHCHECK 恒失败导致容器 unhealthy 并阻塞 hse-frontend 的 depends_on: service_healthy。
+# Sprint-07-FIX01 WP-B：该 HEALTHCHECK 仅适用于 HTTP API（hse-backend，端口 3000）。
+#   hse-outbox-worker 复用同一镜像但不提供 HTTP 服务，已在 deploy/docker-compose.production.yml
+#   中通过 healthcheck.disable: true 显式禁用继承；Worker 的存活/异常退出/租约与积压监控
+#   见 docs/HSE-SPRINT07-FIX01-WP-B-WORKER-HEALTHCHECK.md（不伪造固定 healthy 结果）。
+HEALTHCHECK --interval=15s --timeout=5s --retries=3 --start-period=20s \
+    CMD ["node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+
+# 启动后端服务
+CMD ["node", "app.js"]

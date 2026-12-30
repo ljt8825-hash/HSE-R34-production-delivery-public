@@ -1,0 +1,316 @@
+{
+  "startedAt": "2026-12-30T10:31:52.954Z",
+  "base": "http://127.0.0.1:15875",
+  "checks": [
+    {
+      "name": "health_200_ok",
+      "ok": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "mobile_me_anonymous_401",
+      "ok": true,
+      "detail": {
+        "status": 401
+      }
+    },
+    {
+      "name": "mobile_me_200",
+      "ok": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "get__api_mobile_v1_roster",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "code": 0
+      }
+    },
+    {
+      "name": "get__api_mobile_v1_org_subordinates",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "code": 0
+      }
+    },
+    {
+      "name": "get__api_mobile_v1_hazard_list",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "code": 0
+      }
+    },
+    {
+      "name": "get__api_mobile_v1_hazard_todos",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "code": 0
+      }
+    },
+    {
+      "name": "get__api_mobile_v1_patrol_meta",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "code": 0
+      }
+    },
+    {
+      "name": "get__api_mobile_v1_summary",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "code": 0
+      }
+    },
+    {
+      "name": "get__api_mobile_v1_inbox",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "code": 0
+      }
+    },
+    {
+      "name": "training_list_200",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "code": 0
+      }
+    },
+    {
+      "name": "attachment_upload_201",
+      "ok": true,
+      "detail": {
+        "status": 201,
+        "bodyKeys": [
+          "code",
+          "success",
+          "message",
+          "data"
+        ]
+      }
+    },
+    {
+      "name": "attachment_url_200",
+      "ok": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "mobile_hazard_submit_200",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "code": 0,
+        "id": "16"
+      }
+    },
+    {
+      "name": "mobile_hazard_idempotent",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "idempotent": true
+      }
+    },
+    {
+      "name": "mobile_hazard_outbox_submit_rev1",
+      "ok": true,
+      "detail": [
+        {
+          "id": "26",
+          "aggregate_id": "16",
+          "sync_revision": "1",
+          "event_type": "upsert",
+          "status": "pending",
+          "payload": {
+            "action": "mobile_submit",
+            "source": "小程序上报",
+            "hazardId": "16"
+          }
+        }
+      ]
+    },
+    {
+      "name": "mobile_hazard_assign_200",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "code": 0
+      }
+    },
+    {
+      "name": "mobile_hazard_rectify_200",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "code": 0
+      }
+    },
+    {
+      "name": "mobile_hazard_review_200",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "code": 0
+      }
+    },
+    {
+      "name": "mobile_hazard_closed_in_db",
+      "ok": true,
+      "detail": [
+        {
+          "id": "16",
+          "status": "closed",
+          "description": "FIX04 小程序隐患闭环-1798626712954：井盖破损",
+          "submitter_user_id": 2,
+          "assigned_to_employee_id": "1"
+        }
+      ]
+    },
+    {
+      "name": "mobile_hazard_outbox_rev_chain_1_to_4",
+      "ok": true,
+      "detail": [
+        {
+          "id": "26",
+          "aggregate_id": "16",
+          "sync_revision": "1",
+          "event_type": "upsert",
+          "status": "pending",
+          "payload": {
+            "action": "mobile_submit",
+            "source": "小程序上报",
+            "hazardId": "16"
+          }
+        },
+        {
+          "id": "27",
+          "aggregate_id": "16",
+          "sync_revision": "2",
+          "event_type": "upsert",
+          "status": "pending",
+          "payload": {
+            "action": "mobile_assign",
+            "hazardId": "16",
+            "assigneeEmployeeId": "1"
+          }
+        },
+        {
+          "id": "28",
+          "aggregate_id": "16",
+          "sync_revision": "3",
+          "event_type": "upsert",
+          "status": "pending",
+          "payload": {
+            "action": "mobile_rectify",
+            "hazardId": "16"
+          }
+        },
+        {
+          "id": "29",
+          "aggregate_id": "16",
+          "sync_revision": "4",
+          "event_type": "upsert",
+          "status": "pending",
+          "payload": {
+            "action": "mobile_review_pass",
+            "hazardId": "16"
+          }
+        }
+      ]
+    }
+  ],
+  "hazard": {
+    "id": "16",
+    "outboxAfterSubmit": [
+      {
+        "id": "26",
+        "aggregate_id": "16",
+        "sync_revision": "1",
+        "event_type": "upsert",
+        "status": "pending",
+        "payload": {
+          "action": "mobile_submit",
+          "source": "小程序上报",
+          "hazardId": "16"
+        }
+      }
+    ],
+    "dbRow": [
+      {
+        "id": "16",
+        "status": "closed",
+        "description": "FIX04 小程序隐患闭环-1798626712954：井盖破损",
+        "submitter_user_id": 2,
+        "assigned_to_employee_id": "1"
+      }
+    ],
+    "outboxAll": [
+      {
+        "id": "26",
+        "aggregate_id": "16",
+        "sync_revision": "1",
+        "event_type": "upsert",
+        "status": "pending",
+        "payload": {
+          "action": "mobile_submit",
+          "source": "小程序上报",
+          "hazardId": "16"
+        }
+      },
+      {
+        "id": "27",
+        "aggregate_id": "16",
+        "sync_revision": "2",
+        "event_type": "upsert",
+        "status": "pending",
+        "payload": {
+          "action": "mobile_assign",
+          "hazardId": "16",
+          "assigneeEmployeeId": "1"
+        }
+      },
+      {
+        "id": "28",
+        "aggregate_id": "16",
+        "sync_revision": "3",
+        "event_type": "upsert",
+        "status": "pending",
+        "payload": {
+          "action": "mobile_rectify",
+          "hazardId": "16"
+        }
+      },
+      {
+        "id": "29",
+        "aggregate_id": "16",
+        "sync_revision": "4",
+        "event_type": "upsert",
+        "status": "pending",
+        "payload": {
+          "action": "mobile_review_pass",
+          "hazardId": "16"
+        }
+      }
+    ]
+  },
+  "attachment": {
+    "status": 201,
+    "attachmentId": "3"
+  },
+  "auditCount": 75,
+  "finishedAt": "2026-12-30T10:31:53.579Z",
+  "allPass": true
+}

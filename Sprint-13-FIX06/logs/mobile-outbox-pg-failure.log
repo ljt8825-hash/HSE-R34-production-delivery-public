@@ -1,0 +1,62 @@
+{
+  "checkedAt": "2026-12-30T10:32:02.003Z",
+  "database": "test_hse_fix06_http",
+  "allPass": true,
+  "checks": [
+    {
+      "name": "outbox_failure_http_500",
+      "ok": true,
+      "detail": {
+        "status": 500
+      }
+    },
+    {
+      "name": "hazard_rolled_back_zero_rows",
+      "ok": true,
+      "detail": {
+        "n": 0
+      }
+    },
+    {
+      "name": "outbox_rolled_back_zero_rows",
+      "ok": true,
+      "detail": {
+        "n": 0
+      }
+    },
+    {
+      "name": "retry_submit_ok",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "id": "18"
+      }
+    },
+    {
+      "name": "retry_submit_idempotent",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "idempotent": true
+      }
+    },
+    {
+      "name": "hazard_single_row_after_retry",
+      "ok": true,
+      "detail": {
+        "n": 1
+      }
+    },
+    {
+      "name": "outbox_single_rev1_after_retry",
+      "ok": true,
+      "detail": {
+        "aggregate_id": "18",
+        "revs": [
+          "1"
+        ],
+        "n": 1
+      }
+    }
+  ]
+}

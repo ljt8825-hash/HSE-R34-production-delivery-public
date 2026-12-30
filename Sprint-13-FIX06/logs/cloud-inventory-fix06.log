@@ -1,0 +1,154 @@
+=== HOST ===
+VM-0-17-ubuntu
+2026-12-30T18:33:23+08:00
+Linux VM-0-17-ubuntu 5.15.0-181-generic #191-Ubuntu SMP Fri May 22 19:09:02 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+ubuntu
+Ubuntu 22.04.5 LTS
+=== DISK ===
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/vda2        59G  6.8G   50G  13% /
+/dev/vda2        59G  6.8G   50G  13% /
+=== NODE ===
+/usr/bin/node
+v20.20.2
+v22.23.2
+drwxr-xr-x 7 root   www-data 4096 Dec 23 08:59 /opt/h5-mobile
+drwxr-xr-x 3 ubuntu ubuntu   4096 Dec 30 17:44 /opt/hse-candidate
+drwxr-xr-x 6 root   root     4096 Dec 30 17:44 /opt/hse-node22
+=== SYSTEMD ===
+nginx active=active
+nginx enabled=enabled
+h5-mobile active=active
+h5-mobile enabled=enabled
+hse-candidate active=inactive
+hse-candidate enabled=Failed to get unit file state for hse-candidate.service: No such file or directory
+hse-readonly-api active=active
+hse-readonly-api enabled=enabled
+=== UNITFILES ===
+-rw-r--r-- 1 root root 1313 Nov 10 17:23 h5-mobile.service
+-rw-r--r-- 1 root root  498 Dec 21 13:01 hse-readonly-api.service
+=== PROCESSES ===
+    780 root     networkd-dispat /usr/bin/python3 /usr/bin/networkd-dispatcher --run-startup-triggers
+    914 root     unattended-upgr /usr/bin/python3 /usr/share/unattended-upgrades/unattended-upgrade-shutdown --wait-for-signal
+ 406808 www-data nginx           nginx: worker process
+ 406809 www-data nginx           nginx: worker process
+ 466002 ubuntu   node            /usr/bin/node /opt/hse-readonly-api/server.js
+ 995838 www-data node            /usr/bin/node /opt/h5-mobile/node/server.mjs
+3884796 root     nginx           nginx: master process /usr/sbin/nginx -g daemon on; master_process on;
+=== LISTEN ===
+State  Recv-Q Send-Q Local Address:Port Peer Address:PortProcess                           
+LISTEN 0      128          0.0.0.0:22        0.0.0.0:*                                     
+LISTEN 0      511          0.0.0.0:80        0.0.0.0:*                                     
+LISTEN 0      4096   127.0.0.53%lo:53        0.0.0.0:*                                     
+LISTEN 0      511          0.0.0.0:443       0.0.0.0:*                                     
+LISTEN 0      511        127.0.0.1:8787      0.0.0.0:*                                     
+LISTEN 0      511        127.0.0.1:8790      0.0.0.0:*    users:(("node",pid=466002,fd=18))
+LISTEN 0      128             [::]:22           [::]:*                                     
+LISTEN 0      511             [::]:80           [::]:*                                     
+LISTEN 0      511             [::]:443          [::]:*                                     
+=== NGINX ===
+/etc/nginx/conf.d:
+total 4
+-rw-r--r-- 1 root root 246 Dec 21 13:42 hse-code-logformat.conf
+
+/etc/nginx/sites-enabled:
+total 4
+-rw-r--r-- 1 root root 1558 Dec 21 13:41 h5-mobile
+-- /etc/nginx/sites-enabled/h5-mobile
+2:    listen 80;
+3:    listen [::]:80;
+4:    server_name njbkxxhpt.cn www.njbkxxhpt.cn;
+6:    location /.well-known/acme-challenge/ {
+7:        root /var/www/certbot;
+10:    location / {
+16:    listen 443 ssl http2;
+17:    listen [::]:443 ssl http2;
+18:    server_name njbkxxhpt.cn www.njbkxxhpt.cn;
+40:    location / {
+41:        proxy_pass http://127.0.0.1:8787;
+-- /etc/nginx/conf.d/hse-code-logformat.conf
+=== OPT ===
+drwxr-xr-x ubuntu:ubuntu /opt/hse-candidate
+drwxr-xr-x ubuntu:ubuntu /opt/hse-candidate/releases
+drwxrwxrwx ubuntu:ubuntu /opt/hse-candidate/releases/fix05-39dd958
+drwxrwxrwx ubuntu:ubuntu /opt/hse-candidate/releases/fix05-39dd958/web
+drwxrwxrwx ubuntu:ubuntu /opt/hse-candidate/releases/fix05-39dd958/server
+drwxrwxrwx ubuntu:ubuntu /opt/hse-candidate/releases/fix05-39dd958/deploy
+drwxrwxrwx ubuntu:ubuntu /opt/hse-candidate/releases/fix05-551718f
+drwxrwxrwx ubuntu:ubuntu /opt/hse-candidate/releases/fix05-551718f/web
+drwxrwxrwx ubuntu:ubuntu /opt/hse-candidate/releases/fix05-551718f/server
+drwxrwxrwx ubuntu:ubuntu /opt/hse-candidate/releases/fix05-551718f/deploy
+-- h5
+drwxr-xr-x root:www-data 4096 /opt/h5-mobile
+drwxr-xr-x root:root 4096 /opt/h5-mobile/_backup_20261222_weekly_split
+drwxr-xr-x root:root 4096 /opt/h5-mobile/_backup_20261222_weekly_split/worker
+drwxr-xr-x root:root 4096 /opt/h5-mobile/_backup_20261222_weekly_split/worker/storage
+-rw-rw-rw- root:www-data 72789 /opt/h5-mobile/_backup_20261222_weekly_split/worker/training.js
+-rw-rw-rw- root:www-data 14640 /opt/h5-mobile/_backup_20261222_weekly_split/worker/wrangler.toml
+-rw-rw-rw- root:www-data 271232 /opt/h5-mobile/_backup_20261222_weekly_split/worker/deploy.js
+drwxrwxrwx root:www-data 4096 /opt/h5-mobile/node
+-rw-rw-rw- root:www-data 12861 /opt/h5-mobile/node/server.mjs
+drwxrwxrwx root:www-data 4096 /opt/h5-mobile/node/deploy
+-rw-rw-rw- root:www-data 4420 /opt/h5-mobile/node/deploy/deploy.ps1
+-rw-rw-rw- root:www-data 1313 /opt/h5-mobile/node/deploy/h5-mobile.service
+-rw-rw-rw- root:www-data 2981 /opt/h5-mobile/node/deploy/remote-install.sh
+-rw-rw-rw- root:www-data 2406 /opt/h5-mobile/node/deploy/nginx-h5.conf
+drwxrwxrwx root:www-data 4096 /opt/h5-mobile/worker
+-rw-rw-rw- root:www-data 1949 /opt/h5-mobile/worker/_probe-accts.mjs
+drwxrwxrwx root:www-data 4096 /opt/h5-mobile/worker/storage
+-rw-rw-r-- root:www-data 11002 /opt/h5-mobile/worker/storage/index.js
+-rw-rw-rw- root:www-data 17390 /opt/h5-mobile/worker/storage/feishuAdapter.js
+-rw-rw-rw- root:www-data 2029 /opt/h5-mobile/worker/_t77_init_sent.js
+-rw-rw-rw- root:www-data 53501 /opt/h5-mobile/worker/package-lock.json
+-rw-rw-rw- root:www-data 1260 /opt/h5-mobile/worker/package.json
+-rw-rw-rw- root:www-data 1913 /opt/h5-mobile/worker/_probe-ledger.mjs
+-rw-rw-r-- root:www-data 76993 /opt/h5-mobile/worker/training.js
+drwxrwxrwx root:www-data 4096 /opt/h5-mobile/worker/tools
+-rw-rw-rw- root:www-data 2983 /opt/h5-mobile/worker/tools/verify-geo.mjs
+-rw-rw-rw- root:www-data 8319 /opt/h5-mobile/worker/tools/backfill-person-bio.mjs
+-rw-rw-rw- root:www-data 3371 /opt/h5-mobile/worker/tools/gen-geo-ningjin.mjs
+-rw-rw-rw- root:www-data 6057 /opt/h5-mobile/worker/tools/reset-password.mjs
+-rw-rw-rw- root:www-data 5838 /opt/h5-mobile/worker/tools/backfill-patrol-meta.mjs
+-rw-rw-rw- root:www-data 6543 /opt/h5-mobile/worker/tools/dedupe-patrol-ledger.mjs
+-rw-rw-rw- root:www-data 5895 /opt/h5-mobile/worker/geo-regeo.js
+-rw-rw-r-- root:www-data 15015 /opt/h5-mobile/worker/wrangler.toml
+-rw-rw-rw- root:www-data 271667 /opt/h5-mobile/worker/deploy.js
+-rw-rw-rw- root:www-data 85706 /opt/h5-mobile/worker/pinyin-init.js
+-rw-rw-rw- root:www-data 275402 /opt/h5-mobile/worker/index.js
+-rw-rw-rw- root:www-data 4038 /opt/h5-mobile/worker/deploy-feishu.ps1
+-rw-rw-rw- root:www-data 65548 /opt/h5-mobile/worker/geo-ningjin-data.js
+drwxr-xr-x root:root 4096 /opt/h5-mobile/_backup_20261223_weekly_base
+drwxr-xr-x root:root 4096 /opt/h5-mobile/_backup_20261223_weekly_base/worker
+drwxr-xr-x root:root 4096 /opt/h5-mobile/_backup_20261223_weekly_base/worker/storage
+-rw-rw-r-- root:www-data 76017 /opt/h5-mobile/_backup_20261223_weekly_base/worker/training.js
+-rw-rw-r-- root:www-data 14854 /opt/h5-mobile/_backup_20261223_weekly_base/worker/wrangler.toml
+-rw-rw-rw- root:www-data 271232 /opt/h5-mobile/_backup_20261223_weekly_base/worker/deploy.js
+-rw-rw-rw- root:www-data 274967 /opt/h5-mobile/_backup_20261223_weekly_base/worker/index.js
+drwxr-xr-x root:root 4096 /opt/h5-mobile/_backup_20261223_weekly_base/frontend
+-rw-rw-rw- www-data:www-data 127801 /opt/h5-mobile/_backup_20261223_weekly_base/frontend/check.html
+-rw-rw-rw- root:www-data 357543 /opt/h5-mobile/_backup_20261223_weekly_base/frontend/check.app.js
+-rw-rw-rw- www-data:www-data 10368 /opt/h5-mobile/_backup_20261223_weekly_base/frontend/login.html
+-rw-rw-rw- root:www-data 9161 /opt/h5-mobile/_backup_20261223_weekly_base/frontend/app.js
+-rw-rw-rw- www-data:www-data 27 /opt/h5-mobile/_backup_20261223_weekly_base/frontend/version.json
+-rw-rw-rw- root:www-data 111169 /opt/h5-mobile/_backup_20261223_weekly_base/frontend/train.app.js
+drwxrwxrwx root:www-data 4096 /opt/h5-mobile/frontend
+-rw-rw-rw- root:www-data 15741 /opt/h5-mobile/frontend/icon-512.png
+-rw-rw-rw- root:www-data 917 /opt/h5-mobile/frontend/favicon-32.png
+-rw-rw-rw- www-data:www-data 127801 /opt/h5-mobile/frontend/check.html
+-rw-rw-rw- root:www-data 357557 /opt/h5-mobile/frontend/check.app.js
+-rw-rw-rw- root:www-data 414 /opt/h5-mobile/frontend/_redirects
+-rw-rw-rw- root:www-data 13446 /opt/h5-mobile/frontend/patrol.html
+-rw-rw-rw- www-data:www-data 10368 /opt/h5-mobile/frontend/login.html
+-rw-rw-rw- root:www-data 749 /opt/h5-mobile/frontend/manifest.webmanifest
+-rw-rw-rw- root:www-data 3554 /opt/h5-mobile/frontend/records.html
+-rw-rw-rw- root:www-data 3186 /opt/h5-mobile/frontend/apple-touch-icon.png
+-rw-rw-rw- root:www-data 4524 /opt/h5-mobile/frontend/detail.html
+-rw-rw-rw- root:www-data 8545 /opt/h5-mobile/frontend/icon-maskable-512.png
+-rw-rw-rw- root:www-data 9208 /opt/h5-mobile/frontend/app.js
+-rw-rw-rw- root:www-data 1516 /opt/h5-mobile/frontend/index.html
+-rw-rw-rw- www-data:www-data 27 /opt/h5-mobile/frontend/version.json
+-rw-rw-rw- root:www-data 11275 /opt/h5-mobile/frontend/sw.js
+-rw-rw-rw- root:www-data 745 /opt/h5-mobile/frontend/config.js
+-rw-rw-rw- root:www-data 111459 /opt/h5-mobile/frontend/train.app.js
+-rw-rw-rw- root:www-data 5280 /opt/h5-mobile/frontend/icon-192.png
+=== ENVFILES ===

@@ -1,0 +1,275 @@
+# ============================================================
+# docker-compose.production.yml — HSE 安全管理系统 生产环境编排（唯一权威生产编排入口）
+# 宁津环卫 HSE 安全管理系统 v4.1
+#
+# Sprint-07 WP-B 修复：
+#   1) 唯一权威生产 Compose = 本文件（deploy/docker-compose.production.yml）；
+#      仓库根目录的 docker-compose.production.yml 已明确废弃并改为指引桩文件；
+#      docker-compose.yml / docker-compose.vben.yml 仅用于本地开发，不得用于生产。
+#   2) 修复后端 HEALTHCHECK：不再依赖 node:24-slim 中不存在的 curl，
+#      改为镜像内 Node.js 内置 fetch 探活（与 deploy/Dockerfile.backend 一致）。
+#   3) 新增独立 Outbox Worker 服务 hse-outbox-worker：与 hse-backend 使用同一镜像、
+#      同一 env_file、同一数据库配置锚点 x-backend-env，仅以独立进程运行
+#      `node scripts/run-outbox-worker.cjs`，单副本（避免多副本重复消费；租约/幂等仍由 Outbox 保障）。
+#   4) 移除 PostgreSQL 弱默认密码：POSTGRES_PASSWORD / DB_PASSWORD / JWT_SECRET / JWT_REFRESH_SECRET
+#      全部使用 `${VAR:?错误提示}` 强制要求；缺少任一强制配置时 docker compose 配置解析即失败、拒绝启动。
+#   5) 健康依赖：hse-db healthy → hse-backend healthy → hse-frontend healthy；
+#      hse-db healthy → hse-outbox-worker 启动；全部 restart: unless-stopped + 资源限制 + 日志轮转。
+#
+# 使用方式（必须先准备独立的 deploy/.env.production，见 deploy/.env.production.example）:
+#   cd deploy/
+#   docker compose -f docker-compose.production.yml --env-file ../.env.production config   # 静态校验（缺强制变量应失败）
+#   docker compose -f docker-compose.production.yml --env-file ../.env.production up -d
+#   docker compose -f docker-compose.production.yml --env-file ../.env.production ps
+#   docker compose -f docker-compose.production.yml --env-file ../.env.production logs -f
+#   docker compose -f docker-compose.production.yml --env-file ../.env.production down
+#
+# 必需环境变量（缺一即拒绝启动）:
+#   POSTGRES_PASSWORD, JWT_SECRET, JWT_REFRESH_SECRET
+#   （Sprint-07-FIX01 WP-C：POSTGRES_PASSWORD 为唯一数据库密码来源；hse-db 初始化/认证、API 与 Worker 的 DB_PASSWORD、
+#     备份服务 PGPASSWORD 全部从同一 POSTGRES_PASSWORD 注入，不再单独维护 DB_PASSWORD，避免两个值不一致。
+#     所有强制密钥为空或仍含 __REQUIRED_ 占位符时会被拒绝启动；API 启动由 server/utils/validateEnv.js 校验，
+#     Worker 生产启动由 server/utils/productionEnvGuard.js 校验。该校验只拒绝缺失/空串/占位符/密码不一致，不评估密钥熵值。）
+# Worker 额外必需（fail-closed，见 server/scripts/run-outbox-worker.cjs）:
+#   FEISHU_SYNC_ENABLED=true（或由运维显式开启）、FEISHU_SYNC_ALLOWED_TARGETS、FEISHU_OUTBOX_TARGET_MAP
+#   以及飞书应用凭据；未配置时 Worker 进程 fail-closed 退出并在重启策略下重试，不会写任何数据。
+# ============================================================
+
+# 后端 API 与 Outbox Worker 共享的构建与数据库/运行时配置（保证两者使用同一数据库配置来源）
+x-backend-build: &backend-build
+  context: ..
+  dockerfile: deploy/Dockerfile.backend
+
+x-backend-env: &backend-env
+  NODE_ENV: production
+  PORT: "3000"
+  DB_HOST: hse-db            # Docker 内部网络使用服务名作为主机名（API 与 Worker 完全一致）
+  DB_PORT: "5432"
+  DB_NAME: ${DB_NAME:-safety_dashboard}
+  DB_USER: ${DB_USER:-hse_app}
+  # Sprint-07-FIX01 WP-C：DB_PASSWORD 与 POSTGRES_PASSWORD 统一同一来源（单一变量），避免两个值不一致
+  DB_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD 未设置：请在 .env.production 中配置强密码（不得为空、不得使用 __REQUIRED_ 占位符）}
+
+x-backend-logging: &backend-logging
+  driver: json-file
+  options:
+    max-size: "50m"
+    max-file: "5"
+
+services:
+
+  # ---- 前端服务 (Nginx 静态文件服务) ----
+  hse-frontend:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.frontend
+    container_name: hse-frontend
+    restart: unless-stopped
+    ports:
+      - "80:80"                  # 映射宿主机 80 端口到容器 80 端口
+    depends_on:
+      hse-backend:
+        condition: service_healthy
+      hse-db:
+        condition: service_healthy
+    healthcheck:
+      # nginx:alpine 自带 busybox wget（不依赖 curl）
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/ || exit 1"]
+      interval: 30s              # 每 30 秒检查一次
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'             # 最多使用 0.5 个 CPU 核心
+          memory: 256M           # 内存上限 256MB
+        reservations:
+          memory: 64M             # 预留 64MB
+    networks:
+      - hse-network
+    logging: *backend-logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+  # ---- 后端服务 (Node.js API) ----
+  hse-backend:
+    build: *backend-build
+    image: hse-backend:prod
+    container_name: hse-backend
+    restart: unless-stopped
+    stop_grace_period: 30s
+    ports:
+      - "127.0.0.1:3000:3000"    # 仅绑定本地回环地址，不暴露到宿主机外部
+    depends_on:
+      hse-db:
+        condition: service_healthy
+    env_file:
+      - ../.env.production        # 从 .env.production 读取环境变量（含 JWT_SECRET 等）
+    environment: *backend-env
+    volumes:
+      - uploads_data:/app/uploads  # 上传文件持久化（切 COS 后应改为只读/闲置）
+    healthcheck:
+      # 使用 Node.js 内置 fetch（node:24-slim 无 curl）；与 Dockerfile.backend HEALTHCHECK 语义一致
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'             # 最多使用 1 个 CPU 核心
+          memory: 512M           # 内存上限 512MB
+        reservations:
+          memory: 128M           # 预留 128MB
+    networks:
+      - hse-network
+    logging: *backend-logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+  # ---- 独立 Outbox Worker（PG 业务库 → 飞书只读副本，唯一正式同步进程） ----
+  hse-outbox-worker:
+    build: *backend-build
+    image: hse-backend:prod
+    container_name: hse-outbox-worker
+    restart: unless-stopped
+    # 优雅停机：SIGTERM 后 runtime.stop 归还当前已领取租约；超时 docker 才强杀
+    stop_grace_period: 60s
+    command: ["node", "scripts/run-outbox-worker.cjs"]
+    # Sprint-07-FIX01 WP-B：Worker 无 HTTP API（不监听 3000），必须禁用从 Dockerfile.backend 继承的
+    # API HTTP HEALTHCHECK（否则会被误判 unhealthy / 产生无意义 3000 端口探测）。
+    # 禁用不等于伪造 healthy：Docker 不再声称 Worker health 状态；改用进程退出+容器重启状态/
+    # 重启次数/日志/Outbox 积压与租约超时 SQL 监控，详见 docs/HSE-SPRINT07-FIX01-WP-B-WORKER-HEALTHCHECK.md。
+    healthcheck:
+      disable: true
+    depends_on:
+      hse-db:
+        condition: service_healthy
+    env_file:
+      - ../.env.production
+    environment: *backend-env
+    # Worker 不提供 HTTP、不写 uploads；只读根文件系统 + /tmp 临时目录
+    read_only: true
+    tmpfs:
+      - /tmp
+    deploy:
+      replicas: 1                 # 单副本：避免多副本重复消费；租约/幂等仍由 pg_sync_outbox 保障
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
+        reservations:
+          memory: 64M
+    networks:
+      - hse-network
+    logging: *backend-logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+  # ---- PostgreSQL 数据库 ----
+  hse-db:
+    image: postgres:17-alpine
+    container_name: hse-db
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:5432:5432"    # 仅本地访问，外部不可直接连接
+    environment:
+      - POSTGRES_DB=${DB_NAME:-safety_dashboard}
+      - POSTGRES_USER=${DB_USER:-hse_app}
+      # 已移除弱默认值：未设置/为空时 compose 配置解析直接失败；模板初始值为空，真实强制密钥不得含 __REQUIRED_ 占位符
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?POSTGRES_PASSWORD 未设置：请在 .env.production 中配置强密码（不得使用默认口令、不得为空）}
+      - POSTGRES_INITDB_ARGS=--encoding=UTF8 --locale=C.UTF-8
+      # PostgreSQL 性能调优参数
+      - POSTGRES_SHARED_BUFFERS=256MB
+      - POSTGRES_EFFECTIVE_CACHE_SIZE=768MB
+      - POSTGRES_MAX_CONNECTIONS=100
+      - POSTGRES_WORK_MEM=4MB
+    volumes:
+      - postgres_data:/var/lib/postgresql/data          # 数据持久化
+      - ../scripts/import_schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro  # 初始化 SQL
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-hse_app} -d ${DB_NAME:-safety_dashboard}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'             # 最多使用 1 个 CPU 核心
+          memory: 1G              # 内存上限 1GB
+        reservations:
+          memory: 512M            # 预留 512MB
+    networks:
+      - hse-network
+    logging: *backend-logging
+
+  # ---- 数据库备份服务（一次性执行，profile: backup） ----
+  backup:
+    image: postgres:17-alpine
+    container_name: hse-backup
+    depends_on:
+      hse-db:
+        condition: service_healthy
+    volumes:
+      - ../backups:/backups
+      - ../server/scripts:/scripts:ro
+    environment:
+      - PGHOST=hse-db
+      - PGPORT=5432
+      - PGDATABASE=${DB_NAME:-safety_dashboard}
+      - PGUSER=${DB_USER:-hse_app}
+      - PGPASSWORD=${POSTGRES_PASSWORD:?POSTGRES_PASSWORD 未设置：请在 .env.production 中配置（与 hse-db 同一来源）}
+    entrypoint: >
+      sh -c "
+        TIMESTAMP=$$(date +%Y%m%d_%H%M%S);
+        echo \"[$$(date '+%Y-%m-%d %H:%M:%S')] 开始数据库备份...\";
+        pg_dump --format=custom --no-owner --no-privileges -f /backups/hse_backup_full_$${TIMESTAMP}.dump;
+        if [ $$? -eq 0 ]; then
+          pg_restore --list /backups/hse_backup_full_$${TIMESTAMP}.dump > /dev/null 2>&1;
+          if [ $$? -eq 0 ]; then
+            SIZE=$$(du -h /backups/hse_backup_full_$${TIMESTAMP}.dump | cut -f1);
+            echo \"[$$(date '+%Y-%m-%d %H:%M:%S')] 备份完成: hse_backup_full_$${TIMESTAMP}.dump ($$SIZE)\";
+            echo '{\"status\":\"success\",\"file\":\"/backups/hse_backup_full_$${TIMESTAMP}.dump\",\"size\":\"'$$SIZE'\"}';
+          else
+            echo \"[$$(date '+%Y-%m-%d %H:%M:%S')] 备份验证失败\";
+            exit 1;
+          fi;
+        else
+          echo \"[$$(date '+%Y-%m-%d %H:%M:%S')] 备份执行失败\";
+          exit 1;
+        fi
+      "
+    profiles:
+      - backup
+    networks:
+      - hse-network
+    logging: *backend-logging
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
+
+# ---- 持久化数据卷 ----
+volumes:
+  postgres_data:
+    driver: local
+    name: hse_postgres_data
+  uploads_data:
+    driver: local
+    name: hse_uploads_data
+
+# ---- 自定义桥接网络 ----
+networks:
+  hse-network:
+    driver: bridge
+    name: hse-network

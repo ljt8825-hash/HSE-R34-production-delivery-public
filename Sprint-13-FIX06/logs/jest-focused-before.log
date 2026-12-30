@@ -1,0 +1,118 @@
+FAIL __tests__/sprint07-fix05-miniprogram-contract-audit.unit.test.js
+  FIX05 WP-B 接口契约：动态路径/参数消费/业务语义/门禁
+    √ 动态路径：模板字符串 + encodeURIComponent + 函数参数 → 精确映射到 Express :id 与 Service (29 ms)
+    √ 动态路径：多段路径参数 + 对象属性来源 → 多段分别映射且全部消费 (34 ms)
+    √ 动态路径：路径参数名不一致（客户端 attachmentId / Express :id）→ path_param_name_mismatch 且阻断 (19 ms)
+    √ 路径参数未进入 Service（handler 不读取 req.params）→ path_param_not_consumed 且阻断 (19 ms)
+    √ handler 丢弃业务参数（对象字面量未转发 id）→ handler_parameter_dropped 且阻断 (22 ms)
+    √ 参数进入 Service 但未被实际业务消费（只读不用）→ service_parameter_not_consumed 且阻断 (19 ms)
+    √ handler 覆盖业务参数 → handler_parameter_overwritten 且阻断 (21 ms)
+    √ 客户端 action / 服务端 result 不一致 → action 未被消费，阻断 cutover_ready (21 ms)
+    √ 动态路径无法静态解析（函数调用表达式）→ DYNAMIC_UNRESOLVED，不默认 PASS (18 ms)
+    √ 真实仓库：56 个 v1 调用全部方法+路径+动态参数+业务参数消费匹配，cutover_ready=true 且无未解决业务问题 (778 ms)
+  FIX05 WP-B B3：hazard/review 业务语义与权限状态守卫（真实 Service）
+    × action=pass 真实触发“通过”闭环更新（且优先于旧 result 字段） (3 ms)
+    √ action=reject 无原因 → 400 REJECT_REASON_REQUIRED，零 UPDATE
+    × action=reject 带原因 → 退回待整改；action 优先于旧 result=通过 (1 ms)
+    × 旧 result 字段保持向后兼容（result=通过） (1 ms)
+    √ 非待验收状态 → 409 INVALID_STATE，不能借 action 绕过状态守卫
+    × 无审核权限（非安环/非特权角色）→ 403 HAZARD_REVIEW_FORBIDDEN，不能借 action 绕过权限
+
+  ● FIX05 WP-B B3：hazard/review 业务语义与权限状态守卫（真实 Service） › action=pass 真实触发“通过”闭环更新（且优先于旧 result 字段）
+
+    HAZARD_STATE_CONFLICT
+
+      752 |     }
+      753 |     const upd = await client.query(reviewSql, reviewParams);
+    > 754 |     if (upd.rowCount !== 1) { const e = new Error('HAZARD_STATE_CONFLICT'); e.code = 'HAZARD_STATE_CONFLICT'; throw e; }
+          |                                         ^
+      755 |     await recordHazardAudit(client, actor, rid, passed ? 'mobile_hazard_review_pass' : 'mobile_hazard_review_reject', passed ? '移动端复核通过关闭隐患' : '移动端复核退回隐患', { reviewResult: passed ? '通过' : '不通过' });
+      756 |     await enqueueOutboxNextRevision(client, {
+      757 |       aggregateType: AGGREGATE_TYPES.HAZARD,
+
+      at services/mobileV1OpsService.js:754:41
+      at withPgTransaction (services/mobileV1OpsService.js:43:20)
+      at Object.<anonymous> (__tests__/sprint07-fix05-miniprogram-contract-audit.unit.test.js:252:17)
+
+  ● FIX05 WP-B B3：hazard/review 业务语义与权限状态守卫（真实 Service） › action=reject 带原因 → 退回待整改；action 优先于旧 result=通过
+
+    HAZARD_STATE_CONFLICT
+
+      752 |     }
+      753 |     const upd = await client.query(reviewSql, reviewParams);
+    > 754 |     if (upd.rowCount !== 1) { const e = new Error('HAZARD_STATE_CONFLICT'); e.code = 'HAZARD_STATE_CONFLICT'; throw e; }
+          |                                         ^
+      755 |     await recordHazardAudit(client, actor, rid, passed ? 'mobile_hazard_review_pass' : 'mobile_hazard_review_reject', passed ? '移动端复核通过关闭隐患' : '移动端复核退回隐患', { reviewResult: passed ? '通过' : '不通过' });
+      756 |     await enqueueOutboxNextRevision(client, {
+      757 |       aggregateType: AGGREGATE_TYPES.HAZARD,
+
+      at services/mobileV1OpsService.js:754:41
+      at withPgTransaction (services/mobileV1OpsService.js:43:20)
+      at Object.<anonymous> (__tests__/sprint07-fix05-miniprogram-contract-audit.unit.test.js:271:17)
+
+  ● FIX05 WP-B B3：hazard/review 业务语义与权限状态守卫（真实 Service） › 旧 result 字段保持向后兼容（result=通过）
+
+    HAZARD_STATE_CONFLICT
+
+      752 |     }
+      753 |     const upd = await client.query(reviewSql, reviewParams);
+    > 754 |     if (upd.rowCount !== 1) { const e = new Error('HAZARD_STATE_CONFLICT'); e.code = 'HAZARD_STATE_CONFLICT'; throw e; }
+          |                                         ^
+      755 |     await recordHazardAudit(client, actor, rid, passed ? 'mobile_hazard_review_pass' : 'mobile_hazard_review_reject', passed ? '移动端复核通过关闭隐患' : '移动端复核退回隐患', { reviewResult: passed ? '通过' : '不通过' });
+      756 |     await enqueueOutboxNextRevision(client, {
+      757 |       aggregateType: AGGREGATE_TYPES.HAZARD,
+
+      at services/mobileV1OpsService.js:754:41
+      at withPgTransaction (services/mobileV1OpsService.js:43:20)
+      at Object.<anonymous> (__tests__/sprint07-fix05-miniprogram-contract-audit.unit.test.js:281:17)
+
+  ● FIX05 WP-B B3：hazard/review 业务语义与权限状态守卫（真实 Service） › 无审核权限（非安环/非特权角色）→ 403 HAZARD_REVIEW_FORBIDDEN，不能借 action 绕过权限
+
+    数据库事务连接不可用，已拒绝写入
+
+      24 |
+      25 | function transactionUnavailableError() {
+    > 26 |   const err = new Error('数据库事务连接不可用，已拒绝写入');
+         |               ^
+      27 |   err.code = 'DB_TRANSACTION_REQUIRED';
+      28 |   err.errorCode = 'DB_TRANSACTION_REQUIRED';
+      29 |   err.status = 503;
+
+      at transactionUnavailableError (services/mobileV1OpsService.js:26:15)
+      at transactionUnavailableError (services/mobileV1OpsService.js:35:54)
+      at Object.withPgTransaction [as reviewHazard] (services/mobileV1OpsService.js:738:10)
+      at Object.reviewHazard (__tests__/sprint07-fix05-miniprogram-contract-audit.unit.test.js:296:27)
+
+FAIL __tests__/fix05-mobile-outbox-fail-closed.unit.test.js
+  FIX05 WP-B 移动端隐患写入 fail-closed
+    √ submitHazard：db 无 connect() → DB_TRANSACTION_REQUIRED，且不执行 INSERT/LIST (2 ms)
+    √ assignHazard：db 无 connect() → DB_TRANSACTION_REQUIRED，不执行 UPDATE (1 ms)
+    √ rectifyHazard：db 无 connect() → DB_TRANSACTION_REQUIRED，不执行 UPDATE (1 ms)
+    √ reviewHazard：db 无 connect() → DB_TRANSACTION_REQUIRED，不执行 UPDATE
+    × Outbox 写入失败：assignHazard 在真实 connect 事务路径内 ROLLBACK、不 COMMIT、释放连接 (2 ms)
+    √ 并发重复提交：INSERT 唯一冲突 23505 后回滚，并返回已存在记录的幂等结果 (3 ms)
+
+  ● FIX05 WP-B 移动端隐患写入 fail-closed › Outbox 写入失败：assignHazard 在真实 connect 事务路径内 ROLLBACK、不 COMMIT、释放连接
+
+    expect(received).rejects.toThrow()
+
+    Received promise resolved instead of rejected
+    Resolved to value: {"code": "ASSIGNEE_NOT_FOUND", "message": "未找到有效整改人（按工号/手机号精确匹配）", "ok": false, "status": 400}
+
+      72 |     });
+      73 |     const db = { query, connect: jest.fn(async () => client) };
+    > 74 |     await expect(svc.assignHazard(db, ACTOR_ADMIN, { record_id: 7, assignee_id: 'E005' })).rejects.toThrow('simulated outbox failure');
+         |           ^
+      75 |     expect(sqls).toContain('BEGIN');
+      76 |     expect(sqls.some((s) => /^UPDATE public\.hazards/.test(s))).toBe(true);
+      77 |     expect(sqls.some((s) => /^INSERT INTO public\.pg_sync_outbox/.test(s))).toBe(true);
+
+      at expect (../../../../hse-fix07-test/worktrees/fix07/server/node_modules/expect/build/index.js:2116:15)
+      at Object.expect (__tests__/fix05-mobile-outbox-fail-closed.unit.test.js:74:11)
+
+Test Suites: 2 failed, 2 total
+Tests:       5 failed, 17 passed, 22 total
+Snapshots:   0 total
+Time:        1.991 s
+Ran all test suites matching __tests__/fix05-mobile-outbox-fail-closed.unit.test.js|__tests__/sprint07-fix05-miniprogram-contract-audit.unit.test.js.
+Force exiting Jest: Have you considered using `--detectOpenHandles` to detect async operations that kept running after all tests finished?
