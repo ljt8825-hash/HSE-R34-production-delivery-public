@@ -1,0 +1,38 @@
+[integration-gate] OK: 数据库门控通过
+  console.log
+    [DB] PostgreSQL 连接池初始化成功
+
+      at Object.log [as testConnection] (config/db.js:48:13)
+
+  console.log
+    [QA3D][cleanup] before: 6 after: 0 remaining: 0
+
+      at Object.log (__tests__/riskMapClosure03.integration.test.js:130:11)
+
+PASS __tests__/riskMapClosure03.integration.test.js
+  QA3D 风险新增/列表/统计/详情/编辑回读
+    √ 新增带合法坐标风险，列表可见，located +1，详情回读一致 (50 ms)
+    √ 编辑等级/责任单位/坐标后回读一致（DB 与 API 双验） (15 ms)
+    √ 坐标 0 是合法值，不被当作未定位丢弃 (8 ms)
+  QA3D 坐标校验：缺失/空串/非数字/越界明确拒绝
+    √ 纬度越界 → 400 且不改变数据库 (7 ms)
+    √ 经度越界 → 400 且不改变数据库 (7 ms)
+    √ 空串 → 400 且不改变数据库 (7 ms)
+    √ 非数字 → 400 且不改变数据库 (7 ms)
+    √ 未定位风险（不传坐标）保留且不进入 located (29 ms)
+  QA3D 筛选与地图点位同源（服务端过滤 + 排序）
+    √ levels 多选：列表 total 与 SQL 一致，且每条命中等级集合 (16 ms)
+    √ 地图全量数据集与列表筛选同源（分页拉全量后 id 集合一致） (16 ms)
+    √ 服务端排序生效且稳定（id desc） (6 ms)
+  QA3D 角色边界：viewer 只读
+    √ viewer 可读列表，写接口 403 且有明确提示 (15 ms)
+  QA3D 清理守恒
+    √ 清理后 QA3D- 前缀零残留，located + unlocated = total (7 ms)
+
+Test Suites: 1 passed, 1 total
+Tests:       13 passed, 13 total
+Snapshots:   0 total
+Time:        1.083 s
+Ran all test suites within paths "__tests__/riskMapClosure03.integration.test.js".
+Test results written to: ..\..\..\..\hse-local-test\logs\r2-final-sweep\raw\__tests___riskMapClosure03_integration_test_js.jest.json
+Force exiting Jest: Have you considered using `--detectOpenHandles` to detect async operations that kept running after all tests finished?

@@ -1,0 +1,98 @@
+[integration-gate] OK: 数据库门控通过
+  console.warn
+    [CONFIG] 以下推荐变量未设置，将使用默认值: PORT, CORS_ORIGINS
+
+      89 |   const missingRecommended = RECOMMENDED_ENV_VARS.filter(key => !process.env[key]);
+      90 |   if (missingRecommended.length > 0) {
+    > 91 |     console.warn(`[CONFIG] 以下推荐变量未设置，将使用默认值: ${missingRecommended.join(', ')}`);
+         |             ^
+      92 |   }
+      93 |
+      94 |   // 4. 校验密钥强度
+
+      at warn (utils/validateEnv.js:91:13)
+      at Object.validateEnv (routes/auth.js:19:1)
+      at Object.require (app.js:40:20)
+      at Object.require (__tests__/setup.js:6:13)
+      at Object.require (__tests__/overview.test.js:5:34)
+
+  console.error
+    [FATAL] import.js: PYTHON_PATH 环境变量未设置，智能导入功能不可用
+
+      17 | const PYTHON_PATH = process.env.PYTHON_PATH;
+      18 | if (!PYTHON_PATH) {
+    > 19 |   console.error('[FATAL] import.js: PYTHON_PATH 环境变量未设置，智能导入功能不可用');
+         |           ^
+      20 | }
+      21 | // 解析脚本路径
+      22 | const PARSER_SCRIPT = path.join(__dirname, '..', '..', 'scripts', 'import_parser.py');
+
+      at Object.error (services/importShared.js:19:11)
+      at Object.require (services/importExcelService.js:18:16)
+      at Object.require (controllers/import.js:11:28)
+      at Object.require (routes/import/main.js:22:5)
+      at Object.require (routes/import.js:31:17)
+      at Object.require (app.js:46:22)
+      at Object.require (__tests__/setup.js:6:13)
+      at Object.require (__tests__/overview.test.js:5:34)
+
+2026-12-30 23:33:02.795 info: [frontend] 同源托管前端 dist: F:\hse-production-acceleration-01\worktrees\candidate\安全看板vben\apps\web-naive\dist {"service":"safety-dashboard-server","version":"4.1","env":"test"}
+2026-12-30 23:33:03.001 info [84f82e44885a4ad6]: [Auth/Login] 登录流程开始 {"service":"safety-dashboard-server","version":"4.1","env":"test","ip":"::ffff:127.0.0.1","db":{"host":"127.0.0.1","port":"55436","user":"postgres","database":"test_hse_it_tests_overview_test_js","passwordConfigured":true,"passwordMasked":"loc***der"},"username":"admin","passwordProvided":true}
+2026-12-30 23:33:03.002 debug [84f82e44885a4ad6]: [Auth/Login] 开发环境跳过锁定检查 {"service":"safety-dashboard-server","version":"4.1","env":"test","username":"admin"}
+2026-12-30 23:33:03.002 debug [84f82e44885a4ad6]: [Auth/Login] 执行 SQL {"service":"safety-dashboard-server","version":"4.1","env":"test","context":"login.findUser","sql":"SELECT id, username, password_hash, real_name, role, department, phone, email, avatar, is_active FROM users WHERE username = $1","params":["admin"]}
+2026-12-30 23:33:03.085 debug [84f82e44885a4ad6]: [Auth/Login] 用户查询完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","username":"admin","rowCount":1,"user":{"id":1,"username":"admin","realName":"系统管理员","role":"admin","department":"安全管理部门","phone":null,"email":null,"avatar":false,"isActive":true,"passwordHashPresent":true}}
+2026-12-30 23:33:03.086 debug [84f82e44885a4ad6]: [Auth/Login] 账户状态正常 {"service":"safety-dashboard-server","version":"4.1","env":"test","userId":1,"username":"admin"}
+2026-12-30 23:33:03.174 debug [84f82e44885a4ad6]: [Auth/Login] 密码校验完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","username":"admin","validPassword":true}
+2026-12-30 23:33:03.174 debug [84f82e44885a4ad6]: [Auth/Login] 执行 SQL {"service":"safety-dashboard-server","version":"4.1","env":"test","context":"recordLoginAttempt","sql":"INSERT INTO login_attempts (username, ip_address, success) VALUES ($1, $2, $3)","params":["admin","::ffff:127.0.0.1",true]}
+2026-12-30 23:33:03.179 debug [84f82e44885a4ad6]: [Auth/Login] 登录尝试已记录 {"service":"safety-dashboard-server","version":"4.1","env":"test","username":"admin","ipAddress":"::ffff:127.0.0.1","success":true}
+2026-12-30 23:33:03.179 debug [84f82e44885a4ad6]: [Auth/Login] 执行 SQL {"service":"safety-dashboard-server","version":"4.1","env":"test","context":"cleanupLoginAttempts","sql":"DELETE FROM login_attempts WHERE attempt_time < NOW() - INTERVAL '1 day'","params":[]}
+2026-12-30 23:33:03.181 debug [84f82e44885a4ad6]: [Auth/Login] 过期登录记录清理完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","rowCount":0}
+2026-12-30 23:33:03.181 debug [84f82e44885a4ad6]: [Auth/Login] 执行 SQL {"service":"safety-dashboard-server","version":"4.1","env":"test","context":"login.updateLastLogin","sql":"UPDATE users SET last_login_at = NOW() WHERE id = $1","params":[1]}
+2026-12-30 23:33:03.182 debug [84f82e44885a4ad6]: [Auth/Login] 最后登录时间已更新 {"service":"safety-dashboard-server","version":"4.1","env":"test","userId":1}
+2026-12-30 23:33:03.182 debug [84f82e44885a4ad6]: [Auth/Login] Token Payload 已准备 {"service":"safety-dashboard-server","version":"4.1","env":"test","id":1,"username":"admin","role":"admin","realName":"系统管理员"}
+2026-12-30 23:33:03.187 info [84f82e44885a4ad6]: [Auth/Login] Token 生成完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","accessToken":{"type":"access","generated":true,"length":303,"jti":"619452b4-4312-4b43-864b-c7b00ae034b0","exp":1798687983,"iat":1798644783},"refreshToken":{"type":"refresh","generated":true,"length":304,"jti":"39e65f33-6652-447f-8019-755df17743b3","exp":1799249583,"iat":1798644783},"jwtSecretConfigured":true,"jwtRefreshSecretConfigured":true}
+2026-12-30 23:33:03.190 info [84f82e44885a4ad6]: [Auth/Login] 登录流程成功 {"service":"safety-dashboard-server","version":"4.1","env":"test","user":{"id":1,"username":"admin","realName":"系统管理员","role":"admin","department":"安全管理部门","phone":null,"email":null,"avatar":null},"durationMs":189}
+2026-12-30 23:33:03.197 http [84f82e44885a4ad6]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/auth/login","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":219,"contentLength":"-"}
+  console.log
+    [MaterialPrice] 数据库表 hse_material_price 已就绪
+
+      at log (routes/hse-material-price.js:47:13)
+
+2026-12-30 23:33:03.224 http [3e500f5b8b1f4050]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/overview/summary","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":14,"contentLength":"259"}
+2026-12-30 23:33:03.230 warn [57d0f55316344a03]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/overview/summary","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":401,"responseTimeMs":0,"contentLength":"62"}
+2026-12-30 23:33:03.236 http [a5a20161dc584e61]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/health","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":2,"contentLength":"131"}
+2026-12-30 23:33:04.385 http [a334bf4616ec44d3]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/postgres/status","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":1142,"contentLength":"320"}
+FAIL __tests__/overview.test.js
+  Overview 总览统计接口
+    GET /api/overview — 总览数据
+      √ 应返回首页统计结构 (21 ms)
+      √ 未登录访问应返回 401 (5 ms)
+    GET /api/health — 健康检查
+      × 应返回服务正常状态 (7 ms)
+    GET /api/postgres/status — 数据库状态
+      √ 应返回 PostgreSQL 连接状态 (1147 ms)
+
+  ● Overview 总览统计接口 › GET /api/health — 健康检查 › 应返回服务正常状态
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: true
+    Received: undefined
+
+      36 |
+      37 |       expect(res.status).toBe(200);
+    > 38 |       expect(res.body.success).toBe(true);
+         |                                ^
+      39 |       expect(res.body.data.ping).toBe(1);
+      40 |     });
+      41 |   });
+
+      at Object.toBe (__tests__/overview.test.js:38:32)
+
+Test Suites: 1 failed, 1 total
+Tests:       1 failed, 3 passed, 4 total
+Snapshots:   0 total
+Time:        3.565 s, estimated 5 s
+Ran all test suites within paths "__tests__/overview.test.js".
+Test results written to: ..\..\..\..\hse-local-test\logs\r2-final-sweep\raw\__tests___overview_test_js.jest.json
+Force exiting Jest: Have you considered using `--detectOpenHandles` to detect async operations that kept running after all tests finished?

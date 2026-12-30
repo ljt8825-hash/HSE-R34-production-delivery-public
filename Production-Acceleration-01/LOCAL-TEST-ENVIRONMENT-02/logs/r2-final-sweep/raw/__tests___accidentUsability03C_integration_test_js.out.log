@@ -1,0 +1,30 @@
+[integration-gate] OK: 数据库门控通过
+  console.log
+    [DB] PostgreSQL 连接池初始化成功
+
+      at Object.log [as testConnection] (config/db.js:48:13)
+
+2026-12-30 23:23:04.838 info: HSE event created from accident {"service":"safety-dashboard-server","version":"4.1","env":"test","accidentId":"1","eventId":"1","eventCode":"SE-20261201-00001"}
+2026-12-30 23:23:05.034 info: HSE event created from accident {"service":"safety-dashboard-server","version":"4.1","env":"test","accidentId":"2","eventId":"2","eventCode":"SE-20261201-00002"}
+2026-12-30 23:23:05.064 info: HSE event created from accident {"service":"safety-dashboard-server","version":"4.1","env":"test","accidentId":"3","eventId":"3","eventCode":"SE-20261201-00003"}
+PASS __tests__/accidentUsability03C.integration.test.js
+  事故完整业务链（登记→调查→整改→验证→结案）
+    √ 1. admin 登记事故并回读 (83 ms)
+    √ 2. 维护调查摘要并真实落库 (16 ms)
+    √ 3. 新增结构化调查记录（完整五项）并回读 (120 ms)
+    √ 4. 新增整改措施 → 提交实施 → 验证通过（状态真实流转） (31 ms)
+    √ 5. 结案成功并回读事故/整改状态 (39 ms)
+    √ 6. 重复结案被后端拒绝并返回真实原因 (6 ms)
+    √ 7. 结案后修改调查摘要/调查记录被后端拒绝 (11 ms)
+  FIX-01 调查完整性结案守卫保持 + 角色边界
+    √ 调查缺失且整改已通过仍拒绝结案（真实阻断原因） (34 ms)
+    √ viewer：读写均拒绝（读取 403，写操作 403） (11 ms)
+    √ admin 与 hse_manager 均具备事故写权限（既有边界不扩大） (15 ms)
+
+Test Suites: 1 passed, 1 total
+Tests:       10 passed, 10 total
+Snapshots:   0 total
+Time:        1.337 s, estimated 2 s
+Ran all test suites within paths "__tests__/accidentUsability03C.integration.test.js".
+Test results written to: ..\..\..\..\hse-local-test\logs\r2-final-sweep\raw\__tests___accidentUsability03C_integration_test_js.jest.json
+Force exiting Jest: Have you considered using `--detectOpenHandles` to detect async operations that kept running after all tests finished?

@@ -1,0 +1,297 @@
+[integration-gate] OK: 数据库门控通过
+  console.warn
+    [CONFIG] 以下推荐变量未设置，将使用默认值: PORT, CORS_ORIGINS
+
+      89 |   const missingRecommended = RECOMMENDED_ENV_VARS.filter(key => !process.env[key]);
+      90 |   if (missingRecommended.length > 0) {
+    > 91 |     console.warn(`[CONFIG] 以下推荐变量未设置，将使用默认值: ${missingRecommended.join(', ')}`);
+         |             ^
+      92 |   }
+      93 |
+      94 |   // 4. 校验密钥强度
+
+      at warn (utils/validateEnv.js:91:13)
+      at Object.validateEnv (routes/auth.js:19:1)
+      at Object.require (app.js:40:20)
+      at Object.require (__tests__/setup.js:6:13)
+      at Object.require (__tests__/workflow.test.js:5:82)
+
+  console.error
+    [FATAL] import.js: PYTHON_PATH 环境变量未设置，智能导入功能不可用
+
+      17 | const PYTHON_PATH = process.env.PYTHON_PATH;
+      18 | if (!PYTHON_PATH) {
+    > 19 |   console.error('[FATAL] import.js: PYTHON_PATH 环境变量未设置，智能导入功能不可用');
+         |           ^
+      20 | }
+      21 | // 解析脚本路径
+      22 | const PARSER_SCRIPT = path.join(__dirname, '..', '..', 'scripts', 'import_parser.py');
+
+      at Object.error (services/importShared.js:19:11)
+      at Object.require (services/importExcelService.js:18:16)
+      at Object.require (controllers/import.js:11:28)
+      at Object.require (routes/import/main.js:22:5)
+      at Object.require (routes/import.js:31:17)
+      at Object.require (app.js:46:22)
+      at Object.require (__tests__/setup.js:6:13)
+      at Object.require (__tests__/workflow.test.js:5:82)
+
+2026-12-30 23:51:18.046 info: [frontend] 同源托管前端 dist: F:\hse-production-acceleration-01\worktrees\candidate\安全看板vben\apps\web-naive\dist {"service":"safety-dashboard-server","version":"4.1","env":"test"}
+2026-12-30 23:51:18.315 info [af9d5d5dc2a1419e]: [Auth/Login] 登录流程开始 {"service":"safety-dashboard-server","version":"4.1","env":"test","ip":"::ffff:127.0.0.1","db":{"host":"127.0.0.1","port":"55436","user":"postgres","database":"test_hse_it_tests_workflow_test_js","passwordConfigured":true,"passwordMasked":"loc***der"},"username":"admin","passwordProvided":true}
+2026-12-30 23:51:18.315 debug [af9d5d5dc2a1419e]: [Auth/Login] 开发环境跳过锁定检查 {"service":"safety-dashboard-server","version":"4.1","env":"test","username":"admin"}
+2026-12-30 23:51:18.316 debug [af9d5d5dc2a1419e]: [Auth/Login] 执行 SQL {"service":"safety-dashboard-server","version":"4.1","env":"test","context":"login.findUser","sql":"SELECT id, username, password_hash, real_name, role, department, phone, email, avatar, is_active FROM users WHERE username = $1","params":["admin"]}
+2026-12-30 23:51:18.550 debug [af9d5d5dc2a1419e]: [Auth/Login] 用户查询完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","username":"admin","rowCount":1,"user":{"id":1,"username":"admin","realName":"系统管理员","role":"admin","department":"安全管理部门","phone":null,"email":null,"avatar":false,"isActive":true,"passwordHashPresent":true}}
+2026-12-30 23:51:18.551 debug [af9d5d5dc2a1419e]: [Auth/Login] 账户状态正常 {"service":"safety-dashboard-server","version":"4.1","env":"test","userId":1,"username":"admin"}
+2026-12-30 23:51:18.639 debug [af9d5d5dc2a1419e]: [Auth/Login] 密码校验完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","username":"admin","validPassword":true}
+2026-12-30 23:51:18.640 debug [af9d5d5dc2a1419e]: [Auth/Login] 执行 SQL {"service":"safety-dashboard-server","version":"4.1","env":"test","context":"recordLoginAttempt","sql":"INSERT INTO login_attempts (username, ip_address, success) VALUES ($1, $2, $3)","params":["admin","::ffff:127.0.0.1",true]}
+  console.log
+    [MaterialPrice] 数据库表 hse_material_price 已就绪
+
+      at log (routes/hse-material-price.js:47:13)
+
+2026-12-30 23:51:18.645 debug [af9d5d5dc2a1419e]: [Auth/Login] 登录尝试已记录 {"service":"safety-dashboard-server","version":"4.1","env":"test","username":"admin","ipAddress":"::ffff:127.0.0.1","success":true}
+2026-12-30 23:51:18.646 debug [af9d5d5dc2a1419e]: [Auth/Login] 执行 SQL {"service":"safety-dashboard-server","version":"4.1","env":"test","context":"cleanupLoginAttempts","sql":"DELETE FROM login_attempts WHERE attempt_time < NOW() - INTERVAL '1 day'","params":[]}
+2026-12-30 23:51:18.647 debug [af9d5d5dc2a1419e]: [Auth/Login] 过期登录记录清理完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","rowCount":0}
+2026-12-30 23:51:18.647 debug [af9d5d5dc2a1419e]: [Auth/Login] 执行 SQL {"service":"safety-dashboard-server","version":"4.1","env":"test","context":"login.updateLastLogin","sql":"UPDATE users SET last_login_at = NOW() WHERE id = $1","params":[1]}
+2026-12-30 23:51:18.648 debug [af9d5d5dc2a1419e]: [Auth/Login] 最后登录时间已更新 {"service":"safety-dashboard-server","version":"4.1","env":"test","userId":1}
+2026-12-30 23:51:18.648 debug [af9d5d5dc2a1419e]: [Auth/Login] Token Payload 已准备 {"service":"safety-dashboard-server","version":"4.1","env":"test","id":1,"username":"admin","role":"admin","realName":"系统管理员"}
+2026-12-30 23:51:18.652 info [af9d5d5dc2a1419e]: [Auth/Login] Token 生成完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","accessToken":{"type":"access","generated":true,"length":303,"jti":"ef6d29b2-7178-4a8d-8137-b6d24b19a06f","exp":1798689078,"iat":1798645878},"refreshToken":{"type":"refresh","generated":true,"length":304,"jti":"e6edda77-82b7-4415-b52e-354c25f053cb","exp":1799250678,"iat":1798645878},"jwtSecretConfigured":true,"jwtRefreshSecretConfigured":true}
+2026-12-30 23:51:18.655 info [af9d5d5dc2a1419e]: [Auth/Login] 登录流程成功 {"service":"safety-dashboard-server","version":"4.1","env":"test","user":{"id":1,"username":"admin","realName":"系统管理员","role":"admin","department":"安全管理部门","phone":null,"email":null,"avatar":null},"durationMs":340}
+2026-12-30 23:51:18.661 http [af9d5d5dc2a1419e]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/auth/login","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":368,"contentLength":"-"}
+2026-12-30 23:51:18.685 warn [49c7774441484377]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/workflow/definitions","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":404,"responseTimeMs":13,"contentLength":"99"}
+2026-12-30 23:51:18.702 warn [327ffc053ff24bd9]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/workflow/definitions?keyword=%E5%AE%A1%E6%89%B9","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":404,"responseTimeMs":5,"contentLength":"126"}
+2026-12-30 23:51:18.710 warn [3bb7523be6b44b12]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/workflow/definitions","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":404,"responseTimeMs":3,"contentLength":"99"}
+2026-12-30 23:51:18.720 warn [7e4ca0449daa484c]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/workflow/definitions","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":404,"responseTimeMs":3,"contentLength":"99"}
+2026-12-30 23:51:18.728 warn [3c5df24ff9a74fc8]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/workflow/definitions/999999","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":404,"responseTimeMs":3,"contentLength":"106"}
+2026-12-30 23:51:18.738 warn [c097c2d6fc264cae]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"DELETE","url":"/api/workflow/definitions/999999","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":404,"responseTimeMs":2,"contentLength":"106"}
+2026-12-30 23:51:18.747 warn [65e05ed558f14ce4]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/workflow/instances","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":404,"responseTimeMs":3,"contentLength":"97"}
+2026-12-30 23:51:18.757 warn [a4f47ea4badb4159]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/workflow/instances?status=running","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":404,"responseTimeMs":4,"contentLength":"112"}
+2026-12-30 23:51:18.767 warn [d57b7d0a37494380]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/workflow/instances","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":404,"responseTimeMs":4,"contentLength":"97"}
+2026-12-30 23:51:18.776 warn [960a371923cd47a7]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/workflow/tasks","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":404,"responseTimeMs":3,"contentLength":"93"}
+2026-12-30 23:51:18.786 warn [be137505d4cc4b14]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/workflow/my-tasks","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":404,"responseTimeMs":4,"contentLength":"96"}
+2026-12-30 23:51:18.794 warn [2d8abf2f5ba74560]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/workflow/tasks/999999/action","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":404,"responseTimeMs":3,"contentLength":"107"}
+2026-12-30 23:51:18.801 warn [57ebc60006524364]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/workflow/tasks/999999/action","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":404,"responseTimeMs":3,"contentLength":"107"}
+FAIL __tests__/workflow.test.js
+  工作流引擎接口
+    GET /api/workflow/definitions — 流程定义列表
+      × 获取流程定义列表应返回分页数据 (24 ms)
+      × keyword 搜索应正常工作 (13 ms)
+    POST /api/workflow/definitions — 创建流程定义
+      × 正常创建流程定义应返回数据 (9 ms)
+      × 缺少 code 和 name 应返回 400 (8 ms)
+    GET /api/workflow/definitions/:id — 流程定义详情
+      √ 获取存在的流程定义应返回数据
+      √ 获取不存在的流程定义应返回 404 (7 ms)
+    PUT /api/workflow/definitions/:id — 更新流程定义
+      √ 更新流程定义名称应生效 (1 ms)
+      √ 没有可更新字段应返回 400
+    DELETE /api/workflow/definitions/:id — 删除流程定义
+      √ 删除存在的流程定义应成功
+      √ 删除不存在的流程定义应返回 404 (7 ms)
+    GET /api/workflow/instances — 流程实例列表
+      × 获取流程实例列表应返回分页数据 (9 ms)
+      × 按状态过滤 status 应正常工作 (10 ms)
+    POST /api/workflow/instances — 发起流程
+      × 缺少必填参数应返回 400 (10 ms)
+    GET /api/workflow/tasks — 任务列表
+      × 获取任务列表应返回数据 (8 ms)
+    GET /api/workflow/my-tasks — 我的待办
+      × 获取我的待办列表应返回数据 (10 ms)
+    POST /api/workflow/tasks/:id/action — 任务操作
+      × 无效操作类型应返回 400 (8 ms)
+      × 缺少 action 参数应返回 400 (6 ms)
+
+  ● 工作流引擎接口 › GET /api/workflow/definitions — 流程定义列表 › 获取流程定义列表应返回分页数据
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 200
+    Received: 404
+
+      28 |         .set(authHeaders);
+      29 |
+    > 30 |       expect(res.status).toBe(200);
+         |                          ^
+      31 |       expect(res.body.success).toBe(true);
+      32 |       expect(res.body.data).toHaveProperty('list');
+      33 |       expect(res.body.data).toHaveProperty('total');
+
+      at Object.toBe (__tests__/workflow.test.js:30:26)
+
+  ● 工作流引擎接口 › GET /api/workflow/definitions — 流程定义列表 › keyword 搜索应正常工作
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 200
+    Received: 404
+
+      39 |         .set(authHeaders);
+      40 |
+    > 41 |       expect(res.status).toBe(200);
+         |                          ^
+      42 |       expect(res.body.success).toBe(true);
+      43 |     });
+      44 |   });
+
+      at Object.toBe (__tests__/workflow.test.js:41:26)
+
+  ● 工作流引擎接口 › POST /api/workflow/definitions — 创建流程定义 › 正常创建流程定义应返回数据
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 200
+    Received: 404
+
+      68 |         });
+      69 |
+    > 70 |       expect(res.status).toBe(200);
+         |                          ^
+      71 |       expect(res.body.success).toBe(true);
+      72 |       expect(res.body.data).toHaveProperty('id');
+      73 |       createdDefId = res.body.data.id;
+
+      at Object.toBe (__tests__/workflow.test.js:70:26)
+
+  ● 工作流引擎接口 › POST /api/workflow/definitions — 创建流程定义 › 缺少 code 和 name 应返回 400
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 400
+    Received: 404
+
+      80 |         .send({});
+      81 |
+    > 82 |       expect(res.status).toBe(400);
+         |                          ^
+      83 |       expect(res.body.success).toBe(false);
+      84 |     });
+      85 |   });
+
+      at Object.toBe (__tests__/workflow.test.js:82:26)
+
+  ● 工作流引擎接口 › GET /api/workflow/instances — 流程实例列表 › 获取流程实例列表应返回分页数据
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 200
+    Received: 404
+
+      159 |         .set(authHeaders);
+      160 |
+    > 161 |       expect(res.status).toBe(200);
+          |                          ^
+      162 |       expect(res.body.success).toBe(true);
+      163 |       expect(res.body.data).toHaveProperty('list');
+      164 |       expect(res.body.data).toHaveProperty('total');
+
+      at Object.toBe (__tests__/workflow.test.js:161:26)
+
+  ● 工作流引擎接口 › GET /api/workflow/instances — 流程实例列表 › 按状态过滤 status 应正常工作
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 200
+    Received: 404
+
+      170 |         .set(authHeaders);
+      171 |
+    > 172 |       expect(res.status).toBe(200);
+          |                          ^
+      173 |       expect(res.body.success).toBe(true);
+      174 |     });
+      175 |   });
+
+      at Object.toBe (__tests__/workflow.test.js:172:26)
+
+  ● 工作流引擎接口 › POST /api/workflow/instances — 发起流程 › 缺少必填参数应返回 400
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 400
+    Received: 404
+
+      182 |         .send({});
+      183 |
+    > 184 |       expect(res.status).toBe(400);
+          |                          ^
+      185 |       expect(res.body.success).toBe(false);
+      186 |     });
+      187 |   });
+
+      at Object.toBe (__tests__/workflow.test.js:184:26)
+
+  ● 工作流引擎接口 › GET /api/workflow/tasks — 任务列表 › 获取任务列表应返回数据
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 200
+    Received: 404
+
+      193 |         .set(authHeaders);
+      194 |
+    > 195 |       expect(res.status).toBe(200);
+          |                          ^
+      196 |       expect(res.body.success).toBe(true);
+      197 |       expect(res.body.data).toHaveProperty('list');
+      198 |     });
+
+      at Object.toBe (__tests__/workflow.test.js:195:26)
+
+  ● 工作流引擎接口 › GET /api/workflow/my-tasks — 我的待办 › 获取我的待办列表应返回数据
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 200
+    Received: 404
+
+      205 |         .set(authHeaders);
+      206 |
+    > 207 |       expect(res.status).toBe(200);
+          |                          ^
+      208 |       expect(res.body.success).toBe(true);
+      209 |       expect(res.body.data).toHaveProperty('list');
+      210 |       expect(res.body.data).toHaveProperty('total');
+
+      at Object.toBe (__tests__/workflow.test.js:207:26)
+
+  ● 工作流引擎接口 › POST /api/workflow/tasks/:id/action — 任务操作 › 无效操作类型应返回 400
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 400
+    Received: 404
+
+      219 |         .send({ action: 'invalid_action' });
+      220 |
+    > 221 |       expect(res.status).toBe(400);
+          |                          ^
+      222 |     });
+      223 |
+      224 |     test('缺少 action 参数应返回 400', async () => {
+
+      at Object.toBe (__tests__/workflow.test.js:221:26)
+
+  ● 工作流引擎接口 › POST /api/workflow/tasks/:id/action — 任务操作 › 缺少 action 参数应返回 400
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 400
+    Received: 404
+
+      228 |         .send({});
+      229 |
+    > 230 |       expect(res.status).toBe(400);
+          |                          ^
+      231 |     });
+      232 |   });
+      233 | });
+
+      at Object.toBe (__tests__/workflow.test.js:230:26)
+
+Test Suites: 1 failed, 1 total
+Tests:       11 failed, 6 passed, 17 total
+Snapshots:   0 total
+Time:        3.139 s
+Ran all test suites within paths "__tests__/workflow.test.js".
+Test results written to: ..\..\..\..\hse-local-test\logs\r2-final-sweep\raw\__tests___workflow_test_js.jest.json
+Force exiting Jest: Have you considered using `--detectOpenHandles` to detect async operations that kept running after all tests finished?

@@ -1,0 +1,17 @@
+[integration-gate] OK: 数据库门控通过
+PASS __tests__/external-record-map-concurrency.integration.test.js (14.457 s)
+  W2-D01 XWP-13 external_record_map 并发原子收敛与冲突分类
+    √ 20 轮×5 同键并发收敛：id 全部相等、DB 行数 1、预置 attachment_sync_state 不被误擦 (278 ms)
+    √ 20 轮×5 外层事务持锁约 50ms 后提交：同键并发收敛为 1 行且指针/版本正确 (6211 ms)
+    √ 50 组×5 不同 pg_target 争抢同一 feishu_record_id：每组恰 1 胜 4 受控拒绝，无死锁，败者 0 行 (6790 ms)
+    √ 并发 5 个不同业务键抢已绑定指针：0 成功、5 受控拒绝、原绑定不变 (176 ms)
+    √ 混合 A/B 同键 20 组：非空指针并发与 NULL 状态上报均成功且保留已绑指针 (213 ms)
+    √ 非目标 23505 精确分类为 MAP_DB_CONSTRAINT_VIOLATION（不误标指针抢占、不泄裸 pg Error） (1 ms)
+
+Test Suites: 1 passed, 1 total
+Tests:       6 passed, 6 total
+Snapshots:   0 total
+Time:        14.514 s
+Ran all test suites within paths "__tests__/external-record-map-concurrency.integration.test.js".
+Test results written to: ..\..\..\..\hse-local-test\logs\r2-final-sweep\raw\__tests___external-record-map-concurrency_integration_test_js.jest.json
+Force exiting Jest: Have you considered using `--detectOpenHandles` to detect async operations that kept running after all tests finished?

@@ -1,0 +1,37 @@
+[integration-gate] OK: 数据库门控通过
+  console.log
+    [DB] PostgreSQL 连接池初始化成功
+
+      at Object.log [as testConnection] (config/db.js:48:13)
+
+  console.log
+    [Violations] 数据库表已就绪
+
+      at log (services/violationService.js:180:13)
+
+  console.warn
+    [Violation] hseEventSync.syncViolation 未实现，跳过事件同步（不影响三违记录本身）
+
+      1007 |     });
+      1008 |   } else {
+    > 1009 |     console.warn('[Violation] hseEventSync.syncViolation 未实现，跳过事件同步（不影响三违记录本身）');
+           |             ^
+      1010 |   }
+      1011 |
+      1012 |   // 月度自动考核：触发三违扣分（个人 + 直属上级传导）
+
+      at Object.warn [as create] (services/violationService.js:1009:13)
+      at Object.<anonymous> (__tests__/w2b02.pg.integration.test.js:57:15)
+
+PASS __tests__/w2b02.pg.integration.test.js
+  W2-B02 PG：三违创建身份外键与纯姓名不推断
+    √ 纯姓名与库内员工同名：不反查 violator_id，inspector 无法解析时为 NULL，显式 handler 落真实外键 (84 ms)
+    √ 显式 violator_id 不存在：返回校验错误，零新增记录 (3 ms)
+
+Test Suites: 1 passed, 1 total
+Tests:       2 passed, 2 total
+Snapshots:   0 total
+Time:        0.833 s, estimated 2 s
+Ran all test suites within paths "__tests__/w2b02.pg.integration.test.js".
+Test results written to: ..\..\..\..\hse-local-test\logs\r2-final-sweep\raw\__tests___w2b02_pg_integration_test_js.jest.json
+Force exiting Jest: Have you considered using `--detectOpenHandles` to detect async operations that kept running after all tests finished?

@@ -1,0 +1,192 @@
+[integration-gate] OK: 数据库门控通过
+  console.warn
+    [CONFIG] 以下推荐变量未设置，将使用默认值: PORT, CORS_ORIGINS
+
+      89 |   const missingRecommended = RECOMMENDED_ENV_VARS.filter(key => !process.env[key]);
+      90 |   if (missingRecommended.length > 0) {
+    > 91 |     console.warn(`[CONFIG] 以下推荐变量未设置，将使用默认值: ${missingRecommended.join(', ')}`);
+         |             ^
+      92 |   }
+      93 |
+      94 |   // 4. 校验密钥强度
+
+      at warn (utils/validateEnv.js:91:13)
+      at Object.validateEnv (routes/auth.js:19:1)
+      at Object.require (app.js:40:20)
+      at Object.require (__tests__/setup.js:6:13)
+      at Object.require (__tests__/e2e/hazard-alert-flow.test.js:7:82)
+
+  console.error
+    [FATAL] import.js: PYTHON_PATH 环境变量未设置，智能导入功能不可用
+
+      17 | const PYTHON_PATH = process.env.PYTHON_PATH;
+      18 | if (!PYTHON_PATH) {
+    > 19 |   console.error('[FATAL] import.js: PYTHON_PATH 环境变量未设置，智能导入功能不可用');
+         |           ^
+      20 | }
+      21 | // 解析脚本路径
+      22 | const PARSER_SCRIPT = path.join(__dirname, '..', '..', 'scripts', 'import_parser.py');
+
+      at Object.error (services/importShared.js:19:11)
+      at Object.require (services/importExcelService.js:18:16)
+      at Object.require (controllers/import.js:11:28)
+      at Object.require (routes/import/main.js:22:5)
+      at Object.require (routes/import.js:31:17)
+      at Object.require (app.js:46:22)
+      at Object.require (__tests__/setup.js:6:13)
+      at Object.require (__tests__/e2e/hazard-alert-flow.test.js:7:82)
+
+2026-12-30 23:25:43.716 info: [frontend] 同源托管前端 dist: F:\hse-production-acceleration-01\worktrees\candidate\安全看板vben\apps\web-naive\dist {"service":"safety-dashboard-server","version":"4.1","env":"test"}
+2026-12-30 23:25:43.981 info [d373a27c64104935]: [Auth/Login] 登录流程开始 {"service":"safety-dashboard-server","version":"4.1","env":"test","ip":"::ffff:127.0.0.1","db":{"host":"127.0.0.1","port":"55436","user":"postgres","database":"test_hse_it_tests_e2e_hazard_alert_flow_test_js","passwordConfigured":true,"passwordMasked":"loc***der"},"username":"admin","passwordProvided":true}
+2026-12-30 23:25:43.982 debug [d373a27c64104935]: [Auth/Login] 开发环境跳过锁定检查 {"service":"safety-dashboard-server","version":"4.1","env":"test","username":"admin"}
+2026-12-30 23:25:43.982 debug [d373a27c64104935]: [Auth/Login] 执行 SQL {"service":"safety-dashboard-server","version":"4.1","env":"test","context":"login.findUser","sql":"SELECT id, username, password_hash, real_name, role, department, phone, email, avatar, is_active FROM users WHERE username = $1","params":["admin"]}
+  console.log
+    [MaterialPrice] 数据库表 hse_material_price 已就绪
+
+      at log (routes/hse-material-price.js:47:13)
+
+2026-12-30 23:25:44.073 debug [d373a27c64104935]: [Auth/Login] 用户查询完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","username":"admin","rowCount":1,"user":{"id":1,"username":"admin","realName":"系统管理员","role":"admin","department":"安全管理部门","phone":null,"email":null,"avatar":false,"isActive":true,"passwordHashPresent":true}}
+2026-12-30 23:25:44.074 debug [d373a27c64104935]: [Auth/Login] 账户状态正常 {"service":"safety-dashboard-server","version":"4.1","env":"test","userId":1,"username":"admin"}
+2026-12-30 23:25:44.162 debug [d373a27c64104935]: [Auth/Login] 密码校验完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","username":"admin","validPassword":true}
+2026-12-30 23:25:44.163 debug [d373a27c64104935]: [Auth/Login] 执行 SQL {"service":"safety-dashboard-server","version":"4.1","env":"test","context":"recordLoginAttempt","sql":"INSERT INTO login_attempts (username, ip_address, success) VALUES ($1, $2, $3)","params":["admin","::ffff:127.0.0.1",true]}
+2026-12-30 23:25:44.168 debug [d373a27c64104935]: [Auth/Login] 登录尝试已记录 {"service":"safety-dashboard-server","version":"4.1","env":"test","username":"admin","ipAddress":"::ffff:127.0.0.1","success":true}
+2026-12-30 23:25:44.168 debug [d373a27c64104935]: [Auth/Login] 执行 SQL {"service":"safety-dashboard-server","version":"4.1","env":"test","context":"cleanupLoginAttempts","sql":"DELETE FROM login_attempts WHERE attempt_time < NOW() - INTERVAL '1 day'","params":[]}
+2026-12-30 23:25:44.169 debug [d373a27c64104935]: [Auth/Login] 过期登录记录清理完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","rowCount":0}
+2026-12-30 23:25:44.170 debug [d373a27c64104935]: [Auth/Login] 执行 SQL {"service":"safety-dashboard-server","version":"4.1","env":"test","context":"login.updateLastLogin","sql":"UPDATE users SET last_login_at = NOW() WHERE id = $1","params":[1]}
+2026-12-30 23:25:44.171 debug [d373a27c64104935]: [Auth/Login] 最后登录时间已更新 {"service":"safety-dashboard-server","version":"4.1","env":"test","userId":1}
+2026-12-30 23:25:44.171 debug [d373a27c64104935]: [Auth/Login] Token Payload 已准备 {"service":"safety-dashboard-server","version":"4.1","env":"test","id":1,"username":"admin","role":"admin","realName":"系统管理员"}
+2026-12-30 23:25:44.173 info [d373a27c64104935]: [Auth/Login] Token 生成完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","accessToken":{"type":"access","generated":true,"length":303,"jti":"19583388-05a2-4b47-8d29-8afbaac6a108","exp":1798687544,"iat":1798644344},"refreshToken":{"type":"refresh","generated":true,"length":304,"jti":"2ce26954-3ad2-42e6-a941-ecf164ae1d54","exp":1799249144,"iat":1798644344},"jwtSecretConfigured":true,"jwtRefreshSecretConfigured":true}
+2026-12-30 23:25:44.176 info [d373a27c64104935]: [Auth/Login] 登录流程成功 {"service":"safety-dashboard-server","version":"4.1","env":"test","user":{"id":1,"username":"admin","realName":"系统管理员","role":"admin","department":"安全管理部门","phone":null,"email":null,"avatar":null},"durationMs":195}
+2026-12-30 23:25:44.180 http [d373a27c64104935]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/auth/login","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":222,"contentLength":"-"}
+2026-12-30 23:25:44.197 http [93a4bd25c5c24abc]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/hazards","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":9,"contentLength":"151"}
+2026-12-30 23:25:44.207 warn [cf320dc5748c4ef9]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/hazards","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":400,"responseTimeMs":3,"contentLength":"154"}
+2026-12-30 23:25:44.233 http [011f05dc07ef4d6b]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/hazards?keyword=%5BTEST-1798644343938-qreqig%5D","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":20,"contentLength":"116"}
+2026-12-30 23:25:44.244 warn [e4610cb730214a93]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/hazards","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":400,"responseTimeMs":4,"contentLength":"154"}
+2026-12-30 23:25:44.251 warn [7bbf517ab3d74bcf]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/hazards","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":400,"responseTimeMs":2,"contentLength":"154"}
+2026-12-30 23:25:44.259 warn [9c7256bc71b44396]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/hazards","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":400,"responseTimeMs":2,"contentLength":"154"}
+2026-12-30 23:25:44.265 warn [91ad73a25aa847c8]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/hazards","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":400,"responseTimeMs":2,"contentLength":"316"}
+2026-12-30 23:25:44.273 http [3e9ec5829ba345a4]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/hazards/999999","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":3,"contentLength":"64"}
+2026-12-30 23:25:44.286 http [c773483c34b3469f]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/hazards/999999","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":5,"contentLength":"67"}
+2026-12-30 23:25:44.298 http [09aa861ddf3c4822]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"DELETE","url":"/api/hazards/999999","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":3,"contentLength":"67"}
+2026-12-30 23:25:44.304 http [5296139a2d9d4dbc]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/hazards?page=1&pageSize=2","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":3,"contentLength":"115"}
+2026-12-30 23:25:44.314 http [e04a0a3f25bb4106]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/hazards?keyword=%5BTEST-1798644343938-qreqig%5D","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":4,"contentLength":"116"}
+FAIL __tests__/e2e/hazard-alert-flow.test.js
+  隐患排查治理 E2E 链路测试
+    × 创建隐患应返回新记录 (17 ms)
+    × 获取隐患列表应包含刚创建的记录 (34 ms)
+    × 获取单个隐患详情应返回完整数据 (8 ms)
+    × 更新隐患内容应成功 (7 ms)
+    × 删除隐患应返回成功 (7 ms)
+    √ 创建缺少必填字段的隐患应有合理响应 (6 ms)
+    × 获取不存在的隐患应返回错误 (9 ms)
+    √ 更新不存在的隐患应返回错误 (12 ms)
+    √ 删除不存在的隐患应返回错误 (9 ms)
+    √ 隐患列表分页应正确（page + pageSize） (7 ms)
+    √ 隐患列表搜索应返回匹配结果 (10 ms)
+
+  ● 隐患排查治理 E2E 链路测试 › 创建隐患应返回新记录
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: true
+    Received: false
+
+      57 |     // hazards 路由使用 success() 返回 code:0，HTTP 状态可能是 200
+      58 |     expect([200, 201]).toContain(res.status);
+    > 59 |     expect(res.body.success).toBe(true);
+         |                              ^
+      60 |     expect(res.body.data).toBeDefined();
+      61 |     expect(res.body.data.description).toContain(marker);
+      62 |     expect(res.body.data.id).toBeDefined();
+
+      at Object.toBe (__tests__/e2e/hazard-alert-flow.test.js:59:30)
+
+  ● 隐患排查治理 E2E 链路测试 › 获取隐患列表应包含刚创建的记录
+
+    expect(received).toBeGreaterThanOrEqual(expected)
+
+    Expected: >= 1
+    Received:    0
+
+      94 |     expect(res.body.data).toBeDefined();
+      95 |     expect(Array.isArray(res.body.data.list)).toBe(true);
+    > 96 |     expect(res.body.data.list.length).toBeGreaterThanOrEqual(1);
+         |                                       ^
+      97 |
+      98 |     // 验证列表中包含标记
+      99 |     const found = res.body.data.list.some(item =>
+
+      at Object.toBeGreaterThanOrEqual (__tests__/e2e/hazard-alert-flow.test.js:96:39)
+
+  ● 隐患排查治理 E2E 链路测试 › 获取单个隐患详情应返回完整数据
+
+    expect(received).toBeTruthy()
+
+    Received: undefined
+
+      123 |     }
+      124 |
+    > 125 |     expect(createdId).toBeTruthy();
+          |                       ^
+      126 |
+      127 |     const res = await client
+      128 |       .get(`/api/hazards/${createdId}`)
+
+      at Object.toBeTruthy (__tests__/e2e/hazard-alert-flow.test.js:125:23)
+
+  ● 隐患排查治理 E2E 链路测试 › 更新隐患内容应成功
+
+    expect(received).toBeTruthy()
+
+    Received: undefined
+
+      155 |     }
+      156 |
+    > 157 |     expect(createdId).toBeTruthy();
+          |                       ^
+      158 |
+      159 |     const res = await client
+      160 |       .put(`/api/hazards/${createdId}`)
+
+      at Object.toBeTruthy (__tests__/e2e/hazard-alert-flow.test.js:157:23)
+
+  ● 隐患排查治理 E2E 链路测试 › 删除隐患应返回成功
+
+    expect(received).toBeTruthy()
+
+    Received: undefined
+
+      189 |
+      190 |     const deleteId = createRes.body.data?.id;
+    > 191 |     expect(deleteId).toBeTruthy();
+          |                      ^
+      192 |
+      193 |     const res = await client
+      194 |       .delete(`/api/hazards/${deleteId}`)
+
+      at Object.toBeTruthy (__tests__/e2e/hazard-alert-flow.test.js:191:22)
+
+  ● 隐患排查治理 E2E 链路测试 › 获取不存在的隐患应返回错误
+
+    expect(received).toContain(expected) // indexOf
+
+    Expected substring: "不存在"
+    Received string:    "操作失败"
+
+      247 |     expect(res.body.success).toBe(false);
+      248 |     expect(res.body.code).toBe(-2);
+    > 249 |     expect(res.body.message).toContain('不存在');
+          |                              ^
+      250 |   });
+      251 |
+      252 |   // ─────────────────────────────────────────────
+
+      at Object.toContain (__tests__/e2e/hazard-alert-flow.test.js:249:30)
+
+Test Suites: 1 failed, 1 total
+Tests:       6 failed, 5 passed, 11 total
+Snapshots:   0 total
+Time:        2.888 s, estimated 5 s
+Ran all test suites within paths "__tests__/e2e/hazard-alert-flow.test.js".
+Test results written to: ..\..\..\..\hse-local-test\logs\r2-final-sweep\raw\__tests___e2e_hazard-alert-flow_test_js.jest.json
+Force exiting Jest: Have you considered using `--detectOpenHandles` to detect async operations that kept running after all tests finished?

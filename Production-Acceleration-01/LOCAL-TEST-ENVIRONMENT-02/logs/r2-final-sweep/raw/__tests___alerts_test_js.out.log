@@ -1,0 +1,254 @@
+[integration-gate] OK: 数据库门控通过
+  console.warn
+    [CONFIG] 以下推荐变量未设置，将使用默认值: PORT, CORS_ORIGINS
+
+      89 |   const missingRecommended = RECOMMENDED_ENV_VARS.filter(key => !process.env[key]);
+      90 |   if (missingRecommended.length > 0) {
+    > 91 |     console.warn(`[CONFIG] 以下推荐变量未设置，将使用默认值: ${missingRecommended.join(', ')}`);
+         |             ^
+      92 |   }
+      93 |
+      94 |   // 4. 校验密钥强度
+
+      at warn (utils/validateEnv.js:91:13)
+      at Object.validateEnv (routes/auth.js:19:1)
+      at Object.require (app.js:40:20)
+      at Object.require (__tests__/setup.js:6:13)
+      at Object.require (__tests__/alerts.test.js:5:82)
+
+  console.error
+    [FATAL] import.js: PYTHON_PATH 环境变量未设置，智能导入功能不可用
+
+      17 | const PYTHON_PATH = process.env.PYTHON_PATH;
+      18 | if (!PYTHON_PATH) {
+    > 19 |   console.error('[FATAL] import.js: PYTHON_PATH 环境变量未设置，智能导入功能不可用');
+         |           ^
+      20 | }
+      21 | // 解析脚本路径
+      22 | const PARSER_SCRIPT = path.join(__dirname, '..', '..', 'scripts', 'import_parser.py');
+
+      at Object.error (services/importShared.js:19:11)
+      at Object.require (services/importExcelService.js:18:16)
+      at Object.require (controllers/import.js:11:28)
+      at Object.require (routes/import/main.js:22:5)
+      at Object.require (routes/import.js:31:17)
+      at Object.require (app.js:46:22)
+      at Object.require (__tests__/setup.js:6:13)
+      at Object.require (__tests__/alerts.test.js:5:82)
+
+2026-12-30 23:23:23.690 info: [frontend] 同源托管前端 dist: F:\hse-production-acceleration-01\worktrees\candidate\安全看板vben\apps\web-naive\dist {"service":"safety-dashboard-server","version":"4.1","env":"test"}
+2026-12-30 23:23:23.908 info [54e39b4b5aa24721]: [Auth/Login] 登录流程开始 {"service":"safety-dashboard-server","version":"4.1","env":"test","ip":"::ffff:127.0.0.1","db":{"host":"127.0.0.1","port":"55436","user":"postgres","database":"test_hse_it_tests_alerts_test_js","passwordConfigured":true,"passwordMasked":"loc***der"},"username":"admin","passwordProvided":true}
+2026-12-30 23:23:23.909 debug [54e39b4b5aa24721]: [Auth/Login] 开发环境跳过锁定检查 {"service":"safety-dashboard-server","version":"4.1","env":"test","username":"admin"}
+2026-12-30 23:23:23.910 debug [54e39b4b5aa24721]: [Auth/Login] 执行 SQL {"service":"safety-dashboard-server","version":"4.1","env":"test","context":"login.findUser","sql":"SELECT id, username, password_hash, real_name, role, department, phone, email, avatar, is_active FROM users WHERE username = $1","params":["admin"]}
+2026-12-30 23:23:23.997 debug [54e39b4b5aa24721]: [Auth/Login] 用户查询完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","username":"admin","rowCount":1,"user":{"id":1,"username":"admin","realName":"系统管理员","role":"admin","department":"安全管理部门","phone":null,"email":null,"avatar":false,"isActive":true,"passwordHashPresent":true}}
+2026-12-30 23:23:23.998 debug [54e39b4b5aa24721]: [Auth/Login] 账户状态正常 {"service":"safety-dashboard-server","version":"4.1","env":"test","userId":1,"username":"admin"}
+2026-12-30 23:23:24.080 debug [54e39b4b5aa24721]: [Auth/Login] 密码校验完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","username":"admin","validPassword":true}
+2026-12-30 23:23:24.080 debug [54e39b4b5aa24721]: [Auth/Login] 执行 SQL {"service":"safety-dashboard-server","version":"4.1","env":"test","context":"recordLoginAttempt","sql":"INSERT INTO login_attempts (username, ip_address, success) VALUES ($1, $2, $3)","params":["admin","::ffff:127.0.0.1",true]}
+2026-12-30 23:23:24.084 debug [54e39b4b5aa24721]: [Auth/Login] 登录尝试已记录 {"service":"safety-dashboard-server","version":"4.1","env":"test","username":"admin","ipAddress":"::ffff:127.0.0.1","success":true}
+2026-12-30 23:23:24.085 debug [54e39b4b5aa24721]: [Auth/Login] 执行 SQL {"service":"safety-dashboard-server","version":"4.1","env":"test","context":"cleanupLoginAttempts","sql":"DELETE FROM login_attempts WHERE attempt_time < NOW() - INTERVAL '1 day'","params":[]}
+2026-12-30 23:23:24.086 debug [54e39b4b5aa24721]: [Auth/Login] 过期登录记录清理完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","rowCount":0}
+2026-12-30 23:23:24.086 debug [54e39b4b5aa24721]: [Auth/Login] 执行 SQL {"service":"safety-dashboard-server","version":"4.1","env":"test","context":"login.updateLastLogin","sql":"UPDATE users SET last_login_at = NOW() WHERE id = $1","params":[1]}
+2026-12-30 23:23:24.087 debug [54e39b4b5aa24721]: [Auth/Login] 最后登录时间已更新 {"service":"safety-dashboard-server","version":"4.1","env":"test","userId":1}
+2026-12-30 23:23:24.088 debug [54e39b4b5aa24721]: [Auth/Login] Token Payload 已准备 {"service":"safety-dashboard-server","version":"4.1","env":"test","id":1,"username":"admin","role":"admin","realName":"系统管理员"}
+2026-12-30 23:23:24.091 info [54e39b4b5aa24721]: [Auth/Login] Token 生成完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","accessToken":{"type":"access","generated":true,"length":303,"jti":"0852bb30-bd47-4322-a98b-2451a1f25d95","exp":1798687404,"iat":1798644204},"refreshToken":{"type":"refresh","generated":true,"length":304,"jti":"c9f4e02e-30aa-461b-908e-c448a32f5053","exp":1799249004,"iat":1798644204},"jwtSecretConfigured":true,"jwtRefreshSecretConfigured":true}
+2026-12-30 23:23:24.094 info [54e39b4b5aa24721]: [Auth/Login] 登录流程成功 {"service":"safety-dashboard-server","version":"4.1","env":"test","user":{"id":1,"username":"admin","realName":"系统管理员","role":"admin","department":"安全管理部门","phone":null,"email":null,"avatar":null},"durationMs":186}
+  console.log
+    [MaterialPrice] 数据库表 hse_material_price 已就绪
+
+      at log (routes/hse-material-price.js:47:13)
+
+2026-12-30 23:23:24.101 http [54e39b4b5aa24721]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/auth/login","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":212,"contentLength":"-"}
+2026-12-30 23:23:24.124 warn [b9ced052bcb140a7]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/alerts","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":404,"responseTimeMs":15,"contentLength":"85"}
+2026-12-30 23:23:24.136 warn [a9f63b78df0741f2]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/alerts?page=1&pageSize=5","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":404,"responseTimeMs":4,"contentLength":"103"}
+2026-12-30 23:23:24.143 warn [7f97f5bb8abb45bb]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/alerts?level=critical","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":404,"responseTimeMs":3,"contentLength":"100"}
+2026-12-30 23:23:24.149 warn [5fb29621151f45b4]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/alerts?status=new","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":404,"responseTimeMs":2,"contentLength":"96"}
+2026-12-30 23:23:24.155 warn [a58e657524a44fc8]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/alerts?keyword=%E5%AE%89%E5%85%A8","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":404,"responseTimeMs":2,"contentLength":"112"}
+2026-12-30 23:23:24.162 warn [37707be6f13d4fa9]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/alerts/stats","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":404,"responseTimeMs":2,"contentLength":"91"}
+2026-12-30 23:23:24.170 warn [60b6c5c1a8574d2c]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/alerts/999999","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":404,"responseTimeMs":3,"contentLength":"92"}
+2026-12-30 23:23:24.178 warn [d3712a24331b42d3]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/alerts/999999/process","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":404,"responseTimeMs":3,"contentLength":"100"}
+2026-12-30 23:23:24.185 warn [50d19f6b31344573]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/alerts/999999/resolve","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":404,"responseTimeMs":3,"contentLength":"100"}
+2026-12-30 23:23:24.193 warn [90157e5341984426]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/alerts/export","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":404,"responseTimeMs":3,"contentLength":"92"}
+2026-12-30 23:23:24.199 warn [56cb5672bbec4ad4]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/alerts?startDate=2026-01-01&endDate=2026-12-31","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":404,"responseTimeMs":2,"contentLength":"125"}
+2026-12-30 23:23:24.205 warn [119e1e7fb26041dd]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/alerts?level=warning&status=processing&keyword=%E9%9A%90%E6%82%A3","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":404,"responseTimeMs":2,"contentLength":"144"}
+FAIL __tests__/alerts.test.js
+  告警管理接口
+    GET /api/alerts — 告警列表
+      × 获取告警列表应返回分页数据 (21 ms)
+      × 分页参数应生效 (9 ms)
+      × 按级别过滤 level=critical 应正常工作 (6 ms)
+      × 按状态过滤 status=new 应正常工作 (6 ms)
+      × keyword 搜索应正常工作 (7 ms)
+    GET /api/alerts/stats — 告警统计
+      × 获取告警统计应返回各维度计数 (7 ms)
+    GET /api/alerts/:id — 告警详情
+      √ 获取不存在的告警应返回 404 (7 ms)
+    POST /api/alerts/:id/process — 处理告警
+      √ 处理不存在的告警应返回 404 (7 ms)
+    POST /api/alerts/:id/resolve — 解决告警
+      √ 解决不存在的告警应返回 404 (7 ms)
+    GET /api/alerts/export — 导出告警
+      × 导出告警应返回 CSV 格式 (7 ms)
+    搜索与过滤
+      × 日期范围过滤应正常工作 (6 ms)
+      × 多条件组合过滤应正常工作 (6 ms)
+
+  ● 告警管理接口 › GET /api/alerts — 告警列表 › 获取告警列表应返回分页数据
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 200
+    Received: 404
+
+      25 |         .set(authHeaders);
+      26 |
+    > 27 |       expect(res.status).toBe(200);
+         |                          ^
+      28 |       expect(res.body.success).toBe(true);
+      29 |       expect(res.body.data).toHaveProperty('list');
+      30 |       expect(res.body.data).toHaveProperty('total');
+
+      at Object.toBe (__tests__/alerts.test.js:27:26)
+
+  ● 告警管理接口 › GET /api/alerts — 告警列表 › 分页参数应生效
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 200
+    Received: 404
+
+      36 |         .set(authHeaders);
+      37 |
+    > 38 |       expect(res.status).toBe(200);
+         |                          ^
+      39 |       expect(res.body.data.list.length).toBeLessThanOrEqual(5);
+      40 |     });
+      41 |
+
+      at Object.toBe (__tests__/alerts.test.js:38:26)
+
+  ● 告警管理接口 › GET /api/alerts — 告警列表 › 按级别过滤 level=critical 应正常工作
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 200
+    Received: 404
+
+      45 |         .set(authHeaders);
+      46 |
+    > 47 |       expect(res.status).toBe(200);
+         |                          ^
+      48 |       expect(res.body.success).toBe(true);
+      49 |     });
+      50 |
+
+      at Object.toBe (__tests__/alerts.test.js:47:26)
+
+  ● 告警管理接口 › GET /api/alerts — 告警列表 › 按状态过滤 status=new 应正常工作
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 200
+    Received: 404
+
+      54 |         .set(authHeaders);
+      55 |
+    > 56 |       expect(res.status).toBe(200);
+         |                          ^
+      57 |       expect(res.body.success).toBe(true);
+      58 |     });
+      59 |
+
+      at Object.toBe (__tests__/alerts.test.js:56:26)
+
+  ● 告警管理接口 › GET /api/alerts — 告警列表 › keyword 搜索应正常工作
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 200
+    Received: 404
+
+      63 |         .set(authHeaders);
+      64 |
+    > 65 |       expect(res.status).toBe(200);
+         |                          ^
+      66 |       expect(res.body.success).toBe(true);
+      67 |     });
+      68 |   });
+
+      at Object.toBe (__tests__/alerts.test.js:65:26)
+
+  ● 告警管理接口 › GET /api/alerts/stats — 告警统计 › 获取告警统计应返回各维度计数
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 200
+    Received: 404
+
+      74 |         .set(authHeaders);
+      75 |
+    > 76 |       expect(res.status).toBe(200);
+         |                          ^
+      77 |       expect(res.body.success).toBe(true);
+      78 |       expect(res.body.data).toHaveProperty('totalCount');
+      79 |       expect(res.body.data).toHaveProperty('criticalCount');
+
+      at Object.toBe (__tests__/alerts.test.js:76:26)
+
+  ● 告警管理接口 › GET /api/alerts/export — 导出告警 › 导出告警应返回 CSV 格式
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 200
+    Received: 404
+
+      123 |         .set(authHeaders);
+      124 |
+    > 125 |       expect(res.status).toBe(200);
+          |                          ^
+      126 |       expect(res.headers['content-type']).toContain('text/csv');
+      127 |     });
+      128 |   });
+
+      at Object.toBe (__tests__/alerts.test.js:125:26)
+
+  ● 告警管理接口 › 搜索与过滤 › 日期范围过滤应正常工作
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 200
+    Received: 404
+
+      134 |         .set(authHeaders);
+      135 |
+    > 136 |       expect(res.status).toBe(200);
+          |                          ^
+      137 |       expect(res.body.success).toBe(true);
+      138 |     });
+      139 |
+
+      at Object.toBe (__tests__/alerts.test.js:136:26)
+
+  ● 告警管理接口 › 搜索与过滤 › 多条件组合过滤应正常工作
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 200
+    Received: 404
+
+      143 |         .set(authHeaders);
+      144 |
+    > 145 |       expect(res.status).toBe(200);
+          |                          ^
+      146 |       expect(res.body.success).toBe(true);
+      147 |     });
+      148 |   });
+
+      at Object.toBe (__tests__/alerts.test.js:145:26)
+
+Test Suites: 1 failed, 1 total
+Tests:       9 failed, 3 passed, 12 total
+Snapshots:   0 total
+Time:        2.558 s, estimated 3 s
+Ran all test suites within paths "__tests__/alerts.test.js".
+Test results written to: ..\..\..\..\hse-local-test\logs\r2-final-sweep\raw\__tests___alerts_test_js.jest.json
+Force exiting Jest: Have you considered using `--detectOpenHandles` to detect async operations that kept running after all tests finished?

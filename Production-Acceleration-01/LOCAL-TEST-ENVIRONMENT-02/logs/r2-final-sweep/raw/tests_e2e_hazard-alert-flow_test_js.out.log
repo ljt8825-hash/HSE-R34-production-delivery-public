@@ -1,0 +1,263 @@
+[integration-gate] OK: 数据库门控通过
+  console.warn
+    [CONFIG] 以下推荐变量未设置，将使用默认值: PORT, CORS_ORIGINS
+
+      89 |   const missingRecommended = RECOMMENDED_ENV_VARS.filter(key => !process.env[key]);
+      90 |   if (missingRecommended.length > 0) {
+    > 91 |     console.warn(`[CONFIG] 以下推荐变量未设置，将使用默认值: ${missingRecommended.join(', ')}`);
+         |             ^
+      92 |   }
+      93 |
+      94 |   // 4. 校验密钥强度
+
+      at warn (utils/validateEnv.js:91:13)
+      at Object.validateEnv (routes/auth.js:19:1)
+      at Object.require (app.js:40:20)
+      at Object.require (tests/e2e/test-setup.js:10:13)
+      at Object.require (tests/e2e/hazard-alert-flow.test.js:22:5)
+
+  console.error
+    [FATAL] import.js: PYTHON_PATH 环境变量未设置，智能导入功能不可用
+
+      17 | const PYTHON_PATH = process.env.PYTHON_PATH;
+      18 | if (!PYTHON_PATH) {
+    > 19 |   console.error('[FATAL] import.js: PYTHON_PATH 环境变量未设置，智能导入功能不可用');
+         |           ^
+      20 | }
+      21 | // 解析脚本路径
+      22 | const PARSER_SCRIPT = path.join(__dirname, '..', '..', 'scripts', 'import_parser.py');
+
+      at Object.error (services/importShared.js:19:11)
+      at Object.require (services/importExcelService.js:18:16)
+      at Object.require (controllers/import.js:11:28)
+      at Object.require (routes/import/main.js:22:5)
+      at Object.require (routes/import.js:31:17)
+      at Object.require (app.js:46:22)
+      at Object.require (tests/e2e/test-setup.js:10:13)
+      at Object.require (tests/e2e/hazard-alert-flow.test.js:22:5)
+
+2026-12-30 23:53:54.643 info: [frontend] 同源托管前端 dist: F:\hse-production-acceleration-01\worktrees\candidate\安全看板vben\apps\web-naive\dist {"service":"safety-dashboard-server","version":"4.1","env":"test"}
+  console.log
+    [DB] PostgreSQL 连接池初始化成功
+
+      at log (config/db.js:48:13)
+
+  console.log
+    [MaterialPrice] 数据库表 hse_material_price 已就绪
+
+      at log (routes/hse-material-price.js:47:13)
+
+  console.log
+    [E2E Setup] 创建测试用户: e2e_admin (id=11)
+
+      at log (tests/e2e/test-setup.js:69:11)
+
+2026-12-30 23:53:55.396 info [055d1bb93700499c]: [Auth/Login] 登录流程开始 {"service":"safety-dashboard-server","version":"4.1","env":"test","ip":"::ffff:127.0.0.1","db":{"host":"127.0.0.1","port":"55436","user":"postgres","database":"test_hse_it_tests_e2e_hazard_alert_flow_test_js","passwordConfigured":true,"passwordMasked":"loc***der"},"username":"e2e_admin","passwordProvided":true}
+2026-12-30 23:53:55.397 debug [055d1bb93700499c]: [Auth/Login] 开发环境跳过锁定检查 {"service":"safety-dashboard-server","version":"4.1","env":"test","username":"e2e_admin"}
+2026-12-30 23:53:55.397 debug [055d1bb93700499c]: [Auth/Login] 执行 SQL {"service":"safety-dashboard-server","version":"4.1","env":"test","context":"login.findUser","sql":"SELECT id, username, password_hash, real_name, role, department, phone, email, avatar, is_active FROM users WHERE username = $1","params":["e2e_admin"]}
+2026-12-30 23:53:55.399 debug [055d1bb93700499c]: [Auth/Login] 用户查询完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","username":"e2e_admin","rowCount":1,"user":{"id":11,"username":"e2e_admin","realName":"E2E管理员","role":"admin","department":"安全管理部","phone":"13800001111","email":"e2e-admin@test.local","avatar":false,"isActive":true,"passwordHashPresent":true}}
+2026-12-30 23:53:55.400 debug [055d1bb93700499c]: [Auth/Login] 账户状态正常 {"service":"safety-dashboard-server","version":"4.1","env":"test","userId":11,"username":"e2e_admin"}
+2026-12-30 23:53:55.475 debug [055d1bb93700499c]: [Auth/Login] 密码校验完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","username":"e2e_admin","validPassword":true}
+2026-12-30 23:53:55.476 debug [055d1bb93700499c]: [Auth/Login] 执行 SQL {"service":"safety-dashboard-server","version":"4.1","env":"test","context":"recordLoginAttempt","sql":"INSERT INTO login_attempts (username, ip_address, success) VALUES ($1, $2, $3)","params":["e2e_admin","::ffff:127.0.0.1",true]}
+2026-12-30 23:53:55.479 debug [055d1bb93700499c]: [Auth/Login] 登录尝试已记录 {"service":"safety-dashboard-server","version":"4.1","env":"test","username":"e2e_admin","ipAddress":"::ffff:127.0.0.1","success":true}
+2026-12-30 23:53:55.480 debug [055d1bb93700499c]: [Auth/Login] 执行 SQL {"service":"safety-dashboard-server","version":"4.1","env":"test","context":"cleanupLoginAttempts","sql":"DELETE FROM login_attempts WHERE attempt_time < NOW() - INTERVAL '1 day'","params":[]}
+2026-12-30 23:53:55.481 debug [055d1bb93700499c]: [Auth/Login] 过期登录记录清理完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","rowCount":0}
+2026-12-30 23:53:55.481 debug [055d1bb93700499c]: [Auth/Login] 执行 SQL {"service":"safety-dashboard-server","version":"4.1","env":"test","context":"login.updateLastLogin","sql":"UPDATE users SET last_login_at = NOW() WHERE id = $1","params":[11]}
+2026-12-30 23:53:55.483 debug [055d1bb93700499c]: [Auth/Login] 最后登录时间已更新 {"service":"safety-dashboard-server","version":"4.1","env":"test","userId":11}
+2026-12-30 23:53:55.483 debug [055d1bb93700499c]: [Auth/Login] Token Payload 已准备 {"service":"safety-dashboard-server","version":"4.1","env":"test","id":11,"username":"e2e_admin","role":"admin","realName":"E2E管理员"}
+2026-12-30 23:53:55.486 info [055d1bb93700499c]: [Auth/Login] Token 生成完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","accessToken":{"type":"access","generated":true,"length":305,"jti":"ede679c8-be06-4824-9cb7-a2e0f8fd5ac3","exp":1798689235,"iat":1798646035},"refreshToken":{"type":"refresh","generated":true,"length":307,"jti":"905b0c78-0697-4a8e-a0b9-6cbb2714d8d7","exp":1799250835,"iat":1798646035},"jwtSecretConfigured":true,"jwtRefreshSecretConfigured":true}
+2026-12-30 23:53:55.489 info [055d1bb93700499c]: [Auth/Login] 登录流程成功 {"service":"safety-dashboard-server","version":"4.1","env":"test","user":{"id":11,"username":"e2e_admin","realName":"E2E管理员","role":"admin","department":"安全管理部","phone":"13800001111","email":"e2e-admin@test.local","avatar":null},"durationMs":93}
+2026-12-30 23:53:55.495 http [055d1bb93700499c]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/auth/login","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":115,"contentLength":"-"}
+FAIL tests/e2e/hazard-alert-flow.test.js
+  E2E: 隐患上报 -> 告警 -> 处置闭环
+    正常流：创建隐患
+      × POST /api/hazards 创建隐患应返回成功，包含隐患 ID (2 ms)
+    正常流：隐患触发告警
+      × 创建严重隐患后，告警列表应包含该隐患 (1 ms)
+    正常流：处置隐患 -> 告警同步
+      × 处置隐患后，告警状态应同步更新 (1 ms)
+      × 直接 PUT 更新隐患状态为 resolved 后，告警列表应同步 (1 ms)
+    异常流：缺少必填字段
+      × 提交空 body 创建隐患应返回错误
+    异常流：重复提交
+      × 提交相同编号(no)的隐患应能创建（系统当前不做重复校验）
+    异常流：访问不存在的隐患
+      × GET /api/hazards/999999 应返回错误
+      × PUT /api/hazards/999999 应返回错误
+      × DELETE /api/hazards/999999 应返回错误
+      × GET /api/alerts/999999 应返回 404
+    性能：批量创建隐患
+      × 批量创建 100 条隐患，总响应时间 < 5s (1 ms)
+
+  ● E2E: 隐患上报 -> 告警 -> 处置闭环 › 正常流：创建隐患 › POST /api/hazards 创建隐患应返回成功，包含隐患 ID
+
+    TypeError: request(...).set is not a function
+
+      105 | // ============================================================
+      106 | function authedRequest(token) {
+    > 107 |   return request(app).set({ Authorization: `Bearer ${token}` });
+          |                       ^
+      108 | }
+      109 |
+      110 | // ============================================================
+
+      at set (tests/e2e/test-setup.js:107:23)
+      at Object.authedRequest (tests/e2e/hazard-alert-flow.test.js:70:25)
+
+  ● E2E: 隐患上报 -> 告警 -> 处置闭环 › 正常流：隐患触发告警 › 创建严重隐患后，告警列表应包含该隐患
+
+    TypeError: request(...).set is not a function
+
+      105 | // ============================================================
+      106 | function authedRequest(token) {
+    > 107 |   return request(app).set({ Authorization: `Bearer ${token}` });
+          |                       ^
+      108 | }
+      109 |
+      110 | // ============================================================
+
+      at set (tests/e2e/test-setup.js:107:23)
+      at Object.authedRequest (tests/e2e/hazard-alert-flow.test.js:93:31)
+
+  ● E2E: 隐患上报 -> 告警 -> 处置闭环 › 正常流：处置隐患 -> 告警同步 › 处置隐患后，告警状态应同步更新
+
+    TypeError: request(...).set is not a function
+
+      105 | // ============================================================
+      106 | function authedRequest(token) {
+    > 107 |   return request(app).set({ Authorization: `Bearer ${token}` });
+          |                       ^
+      108 | }
+      109 |
+      110 | // ============================================================
+
+      at set (tests/e2e/test-setup.js:107:23)
+      at Object.authedRequest (tests/e2e/hazard-alert-flow.test.js:127:31)
+
+  ● E2E: 隐患上报 -> 告警 -> 处置闭环 › 正常流：处置隐患 -> 告警同步 › 直接 PUT 更新隐患状态为 resolved 后，告警列表应同步
+
+    TypeError: request(...).set is not a function
+
+      105 | // ============================================================
+      106 | function authedRequest(token) {
+    > 107 |   return request(app).set({ Authorization: `Bearer ${token}` });
+          |                       ^
+      108 | }
+      109 |
+      110 | // ============================================================
+
+      at set (tests/e2e/test-setup.js:107:23)
+      at Object.authedRequest (tests/e2e/hazard-alert-flow.test.js:175:31)
+
+  ● E2E: 隐患上报 -> 告警 -> 处置闭环 › 异常流：缺少必填字段 › 提交空 body 创建隐患应返回错误
+
+    TypeError: request(...).set is not a function
+
+      105 | // ============================================================
+      106 | function authedRequest(token) {
+    > 107 |   return request(app).set({ Authorization: `Bearer ${token}` });
+          |                       ^
+      108 | }
+      109 |
+      110 | // ============================================================
+
+      at set (tests/e2e/test-setup.js:107:23)
+      at Object.authedRequest (tests/e2e/hazard-alert-flow.test.js:202:25)
+
+  ● E2E: 隐患上报 -> 告警 -> 处置闭环 › 异常流：重复提交 › 提交相同编号(no)的隐患应能创建（系统当前不做重复校验）
+
+    TypeError: request(...).set is not a function
+
+      105 | // ============================================================
+      106 | function authedRequest(token) {
+    > 107 |   return request(app).set({ Authorization: `Bearer ${token}` });
+          |                       ^
+      108 | }
+      109 |
+      110 | // ============================================================
+
+      at set (tests/e2e/test-setup.js:107:23)
+      at Object.authedRequest (tests/e2e/hazard-alert-flow.test.js:223:26)
+
+  ● E2E: 隐患上报 -> 告警 -> 处置闭环 › 异常流：访问不存在的隐患 › GET /api/hazards/999999 应返回错误
+
+    TypeError: request(...).set is not a function
+
+      105 | // ============================================================
+      106 | function authedRequest(token) {
+    > 107 |   return request(app).set({ Authorization: `Bearer ${token}` });
+          |                       ^
+      108 | }
+      109 |
+      110 | // ============================================================
+
+      at set (tests/e2e/test-setup.js:107:23)
+      at Object.authedRequest (tests/e2e/hazard-alert-flow.test.js:243:25)
+
+  ● E2E: 隐患上报 -> 告警 -> 处置闭环 › 异常流：访问不存在的隐患 › PUT /api/hazards/999999 应返回错误
+
+    TypeError: request(...).set is not a function
+
+      105 | // ============================================================
+      106 | function authedRequest(token) {
+    > 107 |   return request(app).set({ Authorization: `Bearer ${token}` });
+          |                       ^
+      108 | }
+      109 |
+      110 | // ============================================================
+
+      at set (tests/e2e/test-setup.js:107:23)
+      at Object.authedRequest (tests/e2e/hazard-alert-flow.test.js:252:25)
+
+  ● E2E: 隐患上报 -> 告警 -> 处置闭环 › 异常流：访问不存在的隐患 › DELETE /api/hazards/999999 应返回错误
+
+    TypeError: request(...).set is not a function
+
+      105 | // ============================================================
+      106 | function authedRequest(token) {
+    > 107 |   return request(app).set({ Authorization: `Bearer ${token}` });
+          |                       ^
+      108 | }
+      109 |
+      110 | // ============================================================
+
+      at set (tests/e2e/test-setup.js:107:23)
+      at Object.authedRequest (tests/e2e/hazard-alert-flow.test.js:261:25)
+
+  ● E2E: 隐患上报 -> 告警 -> 处置闭环 › 异常流：访问不存在的隐患 › GET /api/alerts/999999 应返回 404
+
+    TypeError: request(...).set is not a function
+
+      105 | // ============================================================
+      106 | function authedRequest(token) {
+    > 107 |   return request(app).set({ Authorization: `Bearer ${token}` });
+          |                       ^
+      108 | }
+      109 |
+      110 | // ============================================================
+
+      at set (tests/e2e/test-setup.js:107:23)
+      at Object.authedRequest (tests/e2e/hazard-alert-flow.test.js:269:25)
+
+  ● E2E: 隐患上报 -> 告警 -> 处置闭环 › 性能：批量创建隐患 › 批量创建 100 条隐患，总响应时间 < 5s
+
+    TypeError: request(...).set is not a function
+
+      105 | // ============================================================
+      106 | function authedRequest(token) {
+    > 107 |   return request(app).set({ Authorization: `Bearer ${token}` });
+          |                       ^
+      108 | }
+      109 |
+      110 | // ============================================================
+
+      at set (tests/e2e/test-setup.js:107:23)
+      at Object.authedRequest (tests/e2e/hazard-alert-flow.test.js:288:11)
+
+Test Suites: 1 failed, 1 total
+Tests:       11 failed, 11 total
+Snapshots:   0 total
+Time:        3.27 s
+Ran all test suites within paths "tests/e2e/hazard-alert-flow.test.js".
+Test results written to: ..\..\..\..\hse-local-test\logs\r2-final-sweep\raw\tests_e2e_hazard-alert-flow_test_js.jest.json
+Force exiting Jest: Have you considered using `--detectOpenHandles` to detect async operations that kept running after all tests finished?

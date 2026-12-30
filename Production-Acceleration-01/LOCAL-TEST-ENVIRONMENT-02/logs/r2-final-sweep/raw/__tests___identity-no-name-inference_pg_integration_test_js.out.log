@@ -1,0 +1,20 @@
+[integration-gate] OK: 数据库门控通过
+  console.log
+    [DB] PostgreSQL 连接池初始化成功
+
+      at log (config/db.js:48:13)
+
+PASS __tests__/identity-no-name-inference.pg.integration.test.js
+  P1-02 PG 集成：真实 PostgreSQL 验证去姓名推断与违章表修复
+    √ 门禁确认：连接的是 test_hse_p1_02_w1_01，且库中不存在旧 violations 表 (3 ms)
+    √ 同名 2 名员工按 violator_id 精确返回各自违章；无旧 violations 表下服务与 HTTP 均正常 200，历史缺失返回空态 (277 ms)
+    √ currentEmployeeContext 权威身份链（PG 实时查询）：同名账号解析各自 employee.id，未绑定拒绝，realName 忽略 (70 ms)
+    √ trainingRecordService.createRecord（PG 真实落库）：纯姓名/personnel_id 不落 employee_id，显式 employee_id 正常，跨镇 403 零写入 (65 ms)
+
+Test Suites: 1 passed, 1 total
+Tests:       4 passed, 4 total
+Snapshots:   0 total
+Time:        2.09 s
+Ran all test suites within paths "__tests__/identity-no-name-inference.pg.integration.test.js".
+Test results written to: ..\..\..\..\hse-local-test\logs\r2-final-sweep\raw\__tests___identity-no-name-inference_pg_integration_test_js.jest.json
+Force exiting Jest: Have you considered using `--detectOpenHandles` to detect async operations that kept running after all tests finished?

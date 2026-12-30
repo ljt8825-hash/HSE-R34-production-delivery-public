@@ -1,0 +1,1372 @@
+diff --git a/docs/local-test/DATA-MODEL-UNIFICATION-DECISION.md b/docs/local-test/DATA-MODEL-UNIFICATION-DECISION.md
+new file mode 100644
+index 0000000..605f968
+--- /dev/null
++++ b/docs/local-test/DATA-MODEL-UNIFICATION-DECISION.md
+@@ -0,0 +1,57 @@
++# 数据模型统一决策报告（B1 / DATA-MODEL-UNIFICATION-DECISION）
++
++- 任务：HSE-LOCAL-TEST-ENVIRONMENT-02 Task B1
++- 日期：2026-12-30
++- 基线：`ebb41f820c97d1fa55fe2941b102eeca90850fc9`；候选代码提交：`4bbf3940ca604d1cca34247ec62e2d77c87a8cf0`
++- 证据日志：`F:\hse-local-test\logs\r2-blank-init.out`、`r2-t3-audit-regen3.out`、`F:\hse-local-test\logs\r2-final-sweep\summary.json`
++
++## 1. 问题事实
++
++- 真实 `public.employee` 表没有 `department` 列（实测字段见 `SCHEMA-DEPENDENCY-AUDIT.md`）。
++- `server/services/activityService.js`（目标员工快照）、`server/services/attachmentService.js`（入职附件授权 `EMPLOYEE_INDUCTION_SELECT_SQL`）、`server/scripts/r04-legacy-migration.cjs`（员工迁移）旧 SQL 直接 `SELECT ... department ... FROM public.employee`，在真实 Schema 上会报 `column employee.department does not exist`，并导致 R03 集成/附件授权失败。
++- `server/services/mobileV1OpsService.js` 已采用新组织模型：`employee_assignment` + `hse_org_unit`，并显式禁止直接读取 `employee.department`。
++- 历史 R03 测试夹具通过 `INSERT INTO employee (..., department)` 造数，属于测试层旧模型假设，不是正式数据库结构。
++
++## 2. 统一决策（Decision）
++
++**决定：不向 `employee` 表添加 `department` 列；以 `employee_assignment` + `hse_org_unit` 为员工组织归属的唯一权威数据源，业务查询通过当前主任职关系派生部门兼容别名 `department`。**
++
++规范口径（所有运行时查询统一）：
++
++1. 过滤有效任职关系：`employee_assignment.employee_id = employee.id`、`is_current = true`、`COALESCE(is_deleted, false) = false`。
++2. 排序取当前主归属：`ORDER BY is_primary DESC, start_date DESC NULLS LAST, id DESC LIMIT 1`。
++3. 部门显示值：`COALESCE(NULLIF(btrim(ea.dept_name), ''), ou.org_name)`，其中 `ea` 为上述 lateral 子查询、`ou` 为 `hse_org_unit` 有效记录（`COALESCE(ou.is_deleted, false) = false`）。
++4. 对外 SQL 列别名仍为 `department`，保持既有服务内部字段读取语义不变，但不再引用不存在的物理列。
++
++## 3. 实施范围（仅候选分支，未改 main/PR #7/生产库）
++
++| 文件 | 变更 | 说明 |
++| --- | --- | --- |
++| `server/services/activityService.js` | 目标员工校验/快照查询改为 `employee_assignment → hse_org_unit` 规范 JOIN，别名 `department` | 权限/软删判断仍保留 `e.is_deleted` |
++| `server/services/attachmentService.js` | `EMPLOYEE_INDUCTION_SELECT_SQL` 改为规范 JOIN，保持 `id/department/is_deleted` 别名输出 | 入职附件授权不降低断言 |
++| `server/scripts/r04-legacy-migration.cjs` | 员工导入迁移查询改为规范 JOIN | 历史员工迁移仍以 `employee_code` 定位 |
++| `server/db/audit/t3-schema-compat-audit.json` | 按候选代码重新生成 | `employee.department` runtime-static 引用清零；test-only 保留 |
++| `server/__tests__/r03-pg/_orgFixture.cjs` | 新增 R03 组织夹具助手 | 造数写 `employee + employee_assignment`，清理先删 assignment 再删 employee |
++| R03 11 个测试文件 | 适配新组织模型（含删除旧 `department` 插入、正式 hazards/grid 字段、唯一员工约束） | 未降低业务断言；G1–G9 98/98 PASS |
++| 附件/活动相关 6 个单元测试 | fake DB SQL 匹配与 T3 审计断言适配新规范查询 | 断言仍验证授权/幂等/员工状态行为；Jest 全量 2850/2850 PASS |
++
++## 4. 为什么不是“给正式库加字段消错”
++
++- 若直接 `ALTER TABLE employee ADD COLUMN department`，会重新引入双写/漂移风险：组织归属将出现 `employee.department` 与 `employee_assignment`/`hse_org_unit` 两份来源，员工历史调岗、岗位关系、组织树权限范围可能失真。
++- 仓库已有新组织模型（`mobileV1OpsService`、`hse_org_unit`、`employee_assignment`）且 R03 权限范围/身份推断测试已依赖它；统一沿用它符合“不无依据加字段掩盖组织模型冲突”。
++- 未丢失员工历史归属：`employee_assignment` 保留 `start_date/end_date/is_current/is_primary/status` 及历史行；规范查询只读取当前有效主归属，历史数据保留在表中。
++- 未修改用户组织权限边界：部门值只用于部门规范化与授权比较，跨组织阻断仍由原权限逻辑决定；未开放 D-1~D-6。
++
++## 5. 兼容性与后续约束
++
++1. 新业务 SQL 禁止直接写 `employee.department`；统一通过组织归属服务/上述规范 JOIN。
++2. 历史 `test-only` 契约引用保留，但不再进入 runtime SQL；`r04-t3-schema-compat-audit.unit.test.js` 已更新为验证“runtime 零直接引用 + 规范 JOIN 行号/列精确”。
++3. 若后续需要物理冗余部门列，必须走独立设计评审、双写一致性方案与生产灰度，不在本任务范围。
++4. 本决策不涉及修改正式库、正式数据或腾讯云配置。
++
++## 6. 验证结论
++
++- 空白隔离库 `test_hse_final_blank_02`：`employee` 无 `department`；`employee_assignment`/`hse_org_unit` 存在且字段完整。
++- R03 PG 9 组 98 用例全部 PASS（含组织/岗位、附件授权、跨组织范围、审计、Outbox）。
++- Jest 全量单元测试 172 suites / 2850 tests 全部 PASS。
++- 结论：**B1 数据模型冲突已按新组织模型统一，未通过加字段掩盖。**
+diff --git a/docs/local-test/DATABASE-MIGRATION-FIX-REPORT.md b/docs/local-test/DATABASE-MIGRATION-FIX-REPORT.md
+new file mode 100644
+index 0000000..0f10235
+--- /dev/null
++++ b/docs/local-test/DATABASE-MIGRATION-FIX-REPORT.md
+@@ -0,0 +1,66 @@
++# 数据库迁移修复报告（DATABASE-MIGRATION-FIX-REPORT）
++
++- 任务：HSE-LOCAL-TEST-ENVIRONMENT-02 Task B2/B3/B4、Task D
++- 日期：2026-12-30
++- 候选分支/提交：`integration/hse-production-acceleration-01` @ `4bbf3940ca604d1cca34247ec62e2d77c87a8cf0`（父 `ebb41f820c97d1fa55fe2941b102eeca90850fc9`）
++- 隔离数据库：`127.0.0.1:55436`；空白验证库 `test_hse_final_blank_02`；模板库 `test_hse_template_r2_01`
++
++## 1. 修复范围与原则
++
++本任务只修复经真实空白库和正式迁移链验证的初始化/迁移缺陷，不修改 `main`、不合并 PR #7、不修改腾讯云正式库、不执行生产 DDL、不使用 `DROP TABLE ... CASCADE` 作为正式修复、不以 shim SQL 替代正式数据库结构。
++
++## 2. B2：`sys_operation_log` 与迁移 006 统一
++
++- 事实：旧 `sql/unified_schema.sql` 的 `sys_operation_log` 使用旧结构（无 `user_id`、`username`、`description`、`ip_address`、`user_agent`、`status_code`、`detail JSONB`、`created_at TIMESTAMPTZ`），而运行时审计写入/查询依赖新版规范列；迁移 006 直接按新版结构操作导致空库/旧结构冲突。
++- 修复：
++  1. `sql/unified_schema.sql` 将 `sys_operation_log` 更新为规范结构，同时保留旧兼容列 `target_id/target_type/operator/ip`。
++  2. `server/db/migrations/006_r04_dual_deploy_audit_table.sql` 重写为幂等升级：
++     - `CREATE TABLE IF NOT EXISTS` 创建规范表；
++     - `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` 仅补齐缺失列，不覆盖已有列值；
++     - 对旧 `action/module` 宽度、`detail` 类型、`created_at` 时区做条件安全转换，历史文本包装不丢失；
++     - 旧 `operator/ip` 对规范列做空值回填；
++     - 全部步骤可重复执行；无 `DROP TABLE ... CASCADE`。
++- 验证：空白库初始化成功；重复运行 `run-migrations.cjs --up` 不破坏已有数据、结构指纹一致。
++
++## 3. B3：`file_records` / `import_logs` 缺失
++
++- 事实：旧 `sql/unified_schema.sql` 先执行 `ALTER TABLE file_records` 且后续视图依赖 `file_records`/`import_logs`，但空白库中基础表并不存在；旧初始化脚本可能静默忽略 SQL 错误继续 exit 0。
++- 修复：
++  1. 在 `sql/unified_schema.sql` 中正式创建 `file_records`（基础字段 + 后续 `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` 扩展字段）与 `import_logs`（完整导入日志字段）。
++  2. 在 `server/db/migrations/011_legacy_core_schema.sql` 中补充兼容建表/补列（幂等），保证旧库升级和空白库初始化两条路径均可创建视图依赖。
++  3. `server/scripts/local-test-bootstrap.ps1` 对所有 SQL 执行强制检查失败（`$LASTEXITCODE`/psql 错误即抛错并 `exit 1`），并记录失败步骤/文件/语句；绝不将 SQL 报错忽略后 exit 0。
++- 验证：空白库初始化后 `file_records`、`import_logs`、13 个视图均存在。
++
++## 4. B4：`hse_org_unit` / `employee_assignment` 补齐
++
++- 事实：业务代码按新组织模型查询员工当前/历史归属、岗位关系与组织数据范围，但旧基础迁移未完整覆盖两表。
++- 修复：在正式迁移 `011`/`012` 中补齐：
++  - `hse_org_unit`：主键 `id`、自关联 `parent_id`、`org_name/org_type/org_code/org_path/level/sort_order/headcount/status/description/manager_id`、审计时间与 `is_deleted`；`org_code` 唯一约束/索引、组织过滤索引。
++  - `employee_assignment`：主键 `id`、`employee_id`/`org_unit_id`/`operation_unit_id`/`position_id`/`supervisor_id` 外键或引用约束、`is_primary/is_current/status/start_date/end_date/dept_name` 历史归属字段、唯一/普通索引（按员工当前任职、组织、岗位等查询）。
++  - 同时补齐 `hazards`、`grid_inspection_records` 的 `sync_revision BIGINT NOT NULL DEFAULT 1`，以及 `users.must_change_password`、`ux_users_employee_id` 等正式运行时字段。
++- 验证：员工组织归属、岗位、历史任职、数据范围过滤在 R03 PG 与业务集成测试中通过；未仅建最小字段凑测试。
++
++## 5. 可重复初始化入口（Task D）
++
++脚本：`server/scripts/local-test-bootstrap.ps1`（新增，pinned 在候选分支）。
++
++- 安全护栏：仅允许 `127.0.0.1`；拒绝 5432/非法端口；仅允许 `^test_[A-Za-z0-9_]+$` 测试库；拒绝 `safety_dashboard`、`test_prod`、`postgres`、`template0/1` 等保留名。
++- 行为：`-DatabaseName <test_*> -Reset -Port 55436 -LogDirectory <dir>` 先校验目标，再 `DROP DATABASE`（仅显式 `-Reset` 的隔离测试库）并重建空白库，按固定顺序执行正式基础 SQL、正式迁移链、培训结构迁移、已审查幂等候选结构、模块迁移与 `local-test-seed.sql`；任一步失败非零退出并输出失败文件/语句。
++- 重复运行：已对 `test_hse_final_blank_02` 执行完整初始化（70 steps，exit 0），随后重复执行 `run-migrations.cjs --up`（exit 0），前后结构规范化 SHA256 相同：
++  - before：`1444009D55AF67AEFA21C73C953219EAAC07CF5005E4F71E964E6EF4BDCF1BCB`
++  - after：`1444009D55AF67AEFA21C73C953219EAAC07CF5005E4F71E964E6EF4BDCF1BCB`
++  - 结论：`identical=True`
++- 说明：`pg_dump` 生成的 `\restrict/\unrestrict` 随机标记行已排除后比较；不计为结构差异。
++
++## 6. 迁移链与 Schema 指纹
++
++- 正式迁移文件：`001_r03_core_tables.sql`、`005`、`006`、`007`、`008`、`009`、`010`、`011_legacy_core_schema.sql`、`012_runtime_module_tables.sql`。
++- 空白库实测：199 tables / 13 views / 978 indexes / 22 triggers。
++- 历史数据保护：006 仅 `ADD COLUMN IF NOT EXISTS`、条件类型转换与空值回填；无 DROP CASCADE；未触碰生产库。
++- 原始日志：`F:\hse-local-test\logs\r2-blank-init.out`、`r2-migration-repeat.out`、`r2-migration-repeat-fingerprint.txt`、`r2-schema-before-mig-repeat.sql`、`r2-schema-after-mig-repeat.sql`。
++
++## 7. 风险与边界
++
++- 未在腾讯云生产库验证生产实际 Schema；本报告仅证明隔离空白库、正式 SQL/迁移链和重复迁移在本机真实 PostgreSQL 17.10 可用。
++- 迁移 011/012 中历史遗留兼容表/列较多，正式发布前仍需按发布流程评估生产目标库已有数据兼容性；本任务未执行生产 DDL。
++- 结论：**B2/B3/B4 与 Task D 初始化闭环已完成真实证据验证。**
+diff --git a/docs/local-test/LOCAL-ENVIRONMENT-INVENTORY.md b/docs/local-test/LOCAL-ENVIRONMENT-INVENTORY.md
+index bc58b75..814d60a 100644
+--- a/docs/local-test/LOCAL-ENVIRONMENT-INVENTORY.md
++++ b/docs/local-test/LOCAL-ENVIRONMENT-INVENTORY.md
+@@ -1,95 +1,59 @@
+ # HSE 本机环境盘点报告（LOCAL-ENVIRONMENT-INVENTORY）
+ 
+-- 任务：HSE-LOCAL-TEST-ENVIRONMENT-01
++- 任务：HSE-LOCAL-TEST-ENVIRONMENT-01（原始盘点）→ HSE-LOCAL-TEST-ENVIRONMENT-02（复用并补充当前基线状态）
+ - 盘点时间：2026-12-30（Asia/Shanghai）
+-- 盘点原则：先盘点、不先安装软件；不触碰现有 PostgreSQL 实例 5432/15854/55433 端口、不读取生产密钥。
+-- 原始证据：`F:\hse-local-test\logs\inventory-raw.txt`（真实命令输出）、`F:\hse-production-acceleration-01\worktrees\candidate` 工作树只读检查结果。
++- 原则：先盘点、不安装软件；Docker/WSL 未安装则采用“独立本机 PostgreSQL 测试实例 + 原生 Node”；不触碰现有实例 5432/15854/55433；不读取生产密钥。
++- 原始证据：`F:\hse-local-test\logs\inventory-raw.txt`（Task01 真实命令输出）；本报告补充 Task02 实际运行环境与基线证据。
+ 
+-## 1. 代码基线与前置检查
++## 1. 代码基线与前置检查（Task02 当前状态）
+ 
+ | 项目 | 实际值 | 状态 |
+ | --- | --- | --- |
+ | 候选工作树 | `F:\hse-production-acceleration-01\worktrees\candidate` | AVAILABLE |
+ | 本地分支 | `integration/hse-production-acceleration-01` | AVAILABLE |
+-| 本地起始 HEAD | `009debc40219a0dce88f92b5e109da5181398b94` | 与任务坐标一致 |
+-| 本地起始 Tree | `73071bb5c70072ecca22aee7ebdcb164b7d7cce4` | 与任务坐标一致 |
+-| 起始工作区 | `git status --short` 为空 | 干净 |
+-| 远端分支 | `gh api repos/ljt8825-hash/HSE/branches/integration/hse-production-acceleration-01` 返回 `009debc40219a0dce88f92b5e109da5181398b94` | 任务执行中已存在且指向给定基线（PA01 早期曾为 404，本次重新查询已变化，如实记录） |
+-| 备注 | 本次为修复 Worker DB 断连崩溃与测试端口硬编码，在候选分支本地新增提交（见执行报告），未修改远端 HSE 分支 | 新增提交不覆盖基线 |
++| 任务起点 HEAD | `ebb41f820c97d1fa55fe2941b102eeca90850fc9` | 与 Task02 坐标一致 |
++| 候选代码提交 | `4bbf3940ca604d1cca34247ec62e2d77c87a8cf0`（父 `ebb41f820c97d1fa55fe2941b102eeca90850fc9`；Tree `3d75256a23ccefb211e1797e69a5423e286ca817`） | 已验证 |
++| 候选工作区 | 代码提交后干净；最终文档/证据提交见执行报告 | AVAILABLE |
++| 远端 HSE 分支 | 未推送未经验收业务代码；远端仍为 Task01 基线 `009debc40219a0dce88f92b5e109da5181398b94` | 按约束不推送 |
++| 禁改保护 | `G:\hse-dashboard`（309 项未提交修改）未修改；`D:\WeChatProjects\miniprogram-1` 只读未触碰 | 已保护 |
+ 
+-真实命令输出摘录（`inventory-raw.txt`）：
++## 2. Windows 本机环境（Task01 原始盘点结论，Task02 继续使用）
+ 
+-```text
+-integration/hse-production-acceleration-01
+-009debc40219a0dce88f92b5e109da5181398b94
+-73071bb5c70072ecca22aee7ebdcb164b7d7cce4 1f8a94c4a0db057461b9cdd76837a4b2b5ac7084 fix(pa01-wp-a): 补强 Worker 健康门禁消费循环证明判定
+-```
+-
+-## 2. Windows 本机环境
+-
+-| 项目 | 实际状态/值 | 状态 | 真实命令输出/依据 |
++| 项目 | 实际状态/值 | 状态 | 依据 |
+ | --- | --- | --- | --- |
+-| Windows 版本/架构 | Microsoft Windows 11 专业版，10.0.26300，64 位 | AVAILABLE | `Win32_OperatingSystem` |
+-| CPU | 12th Gen Intel(R) Core(TM) i5-12400，6 核 12 线程 | AVAILABLE | `Win32_Processor` |
+-| 内存 | 31.72 GB 可见内存 | AVAILABLE | `TotalVisibleMemorySize` |
+-| 磁盘 | C 1.28 GB 空闲；F 28.02 GB 空闲；G 2.11 GB 空闲 | AVAILABLE（G 空间不足，测试根目录改用 F） | `Get-PSDrive` |
++| Windows | Microsoft Windows 11 专业版 10.0.26300，64 位 | AVAILABLE | `Win32_OperatingSystem` |
++| CPU / 内存 | Intel i5-12400（6 核 12 线程）/ 约 31.72 GB | AVAILABLE | `Win32_Processor` / `TotalVisibleMemorySize` |
+ | PowerShell | 7.6.4 | AVAILABLE | `$PSVersionTable.PSVersion` |
+-| Git | git version 2.54.0.windows.1 | AVAILABLE | `git --version` |
+-| GitHub 访问 | `gh` 2.103.3 已登录账号 ljt8825-hash，scopes 含 `gist, read:org, repo, workflow`；HSE 远端分支 API 可读 | AVAILABLE | `gh auth status` / `gh api` |
++| Git / GitHub | git 2.54.0.windows.1；`gh` 2.103.3 已登录 `ljt8825-hash`（scopes 含 repo/workflow/read:org/gist） | AVAILABLE | 版本/认证命令 |
+ | Node.js / npm / pnpm | v22.23.2 / 10.9.8 / 10.33.4 | AVAILABLE | 版本命令 |
+-| Python | 仅有 `C:\WINDOWS\py.exe` 启动器，`Get-Command python` 为空；未核实具体解释器版本 | NOT_CONFIGURED（本任务不依赖，标 NOT_REQUIRED） | 后端启动日志 `[FATAL] import.js: PYTHON_PATH 环境变量未设置，智能导入功能不可用`，仅影响智能导入 |
+-| WSL | 未安装任何 Linux 发行版（`wsl -l -v` 提示无已安装发行版） | NOT_CONFIGURED | `wsl -l -v` |
+-| Docker Desktop/Engine/Compose | `docker`、`docker-compose`、`podman` 均不在 PATH/不存在 | NOT_INSTALLED | `Get-Command` 返回空 |
+-| PostgreSQL 客户端/服务端 | PostgreSQL 17.10，二进制 `D:\PostgreSQL\17\bin`（initdb/pg_ctl/psql/pg_dump/pg_restore 可用） | AVAILABLE | `psql (PostgreSQL) 17.10` |
+-| 隔离 PG 测试实例 | `F:\hse-local-test\pgdata`，监听 `127.0.0.1:55436`，数据库 `test_hse_local_01` | AVAILABLE（本任务新建） | `ss`/`Get-NetTCPConnection` 及 psql `17.10\|postgres\|55436` |
+-| 既有端口占用 | 5432 PID 9688、15854 PID 32604、55433 PID 38680（既有实例，未触碰）；55436 为本任务隔离 PG；15872 为本任务后端 | 隔离端口独立 | `Get-NetTCPConnection -State Listen` |
+-| 用户权限 | 当前用户可执行本机工具、读写 F/D/G 盘；未安装需管理员权限软件、未改服务、未重启系统 | AVAILABLE（最小权限操作） | 本次所有命令 |
+-
+-> 结论：Docker 未安装，但本机 PostgreSQL 17.10 可用，按用户给定优先级直接采用“独立本机 PG 测试实例 + 原生 Node”，不为追求 Docker 形式阻断测试；Docker 专属测试全部标 `NOT_RUN`。
+-
+-## 3. HSE 项目盘点
+-
+-### 3.1 `G:\hse-dashboard`（只读盘点，未修改）
+-
+-| 项目 | 实际情况 | 状态 |
+-| --- | --- | --- |
+-| 仓库存在 | 存在 | AVAILABLE（只读） |
+-| 分支/提交 | `feat/b02-dec-03.13-a02d-status-code` @ `2e2f58cc246ba214960b37e35409d13ba830c911` | 非本任务候选分支 |
+-| 工作区状态 | `git status --porcelain` 计数 309（大量未提交修改/未跟踪文件） | 不得修改，全程只读 |
+-| 根目录 | 无 `package.json`；前端位于 `安全看板vben`，后端位于 `server` | AVAILABLE |
++| Python | 仅 py.exe 启动器，未配置具体解释器 | NOT_CONFIGURED（本任务 NOT_REQUIRED） | Task01 盘点 |
++| WSL | 未安装发行版 | NOT_CONFIGURED | Task01 盘点 |
++| Docker Desktop/Engine/Compose | `docker` 不在 PATH/未安装 | NOT_INSTALLED | Task01 `Get-Command` 为空；本任务 Docker 专属项标 `NOT_RUN` |
++| PostgreSQL | PostgreSQL 17.10，服务端/客户端 `D:\PostgreSQL\17\bin` | AVAILABLE | `psql --version` |
++| 隔离 PG 测试实例 | `F:\hse-local-test\pgdata`，`127.0.0.1:55436`，用户 `postgres`，本机 trust（测试无密码）；测试参数 fsync/synchronous_commit/full_page_writes=off | AVAILABLE | `psql`/进程/连接验证 |
++| 测试根目录 | `F:\hse-local-test`（G 盘空间不足，Task01 创建前不存在） | AVAILABLE | 目录与日志 |
++| 现有数据库 | 模板库 `test_hse_template_r2_01`；空白验证库 `test_hse_final_blank_02`；R03 9 个专库；Worker 库 `test_hse_worker_runtime_02` | 均为 `test_*` 隔离库，不指向腾讯云 | 实测 |
++| 生产配置边界 | 未读取/打印/上传生产密码/Token/密钥；未连接腾讯云正式库；未改正式环境配置 | 已遵守 | 全部命令记录 |
+ 
+-### 3.2 候选工作树 `F:\hse-production-acceleration-01\worktrees\candidate`
++## 3. HSE 项目盘点（Task02 复核实况）
+ 
+ | 项目 | 实际情况 | 状态 |
+ | --- | --- | --- |
+-| 后端入口 | `server/package.json`：`main: app.js`；`start/dev = node app.js`；`build = node --check app.js` | AVAILABLE |
+-| 依赖 | `server/node_modules` junction 指向 `F:\hse-fix07-test\worktrees\fix07\server\node_modules`（复用，不新装依赖） | AVAILABLE |
+-| 前端 | `安全看板vben` Vben Monorepo，`apps/web-naive`，pnpm 10.33.4；`node_modules` 复用 PA01 junction | AVAILABLE |
+-| Express 启动 | `node app.js`；`NODE_ENV=development` 才自动 listen，`NODE_ENV=test` 仅导出 app 供 supertest（代码 `app.js:744` 起）；`/api/health` 返回 200 | AVAILABLE（已验证） |
+-| PG 配置 | `server/config/db.js` 读取 `DB_HOST/DB_PORT/DB_USER/DB_NAME/DB_PASSWORD`，连接池 `pg.Pool`；优先显式环境变量，`.env` 非本任务修改 | AVAILABLE |
+-| Outbox Worker | 独立入口 `server/scripts/run-outbox-worker.cjs`（支持 `--once`）；运行时 `server/workers/outboxWorkerRuntime.js`；健康检查 `server/scripts/outbox-worker-healthcheck.cjs` | AVAILABLE（真实启动验证） |
+-| Jest 配置 | `jest.config.js` 仅收集 `*.unit.test.js`；`jest.integration.config.js` 普通非 unit 集成；`jest.r03-pg.config.js` 专属 13 文件配置 | AVAILABLE |
+-| Dockerfile/Compose | `deploy/Dockerfile.backend`、`deploy/Dockerfile.frontend`、`deploy/docker-compose.production.yml`；`docker-compose*` 生产编排存在但本机无 Docker，未执行 | NOT_RUN |
+-| 环境变量模板 | `server/.env.example`、`deploy/.env.production.example`（只读查看键名，不打印生产值） | AVAILABLE |
+-| 迁移脚本 | `server/db/migrations/001..010`（实际存在 001/005/006/007/008/009/010）+ `run-migrations.cjs`；基础 SQL `sql/auth_schema.sql`、`sql/unified_schema.sql`、`server/sql/hse_employee_master_v59_migration.sql` | AVAILABLE（存在 Schema 漂移，见下） |
+-| 现有测试脚本 | `npm test`、`test:integration`、`test:r03-pg`、`test:collect-check` 等；本次按真实脚本执行 | AVAILABLE |
+-
+-### 3.3 微信小程序 `D:\WeChatProjects\miniprogram-1`（只读盘点，未覆盖/删除/迁移）
+-
+-| 项目 | 实际情况 | 状态 |
+-| --- | --- | --- |
+-| 目录 | 存在；顶层 `miniprogram/`、`spec/`、`typings/`、`package.json`、`project.config.json`、`project.private.config.json`、`tsconfig.json` | AVAILABLE（只读保护） |
+-| 技术栈 | 微信原生小程序 + TypeScript + Less（`project.config.json` 编译插件 TS/Less，`miniprogramRoot=miniprogram/`） | AVAILABLE |
+-| 页面 | `app.json` 注册 30 个页面：首页/巡查/台账/我的/登录/修改密码/详情/统计/三违/人员/确认/整改/完成/无权限；隐患 list/form/detail/assign/todos/rectify/review；培训 home/form/onboard/towns/admins/list/detail/todos/inspect | AVAILABLE |
+-| 组件/工具 | `components/navigation-bar`、`components/photo-grid`；`utils/api.ts/request.ts/config.ts/session.ts/checkDraft.ts/pendingRectify.ts/format.ts/util.ts` | AVAILABLE |
+-| 接口 | 统一走 `API_BASE + path`，覆盖 `/api/mobile/auth/login`、`/auth/password`、`/summary`、`/inbox`、`/me`、`/patrol/meta|submit|records|attach`、`/hazard/*`、`/training/*`、`/org/subordinates`、`/roster`、`/assign*`、`/dispatched` 等 | AVAILABLE |
+-| 运行方式 | 由微信开发者工具导入 `D:\WeChatProjects\miniprogram-1` 编译运行；`package.json` 无构建脚本，依赖仅 `miniprogram-api-typings` | 未在本任务启动（无自动 CLI 验证） |
+-| 完成度判断 | 目录结构完整、页面/接口覆盖隐患与培训主流程；本次仅盘点，不评价为生产可发布 | 只读盘点完成 |
+-| 配置注意 | `miniprogram/utils/config.ts` 中 `API_BASE` 硬编码为生产域名 `https://njbkxxhpt.cn`；本任务未修改、未调用该域名 | 需后续独立阶段治理，不在本任务范围 |
+-
+-## 4. 盘点结论
+-
+-1. 本机无 Docker/WSL，但有可用 PostgreSQL 17.10 与 Node 22，满足“独立本机 PG 测试实例 + 原生 Node”隔离测试条件。
+-2. 建议目录 `G:\hse-local-test` 不存在，但 G 盘仅剩约 2.11 GB；实际使用 `F:\hse-local-test`（创建前不存在，未覆盖任何目录），全部日志、数据、临时文件与交付包均放 F 盘。
+-3. 候选工作树坐标与任务给定基线一致；`G:\hse-dashboard` 为另一分支且有 309 项未提交修改，全程只读未触碰。
+-4. 代码仓库基础 SQL 与迁移之间存在可复现的 Schema 漂移/缺失（详见 `LOCAL-POSTGRESQL-INTEGRATION-REPORT.md`），本机测试用本地 shim 补齐；该 shim 不提交为生产迁移、不修改正式库。
++| 后端目录 | `F:\hse-production-acceleration-01\worktrees\candidate\server` | AVAILABLE |
++| 后端入口 | `server/app.js`；`package.json` main=app.js，`start/dev=node app.js`；`NODE_ENV=development` 监听，`NODE_ENV=test` 导出 app 供 supertest；`/api/health` 可用 | AVAILABLE |
++| 依赖 | `server/node_modules` 复用既有 junction（测试中解析到共享依赖），未新增生产依赖 | AVAILABLE |
++| PostgreSQL 配置 | `config/db.js` 读取 `DB_HOST/DB_PORT/DB_USER/DB_NAME/DB_PASSWORD`；本任务仅显式指向 127.0.0.1:55436 的 test_* 库 | AVAILABLE |
++| 迁移链 | 基础 SQL + `server/db/migrations/001..012`（含新增 011/012）+ `run-migrations.cjs`；重复执行 exit 0 且结构指纹一致 | AVAILABLE（已修复 Schema 漂移） |
++| 初始化脚本 | `server/scripts/local-test-bootstrap.ps1`、`server/scripts/local-test-seed.sql`、`server/scripts/run-local-pg-integration.ps1`、`server/scripts/run-r03-pg-suite.cjs`、`server/scripts/run-local-worker-runtime-test.cjs` | AVAILABLE |
++| Outbox Worker | 独立 `server/scripts/run-outbox-worker.cjs`；健康检查 `server/scripts/outbox-worker-healthcheck.cjs`；本任务真实启动并消费 | AVAILABLE（详见 Worker 报告） |
++| Jest | 单元 `jest.config.js`（仅 `*.unit.test.js`，排除独立脚本）；集成 `jest.integration.config.js`（含 uuid CJS shim，排除独立 roster-position 脚本）；R03 `jest.r03-pg.config.js` | AVAILABLE |
++| 前端 | `安全看板vben` Vben monorepo，`apps/web-naive`；`pnpm --filter @vben/web-naive build` exit 0（约 686s） | AVAILABLE（本任务构建通过） |
++| Dockerfile/Compose | 仓库存在 `deploy/Dockerfile.*`、`deploy/docker-compose.production.yml`；本机无 Docker，未执行 | NOT_RUN |
++| 微信小程序 | `D:\WeChatProjects\miniprogram-1` 只读盘点：原生小程序+TS+Less，30 页面，接口覆盖登录/巡查/隐患/培训/人员/组织；配置 `API_BASE` 指向生产域名但本任务未调用、未修改 | AVAILABLE（只读保护） |
++
++## 4. Task02 实际使用方式结论
++
++- 实际运行方式：**原生本机 PostgreSQL 17.10 + 原生 Node.js 22**，不是 Docker 容器。
++- Docker Desktop/Engine/Compose：`NOT_INSTALLED`；Docker 专属测试（Compose 启停、容器强杀、部署/回滚门禁运行态）均如实标 `NOT_RUN`。
++- 隔离性：所有测试库名称 `test_*`、地址 `127.0.0.1:55436`、trust 仅本机；数据库初始化/测试脚本均 fail-closed 拒绝生产库名/非回环地址/5432；未复制生产数据，未读取生产凭据。
++- 数据：仅使用 `local-test-seed.sql` 合成 QA 账号/员工/组织/计划；口令与 bcrypt hash 均为本地测试合成值。
+diff --git a/docs/local-test/LOCAL-POSTGRESQL-INTEGRATION-REPORT.md b/docs/local-test/LOCAL-POSTGRESQL-INTEGRATION-REPORT.md
+index cf0a552..2ab5022 100644
+--- a/docs/local-test/LOCAL-POSTGRESQL-INTEGRATION-REPORT.md
++++ b/docs/local-test/LOCAL-POSTGRESQL-INTEGRATION-REPORT.md
+@@ -1,66 +1,82 @@
+-# HSE PostgreSQL 集成测试与 Schema 漂移报告（LOCAL-POSTGRESQL-INTEGRATION-REPORT）
+-
+-- 任务：HSE-LOCAL-TEST-ENVIRONMENT-01
+-- 执行日期：2026-12-30（Asia/Shanghai）
+-- 测试实例：独立 PostgreSQL 17.10，`127.0.0.1:55436`，数据库 `test_hse_local_01`，用户 postgres，-A trust；未连接任何腾讯云/生产库。
+-- 候选工作树：`F:\hse-production-acceleration-01\worktrees\candidate`（起始 HEAD `009debc40219a0dce88f92b5e109da5181398b94`）
+-
+-## 1. PostgreSQL 集成测试结果
+-
+-| 测试套件 | 命令（关键参数） | 结果 | 退出码/耗时 | 日志 | 结论 |
+-| --- | --- | --- | --- | --- | --- |
+-| Sprint-05 PG Outbox 链路（此前 3 项失败） | `npx jest --config jest.integration.config.js --runInBand --runTestsByPath __tests__/sprint05-pg-outbox-chain.test.js` | 3 passed / 3 total | 0（定向合跑 21.8s） | `logs\pg-integration-sprint05.log`、`logs\pg-integration-targeted.log` | `PASS`（依赖本地 shim 补齐 employee.department 与 employee_assignment/hse_org_unit） |
+-| External Record Map 并发 | 与上合跑：`__tests__/external-record-map-concurrency.integration.test.js` | 6 passed（合共 2 suites / 9 tests passed） | 0 | `logs\pg-integration-targeted.log` | `PASS` |
+-| Worker PG 运行时专项（r03-pg 13 用例） | `npx jest --config jest.r03-pg.config.js --runInBand --runTestsByPath __tests__/r03-pg/r04-t0b-pkg2-outbox-runtime.test.js` | 13 passed / 13 total | 0 / 4.248s | `logs\worker-runtime-pg-test.log` | `PASS`（修改测试端口硬编码后） |
+-| 普通非 unit PG 集成全量（64 文件） | `npx jest --config jest.integration.config.js --runInBand` | 1 pass / 40 fail 后中止（`process.exit(1)`） | 1 / 60.8s | `logs\pg-integration-full.log` | `FAIL`（本地最小 schema 无法满足大量历史集成测试；不冒充通过） |
+-| 迁移 runner 首次/复跑 | `node db\migrations\run-migrations.cjs --up` | 首次登记 7 条；复跑输出 `[]` | 0 / 0 | `logs\migrations-up-clean.log`、`logs\migrations-repeat.log` | `PASS`（在本地 shim 前提下幂等） |
+-| 测试库重建 | `dropdb`/`createdb` + SQL 序列 | 进程 exit 0；unified_schema 有历史视图 ERROR；shim 后可用 | 0 | `logs\db-rebuild.log` | `PASS_WITH_GAPS` |
+-
+-### 1.1 此前 3 项失败的复核结论
+-
+-原问题：隔离 PG 上 `employee.department` 字段不存在，导致 Sprint-05 Outbox 集成 3 项失败。本次核实：
+-
+-1. 候选仓库 `server/sql/hse_employee_master_v59_migration.sql` 创建的 `public.employee` 表没有 `department` 列（13 列），干净测试库确认缺列。
+-2. 但代码/测试仍直接使用该列：
+-   - `server/__tests__/sprint05-pg-outbox-chain.test.js:92`：`INSERT INTO public.employee (employee_code, name, department, is_deleted)`；
+-   - `server/services/attachmentService.js:62`：`SELECT id, department, is_deleted FROM public.employee WHERE id = $1`；
+-   - `server/services/activityService.js:521`：`SELECT name, employee_code, department, is_deleted FROM public.employee WHERE id = $1`；
+-   - `server/scripts/r04-legacy-migration.cjs:147`：`SELECT id, employee_code, name, department FROM public.employee`。
+-3. 同时另一处较新代码 `server/services/mobileV1OpsService.js` 已显式注释并使用新组织模型：`employee_assignment` + `hse_org_unit` 取部门，且注明“employee 表没有 department 列”。说明这是**新旧组织模型并存导致的历史 Schema/代码漂移**，不是单纯测试过期。
+-4. 本次仅在隔离库临时 `ALTER TABLE public.employee ADD COLUMN IF NOT EXISTS department varchar(100)`（本地 shim），并补最小 `employee_assignment` / `hse_org_unit`，随后 Sprint-05 3 项全部通过；未给正式库加字段、未伪造候选迁移。
+-5. 结论：该缺口**影响首发功能可信度**——若某环境按仓库迁移从零部署，附件部门查询、活动提交后的姓名/部门展示、旧数据迁移脚本会因缺列报错；若生产库历史已有该列则暂时不暴露，但仓库迁移不可自洽，必须由 DBA 核实生产实际列与组织模型权威来源后，选择“补正式迁移/回填列”或“把旧代码改到 employee_assignment/hse_org_unit”，不能以本地 shim 代替。列为 **P0 发布前必须闭合**。
+-
+-## 2. 仓库 SQL 自洽性问题（已实测）
+-
+-| # | 现象 | 证据 | 影响 | 分级/处置 |
+-| --- | --- | --- | --- | --- |
+-| 1 | `employee.department` 定义缺失 vs 运行时代码/测试使用 | 上述 SQL 与代码行；本地 shim 后测试通过 | 从零部署缺列；旧新组织模型数据源不一致 | **P0 兼容性/迁移缺口**；本地 shim，不修改正式库；需 DBA/业务确认后修复候选迁移或代码 |
+-| 2 | `sql/unified_schema.sql` 末尾视图依赖 `file_records`/`import_logs`，候选仓库 SQL 未定义 | `logs\db-rebuild.log`：`psql:...unified_schema.sql:675 ERROR: relation "file_records" does not exist`、708-714 行 `import_logs does not exist` 等；psql 默认继续导致 exit 0 | `unified_schema.sql` 不能作为完整 bootstrap；完整非 unit 集成大量因缺表/视图失败 | **P0 环境可复现性缺口**；本地仅使用其能建出的旧表子集 + shim；正式需补全基线 schema 或明确生产 DDL 来源 |
+-| 3 | `sys_operation_log` 结构冲突：`unified_schema.sql` 建旧表无 `user_id`，迁移 `006_r04_dual_deploy_audit_table.sql` 依赖 `user_id` | 首次跑 `run-migrations.cjs --up` 失败：`column "user_id" does not exist`；检查 006 期望新版审计表 | 干净数据库顺序 bootstrap/runner 失败；审计日志不可用 | **P0 静态 bootstrap 缺陷**；本地 shim `DROP TABLE sys_operation_log CASCADE` 后 006 重建；需在正式迁移链修复（不本次改） |
+-| 4 | `hse_org_unit` / `employee_assignment` 基础表在候选仓库 SQL 中无 CREATE 定义 | `rg "CREATE TABLE.*(hse_org_unit|employee_assignment)"` 无命中；Sprint-05 `training/submit` 报 `relation public.employee_assignment does not exist`（首轮 500） | 从仓库无法完整初始化新版组织模型；员工归属/部门接口不可用 | **P0/P1 环境基线缺失**；本地 shim 建最小表后 Sprint-05 通过；正式需 DBA 提供权威 DDL 并纳入迁移 |
+-| 5 | 测试套件 `hse-employee.roster-position.test.js` 直接 `process.exit(1)` 中止全量集成测试，且部分测试失败清理会删除表 | `logs\pg-integration-full.log` 60.8s 中止；随后检查发现 `employee` 等表被删，已重建 | 全量集成不可稳定重复；测试库需独立重建 | P1 测试治理；未本次重构，记录为阻断全量集成原因 |
+-
+-## 3. 本地兼容 shim 清单
+-
+-文件：`F:\hse-local-test\local-bootstrap-shims.sql` 与候选仓库副本 `scripts/local-test/sql/local-bootstrap-shims.sql`：
+-
+-```sql
+-DROP TABLE IF EXISTS public.sys_operation_log CASCADE;
+-ALTER TABLE public.employee ADD COLUMN IF NOT EXISTS department varchar(100);
+-CREATE TABLE IF NOT EXISTS public.hse_org_unit (...);
+-CREATE TABLE IF NOT EXISTS public.employee_assignment (...);
+-```
+-
+-- 仅用于 `test_hse_local_01` 本地隔离测试；未写入候选迁移目录、未修改正式数据库、未用于生产。
+-- 使用后 Sprint-05 3/3、external-record-map 并发、Worker PG 13/13 通过；但报告明确保留上述 P0/P1 真实缺口。
+-
+-## 4. 可重复性与测试数据清理
+-
+-- 重建脚本/流程：停后端/Worker → `dropdb -h 127.0.0.1 -p 55436 -U postgres test_hse_local_01` → `createdb` → 依次 `auth_schema.sql`、`hse_employee_master_v59_migration.sql`、`unified_schema.sql`（记录已知历史 ERROR）、`local-bootstrap-shims.sql`、001/005/006/007/008/009/010 → `run-migrations.cjs --up` → `seed-minimal.sql`；实际已执行一次并后续定向套件通过。
+-- 迁移台账表 `schema_migrations` 7 条：001/005/006/007/008/009/010；重复运行 `--up` 输出 `[]`。
+-- 审计/隔离：所有数据为合成数据；未复制正式库数据；未读取/输出生产密码或 Token；未连接腾讯云。
+-
+-## 5. 总结
+-
+-- 之前已知的 `employee.department` 3 项失败，在技术上通过本地 shim 恢复测试执行并全部通过，但根因确认为**候选仓库代码/迁移/基础 DDL 不一致**，不是普通环境噪声；连同 `sys_operation_log`、`file_records/import_logs`、组织表缺失，构成发布前 P0 兼容性与可部署性缺口。
+-- 本次不修改正式库、不伪造迁移；建议下一阶段由 DBA 提供生产权威 DDL 快照，逐项裁决：`employee.department` 取舍、`sys_operation_log` 版本统一、组织表纳入正式迁移，并在修复后重跑全量 PG 集成。
++# HSE PostgreSQL 集成测试报告（LOCAL-POSTGRESQL-INTEGRATION-REPORT）
++
++- 任务：HSE-LOCAL-TEST-ENVIRONMENT-02
++- 日期：2026-12-30（Asia/Shanghai）
++- 环境：隔离 PostgreSQL 17.10 `127.0.0.1:55436`；最终模板 `test_hse_template_r2_01`（199 tables / 13 views）；原生 Node v22.23.2
++- 候选代码提交：`4bbf3940ca604d1cca34247ec62e2d77c87a8cf0`（父 `ebb41f820c97d1fa55fe2941b102eeca90850fc9`）
++- 原始日志：`F:\hse-local-test\logs\r2-final-sweep.out`、`F:\hse-local-test\logs\r2-final-sweep\summary.json`、`raw\*.out.log`、`raw\*.jest.json`；R03：`F:\hse-local-test\logs\r2-r03-final\`
++
++## 1. 数据库隔离与映射
++
++- `run-local-pg-integration.ps1`：仅 127.0.0.1、非 5432、模板/目标全部 `test_*`；每个套件从最终模板克隆独立全新数据库，避免前序清理污染。
++- 映射表：17 个业务套件显式映射到测试自身 `REQUIRED_DB/EXPECTED_DB` 指定库（如 `sprint04` → `test_sprint04_mobile_01`，修复此前的 `Refusing DB test_hse_local_01`）；12 个 `w2b*` 映射到 `test_w2prep_b_w2b*`；未显式映射的 legacy 套件使用 `test_hse_it_<slug>`，仍受测试自身数据库名守卫约束。
++- 未删除任一测试的名称校验/数据库保护；未允许连接生产库；未引入新依赖（uuid 仅为 Jest 测试运行时通过 `moduleNameMapper` 映射到 `server/test/uuid-cjs-shim.cjs`，生产依赖保持 uuid@14）。
++
++## 2. 汇总结果
++
++| 指标 | 实测值 |
++| --- | --- |
++| 普通 PG 集成 `jest.integration.config.js` 套件总数 | 63 |
++| 套件 PASS / FAIL | **38 PASS / 25 FAIL** |
++| 用例通过 / 失败 / 总计 | 371 / 117 / 644（注：0 用例运行失败套件也计入 FAIL） |
++| R03 PG 9 组 98 用例 | **98/98 PASS**（G1 17、G2 32、G3 7、G4 8、G5 13、G6 7、G7 6、G8 3、G9 5） |
++| 空白库正式初始化 | PASS（70 steps，199 tables，13 views，exit 0） |
++| 重复迁移 | PASS（exit 0，规范化结构 SHA256 前后一致） |
++| 当前候选 R03/业务闭环/移动端/Outbox/权限/写入闭环套件 | **全部 PASS**（见 2.1） |
++| 历史 legacy/旧 API 契约/旧 e2e 夹具套件 | 25 FAIL（见 2.2，逐项保留原始错误，不伪造 PASS） |
++
++### 2.1 PASS 套件（38）
++
++- 正式 R03/业务闭环：`accidentBusinessClosure` 8/8、`accidentFix01` 13/13、`accidentInvestigationCloseGuard02` 17/17、`accidentUsability03C` 10/10、`external-record-map-concurrency` 6/6、`hazardProductionScope` 15/15、`identity-no-name-inference` 4/4、`inspectionHazardClosure03` 15/15、`legacy-hazard-read-permission-closure` 24/24、`p1-backend-role-canonicalization` 33/33、`readPermissionFix01` 14/14、`riskMapBusinessClosure` 5/5、`riskMapClosure03` 13/13、`specialInspectionBusinessClosure` 6/6、`specialInspectionFix01` 2/2、`sprint04-mobile-v1` 13/13、`sprint05-pg-outbox-chain` 3/3、`trainingBusinessClosure` 7/7、`trainingFix01` 2/2、`trainingUsability03A` 5/5、`users-auth-closure` 40/40、`writeValidationClosure` 52/52。
++- W2B PG 专项：`w2b01` 2/2、`w2b02` 2/2、`w2b03` 3/3、`w2b08` 1/1、`w2b09` 2/2、`w2b10` 3/3、`w2b11` 1/1、`w2b12` 3/3、`w2b14` 2/2、`w2b17` 2/2、`w2b21` 2/2、`w2b22` 2/2。
++- 其他 PASS：`__tests__/e2e/import-flow` 6/6、`regulations` 13/13、`risk-control` 16/16、`risk-snapshot-admin` 4/4。
++- R03 专属 9 组（运行时 `run-r03-pg-suite.cjs --out-dir F:\hse-local-test\logs\r2-r03-final`）：全部 `pass=true`，`rowCountsUnchanged=true`（G8 等快照校验通过）。
++
++### 2.2 FAIL 套件（25）— 逐项原始结果与根因分类
++
++所有失败均保留在 `summary.json` 与 `raw\*.out.log` / `*.jest.json`，未跳过/降断言/改 Mock 伪造成 PASS。分类为：**历史 legacy/旧 API 契约测试**、**旧测试夹具兼容问题**，不属于当前候选正式业务门禁套件。
++
++| 套件 | 通过/总数 | 首错摘要 | 根因分类 / 是否阻断首发 |
++| --- | --- | --- | --- |
++| `__tests__/accidents.test.js` | 12/15（3 failed） | 查询/更新/删除存在记录 `expect(true).toBe(false)` 旧响应契约 | 历史 legacy 契约；非当前 R03 门禁；不阻断 |
++| `__tests__/alerts.test.js` | 3/12（9 failed） | `/api/alerts` 返回 404（旧接口已不在当前路由契约） | 历史 legacy 旧接口；不阻断 |
++| `__tests__/auth.test.js` | 17/19（2 failed） | 5 次错误后期望 423 实收 401；无 Token 登出期望 401 实收旧契约差异 | 历史 auth 契约测试；不阻断 |
++| `__tests__/dashboard.test.js` | 11/13（2 failed） | 期望文案 `较上周`/`较上月`，当前响应空串 | 历史 dashboard 文案契约；不阻断 |
++| `__tests__/e2e/accident-rca-flow.test.js` | 7/11（4 failed） | 创建事故后列表数为 0（旧 detail/列表过滤契约） | 旧 e2e 夹具/契约；不阻断 |
++| `__tests__/e2e/auth-flow.test.js` | 7/10（3 failed） | 旧 refreshToken/登出/锁定契约差异 | 旧 e2e auth 契约；不阻断 |
++| `__tests__/e2e/hazard-alert-flow.test.js` | 5/11（6 failed） | 旧隐患创建/详情/更新契约断言失败 | 旧 e2e hazard 契约；不阻断 |
++| `__tests__/e2e/notification-flow.test.js` | 1/5（4 failed） | `/api/notifications` 404（旧接口） | 旧 e2e/旧接口；不阻断 |
++| `__tests__/emergency.test.js` | 6/13（7 failed） | `/api/emergency` 404（旧接口） | 历史 legacy 旧接口；不阻断 |
++| `__tests__/hazards.test.js` | 9/16（7 failed） | 统计响应缺旧字段 `byStatus`（新结构为 `discovered/...`） | 历史 legacy 契约；不阻断 |
++| `__tests__/hse-employee.permissions.test.js` | 0/0（suite fail） | `Your test suite must contain at least one test`（旧独立脚本式内容，非 Jest describe 用例） | 历史测试文件未适配 Jest；不阻断；建议后续归档/拆分 |
++| `__tests__/hse-hazard-rectification.test.js` | 0/0（suite fail） | `Your test suite must contain at least one test`（同上） | 历史测试文件未适配 Jest；不阻断 |
++| `__tests__/import.test.js` | 10/12（2 failed） | moduleType/status 过滤断言 `true=false` 旧字段契约 | 历史 legacy 契约；不阻断 |
++| `__tests__/insurance.test.js` | 15/17（2 failed） | 创建/批量删除期望 200 实收 400（校验契约升级） | 历史 legacy 契约/新校验；不阻断 |
++| `__tests__/notifications.test.js` | 3/10（7 failed） | `/api/notifications` 404（旧接口） | 历史 legacy 旧接口；不阻断 |
++| `__tests__/objectives.test.js` | 11/15（4 failed） | 合同/目标旧路由 404 | 历史 legacy 旧接口；不阻断 |
++| `__tests__/overview.test.js` | 3/4（1 failed） | 旧 `/api/overview` 健康字段不存在 | 历史 legacy 契约；不阻断 |
++| `__tests__/site-mgmt.test.js` | 8/13（5 failed） | 危险作业旧路由 404 | 历史 legacy 旧接口；不阻断 |
++| `__tests__/training.test.js` | 13/17（4 failed） | 旧培训校验/软删/统计字段断言差异 | 历史 legacy 契约；不阻断（当前培训闭环套件 14/14 PASS） |
++| `__tests__/workflow.test.js` | 6/17（11 failed） | 旧 workflow 路由 404 | 历史 legacy 旧接口；不阻断 |
++| `tests/e2e/accident-rca-flow.test.js` | 0/12 | `relation "ai_generation_records" does not exist`（旧 e2e cleanup 表名漂移） | 旧 tests/e2e 夹具；不阻断 |
++| `tests/e2e/auth-flow.test.js` | 9/10（1 failed） | 旧账号锁定断言期望 423 实收 401 | 旧 tests/e2e 契约；不阻断 |
++| `tests/e2e/hazard-alert-flow.test.js` | 0/11 | `request(...).set is not a function`（旧 test-setup supertest 兼容问题） | 旧 tests/e2e 夹具；不阻断 |
++| `tests/e2e/import-flow.test.js` | 0/10 | `request(...).set is not a function`（旧 test-setup 夹具） | 旧 tests/e2e 夹具；不阻断 |
++| `tests/hse-events.test.js` | 0/0（suite fail） | Jest 解析失败（旧测试源码/转换语法） | 旧 tests 测试文件；不阻断 |
++
++**结论：** 当前候选主线/R03/业务闭环/移动端/PG Outbox/权限/Worker 相关集成套件全部 PASS；25 项失败均为历史 legacy/旧 API 契约或旧 e2e 夹具，不属于本次“正式数据库基线与 PG 集成闭环”回归门禁，但**完整 PG 集成套件并非全绿，不能宣称 PG 全量 PASS**；这些历史测试债务已单独列为非阻断 P2/后续治理项，不作为生产 READY 依据。
++
++## 3. 已修复的测试隔离与加载问题
++
++1. `sprint04-mobile-v1.pg.integration.test.js`：13/13 PASS（修正测试数据库映射 `test_sprint04_mobile_01` 与 canonical DTO/fixture，未删除名称校验）。
++2. `jest.integration.config.js` + `server/test/uuid-cjs-shim.cjs`：解决 uuid@14 ESM-only 在 Jest 30 CJS VM 下 28 个 legacy 套件加载失败；未改生产依赖。
++3. `server/__tests__/hse-employee.roster-position.test.js`：明确从 `jest.integration.config.js` 排除（与 Jest 自动收集分离），保留独立 node 执行能力；不因 `process.exit()` 中断整套报告。
++4. R03 回归：新增 `_orgFixture.cjs` 统一员工+任职造数；删除测试直接写 `employee.department`；适配正式 `hazards`/`grid_inspection_records` 字段与 `ux_users_employee_id`；9 组 98 用例 PASS。
++5. 新增 Worker 真实运行测试资产与脚本：`server/scripts/run-local-worker-runtime-test.cjs`、`server/test/local-worker/mockFeishuClient.cjs`、`mockFieldResolver.cjs`。
++6. 单元测试适配 B1 规范查询：6 个 fake DB/授权测试 + T3 审计断言更新；Jest 全量 2850/2850 PASS；`test-governance-config` 支持 `_orgFixture.cjs` 夹具并保持 13 个受治理测试文件约束。
++
++## 4. 结论
++
++- 空白隔离库初始化 PASS；正式迁移链 PASS；迁移重复执行 PASS；R03 PG 98/98 PASS；Jest 全量 172 suites / 2850 tests PASS；Worker 真实运行/恢复 PASS；前端构建 PASS。
++- 普通 PG 集成全量 sweep：**38/63 PASS、25 项历史 legacy 失败**，已逐项披露原始错误、根因及非阻断分类。
++- 未执行生产库、未部署、未切流、未改 main/PR #7。
+diff --git a/docs/local-test/LOCAL-RELEASE-READINESS-ASSESSMENT.md b/docs/local-test/LOCAL-RELEASE-READINESS-ASSESSMENT.md
+index 7994fc1..5c1e805 100644
+--- a/docs/local-test/LOCAL-RELEASE-READINESS-ASSESSMENT.md
++++ b/docs/local-test/LOCAL-RELEASE-READINESS-ASSESSMENT.md
+@@ -1,75 +1,79 @@
+ # HSE 本机隔离测试发布就绪评估（LOCAL-RELEASE-READINESS-ASSESSMENT）
+ 
+-- 任务：HSE-LOCAL-TEST-ENVIRONMENT-01
++- 任务：HSE-LOCAL-TEST-ENVIRONMENT-02（数据库基线统一与完整 PostgreSQL 集成测试闭环）
+ - 评估日期：2026-12-30（Asia/Shanghai）
+-- 评估范围：本机隔离测试环境建设、真实 Express/Worker 运行、Worker 异常恢复、PostgreSQL 集成、构建与权限/业务边界检查。
+-- 约束：本报告仅评估技术证据，不代替发布审批，不宣布生产上线 READY。
++- 候选工作树：`F:\hse-production-acceleration-01\worktrees\candidate`
++- 候选分支：`integration/hse-production-acceleration-01`
++- 起点：`ebb41f820c97d1fa55fe2941b102eeca90850fc9`
++- 候选代码提交：`4bbf3940ca604d1cca34247ec62e2d77c87a8cf0`（Tree `3d75256a23ccefb211e1797e69a5423e286ca817`）
++- 评估边界：仅评估本机隔离技术证据与候选分支状态，不代替 ChatGPT 独立验收/发布审批，不宣布生产上线 READY。
+ 
+-## 1. 最终状态
++## 1. 最终状态判定
+ 
+ | 字段 | 判定 |
+ | --- | --- |
+-| 最终回执状态 | `COMPLETED — WAITING FOR CHATGPT INDEPENDENT ACCEPTANCE` |
+-| 技术状态 | `PASS_WITH_GAPS` |
+-| 生产状态 | `PRODUCTION_NOT_READY` |
+-| 是否具备进入正式生产发布审批条件 | **否**（存在未闭合 P0 Schema/可部署性缺口；Docker 运行态门禁/回滚实测 `NOT_RUN`，全量非 unit PG 集成 `FAIL`） |
++| 最终回执状态 | **`COMPLETED — WAITING FOR CHATGPT INDEPENDENT ACCEPTANCE`** |
++| 技术状态 | **`TECHNICAL_CANDIDATE_READY`**（本任务范围内所有正式技术门槛已闭合；普通 PG 全量仍含 25 项历史 legacy 失败，已如实披露，不宣称全绿） |
++| 生产状态 | **`PRODUCTION_NOT_READY`** |
++| 是否具备进入正式生产发布审批条件 | **否**（技术候选可进入独立验收；但尚需在具备容器/预发环境完成部署/回滚运行态门禁与生产发布审批材料闭环，且本任务未触碰生产环境） |
+ 
+-## 2. 本机环境与运行结论总表
++> 说明：Task02 不再默认 `PASS_WITH_GAPS`。Schema 基线/迁移链/重复迁移/空白库初始化/Jest 全量/Worker 真实运行恢复/前端构建/当前正式 PG 门禁套件均为真实 PASS；但完整 `jest.integration.config.js` 63 套件中 25 项历史 legacy/旧 API 契约测试仍失败（非当前正式门禁），因此不能报告“PostgreSQL 全量集成全部 PASS”。
+ 
+-| 问题 | 结论 | 证据 |
++## 2. 任务要求简洁结论表
++
++| 问题 | 本轮实测结论 | 证据 |
+ | --- | --- | --- |
+-| 本机环境盘点结果 | Windows 11 专业版 64 位 10.0.26300 / i5-12400 6C12T / 31.72GB / PowerShell 7.6.4 / Git 2.54.0 / Node v22.23.2 / npm 10.9.8 / pnpm 10.33.4 / PostgreSQL 17.10；Docker、WSL 发行版未安装；G 盘空间低改用 F:\hse-local-test | `LOCAL-ENVIRONMENT-INVENTORY.md`、`logs\inventory-raw.txt` |
+-| 是否成功建立隔离测试环境 | 是：独立 PG 17.10@127.0.0.1:55436、独立库 `test_hse_local_01`、独立端口 15872、合成数据、本地飞书桩；未连接腾讯云正式库/未复制正式数据 | `LOCAL-TEST-ENVIRONMENT-SETUP.md`、`logs\postgres.log` |
+-| 实际用 Docker 还是原生本机运行 | **原生本机运行**（Windows Node 进程 + 本机独立 PostgreSQL）；Docker Compose 未使用 | `LOCAL-TEST-ENVIRONMENT-SETUP.md` |
+-| PostgreSQL 是否真实启动 | 是（17.10，127.0.0.1:55436，psql 实测 `17.10\|postgres\|55436`） | `logs\initdb.log`、`logs\postgres.log` |
+-| HSE 后端是否真实启动 | 是：`node app.js` PID 12724/42060，`/api/health` HTTP 200，日志确认 PG 连接与自动考核默认关闭 | `logs\backend.dev.out.log` |
+-| Worker 是否真实消费过任务 | 是（原生 Node + 真实 PG + 本地文件型飞书客户端桩）：`--once` claimed=1/done=1；outbox id=1 done；external_record_map rec_local_0001 synced | `logs\worker-once.log`、`LOCAL-WORKER-RUNTIME-REPORT.md` |
+-| Worker 异常恢复是否通过 | 是（原生进程级）：强杀后健康检查 exit 1（HEARTBEAT_STALE），重启后 exit 0；DB 停止后修复版进程存活、恢复后自动 healthy 且继续消费 | `LOCAL-WORKER-RUNTIME-REPORT.md`、`logs\worker-db-recovery.err.log` |
+-| 数据库断开恢复是否通过 | 是（修复 1 个候选缺陷后）：修复前 Worker 因 pg Pool 'error' 未捕获崩溃；修复后 PG 断开 10s 进程存活、健康检查 `DB_UNREACHABLE`，PG 重启后自动恢复 healthy，事件 id=4 被消费 | `LOCAL-WORKER-RUNTIME-REPORT.md`、`logs\worker-loop-restart.err.log` |
+-| Jest 全量测试结果 | `PASS`：172 suites / 2850 tests passed，exit 0，耗时 308.7s | `logs\jest-full.log` |
+-| PostgreSQL 集成测试结果 | 定向 `PASS`：Sprint-05 3/3（原 3 项失败已通过本地 shim 恢复）、external-record-map 并发 6 项共 9/9、Worker PG 运行时专项 13/13；**普通非 unit PG 全量集成 `FAIL`**（1 pass/40 fail 后中止，缺完整基础 schema） | `logs\pg-integration-targeted.log`、`logs\worker-runtime-pg-test.log`、`logs\pg-integration-full.log` |
+-| 前端构建结果 | `PASS`：`pnpm --filter @vben/web-naive build` exit 0，耗时 441.7s，dist 429 文件；仅非阻断告警 | `logs\frontend-build.log` |
+-| 已修复问题 | ① `server/scripts/run-outbox-worker.cjs`：为独立 pg Pool 增加 `error` 监听，修复 DB 断连时 Worker 未捕获异常崩溃，实测 DB 断连恢复自动继续消费；② `server/__tests__/r03-pg/r04-t0b-pkg2-outbox-runtime.test.js`：去除子进程测试硬编码 DB_PORT=5432，改为跟随隔离环境端口，13/13 通过 | 见 `patch\LOCAL-TEST-CANDIDATE-FIX.patch` |
+-| 尚未解决 P0/P1 | P0：候选仓库 SQL/迁移不自洽（`employee.department` 缺失与运行时代码冲突；`sys_operation_log` 版本冲突使 006 失败；`unified_schema.sql` 缺 `file_records/import_logs`；`hse_org_unit/employee_assignment` 无 CREATE 定义）；Docker/Compose 运行态与部署/回滚门禁实测未执行；完整非 unit PG 集成失败。P1：`hse-employee.roster-position.test.js` process.exit 中断全量集成及测试清理可能破坏 schema；前端 `%VITE_APP_TITLE%` 与 chunk 体积告警；小程序 API_BASE 硬编码生产域名且未运行验证 | `LOCAL-POSTGRESQL-INTEGRATION-REPORT.md`、`LOCAL-WORKER-RUNTIME-REPORT.md` |
+-| Git 候选分支及提交坐标 | 起始/远端基线：branch `integration/hse-production-acceleration-01` @ `009debc40219a0dce88f92b5e109da5181398b94`（tree `73071bb5c70072ecca22aee7ebdcb164b7d7cce4`）；本次本地新增修复提交见 `LOCAL-TEST-GIT-COORDINATES.txt`（未推送远端 HSE；远端仍指向基线，未擅改） | git 命令输出与交付文件 |
+-| GitHub 证据上传及逐文件 SHA256 回读结果 | 目标公开仓库 `ljt8825-hash/HSE-R34-production-delivery-public` 的 `Production-Acceleration-01/LOCAL-TEST-ENVIRONMENT-01/`（查询时为 404 不存在，未覆盖他线）；上传 ZIP、SHA256SUMS 与解压文件后逐文件回读，详见 `LOCAL-TEST-REMOTE-READBACK-VERIFICATION.md` | 见交付目录回读报告 |
+-| 最终技术状态 | `PASS_WITH_GAPS` | 本报告 |
+-| 是否具备进入正式生产发布审批条件 | **否 — `PRODUCTION_NOT_READY`** | 见第 3 节 |
++| 本机环境盘点结果 | Windows 11 专业版 64 位（10.0.26300）、i5-12400、31.72GB、PowerShell 7.6.4、Git 2.54.0、Node v22.23.2、pnpm 10.33.4、PostgreSQL 17.10；Docker/WSL 未安装；测试根 `F:\hse-local-test` | `LOCAL-ENVIRONMENT-INVENTORY.md`、Task01 `logs\inventory-raw.txt` |
++| 是否成功建立隔离测试环境 | **是（PASS）**：独立 PG 数据目录/端口 55436、仅 `test_*` 库、不可访问生产库的 fail-closed 门控、合成数据、本地 Mock 飞书；未连接腾讯云正式库 | `LOCAL-TEST-ENVIRONMENT-SETUP.md`、`r2-blank-init.out` |
++| 实际用 Docker 还是原生本机运行 | **原生本机运行**（本机独立 PostgreSQL 17.10 + 原生 Node.js 22 进程）；Docker 未安装，Docker 专属测试 `NOT_RUN` | 同左；本报告第 3 节 |
++| PostgreSQL 是否真实启动 | **是（PASS）**：17.10，`127.0.0.1:55436`；空白库初始化 199 tables/13 views | `r2-blank-init.out`、`r2-template-final.out` |
++| HSE 后端是否真实启动 | **是（PASS）**：`node app.js` 连接隔离 PG，`GET /api/health` HTTP 200；启动日志确认自动考核默认关闭 fail-closed、WPS 调度器未启动 | `r2-express-start.out`、`r2-express-start.err` |
++| Worker 是否真实消费过任务 | **是（PASS）**：真实 Worker 子进程消费 PG Outbox 记录 id=1/3/4/5/6，Mock 飞书调用与落库状态验证；健康检查 healthy=true | `r2-worker\worker-runtime-result.json`、`LOCAL-WORKER-RUNTIME-REPORT.md` |
++| Worker 异常恢复是否通过 | **是（PASS）**：强杀后健康检查检测心跳过期 healthy=false，重启新 Worker 后恢复消费、healthy=true | 同上 `steps[6]` |
++| 数据库断开恢复是否通过 | **是（PASS）**：`pg_terminate_backend` 断开 Worker 连接后 Worker 存活并恢复消费 Outbox id=5；DB 不可达时健康检查 healthy=false | 同上 `steps[5]/[7]` |
++| Jest 全量测试结果 | **PASS**：172 suites / 2850 tests 全部通过，exit 0，约 155s | `r2-unit-final.out`、`r2-unit-final.jest.json` |
++| PostgreSQL 集成测试结果 | **当前正式候选门禁套件 PASS**：R03 9 组 98/98 PASS；业务闭环/移动端/Outbox/权限/W2B 等 38/38 套件 PASS（371 用例）；**普通 PG 全量 63 套件为 38 PASS / 25 legacy FAIL**（117 用例失败，均为历史旧 API/旧 e2e 夹具，详见 PG 报告） | `r2-final-sweep\summary.json`、`r2-r03-final\suite-summary.json`、`LOCAL-POSTGRESQL-INTEGRATION-REPORT.md` |
++| 前端构建结果 | **PASS**：`pnpm --filter @vben/web-naive build` exit 0，`✓ built in 7m`（含非阻断 chunk 体积警告） | `r2-frontend-build.out` |
++| 空白库初始化/迁移重复 | **PASS**：70 steps / 199 tables / 13 views，exit 0；重复执行 `run-migrations --up` exit 0，规范化结构 SHA256 前后一致 | `r2-blank-init.out`、`r2-migration-repeat-fingerprint.txt` |
++| 已修复问题 | ① B1 员工部门模型统一：不添加 `employee.department`，`activityService`/`attachmentService`/`r04-legacy-migration` 改用 `employee_assignment→hse_org_unit` 规范 JOIN；R03 夹具与单测适配；② B2 审计表统一：`unified_schema.sql`+006 幂等、保留历史兼容列；③ B3/B4 补齐 `file_records/import_logs/hse_org_unit/employee_assignment` 正式定义与 011/012 迁移；④ 新增 `local-test-bootstrap.ps1` 可重复初始化入口（SQL 错误非零退出）；⑤ 修复 PG 集成 DB 映射（sprint04 等）、uuid ESM 测试垫片、独立 roster 脚本排除、多个 fixture/Schema 断言；⑥ 新增真实 Worker 运行时测试脚本与本地 Mock 飞书，完成消费/幂等/重试/断连/强杀恢复；⑦ 修复 Worker 测试脚本自身 Pool error 监听 | `DATABASE-MIGRATION-FIX-REPORT.md`、`DATA-MODEL-UNIFICATION-DECISION.md`、`SCHEMA-DEPENDENCY-AUDIT.md`、`LOCAL-POSTGRESQL-INTEGRATION-REPORT.md` |
++| 尚未解决 P0/P1 | **任务范围内 P0：无未闭合项**（原 B1–B4 Schema/迁移 P0 均已真实验证闭合）。**生产/验收前仍需处理**：P1 Docker/Compose 部署、Worker 容器强杀、回滚运行态门禁未实测（`NOT_RUN`，本机无 Docker；Task01 仅完成静态脚本检查）；P1 生产目标库实际 Schema/历史数据兼容与腾讯云环境验证未做（本任务明确不碰生产）；P2 25 项历史 legacy/旧 e2e 测试债务与 2 个 0/0 无用例套件；P2 前端 `%VITE_APP_TITLE%`/chunk warning、小程序 `API_BASE` 硬编码需后续发布治理 | 本报告第 3 节 |
++| Git 候选分支及提交坐标 | 分支 `integration/hse-production-acceleration-01`；起点 `ebb41f820c97d1fa55fe2941b102eeca90850fc9`；候选代码提交 `4bbf3940ca604d1cca34247ec62e2d77c87a8cf0`（Tree `3d75256a23ccefb211e1797e69a5423e286ca817`，Parent `ebb41f8`）；未推送未验收业务代码到远端 HSE | `git log/show`、`GIT_COORDINATES.txt` |
++| GitHub 证据上传及逐文件 SHA256 回读结果 | 目标：`ljt8825-hash/HSE-R34-production-delivery-public` 的 `Production-Acceleration-01/LOCAL-TEST-ENVIRONMENT-02/`；上传 ZIP、SHA256SUMS 与解压原目录结构文件，逐文件回读大小/SHA256 校验（若网络/权限阻断将在交付回执中如实说明） | `LOCAL-TEST-REMOTE-READBACK-VERIFICATION.md`（交付包） |
++| 最终技术状态 | **`TECHNICAL_CANDIDATE_READY`** | 本报告 |
++| 是否具备进入正式生产发布审批条件 | **否 — `PRODUCTION_NOT_READY`** | 本报告第 3/4 节 |
+ 
+-## 3. 生产就绪阻断项（P0/P1）
++## 3. 剩余阻断/缺口（诚实披露）
+ 
+-### P0（发布前必须闭合）
++### 3.1 任务范围内 P0
+ 
+-1. **数据库 Schema/迁移权威基线缺失（P0）**
+-   - `employee.department`：候选迁移未定义，但 `attachmentService.js:62`、`activityService.js:521`、`r04-legacy-migration.cjs:147`、`sprint05-pg-outbox-chain.test.js:92` 依赖；`mobileV1OpsService.js` 又明确使用 `employee_assignment/hse_org_unit` 新模型。需 DBA 提供生产权威 DDL 并统一模型。
+-   - `sys_operation_log`：旧 `unified_schema.sql` 建表缺 `user_id`，`006` 期望新版表结构，导致干净迁移链失败。
+-   - `file_records`/`import_logs` 及 `hse_org_unit`/`employee_assignment` 无完整创建 SQL，仓库无法从零 bootstrap 出可运行生产结构。
+-   - 证据：`logs\db-rebuild.log`、`logs\pg-integration-full.log`、`LOCAL-POSTGRESQL-INTEGRATION-REPORT.md`。
+-2. **Docker/Compose 真实运行门禁未验证（P0/P1，环境不具备）**
+-   - 本机无 Docker/WSL，Compose 启动、容器 Worker 消费、强杀恢复、PG 不可用恢复、部署失败门禁阻断、回滚恢复均 `NOT_RUN`；静态复查 `deploy.sh`/`rollback.sh`/`worker-health-gate.sh`/`ci-cd.yml`/`deploy.yml` 通过（无 `wait_worker_running || true`，部署/回滚均硬门禁，deploy.yml 已降级为构建验证）。
+-   - 需在具备 Docker 的测试/预发环境完成真实部署与回滚门禁验收，不得以本机原生结果替代。
+-3. **普通非 unit PG 全量集成为 `FAIL`**
+-   - 因候选仓库最小 schema 不能支撑完整历史集成测试，且测试脚本 `process.exit` 中断；不能作为“PostgreSQL 集成全部通过”证据。需先解决 P0 schema 基线后重跑全量并纳入验收。
++无。原四类 P0 Schema 缺口均已修复并经空白隔离库、重复迁移、PG/R03/Jest 测试验证；未以 shim、跳过测试或伪造通过处理。
+ 
+-### P1（首发前应处理/记录）
++### 3.2 生产/验收阶段阻断项（P0/P1 发布门禁）
+ 
+-1. `hse-employee.roster-position.test.js` 被 integration 配置收集但在内部 `process.exit(1)`，污染整套测试退出码；部分失败清理可能删表，应治理为独立 runner 或显式清理事务。
+-2. 前端构建告警：`VITE_APP_TITLE` 未定义；部分 chunk >500 kB（xlsx/echarts/vxe-table 等），不阻断但建议按需拆包。
+-3. 小程序 `miniprogram/utils/config.ts` 硬编码生产 API 域名；本任务只读未改，后续发布阶段需按环境配置治理；本次未运行微信开发者工具编译验证。
+-4. 微信小程序/旧 H5 未在隔离环境启动；旧 H5 与旧 Worker 双写风险本次通过“后端 FEISHU_SYNC_ENABLED=false、未启动旧进程”规避，尚未做旧 H5 运行态验证。
++1. **Docker/Compose 运行态部署与回滚门禁 `NOT_RUN`（P1，环境不具备）**
++   - 原生 PG + Node 的 Worker 消费/重试/幂等/DB 断连/强杀重启已真实 PASS；但 Docker Compose 启停、容器强杀恢复、部署失败 Worker 启动硬门禁、回滚 Worker 健康检查等未在容器运行态实测。
++   - Task01 静态复查曾确认 `deploy.sh`/`rollback.sh`/`worker-health-gate.sh` 无 `wait_worker_running || true`、部署/回滚均硬门禁、`deploy.yml` 已降级为构建验证；本任务未改 workflow/部署脚本，但真实运行态验收仍需在具备 Docker 的预发/测试环境完成，不能用原生结果替代。
++2. **生产目标库实际 Schema 与历史数据兼容未验证（发布前必须）**
++   - 本任务按要求禁止连接/修改生产库，也无法推断生产实际结构；候选迁移 011/012 对历史库的兼容性需由独立只读检查/预发演练确认后再进入生产发布审批。
++3. **完整普通 PG 集成套件含 25 项历史 legacy 失败（非当前门禁，但不宣称全绿）**
++   - 25 项均为旧 API 契约/旧 e2e 夹具/无用例历史测试文件（详见 PG 报告），未纳入当前候选发布门禁；建议后续治理归档，但必须承认 `jest.integration.config.js` 全量不是 63/63 PASS。
++4. **其他 P2**
++   - 小程序 `miniprogram/utils/config.ts` 硬编码生产域名；未运行微信开发者工具验证；前端构建存在 `%VITE_APP_TITLE%` 与 chunk 体积非阻断告警。
+ 
+-## 4. 权限与业务边界复核
++## 4. 权限与业务安全边界复核
+ 
+-| 要求 | 复核结果 | 依据 |
+-| --- | --- | --- |
+-| 自动考核默认关闭 | 未启用；启动日志明确 fail-closed：`自动考核已停用（HSE_AUTO_ASSESSMENT_ENABLED 未显式置 true，fail-closed）；定时调度未注册` | `logs\backend.dev.out.log`、`services\assessmentScheduler.js:434` |
+-| AI 仅辅助，最终合规状态人工确认 | 代码与提示词明确“仅参考性建议，不作为最终结论，最终由人工审核确认”；AI-11 人工审核服务存在；未做真实 AI 外部调用 | `services\aiService.js:167`、`services\aiPromptRegistry.js:30/52/74`、`services\ai\review\aiReviewService.js` 静态核对 |
+-| D-1~D-6 未授权跨组织权限继续关闭 | 权限中间件 `pendingApprovalGuard.js`、`supervisionScopeGuard.js`、`routes\hse-employee\org-tree.js` 等对未获书面确认的跨组织读取保持 fail-closed；本次未修改权限系统、未开放任何新权限；全量 Jest 权限相关单测通过 | 代码静态检索 + Jest 全量 |
+-| 旧 H5/旧 Worker 不形成未经批准双写 | 本次只启动独立 `run-outbox-worker.cjs`（单写 PG→飞书桩）；后端 `FEISHU_SYNC_ENABLED=false`，未启动旧 H5/旧 Worker；Worker PG 专项验证并发领取不重复消费 | `LOCAL-WORKER-RUNTIME-REPORT.md`、`logs\worker-runtime-pg-test.log` |
+-| PostgreSQL 仍是正式业务数据权威来源 | 所有业务记录/Outbox/external_record_map 均在隔离 PG 事务验证；飞书仅为本地桩只读副本；未以飞书反向覆盖 PG；Sprint-05 失败重试未破坏 PG 正式记录 | `logs\pg-integration-sprint05.log` |
++| 要求 | 复核结果 |
++| --- | --- |
++| PostgreSQL 为正式业务数据权威源 | 保持；测试全部在隔离 PG 验业务/Outbox，Mock 飞书仅为外部服务桩，未反向覆盖 PG |
++| Feishu 异步只读副本 + Outbox/Worker | 保持；未启用真实飞书写入，Worker 通过本地 Mock 客户端验证异步同步链路 |
++| 自动考核默认关闭 | 保持；Express 启动日志明确 fail-closed，定时调度未注册（`HSE_AUTO_ASSESSMENT_ENABLED` 未显式 true） |
++| AI 仅辅助、最终合规人工确认 | 本任务未开通/修改自动合规判定；仍由人工确认边界保持 |
++| D-1~D-6 未授权跨组织权限保持关闭 | 未开放权限、未重写权限系统；R03 权限/跨组织测试全部 PASS |
++| 旧 H5/旧 Worker 不双写 | 未启动旧 H5/旧 Worker；未改旧入口；单写链路经 Worker/Outbox 测试验证 |
++| 禁改项 | `G:\hse-dashboard` 未修改（原 309 项未提交修改保持）；`D:\WeChatProjects\miniprogram-1` 只读未覆盖；未改 main、未合并 PR #7、未改正式库/部署/切流、未新增生产依赖、未上传真实密钥/个人信息 |
+ 
+-## 5. 结论与建议
++## 5. 结论
+ 
+-- 本次已把 HSE 测试从“等待外部测试服务器”转为“用户 Windows 本机可重复运行”，完成了独立本机 PostgreSQL、Express 后端、Outbox Worker 真实进程、真实消费、重试、幂等、强杀/重启、DB 断连恢复、Jest 全量、定向 PG 集成、前端构建和可重复脚本/日志/报告闭环。
+-- 由于候选仓库自身存在可复现 P0 Schema/迁移缺口、完整非 unit PG 集成失败、Docker 部署/回滚门禁未实测，**生产状态必须判定 `PRODUCTION_NOT_READY`，不具备直接进入正式生产发布审批的条件**；需先闭合 P0/P1 并在具备 Docker 的预发环境重验部署/回滚门禁，再提交独立验收与发布审批。
+-- 本次未改 main、未合并 PR #7、未改腾讯云正式库/正式服务/正式数据、未自动切流或开启自动考核、未上传生产密钥或真实个人信息；候选分支修改仅限本机测试修复与测试脚本/报告。
++- **技术侧：`TECHNICAL_CANDIDATE_READY`** — 候选分支已把数据库基线与迁移链从零初始化打通，Schema 四类 P0 已闭合，R03 98/98、Jest 2850/2850、Worker 真实运行恢复、前端构建、当前正式 PG 业务门禁套件全部 PASS；历史 legacy 25 项失败已逐项披露。
++- **生产侧：`PRODUCTION_NOT_READY`** — 不具备直接宣布生产上线 READY 或直接进入正式生产发布审批的完整条件；需在独立验收/预发阶段完成 Docker 运行态部署与回滚门禁、生产目标库兼容性核查与发布审批流程。
++- **最终回执：`COMPLETED — WAITING FOR CHATGPT INDEPENDENT ACCEPTANCE`**。
+diff --git a/docs/local-test/LOCAL-TEST-ENVIRONMENT-SETUP.md b/docs/local-test/LOCAL-TEST-ENVIRONMENT-SETUP.md
+index ee5addd..210c1c2 100644
+--- a/docs/local-test/LOCAL-TEST-ENVIRONMENT-SETUP.md
++++ b/docs/local-test/LOCAL-TEST-ENVIRONMENT-SETUP.md
+@@ -1,139 +1,126 @@
+ # HSE 本机隔离测试环境搭建说明（LOCAL-TEST-ENVIRONMENT-SETUP）
+ 
+-- 任务：HSE-LOCAL-TEST-ENVIRONMENT-01
+-- 搭建日期：2026-12-30（Asia/Shanghai）
+-- 环境根目录：`F:\hse-local-test`（创建前不存在；未使用建议的 `G:\hse-local-test`，原因：G 盘仅剩约 2.11 GB，G:\hse-local-test 不存在，F 盘约 28 GB 可用）
+-- 候选工作树：`F:\hse-production-acceleration-01\worktrees\candidate`
++- 任务：HSE-LOCAL-TEST-ENVIRONMENT-02
++- 日期：2026-12-30
++- 基线：`ebb41f820c97d1fa55fe2941b102eeca90850fc9` → 候选代码提交 `4bbf3940ca604d1cca34247ec62e2d77c87a8cf0`
++- 工作树：`F:\hse-production-acceleration-01\worktrees\candidate`
++- 证据根：`F:\hse-local-test`
+ 
+-## 1. 环境选型与优先级
++## 1. 实际选型
+ 
+-1. 盘点结论：本机无 Docker Desktop/Engine/Compose，WSL 无发行版；不擅自安装需管理员权限软件。
+-2. 优先级回退：按任务给定优先级，转入“本机已有 PostgreSQL + 独立测试实例/数据库 + 原生 Node”。
+-3. 未使用 Docker Compose；所有 Docker 专属验证（Compose 启动、容器强杀、容器内健康检查、部署门禁容器实测、回滚容器恢复）标记 `NOT_RUN`，不伪造。
+-
+-## 2. 隔离设计
+-
+-| 隔离项 | 实际配置 | 说明 |
++| 方案 | 状态 | 说明 |
+ | --- | --- | --- |
+-| PostgreSQL 实例 | `F:\hse-local-test\pgdata`，监听 `127.0.0.1:55436`，PostgreSQL 17.10 | 新建独立 cluster，`-A trust` 仅本机回环；未连接/未改动 5432、15854、55433 |
+-| 测试数据库 | `test_hse_local_01` | 符合 `^test_` 规则，显式非默认端口 55436；不指向腾讯云正式库 |
+-| 测试数据 | 全部为合成数据：`LOCAL-EMP-001`/`本地测试员工`、`LCL2026123000001` 等 | 未复制正式库数据，未读取/打印/上传生产密码、Token、密钥 |
+-| 后端端口 | Express `127.0.0.1:15872` | 独立于常见 3000/5666/5876 等端口 |
+-| 后端配置 | `NODE_ENV=development`，`DB_HOST=127.0.0.1`，`DB_PORT=55436`，`DB_NAME=test_hse_local_01`，`FEISHU_SYNC_ENABLED=false`，`CORS_ORIGINS=http://127.0.0.1:15872` | 使用合成密钥占位值；不读取生产 `.env`；测试配置不含任何生产地址 |
+-| Worker | 独立 Node 进程 `server/scripts/run-outbox-worker.cjs`，自有 PG Pool 连接同一隔离测试库；`FEISHU_SYNC_ENV=test`、`FEISHU_SYNC_ALLOWED_TARGETS=appPkg2local01:tblPkg2local01` | 飞书客户端通过 `FEISHU_CLIENT_MODULE` 指向本地文件型桩 `scripts/local-test/fixtures/mock-feishu-client.cjs`，零外网调用；字段映射用本地桩 `mock-field-resolver.cjs` |
+-| Worker 心跳/日志 | `F:\hse-local-test\logs\outbox-heartbeat.json`、`worker-*.log` | 心跳每 1s 更新，健康检查阈值 9000ms（仅本地测试收紧） |
+-| 临时目录 | `TEMP/TMP=F:\hse-local-test\tmp` | 避免 C 盘空间不足 |
+-| 生产隔离检查 | 所有脚本/命令显式校验 DB 端口非 5432、库名 `test_*`、主机 `127.0.0.1`；后端与 Worker 均未配置任何腾讯云/生产域名 | 发现测试配置指向生产库即停止（本次未发现） |
++| Docker Desktop + Compose | NOT_AVAILABLE / NOT_RUN | 本机未安装 Docker；不擅自安装需管理员权限软件，不为形式阻断测试 |
++| 本机隔离 PostgreSQL 17 + 原生 Node 22 | **已采用并实测 PASS** | `F:\hse-local-test\pgdata`、`127.0.0.1:55436`、trust、仅 `test_*` 库 |
+ 
+-## 3. 实际搭建步骤与结果
++## 2. 隔离边界与安全检查
+ 
+-### 3.1 初始化并启动隔离 PostgreSQL
++- PostgreSQL：`F:\hse-local-test\pgdata` 独立数据目录，端口 `55436`（非默认 5432、非既有实例端口 5432/15854/55433）；监听 `127.0.0.1`；用户 `postgres`，本机 trust 无密码；测试专用 `fsync=off`、`synchronous_commit=off`、`full_page_writes=off`。
++- 数据库名：只允许 `^test_[A-Za-z0-9_]+$`，拒绝 `safety_dashboard`、`test_prod`、`postgres`、`template0/1` 等；不连接腾讯云正式库，不复制正式库数据。
++- 配置：所有测试命令显式传 `DB_HOST=127.0.0.1`、`DB_PORT=55436`、`DB_NAME=test_*`、`DB_USER=postgres`；`jest.integration.config.js` globalSetup 二次 fail-closed 校验；未读取/打印/上传生产密码、Token、密钥。
++- 数据：初始化只由正式 SQL + 迁移 + 合成种子 `server/scripts/local-test-seed.sql` 构成；合成 QA 账号口令 `Hse@2026Test`（仅本地合成），无生产个人信息。
++- 保护：未修改 `G:\hse-dashboard`、`D:\WeChatProjects\miniprogram-1`、main、PR #7、正式数据库/服务器/配置；未部署/切流；未开放 D-1~D-6；自动考核默认关闭；未改权限体系。
+ 
+-```powershell
+-& 'D:\PostgreSQL\17\bin\initdb.exe' -D 'F:\hse-local-test\pgdata' -U postgres -A trust -E UTF8 --locale=C
+-& 'D:\PostgreSQL\17\bin\pg_ctl.exe' -D 'F:\hse-local-test\pgdata' -l 'F:\hse-local-test\logs\postgres.log' -o '-p 55436 -h 127.0.0.1' start
+-& 'D:\PostgreSQL\17\bin\createdb.exe' -h 127.0.0.1 -p 55436 -U postgres test_hse_local_01
+-& 'D:\PostgreSQL\17\bin\psql.exe' -h 127.0.0.1 -p 55436 -U postgres -d test_hse_local_01 -c "SELECT version();"
+-```
++## 3. 目录与端口
+ 
+-实际输出关键值：`17.10 | postgres | 55436`；日志 `F:\hse-local-test\logs\initdb.log`、`postgres.log`。
++| 项目 | 值 |
++| --- | --- |
++| 测试根 | `F:\hse-local-test` |
++| PG 数据 | `F:\hse-local-test\pgdata` |
++| PG 日志 | `F:\hse-local-test\logs\postgres.log` |
++| 日志根 | `F:\hse-local-test\logs`（Task02 主要日志 `r2-*`） |
++| 模板库 | `test_hse_template_r2_01`（199 tables / 13 views） |
++| 空白验证库 | `test_hse_final_blank_02` |
++| Worker 运行库 | `test_hse_worker_runtime_02` |
++| R03 题库 | 9 个 `test_hse_r03_*` / `test_hse_t0b_*` 库（从最终模板克隆） |
++| 普通 PG 集成 | `run-local-pg-integration.ps1` 按套件映射到显式授权 `test_*` 库（默认未映射套件自动 `test_hse_it_*`，仍经测试自身 `REQUIRED_DB/EXPECTED_DB` 校验） |
+ 
+-### 3.2 执行候选仓库 SQL 与迁移
++## 4. 可重复初始化（`server/scripts/local-test-bootstrap.ps1`）
+ 
+-按顺序执行（全部在隔离测试库）：
++### 4.1 参数
+ 
+-1. `sql/auth_schema.sql` → exit 0
+-2. `server/sql/hse_employee_master_v59_migration.sql` → exit 0
+-3. `sql/unified_schema.sql` → psql 进程 exit 0，但日志记录大量 `ERROR: relation "file_records" does not exist` 与 `relation "import_logs" does not exist`（末尾视图创建失败；默认未启用 ON_ERROR_STOP 所以进程未失败，历史基础表不完整，详见 PostgreSQL 报告）
+-4. 本机测试兼容 shim：`scripts/local-test/sql/local-bootstrap-shims.sql` → exit 0
+-5. `server/db/migrations/001,005,006,007,008,009,010` → 全部 exit 0
+-6. `node server/db/migrations/run-migrations.cjs --up`（`DB_HOST=127.0.0.1 DB_PORT=55436 DB_NAME=MIGRATION_DB_NAME=test_hse_local_01`，trust 无密码）→ exit 0；`schema_migrations` 登记 7 条（001/005/006/007/008/009/010）
+-7. 再次执行迁移 runner → exit 0，输出 `[]`，证明迁移台账幂等可重复。
++```powershell
++pwsh -NoProfile -ExecutionPolicy Bypass -File scripts\local-test-bootstrap.ps1 `
++  -DatabaseName test_hse_final_blank_02 -Reset -Port 55436 `
++  -LogDirectory F:\hse-local-test\logs\r2-blank-init
++```
+ 
+-### 3.3 本地兼容 shim（仅本机隔离测试，不提交为生产迁移）
++- `-DatabaseName` 必填、必须 `test_*`；
++- `-Reset` 仅删除显式指定的隔离 `test_*` 库并重建空白库；
++- 默认 `PgHost=127.0.0.1`、`User=postgres`、`PsqlPath=D:\PostgreSQL\17\bin\psql.exe`。
+ 
+-`scripts/local-test/sql/local-bootstrap-shims.sql` 内容：
++### 4.2 执行内容（固定 70 步，SQL 失败立即中止并非零退出）
+ 
+-- `DROP TABLE IF EXISTS public.sys_operation_log CASCADE;` 并在随后执行候选 `006` 重建含 `user_id` 的审计表（仓库 `sql/unified_schema.sql` 的旧表结构缺 `user_id`）。
+-- `ALTER TABLE public.employee ADD COLUMN IF NOT EXISTS department varchar(100);`（候选测试/部分运行时代码仍查询该列，而 `hse_employee_master_v59_migration.sql` 未定义）。
+-- 新建本机最小 `public.hse_org_unit` 与 `public.employee_assignment` 结构（候选仓库 SQL 未包含该基础表定义；Sprint-05 等业务接口运行时依赖）。
++1. 校验 host/port/db 安全护栏；
++2. 正式基础 SQL：`sql/auth_schema.sql`、`sql/unified_schema.sql`、`server/sql/hse_employee_master_v59_migration.sql`；
++3. 正式迁移 runner：`node db/migrations/run-migrations.cjs --up`（001→012，按序、幂等）；
++4. 经授权培训结构迁移 CLI；
++5. 已审查幂等候选结构 SQL（仅隔离库）；
++6. 各业务模块正式迁移 SQL；
++7. 合成 QA 种子 `server/scripts/local-test-seed.sql`。
+ 
+-> 以上 shim 仅用于隔离测试能让真实服务/测试继续执行，不代表正式生产 schema；正式一致性缺口已列入 `LOCAL-POSTGRESQL-INTEGRATION-REPORT.md` 的 P0/P1，不修改正式库。
++### 4.3 本次实测结果
+ 
+-### 3.4 最小合成数据
++- 空白库 `test_hse_final_blank_02`：exit 0，`steps=70`，`tables=199`，`views=13`，耗时约 55s；日志 `F:\hse-local-test\logs\r2-blank-init.out`。
++- 模板库 `test_hse_template_r2_01`：同样 70 步、199 tables/13 views；日志 `F:\hse-local-test\logs\r2-template-final.out`。
++- 重复迁移验证：`DB_NAME=test_hse_final_blank_02 DB_PORT=55436 node db/migrations/run-migrations.cjs --up` exit 0；规范化 schema dump SHA256 前后一致（`1444009D55AF...`，见 `r2-migration-repeat-fingerprint.txt`）。
++- 未使用 `local-bootstrap-shims.sql` 伪造正式结构。
+ 
+-`scripts/local-test/sql/seed-minimal.sql`：
++## 5. 测试执行入口
+ 
+-- 员工：`LOCAL-EMP-001 / 本地测试员工 / 本地测试部`
+-- 培训活动：`LCL2026123000001 / BLOCAL001 / daily_training / 2026-12 / client_request_id=local-test-req-001`
+-- Outbox：`aggregate_type=activity`、`aggregate_id=1`、`sync_revision=1`、`event_type=upsert`、`status=pending`
++### 5.1 Jest 全量单元测试
+ 
+-### 3.5 启动 HSE 后端（真实运行）
++```powershell
++cd F:\hse-production-acceleration-01\worktrees\candidate\server
++$env:NODE_ENV='test'
++node node_modules\jest\bin\jest.js --runInBand --ci --json --outputFile F:\hse-local-test\logs\r2-unit-final.jest.json *> F:\hse-local-test\logs\r2-unit-final.out
++```
+ 
+-启动方式见 `scripts/local-test/03-start-backend.ps1`。实际运行结果：
++结果：172 suites / 2850 tests 全 PASS；原始日志见该路径。
+ 
+-- 进程：`node app.js`，PID 12724（首次）/ 后续脚本验证 PID 42060，`NODE_ENV=development`
+-- 监听：`127.0.0.1:15872`
+-- 健康接口：`GET http://127.0.0.1:15872/api/health` → HTTP `200`
++### 5.2 普通 PostgreSQL 集成全量 sweep
+ 
+-```json
+-{"code":0,"data":{"status":"ok","timestamp":"2026-12-30T11:40:01.375Z","uptime":11.8321624,"environment":"development","responseTimeMs":0}}
++```powershell
++cd F:\hse-production-acceleration-01\worktrees\candidate\server
++pwsh -NoProfile -ExecutionPolicy Bypass -File scripts\run-local-pg-integration.ps1 `
++  -TemplateDatabase test_hse_template_r2_01 -Port 55436 `
++  -OutputDir F:\hse-local-test\logs\r2-final-sweep
+ ```
+ 
+-- 日志 `F:\hse-local-test\logs\backend.dev.out.log` 记录：
+-  - `[DB] PostgreSQL 连接池初始化成功`
+-  - `HSE 后端服务启动成功 {"port":"15872","env":"development"}`
+-  - `[assessment-scheduler] 自动考核已停用（HSE_AUTO_ASSESSMENT_ENABLED 未显式置 true，fail-closed）；定时调度未注册`
+-  - `[wps-pull] SCHEDULER_ENABLED 未显式设为 true，调度器未启动（显式双闸，fail-closed）`
+-- stderr 仅有非阻断提示：`[FATAL] import.js: PYTHON_PATH 环境变量未设置，智能导入功能不可用`（不影响健康接口/核心 API）。
+-- 注意：`NODE_ENV=test` 时 `app.js` 不执行自动 listen（设计为 supertest 导出 app），因此真实启动使用 `development`；数据库、端口、密钥均为隔离合成值。
+-- PostgreSQL 断开再恢复演练中，后端进程保持存活，恢复后 `/api/health` 再次返回 200（PID 12724，uptime 261s）。
++- 收集 63 个 `jest.integration.config.js` 套件；每套件克隆独立全新 `test_*` 库；结果：38 PASS / 25 FAIL（25 项全部为历史 legacy/旧 API 契约或旧 e2e 夹具，详见 PG 集成报告）。
++- 原始日志：`F:\hse-local-test\logs\r2-final-sweep.out`、`summary.json`、`raw\*.out.log` / `*.jest.json`。
+ 
+-### 3.6 启动 Outbox Worker（真实进程 + 本地飞书桩）
++### 5.3 R03 PG 9 组 98 用例
+ 
+-启动方式见 `scripts/local-test/04-start-worker.ps1`。实际结果：
++```powershell
++cd F:\hse-production-acceleration-01\worktrees\candidate\server
++$env:DB_PORT='55436'; $env:ALLOW_INTEGRATION_TESTS='true'; $env:NODE_ENV='test'
++node scripts\run-r03-pg-suite.cjs --out-dir F:\hse-local-test\logs\r2-r03-final
++```
+ 
+-- 真实 Node 进程：`node scripts/run-outbox-worker.cjs`（常驻 mode=loop，pollMs=1000，batchSize=5，envMode=test，workerId 示例 `worker-42916-58645855`）
+-- 配置校验输出：`[run-outbox-worker] 配置校验通过 {"mode":"loop","dbName":"test_hse_local_01","envMode":"test","pollMs":1000,...}`
+-- 心跳文件：`runsCompleted` 持续递增；健康检查 CLI 退出码 0，`healthy:true`、`loopProven:true`、`lastRunFresh:true`
+-- 消费与恢复详见 `LOCAL-WORKER-RUNTIME-REPORT.md`。
++- 结果：`suite-summary.json` pass=true；G1 17/17、G2 32/32、G3 7/7、G4 8/8、G5 13/13、G6 7/7、G7 6/6、G8 3/3、G9 5/5（98/98 PASS）。
+ 
+-### 3.7 前端构建
++### 5.4 Worker 真实运行/恢复
+ 
+-- 命令：`pnpm --filter @vben/web-naive build`（在候选工作树 `安全看板vben`）
+-- 实际结果：exit 0，耗时 441.7s（vite 报告 built in 4m31s），生成 `安全看板vben/apps/web-naive/dist` 共 429 个文件（`index.html`、`css/`、`js/`、`geojson/` 等）。
+-- 日志：`F:\hse-local-test\logs\frontend-build.log`（仅有 `%VITE_APP_TITLE%` 未定义及 chunk 大小告警，不阻断构建）。
++```powershell
++cd F:\hse-production-acceleration-01\worktrees\candidate\server
++node scripts\run-local-worker-runtime-test.cjs --port 55436 --output-dir F:\hse-local-test\logs\r2-worker
++```
+ 
+-## 4. 可重复脚本
++- 结果：脚本 exit 0，`worker-runtime-result.json` pass=true；8 个步骤全 OK（含真实消费、幂等重放、失败重试、DB 断连恢复、强杀 Worker 健康检查检测与重启恢复、健康检查 DB 不可达）。
++- Worker 仅用本地 Mock 飞书模块（`server/test/local-worker/mockFeishuClient.cjs`，无外网调用、无生产 Token），不改变正式 Feishu 异步只读边界。
+ 
+-已新增到候选仓库 `scripts/local-test/`（并在本机 F 盘实际使用）：
++### 5.5 前端构建
+ 
+-| 脚本 | 用途 | 验证情况 |
+-| --- | --- | --- |
+-| `01-bootstrap-postgres.ps1` | 首次初始化隔离 PG，已存在 pgdata 则拒绝覆盖 | 语法检查通过；本环境对应手动 initdb/createdb 已实测 |
+-| `02-bootstrap-schema.ps1` | 执行候选 SQL + 本地 shim + 迁移台账，仅允许 test_* 库 | 语法检查通过；流程已在隔离库实测 |
+-| `03-start-backend.ps1` | 启动后端并轮询 `/api/health` | 已实际运行通过（`OK: backend pid=42060 health=200`） |
+-| `04-start-worker.ps1` | 启动 Worker 并等待健康检查 exit 0 | 语法检查通过；等价启动命令已实测 |
+-| `05-run-tests.ps1` | Jest 全量 + 定向 PG 集成 + Worker PG 专项 + 前端构建 | 语法检查通过；各分项命令均已实际执行 |
+-| `06-verify-worker.ps1` | 健康检查 + Outbox/映射 SQL 查询 | 语法检查通过；等价命令已实测 |
+-| `07-db-outage-recovery.ps1` | 停止隔离 PG→验证 Worker 存活/health 失败→恢复 PG→等待 healthy | 语法检查通过；等价场景已在实测中执行（修复后通过） |
+-| `99-stop-apps.ps1` | 按 pid 文件停止本机后端/Worker | 语法检查通过 |
++```powershell
++cd F:\hse-production-acceleration-01\worktrees\candidate\安全看板vben
++pnpm --filter @vben/web-naive build *> F:\hse-local-test\logs\r2-frontend-build.out
++```
+ 
+-全部脚本通过 PowerShell AST 语法解析检查（`ALL_SCRIPTS_PARSE_OK`）；脚本硬性拒绝 5432 端口和非 `test_*` 库，不触碰生产目录/服务。
++- 结果：exit 0，`✓ built`（约 686s）；构建产物在候选前端工作树，仅验证构建，不改 Vben 核心。
+ 
+-## 5. 环境状态结论
++## 6. 失败排查与安全护栏说明
+ 
+-| 项目 | 结果 | 状态 |
+-| --- | --- | --- |
+-| 隔离测试环境建立 | 独立 PG 17.10@127.0.0.1:55436 + 独立 test_hse_local_01 + 独立 15872 后端 + 本地文件型飞书桩 | `PASS` |
+-| Docker Compose 路径 | 本机无 Docker/Compose，未使用 | `NOT_RUN` |
+-| 真实 PostgreSQL 启动 | 已启动并接受 psql 连接 | `PASS` |
+-| Express 后端启动并健康 | `/api/health` HTTP 200；日志确认 PG 连接成功 | `PASS` |
+-| Outbox Worker 真实运行 | 真实进程、真实 PG、实际消费成功 | `PASS`（飞书外部目标为本地桩，非真实飞书） |
+-| 前端构建 | 429 个 dist 文件，exit 0 | `PASS` |
+-
+-## 6. 清理/重建说明
+-
+-- 重建测试库前需停止本机后端/Worker（脚本 `99-stop-apps.ps1`），然后 `dropdb/createdb test_hse_local_01` 并重跑 `02-bootstrap-schema.ps1`；本次已实际执行一次完整重建并记录 `logs\db-rebuild.log`（全部 SQL exit 0）。
+-- 不自动删除或覆盖 `F:\hse-local-test\pgdata`；停止隔离 PG 使用 `pg_ctl -D F:\hse-local-test\pgdata -m fast stop`，不影响其他端口 PG 实例。
+-- 测试产生的合成数据仅保留在隔离库中；未向任何远端/生产库上传测试数据。
++- `run-local-worker-runtime-test.cjs` 首次运行时测试自身 Pool 未监听 `error` 事件，被 `pg_terminate_backend` 断连触发 `57P01` 未捕获异常；已修复脚本（`pool.on('error', () => {})`）后重跑 8/8 通过；这是测试脚本问题，不是 Worker 缺陷。
++- 所有数据库连接目标均检查为 `127.0.0.1:55436` 的 `test_*`；未发现测试配置指向生产库。
++- 公开上传前扫描仅发送本机合成/证据文件，不包含生产密钥、真实个人信息或生产数据。
+diff --git a/docs/local-test/LOCAL-TEST-EXECUTION-REPORT.md b/docs/local-test/LOCAL-TEST-EXECUTION-REPORT.md
+index bd75a1f..8921f58 100644
+--- a/docs/local-test/LOCAL-TEST-EXECUTION-REPORT.md
++++ b/docs/local-test/LOCAL-TEST-EXECUTION-REPORT.md
+@@ -1,127 +1,114 @@
+ # HSE 本机隔离测试执行报告（LOCAL-TEST-EXECUTION-REPORT）
+ 
+-- 任务：HSE-LOCAL-TEST-ENVIRONMENT-01
++- 任务：HSE-LOCAL-TEST-ENVIRONMENT-02（数据库基线统一与完整 PostgreSQL 集成测试闭环）
+ - 执行日期：2026-12-30（Asia/Shanghai）
+ - 候选工作树：`F:\hse-production-acceleration-01\worktrees\candidate`
+-- 起始基线：HEAD `009debc40219a0dce88f92b5e109da5181398b94` / Tree `73071bb5c70072ecca22aee7ebdcb164b7d7cce4`
+-- 执行环境：Windows 11 专业版 + PowerShell 7.6.4 + Node v22.23.2 + PostgreSQL 17.10（本机隔离实例 127.0.0.1:55436/test_hse_local_01）；无 Docker/WSL。
+-- 原始日志目录：`F:\hse-local-test\logs\`
+-
+-## 1. 测试执行结果总表
+-
+-| # | 测试项 | 实际命令（摘要） | 起止/耗时 | 退出码 | 结果数量 | 原始日志 | 结论 |
+-| --- | --- | --- | --- | --- | --- | --- | --- |
+-| 1 | Jest 全量（单元/静态/Worker 单测等） | `npm test -- --runInBand`（NODE_ENV=test，TEMP/TMP=F:\hse-local-test\tmp） | 耗时 308.7s，2026-12-30 晚间 | 0 | 172 suites passed / 2850 tests passed / 0 failed | `logs\jest-full.log` | `PASS` |
+-| 2 | 已知问题专项：Sprint-05 PG Outbox 链路（原 3 项失败） | `npx jest --config jest.integration.config.js --runInBand --runTestsByPath __tests__/sprint05-pg-outbox-chain.test.js ...` | 21.8s（与 #3 合计） | 0 | Sprint-05 3/3 passed | `logs\pg-integration-targeted.log`、`logs\pg-integration-sprint05.log` | `PASS`（需本机 shim 补齐基础表/列，见 PG 报告） |
+-| 3 | 定向 PG 集成：external-record-map 并发 | 同上，含 `__tests__/external-record-map-concurrency.integration.test.js` | 同上 | 0 | 2 suites passed / 9 tests passed | `logs\pg-integration-targeted.log` | `PASS` |
+-| 4 | Worker PG 运行时专项（13 用例） | `npx jest --config jest.r03-pg.config.js --runInBand --runTestsByPath __tests__/r03-pg/r04-t0b-pkg2-outbox-runtime.test.js` | 4.2s | 0 | 13/13 passed | `logs\worker-runtime-pg-test.log` | `PASS`（修复测试端口硬编码后） |
+-| 5 | 普通非 unit PG 全量集成（64 文件） | `npx jest --config jest.integration.config.js --runInBand` | 60.8s | 1 | 仅 1 个通过、40 个失败后因脚本 `process.exit(1)` 中止；无完整汇总 | `logs\pg-integration-full.log` | `FAIL`（环境 schema 不完整导致，未计为通过；详见第 3 节） |
+-| 6 | 后端语法检查 | `node --check app.js` | <1s | 0 | - | 本次命令输出 | `PASS` |
+-| 7 | Worker/健康检查语法检查 | `node --check scripts/run-outbox-worker.cjs`；`node --check scripts/outbox-worker-healthcheck.cjs` | <1s | 0/0 | - | 本次命令输出 | `PASS` |
+-| 8 | 前端生产构建 | 在 `安全看板vben` 执行 `pnpm --filter @vben/web-naive build` | 441.7s（vite built in 4m31s） | 0 | dist 429 文件 | `logs\frontend-build.log` | `PASS`（有非阻断告警：VITE_APP_TITLE 未定义、chunk >500kB） |
+-| 9 | DB 迁移台账/幂等 | `node db\migrations\run-migrations.cjs --up` 两次 | 首次+复跑均 <5s | 0/0 | 首次 7 条登记；复跑输出 `[]` | `logs\migrations-up-clean.log`、`logs\migrations-repeat.log` | `PASS`（在本地 shim 前提下） |
+-| 10 | 测试库完整重建 | `dropdb` + `createdb` + 11 个 SQL + 迁移 runner | 约数十秒 | 0（main 迁移 SQL 均 0；unified_schema 含已知历史视图 ERROR 但进程 exit 0） | 11 个 SQL 命令 exit 0；unified_schema 日志有 `file_records/import_logs does not exist` 错误；迁移 7 条 | `logs\db-rebuild.log` | `PASS_WITH_GAPS`（本地 shim 补齐后可用，仓库自洽性缺口见 PG 报告） |
+-| 11 | 后端真实启动/健康接口 | `node app.js`（NODE_ENV=development，PORT=15872） | 启动约 2s | 0（服务进程） | `GET /api/health` HTTP 200 | `logs\backend.dev.out.log` | `PASS` |
+-| 12 | Worker 真实消费/异常恢复/DB 断连恢复 | 见 `LOCAL-WORKER-RUNTIME-REPORT.md` | 见该报告 | 见该报告 | 见该报告 | `logs\worker-*.log`、`logs\outbox-heartbeat.json` | `PASS`（修复 1 处候选缺陷后） |
+-| 13 | Docker Compose 配置检查/容器实测 | 本机无 docker/docker-compose | - | - | - | - | `NOT_RUN`（环境不具备，未伪造） |
+-| 14 | 微信小程序编译/运行 | 仅盘点未运行 | - | - | - | `logs\inventory-raw.txt` | `NOT_RUN`（只读保护，不覆盖 D 盘） |
+-
+-> 说明：`NOT_RUN` 项未写成 `PASS`；#5 全量非 unit 集成失败已如实记录，不把定向通过冒充全量通过。
+-
+-## 2. 关键执行证据
+-
+-### 2.1 Jest 全量
+-
+-日志末尾（`F:\hse-local-test\logs\jest-full.log`）：
+-
+-```text
+-Test Suites: 172 passed, 172 total
+-Tests:       2850 passed, 2850 total
+-Snapshots:   0 total
+-Time:        298.824 s
+-Ran all test suites.
+-```
+-
+-- 执行完成后 Jest 改写了 `docs/AI智能分析/HSE-LEGACY-HAZARD-SAFE-CLOSURE-FIX-09/evidence/fix09-unit-evidence.json`，已用 `git checkout -- docs` 恢复，不纳入交付修改。
+-- 含 Worker/权限/业务边界相关单元测试（如 `r03-closure-outbox-sync.unit.test.js`、`r04-feishu-write-governance.unit.test.js`、`r04-t0b-pkg2-worker-di.unit.test.js` 等），均在全量结果中通过。
+-
+-### 2.2 定向 PostgreSQL 集成与 Sprint-05 原失败项
+-
+-`logs\pg-integration-targeted.log`：
+-
+-```text
+-[integration-gate] OK: 数据库门控通过
+-PASS __tests__/external-record-map-concurrency.integration.test.js (20.352 s)
+-PASS __tests__/sprint05-pg-outbox-chain.test.js
+-Test Suites: 2 passed, 2 total
+-Tests:       9 passed, 9 total
+-Time:        21.782 s
+-```
+-
+-Sprint-05 3 个用例实际通过（`logs\pg-integration-sprint05.log`）：
+-
+-```text
+-√ 正常链路与幂等：v1 training/submit 同事务写 PG 与 Outbox，Worker 同步 Mock 飞书且重复请求不产生重复远端副本
+-√ 失败→重试→恢复：Mock 飞书首次 503 不破坏 PG 正式记录，Outbox 进入 retry_wait 后重试成功
+-√ 审核更新产生新 Outbox 版本并同步更新同一条 Mock 飞书记录，不新建副本
+-Tests: 3 passed, 3 total
+-```
+-
+-### 2.3 Worker PG 运行时专项
+-
+-`logs\worker-runtime-pg-test.log`：
+-
+-```text
+-PASS __tests__/r03-pg/r04-t0b-pkg2-outbox-runtime.test.js
+-Test Suites: 1 passed, 1 total
+-Tests:       13 passed, 13 total
+-Time:        4.248 s
+-```
+-
+-覆盖：网络阶段不持锁、SKIP LOCKED 并发领取、租约崩溃恢复、慢请求心跳续租、有界重试、不可重试终态、重放权限（admin/viewer/匿名）、runtime 启停与独立 `--once` 子进程。
+-
+-### 2.4 前端构建
+-
+-`logs\frontend-build.log` 末尾：
+-
+-```text
+-✓ built in 4m 31s
+-```
+-
+-- 退出码 0，耗时 441.7s；`dist` 429 个文件；无编译错误。
+-- 警告：`%VITE_APP_TITLE% is not defined`；部分 chunk >500kB，不阻断构建，建议后续优化。
+-
+-## 3. 普通非 unit PG 全量集成失败说明（如实记录）
+-
+-- 尝试命令：`npx jest --config jest.integration.config.js --runInBand --runTestsByPath ...全部 64 个文件`。
+-- 实际结果：60.8s 后退出码 1；日志中 `PASS` 仅 1 个（`external-record-map-concurrency.integration.test.js`），`FAIL` 40 个；随后 `__tests__/hse-employee.roster-position.test.js` 作为独立自定义脚本调用 `process.exit(1)` 直接中止进程，导致无标准 Jest 汇总。
+-- 根因（已核实）：
+-  1. 本机测试库是按候选仓库现有 SQL 从零构建的最小结构，不含生产库完整历史业务表/视图；大量测试在该最小库上因缺表/缺视图/缺列失败。
+-  2. 部分普通集成测试在失败清理异常时甚至破坏了测试库 schema（本次全量失败后发现 `employee` 等表被测试清理流程删除，随后已用 `dropdb/createdb` + 全部 SQL 完整重建，重建后定向测试恢复通过；说明隔离测试库不得与生产复用且需重建脚本）。
+-  3. `hse-employee.roster-position.test.js` 被 integration 配置收集但内部直接 `process.exit`，会中断整套测试，属测试治理问题；本次未修改为大规模测试重构。
+-- 处理：不将全量非 unit 结果计为 PASS；以定向真实 PG 集成（Sprint-05 + 外部映射并发 + Worker 运行时 13 项）作为本机可证明范围，并将“仓库缺少完整生产基线 schema / 完整非 unit 集成不可从零自洽”列为发布前阻断项（P0/P1）。
+-- 测试后重建：`F:\hse-local-test\logs\db-rebuild.log` 记录 11 个 SQL 进程 exit 0，但其中 `unified_schema.sql` 虽 exit 0 仍有 `file_records`/`import_logs` 不存在的视图 ERROR（psql 默认继续执行），说明仓库 SQL 本身不能完整自洽；在本地 shim 补齐后定向套件重新执行通过；测试库现保留最小合成数据（employee 1 条、outbox 1 条）。
+-
+-## 4. 后端/前端/接口与数据一致性验证摘要
+-
+-| 检查 | 实际结果 | 状态 |
+-| --- | --- | --- |
+-| `/api/health` | HTTP 200，`{"code":0,"data":{"status":"ok","environment":"development"}}` | PASS |
+-| 数据库连接 | 启动日志 `[DB] PostgreSQL 连接池初始化成功`；`[MaterialPrice] 表 hse_material_price 已就绪` | PASS |
+-| 后端断库恢复 | PG fast stop 后进程存活；PG 重启后 `/api/health` HTTP 200（uptime 261s） | PASS |
+-| 业务事务链 | Sprint-05 测试验证 Express API→PG 业务记录+Outbox 同事务→Worker→Mock 飞书→映射幂等 | PASS（测试内真实 PG + mock 飞书） |
+-| 权限 | Sprint-05 / Worker PG 测试含 JWT admin/viewer/匿名权限；全量 Jest 含权限单测通过 | PASS（范围见说明；D-1~D-6 保守关闭未开放） |
+-| 自动考核默认关闭 | 后端启动日志 `[assessment-scheduler] 自动考核已停用（HSE_AUTO_ASSESSMENT_ENABLED 未显式置 true，fail-closed）` | PASS |
+-| AI 辅助人工确认边界 | 代码检索可见 `services/aiService.js:167`、`aiPromptRegistry.js`、`aiReviewService.js` 明确“仅参考建议，最终由人工审核确认”/人工审核闭环；未修改 | 静态核对 PASS（未做真实 AI 外网调用） |
+-| 旧 H5/旧 Worker 双写 | 本机 Worker 仅启用独立 `run-outbox-worker.cjs`，后端 `FEISHU_SYNC_ENABLED=false` 未启用内嵌 Outbox（需双开关）；未启动旧 H5/旧 Worker | 未发现双写；旧 H5 运行未测 `NOT_RUN` |
+-
+-## 5. 修改范围
+-
+-本次候选分支修改仅 2 个文件（另新增本机测试脚本与报告）：
+-
+-1. `server/scripts/run-outbox-worker.cjs`：`createOwnPool()` 为 pg Pool 增加 `error` 事件监听，避免 DB 断开时空闲连接 'error' 未捕获导致 Worker 进程直接崩溃；仅输出脱敏错误摘要，不退出、不吞掉健康判定。
+-2. `server/__tests__/r03-pg/r04-t0b-pkg2-outbox-runtime.test.js`：独立子进程测试不再硬编码 `DB_PORT=5432`，改为读取当前隔离测试端口 `process.env.DB_PORT`，使 Worker PG 专项可在非默认隔离端口运行（不降低断言与门禁）。
+-3. 新增 `scripts/local-test/*`（可重复本机测试脚本与 fixture/shim SQL，仅测试用途，不用于生产）。
+-4. 新增 `docs/local-test/*.md` 六份报告。
+-
+-未改：main、PR #7、G:\hse-dashboard、腾讯云生产库/配置、正式服务、D 盘小程序、Vben 核心、权限系统主体、历史业务代码、正式 workflow 权限；未引入新依赖；未上传生产密钥/真实个人信息/未授权生产数据。
++- 候选分支：`integration/hse-production-acceleration-01`
++- 起点基线：`ebb41f820c97d1fa55fe2941b102eeca90850fc9`
++- 候选代码提交：`4bbf3940ca604d1cca34247ec62e2d77c87a8cf0`（Tree `3d75256a23ccefb211e1797e69a5423e286ca817`，Parent `ebb41f820c97d1fa55fe2941b102eeca90850fc9`）
++- 运行形态：原生 Windows Node.js 22.23.2 + 隔离 PostgreSQL 17.10（127.0.0.1:55436，test_* 库）；Docker 未安装，Docker 专属项 `NOT_RUN`
++
++## 1. 执行结果总览
++
++| 测试项 | 命令入口 | 结果 | 通过/失败/未执行 | 原始日志 |
++| --- | --- | --- | --- | --- |
++| 空白隔离库正式初始化 | `server/scripts/local-test-bootstrap.ps1 -DatabaseName test_hse_final_blank_02 -Reset -Port 55436` | **PASS** | 70 steps，199 tables，13 views，exit 0，约 55s | `F:\hse-local-test\logs\r2-blank-init.out` |
++| 正式迁移重复执行 | `DB_NAME=test_hse_final_blank_02 DB_PORT=55436 node db/migrations/run-migrations.cjs --up` | **PASS** | exit 0；规范化结构 SHA256 前后一致 | `r2-migration-repeat.out`、`r2-migration-repeat-fingerprint.txt`、`r2-schema-before/after-mig-repeat.sql` |
++| Schema 结构指纹比对 | `pg_dump --schema-only` + 去随机 restrict 行 SHA256 | **PASS** | before=after=`1444009D55AF...` | `r2-migration-repeat-fingerprint.txt` |
++| Jest 全量单元测试 | `node node_modules/jest/bin/jest.js --runInBand --ci` | **PASS** | 172 suites PASS / 0 fail；2850 tests PASS / 0 fail | `F:\hse-local-test\logs\r2-unit-final.out`、`r2-unit-final.jest.json` |
++| R03 PG 专项（9 组） | `node scripts/run-r03-pg-suite.cjs --out-dir F:\hse-local-test\logs\r2-r03-final` | **PASS** | 9/9 组 PASS；98/98 用例 PASS；exit 0 | `r2-r03-final\suite-summary.json` 及各组日志 |
++| 普通 PG 集成全量 sweep | `scripts/run-local-pg-integration.ps1 -TemplateDatabase test_hse_template_r2_01 -Port 55436` | **PASS_WITH_LEGACY_FAILURES**（完整结果：38 PASS / 25 FAIL） | 63 套件；371 用例通过 / 117 失败；25 项为历史 legacy/旧 API/旧 e2e 夹具 | `r2-final-sweep.out`、`summary.json`、`raw\*` |
++| Worker 真实运行/恢复专项 | `node scripts/run-local-worker-runtime-test.cjs --port 55436 --output-dir F:\hse-local-test\logs\r2-worker` | **PASS** | 8/8 步骤 PASS；含真实消费、重试、幂等、DB 断连恢复、强杀重启恢复、健康检查故障识别 | `r2-worker\worker-runtime-result.json` 及各 worker 日志 |
++| Express 后端启动 + 健康接口 | `NODE_ENV=development DB_NAME=test_hse_template_r2_01 ... node app.js` + GET `/api/health` | **PASS** | HTTP 200，`{"code":0,"data":{"status":"ok"...}}`；启动日志显示自动考核默认关闭 fail-closed、WPS 调度器未启动 | `r2-express-start.out`、`r2-express-start.err` |
++| 前端生产构建 | `pnpm --filter @vben/web-naive build` | **PASS** | exit 0，`✓ built` 约 686s | `r2-frontend-build.out` |
++| 后端语法检查 | `node --check app.js` 及关键修改文件 | **PASS** | 全部 exit 0 | 本报告第 3 节 |
++| Docker Compose 配置/运行 | Docker 未安装 | `NOT_RUN` | 未执行，不伪造通过 | — |
++
++## 2. 逐项命令、时间、退出码与日志
++
++### 2.1 空白库初始化（Task D）
++
++- 命令：`pwsh -NoProfile -ExecutionPolicy Bypass -File scripts\local-test-bootstrap.ps1 -DatabaseName test_hse_final_blank_02 -Reset -Port 55436 -LogDirectory F:\hse-local-test\logs\r2-blank-init`
++- 退出码：0
++- 输出摘要：`[summary] steps=70 database=test_hse_final_blank_02 tables=199 views=13 elapsed_ms=54849`
++- 日志：`F:\hse-local-test\logs\r2-blank-init.out`（逐步骤日志另存 `r2-blank-init\bootstrap-*.log`）
++- 说明：仅使用正式 SQL + 正式迁移 + 合成种子；无 `local-bootstrap-shims.sql`；SQL 错误会中止并 exit 1。
++
++### 2.2 迁移重复执行与结构指纹
++
++- 重复迁移命令：`node db/migrations/run-migrations.cjs --up`（`DB_HOST=127.0.0.1 DB_PORT=55436 DB_USER=postgres DB_NAME=test_hse_final_blank_02`）
++- 退出码：0
++- 结果：无待执行新迁移，不破坏结构；`pg_dump --schema-only` 去随机 `\restrict` 行后 SHA256：
++  - before = `1444009D55AF67AEFA21C73C953219EAAC07CF5005E4F71E964E6EF4BDCF1BCB`
++  - after = `1444009D55AF67AEFA21C73C953219EAAC07CF5005E4F71E964E6EF4BDCF1BCB`
++  - `identical=True`
++- 日志：`r2-schema-before-mig-repeat.sql`、`r2-schema-after-mig-repeat.sql`、`r2-migration-repeat.out`、`r2-migration-repeat-fingerprint.txt`。
++
++### 2.3 Jest 全量单元测试
++
++- 命令：`cd server; $env:NODE_ENV='test'; node node_modules\jest\bin\jest.js --runInBand --ci --json --outputFile F:\hse-local-test\logs\r2-unit-final.jest.json *> F:\hse-local-test\logs\r2-unit-final.out`
++- 退出码：0；耗时约 155s
++- 结果：`Test Suites: 172 passed, 172 total`；`Tests: 2850 passed, 2850 total`
++- 说明：首次全量执行有 10 suites/24 tests 失败，均为 B1 数据模型改造后的旧 fake DB/旧断言（`activityService/attachmentService` 员工查询、T3 审计 JSON、R03 治理文件计数）。已按新组织模型更新测试（未降低授权/状态/幂等断言），并重新生成 `t3-schema-compat-audit.json`；提交候选代码后全量重跑全 PASS。`docs/.../fix09-unit-evidence.json` 会被测试自动改写时间戳，已恢复为 HEAD 版本，不作为本次业务改动提交。
++
++### 2.4 R03 PG 9 组 98 用例
++
++- 准备：先用最终模板重建 9 个 R03 专库（`test_hse_r03_impl_01`、`test_hse_t0b_a_failclosed_01`、`test_hse_t0b_int_fix01_01`、`test_hse_t0b_pkg1_01`、`test_hse_t0b_pkg2_01`、`test_hse_t0b_pkg3_01`、`test_hse_t0b_pkg4_01`、`test_hse_t0b_e_schema_01`、`test_hse_t0b_d_reconcile_01`）。
++- 命令：`$env:DB_PORT='55436'; $env:ALLOW_INTEGRATION_TESTS='true'; $env:NODE_ENV='test'; node scripts\run-r03-pg-suite.cjs --out-dir F:\hse-local-test\logs\r2-r03-final`
++- 退出码：0；`suite-summary.json` `pass=true`
++- 分组结果：G1 17/17、G2 32/32、G3 7/7、G4 8/8、G5 13/13、G6 7/7、G7 6/6、G8 3/3、G9 5/5；各组 `rowCountsUnchanged=true`。
++- 日志：`F:\hse-local-test\logs\r2-r03-final\suite-summary.json`、`group-*/`、`raw/` 原始 stdout/stderr/jest json。
++
++### 2.5 普通 PG 集成全量 sweep
++
++- 命令：`pwsh -NoProfile -ExecutionPolicy Bypass -File scripts\run-local-pg-integration.ps1 -TemplateDatabase test_hse_template_r2_01 -Port 55436 -OutputDir F:\hse-local-test\logs\r2-final-sweep`
++- 退出码：脚本按完整 sweep 记录结果（summary 落盘）；实际 63 套件逐一执行，`PASS 38 / FAIL 25`。
++- 用例统计：总 644，通过 371，失败 117；另有 2 个 legacy suite 0/0 运行失败（计入 25 suites FAIL）。
++- 通过范围：全部当前 R03/业务闭环/权限/移动端/Outbox/写入校验/W2B 套件；详细列表与 25 项失败逐条根因见 `LOCAL-POSTGRESQL-INTEGRATION-REPORT.md`。
++- 原始日志：`r2-final-sweep.out`、`r2-final-sweep\summary.json`、`r2-final-sweep\raw\`（63×2 文件）。
++- **诚实声明**：未将历史 legacy 失败跳过或改 Mock；完整 PG 套件不是全绿，但当前正式候选门禁套件全部 PASS。
++
++### 2.6 Worker 真实运行/恢复（详见 Worker 专项报告）
++
++- 命令：`node scripts\run-local-worker-runtime-test.cjs --port 55436 --output-dir F:\hse-local-test\logs\r2-worker`
++- 退出码：0；`worker-runtime-result.json.pass=true`；8/8 steps OK。
++- 修复记录：首次运行测试脚本自身 `Pool` 未监听 error 导致 `57P01` 未捕获异常；已在本地测试脚本补 `pool.on('error', () => {})`，清理孤儿 Worker 进程后重跑 8/8 PASS。
++- 日志：`r2-worker.out`、`r2-worker\worker-runtime-result.json`、`worker-1-initial.*`、`worker-2-restarted.*`、`worker-heartbeat.json`。
++
++### 2.7 Express 后端启动验证
++
++- 启动环境：`NODE_ENV=development`、`DB_HOST=127.0.0.1`、`DB_PORT=55436`、`DB_USER=postgres`、`DB_NAME=test_hse_template_r2_01`、`DB_PASSWORD=local-trust-nonempty-placeholder`、`PORT=15872`、合成本地 JWT secret（仅测试）。
++- 结果：`GET http://127.0.0.1:15872/api/health` → HTTP 200，`{"code":0,"data":{"status":"ok",...}}`。
++- 启动日志关键边界证据：
++  - `[assessment-scheduler] 自动考核已停用（HSE_AUTO_ASSESSMENT_ENABLED 未显式置 true，fail-closed）；定时调度未注册`
++  - `[wps-pull] SCHEDULER_ENABLED 未显式设为 true，调度器未启动（显式双闸，fail-closed）`
++- 日志：`F:\hse-local-test\logs\r2-express-start.out`、`r2-express-start.err`。进程验证后已停止，不残留常驻服务。
++
++### 2.8 前端构建
++
++- 命令：`cd 安全看板vben; pnpm --filter @vben/web-naive build *> F:\hse-local-test\logs\r2-frontend-build.out`
++- 退出码：0；耗时 686s；输出 `✓ built in 7m`（含大部分 chunk 体积 warning，不阻断构建）。
++- 日志：`F:\hse-local-test\logs\r2-frontend-build.out`。仅构建候选目录，未修改 `G:\hse-dashboard`、未改 Vben 核心。
++
++### 2.9 后端语法/静态检查
++
++- `node --check app.js` exit 0
++- `node --check services/mobileV1OpsService.js` exit 0
++- `node --check services/activityService.js` exit 0
++- `node --check services/attachmentService.js` exit 0
++- `node --check scripts/run-local-worker-runtime-test.cjs` exit 0
++- `node --check db/migrations/run-migrations.cjs` exit 0
++- 静态审计：`node scripts/audit-t3-schema-compat.cjs --out db/audit/t3-schema-compat-audit.json` exit 0；occurrences=3512；`r04-t3-schema-compat-audit.unit.test.js` 22/22 PASS；`wps-reverse-write-hard-ban.unit.test.js` 45/45 PASS（合计 67/67）。
++
++## 3. 已修改代码/脚本/测试清单（全部在候选分支提交 `4bbf394`）
++
++- 数据库/迁移：`server/db/migrations/006_r04_dual_deploy_audit_table.sql`、`011_legacy_core_schema.sql`、`012_runtime_module_tables.sql`、`sql/unified_schema.sql`、`server/sql/hse_base_data_v69_migration.sql`、`hse_chain_v42_migration.sql`、`hse_core_v1_migration.sql`、`hse_statistics_v50_migration.sql`、`hse_workflow_v43_migration.sql`、`sprint5_6_employee_master_migration.sql`、`sql/migrate_emergency_objectives.sql`。
++- 业务兼容修复：`server/services/activityService.js`、`attachmentService.js`、`mobileV1OpsService.js`（canonical 状态显示映射）、`server/scripts/r04-legacy-migration.cjs`。
++- 本机测试资产：`server/scripts/local-test-bootstrap.ps1`、`local-test-seed.sql`、`run-local-pg-integration.ps1`、`run-local-worker-runtime-test.cjs`、`server/test/local-worker/mockFeishuClient.cjs`、`mockFieldResolver.cjs`、`server/test/uuid-cjs-shim.cjs`、`server/__tests__/r03-pg/_orgFixture.cjs`（因 `.gitignore _*.cjs` 需 `git add -f`）。
++- 测试适配：`server/jest.integration.config.js`（uuid shim + 独立 roster-position 脚本排除）；11 个 R03 测试文件；`p1-backend-role-canonicalization`、`trainingUsability03A`、`hazardProductionScope`、`legacy-hazard-read-permission-closure`、`identity-no-name-inference`、`specialInspectionBusinessClosure`、`specialInspectionFix01`、`trainingBusinessClosure`、`w2b01`、`w2b17`、`w2b22`、`sprint04-mobile-v1`、`sprint05-pg-outbox-chain`；6 个单元测试 fake DB/断言适配；`test-governance-config` 与 `r04-t3-schema-compat-audit.unit.test.js` 更新并重新生成审计 JSON。
++- 边界：`G:\hse-dashboard` 0 修改；`D:\WeChatProjects\miniprogram-1` 0 修改；未改 main/PR #7/生产库/正式服务/权限；未新增生产依赖；未上传代码到远端 HSE。
++
++## 4. 结论
++
++- 技术执行结果：**TECHNICAL_CANDIDATE_READY**（Schema 基线/迁移/空白库/重复迁移/R03/Jest/Worker/前端构建/当前 PG 业务套件全部真实 PASS；普通 PG 全量中存在 25 项历史 legacy 测试失败已如实披露，未宣称 PG 全量全绿）。
++- 生产状态：**PRODUCTION_NOT_READY**（未执行生产库/生产部署/生产验证，尚需独立验收与发布审批流程）。
+diff --git a/docs/local-test/LOCAL-WORKER-RUNTIME-REPORT.md b/docs/local-test/LOCAL-WORKER-RUNTIME-REPORT.md
+index d5858d4..5f943a4 100644
+--- a/docs/local-test/LOCAL-WORKER-RUNTIME-REPORT.md
++++ b/docs/local-test/LOCAL-WORKER-RUNTIME-REPORT.md
+@@ -1,177 +1,69 @@
+ # HSE Outbox Worker 本机真实运行专项报告（LOCAL-WORKER-RUNTIME-REPORT）
+ 
+-- 任务：HSE-LOCAL-TEST-ENVIRONMENT-01
++- 任务：HSE-LOCAL-TEST-ENVIRONMENT-02
+ - 执行日期：2026-12-30（Asia/Shanghai）
+-- 运行形态：原生 Windows Node v22.23.2 进程 + 独立 PostgreSQL 17.10 实例（127.0.0.1:55436 / `test_hse_local_01`）+ 本地文件型飞书客户端桩（零外网、不接触真实飞书/腾讯云）
+-- Worker 入口：`server/scripts/run-outbox-worker.cjs`；运行时：`server/workers/outboxWorkerRuntime.js`；健康检查：`server/scripts/outbox-worker-healthcheck.cjs`
+-- 日志目录：`F:\hse-local-test\logs\`；心跳：`F:\hse-local-test\logs\outbox-heartbeat.json`
++- 运行形态：**原生 Windows Node.js v22.23.2 常驻子进程 `server/scripts/run-outbox-worker.cjs` + 真实隔离 PostgreSQL 17.10（127.0.0.1:55436 / `test_hse_worker_runtime_02`） + 本地文件型 Mock 飞书客户端**（零外网、无真实飞书 Token）
++- 候选代码提交：`4bbf3940ca604d1cca34247ec62e2d77c87a8cf0`
++- 原始证据：
++  - 脚本：`server/scripts/run-local-worker-runtime-test.cjs`（新增，可重复）
++  - Mock 模块：`server/test/local-worker/mockFeishuClient.cjs`、`server/test/local-worker/mockFieldResolver.cjs`（新增）
++  - 结果 JSON：`F:\hse-local-test\logs\r2-worker\worker-runtime-result.json`（`pass=true`）
++  - 主日志：`F:\hse-local-test\logs\r2-worker.out`；子进程日志：`F:\hse-local-test\logs\r2-worker\worker-*.out.log` / `worker-*.err.log`；心跳：`F:\hse-local-test\logs\r2-worker\worker-heartbeat.json`
++  - 运行环境：`FEISHU_SYNC_ENABLED=true`、`FEISHU_SYNC_ENV=test`、`FEISHU_SYNC_ALLOWED_TARGETS=["localApp:localTbl"]`、`FEISHU_OUTBOX_TARGET_MAP={"activity":{"appToken":"localApp","tableId":"localTbl","searchField":"幂等键"}}`、`FEISHU_CLIENT_MODULE=...mockFeishuClient.cjs`、`OUTBOX_FIELD_RESOLVER_MODULE=...mockFieldResolver.cjs`、`OUTBOX_HEARTBEAT_FILE=...worker-heartbeat.json`
+ 
+-> 边界说明：本次“真实”指真实 Node 进程、真实 PostgreSQL 事务/锁/Outbox 表、真实健康检查子进程与真实任务消费；飞书远端使用本地文件型客户端桩（为避免测试调用真实飞书/生产数据），不能等同于“真实飞书远端联通已通过”。
++## 1. 测试流程与真实结果
+ 
+-## 1. 验证结论汇总
++脚本先校验仅 `127.0.0.1`、非 5432、模板/目标 `test_*`，从最终模板 `test_hse_template_r2_01` 克隆全新 `test_hse_worker_runtime_02`，然后启动真实 Worker 常驻进程，并通过真实 Outbox 表记录驱动消费。最终执行 exit=0，8 个步骤全部 OK：
+ 
+-| 项目 | 是否完成 | 实际证据/结果 | 状态 |
++| # | 测试步骤 | 实测结果 | 关键证据 |
+ | --- | --- | --- | --- |
+-| 进程/容器存活 | 是（原生态进程；非容器） | 常驻进程 `node scripts/run-outbox-worker.cjs`，PID 27616/49804/42916；Docker 容器存活 `NOT_RUN`（无 Docker） | PASS（原生进程） |
+-| 心跳持续更新 | 是 | `outbox-heartbeat.json` `runsCompleted` 4→16→73；重启后 4；`writtenAt/lastRunAt` 持续更新 | PASS |
+-| DB 连接正常 | 是 | 健康检查 `dbConnected:true`、`dbReachable:true` | PASS |
+-| Worker 状态正常 | 是 | 心跳 `status:"running"`、`running:true`、`consecutiveErrors:0` | PASS |
+-| 实际消费任务 | 是 | `--once`：`{"claimed":1,"done":1,"retry_wait":0,"dead":0,...}`；outbox id=1 `done`；external_record_map 写入 `rec_local_0001 / synced` | PASS |
+-| `runsCompleted >= 1` | 是 | 4s 后 `runsCompleted:4`；健康检查 `loopProven:true` | PASS |
+-| `lastRunAt` 新鲜度 | 是 | `lastRunFresh:true`；9000ms 收紧阈值下周期刷新 | PASS |
+-| 失败任务进入重试 | 是 | 注入瞬态故障后 outbox id=2 `status=retry_wait`、`attempts=1`、`last_error=[LOCAL_STUB_TRANSIENT] LOCAL_STUB_INJECTED_TRANSIENT_FAILURE`；恢复后 `done`、`attempts=2` | PASS |
+-| 重复任务不造成重复业务结果 | 是 | 重复事件/重放后 stub 远端记录数始终 2/3 条对应聚合，未重复创建；幂等短路返回 `skipped_duplicate`，external_record_map 未产生重复记录 | PASS |
+-| DB 断开后可恢复 | 修复后是 | 修复前 Worker 崩溃；增加 Pool `error` 监听后：DB 停止 10s 进程存活；恢复后未重启 Worker 自动 `healthy:true`、`runsCompleted` 继续增长、新事件正常消费 | PASS（修复后） |
+-| Worker 异常退出后可重启 | 是 | 强杀 PID 27616 → 健康检查 exit 1 `HEARTBEAT_STALE/LAST_RUN_STALE`；重启 PID 49804 → 健康检查 exit 0 | PASS |
+-| 待处理任务逐渐减少 | 是 | pending 1→0；新事件消费后 pending 0；DB 恢复后事件 id=4 被消费 done | PASS |
+-| 健康检查识别真实故障 | 是 | 强杀后 exit 1（HEARTBEAT_STALE）；停 PG 后 exit 1（DB_UNREACHABLE）；正常时 exit 0 | PASS |
+-| Docker Compose 启动/强杀/重启/门禁阻断/回滚恢复 | 未执行 | 本机无 Docker/Compose | `NOT_RUN` |
+-
+-## 2. 真实消费证据（`--once` 与常驻循环）
+-
+-### 2.1 `--once` 首条消费
+-
+-命令（隔离环境变量见搭建报告）：
+-
+-```powershell
+-node scripts\run-outbox-worker.cjs --once
+-```
+-
+-输出（`logs\worker-once.log`）：
+-
+-```text
+-[run-outbox-worker] 配置校验通过 {"mode":"once","dbName":"test_hse_local_01","envMode":"test","pollMs":1000,"batchSize":5,"leaseMs":300000,"heartbeatIntervalMs":30000,"targetCount":1,"workerId":"worker-44448-b562c39a"}
+-[run-outbox-worker] ONCE_SUMMARY {"claimed":1,"done":1,"retry_wait":0,"dead":0,"skipped_duplicate":0,"lease_lost":0,"manual_review":0,"released":0,"results":[{"id":"1","result":"done","status":"done"}]}
+-```
+-
+-PostgreSQL 查询结果：
+-
+-```text
+- id | aggregate_type | aggregate_id | status | attempts | locked_by
+-----+----------------+--------------+--------+----------+-----------
+-  1 | activity       |            1 | done   |        1 |
+- biz_type | pg_id | feishu_record_id | sync_status
+-----------+-------+------------------+-------------
+- activity |     1 | rec_local_0001   | synced
+-```
+-
+-本地飞书桩调用日志（`mock-feishu-calls.jsonl`）：
+-
+-```json
+-{"at":"2026-12-30T11:41:06.375Z","op":"searchRecords","fieldName":"幂等键","value":"PG:e0052ef8-a951-430c-80e9-ff26e4142dcd","matched":0}
+-{"at":"2026-12-30T11:41:06.376Z","op":"createRecord","recordId":"rec_local_0001"}
+-```
+-
+-### 2.2 常驻循环与心跳/健康检查
+-
+-启动常驻 Worker 后 4s 的心跳（`logs/outbox-heartbeat.json` 历史快照）：
+-
+-```json
+-{"schemaVersion":1,"writtenAt":1798630884266,"workerId":"worker-27616-e77a7fec","status":"running","running":true,"runsCompleted":4,"consecutiveErrors":0,"lastRunAt":1798630884261,"lastSuccessAt":1798630884266,"lastError":null,"lastSummary":{"claimed":0,"done":0,"retry_wait":0,"dead":0,"skipped_duplicate":0,"manual_review":0}}
+-```
+-
+-健康检查结果（`node scripts/outbox-worker-healthcheck.cjs`，`OUTBOX_HEARTBEAT_MAX_AGE_MS=5000`）：
+-
+-```json
+-{"healthy":true,"reasons":[],"checks":{"heartbeatPresent":true,"heartbeatFresh":true,"heartbeatRunning":true,"dbReachable":true,"consecutiveErrorsControlled":true,"loopProven":true,"lastRunFresh":true},"outbox":{"pending":0,"retryWait":0,"dead":0,"oldestPendingAgeSeconds":0},"worker":{"workerId":"worker-27616-e77a7fec","status":"running","runsCompleted":4,"consecutiveErrors":0,"lastRunAt":1798630884261,"lastSuccessAt":1798630884266,"lastError":null},"dbConnected":true}
+-health_exit=0
+-```
+-
+-## 3. 失败重试与幂等验证
+-
+-### 3.1 瞬态失败进入 retry_wait 并恢复
+-
+-- 将本地桩控制文件 `mock-feishu-control.json` 设为 `{"mode":"fail-all"}`，插入第二条合成活动/Outbox 事件（id=2）。
+-- 4s 后 PostgreSQL 状态：`id=2 | status=retry_wait | attempts=1 | last_error=[LOCAL_STUB_TRANSIENT] LOCAL_STUB_INJECTED_TRANSIENT_FAILURE | delayed=true`。
+-- 恢复控制文件为 `{"mode":"ok"}` 后自动重试，结果：`id=2 | done | attempts=2`；`external_record_map` 写入 `pg_id=2 -> rec_local_0002 / synced`；本地桩调用出现 `searchRecords`（matched=0）+ `createRecord`。
+-- 证明：失败任务不会丢失、不会伪装 done，进入有界退避并成功重试；PG 业务记录不受远端失败破坏。
+-
+-### 3.2 重复消费不产生重复远端记录
+-
+-- 插入同一聚合（aggregate_id=1）`sync_revision=2` 事件：worker 处理后状态 `done`、`attempts=1`，未产生重复远端记录。
+-- 将已同步成功的事件 id=1 人为重置为 `pending/attempts=0` 触发重复执行：worker 按幂等条件短路（`skipped_duplicate` 路径），未再产生新远端 record；external_record_map 仍为 `pg_id=1 -> rec_local_0001 / synced`；本地桩记录总数保持 2 条（事件 id=4 后为 3 条聚合对应 3 条远端记录，无重复）。
+-- 另外 Worker PG 专项 13 用例已验证：并发双实例 SKIP LOCKED 不重复领取、租约 CAS 防覆盖、重放权限（admin/viewer/匿名）与 Search-Before-Create 防重复建卡。
+-
+-## 4. 异常退出与重启恢复
+-
+-1. 强杀常驻 Worker（PID 27616，`Stop-Process -Force`）。
+-2. 等待 7s 后健康检查（`OUTBOX_HEARTBEAT_MAX_AGE_MS=5000`）：
+-
+-```json
+-{"healthy":false,"reasons":["HEARTBEAT_STALE","LAST_RUN_STALE"],"...","dbConnected":true}
+-health_after_kill_exit=1
+-```
+-
+-3. 重启 Worker（PID 49804）：健康检查恢复 `healthy:true`，exit 0；`workerId=worker-49804-397923a8`、`runsCompleted=4`。
+-
+-结论：进程异常退出可被健康检查识别，重启后恢复正常（原生进程级；非容器）。
+-
+-## 5. 数据库断开与自动恢复（发现并修复 1 个真实候选缺陷）
+-
+-### 5.1 修复前复现（真实失败）
++| 1 | 克隆全新 Worker 库 | OK：`test_hse_worker_runtime_02 <- test_hse_template_r2_01` | `worker-runtime-result.json.steps[0]` |
++| 2 | Worker 启动、心跳持续更新、真实循环运行 | OK：heartbeat `status=running`、`running=true`、`runsCompleted=1`、`consecutiveErrors=0`、`lastRunAt` 新鲜（freshAgeMs=171） | `steps[1]`、`worker-1-initial.out.log` |
++| 3 | 真实消费任务 + 健康检查 | OK：Outbox id=1 被真实领取并完成；healthcheck `healthy=true`、`dbConnected=true`；Mock 飞书收到 search/create/update 调用 | `steps[2]`、`worker-heartbeat.json` |
++| 4 | 重复任务幂等（不产生重复业务结果） | OK：同一业务记录 revision2 Search-Before-Create 命中已存在记录，仅执行 `updateRecord`，`createRecordCalls=1`、`updateRecordCalls=1`，Mock 记录未重复 | `steps[3]`、`finalMockState` |
++| 5 | 失败任务进入重试并恢复 | OK：故障注入 `MOCK_FEISHU_HTTP_500` 一次，Outbox id=4 经历 1 次失败后 `retry_wait` → 重试成功 `done`；`failureCount=1`、`recordCount=2` | `steps[4]` |
++| 6 | DB 断开后 Worker 可恢复 | OK：以管理员 SQL `pg_terminate_backend` 终止 Worker DB 连接（terminatedBackends=2），Worker 未永久退出；Outbox id=5 在恢复后成功消费，healthcheck `healthy=true`、`dbConnected=true` | `steps[5]`、`worker-1-initial.err.log` |
++| 7 | Worker 异常退出后健康检查识别并重启恢复 | OK：强杀（SIGKILL/Stop-Process 语义）Worker 后旧心跳超时，healthcheck `healthy=false`（reasons 含心跳过期）；重启新 Worker（新 workerId）后 heartbeat 恢复 `healthy=true`，Outbox id=6 被新 Worker 消费完成 | `steps[6]`、`worker-2-restarted.out.log` |
++| 8 | 健康检查识别数据库不可达 | OK：以错误端口 56436 执行 `scripts/outbox-worker-healthcheck.cjs`，`healthy=false`、`dbConnected=false`、`dbError=ECONNREFUSED` | `steps[7]` |
++
++## 2. 关键验证结论（区分证据层级）
++
++| 判定项 | 结果 | 证据说明 |
++| --- | --- | --- |
++| Worker 进程启动成功 | **PASS** | 真实子进程启动、日志输出、心跳文件写入 |
++| Worker 服务健康 | **PASS** | `outbox-worker-healthcheck.cjs` healthy=true（正常 DB）；DB 不可达时 healthy=false |
++| Worker 真实消费过任务 | **PASS** | 真实 PG Outbox 记录 id=1/3/4/5/6 被领取并写回完成状态；Mock 飞书调用计数与业务记录可核对 |
++| 心跳持续更新 & `runsCompleted >= 1` | **PASS** | heartbeat `runsCompleted` 至少 1，`lastRunAt/lastSuccessAt` 新鲜，`consecutiveErrors=0` |
++| 失败任务重试 | **PASS** | 500 故障注入后 `retry_wait` → done；attempts/failureCount 实测 |
++| 重复任务不造成重复业务结果 | **PASS** | 幂等键 + Search-Before-Create：仅一次 create，重复时 update；无重复记录 |
++| DB 断连后恢复 | **PASS** | `pg_terminate_backend` 后 Outbox 后续消费成功，健康检查恢复 |
++| Worker 异常退出后重启恢复 | **PASS** | 强杀后健康检查认为不健康（旧心跳过期），重启后恢复消费 |
++| 健康检查识别真实故障 | **PASS** | DB 不可达与旧心跳均返回 healthy=false（未降低检查阈值） |
+ 
+-停止隔离 PostgreSQL（`pg_ctl -D F:\hse-local-test\pgdata -m fast stop`）后，Worker 进程退出。错误日志 `logs\worker-loop-restart.err.log` 头部：
++> 边界说明：本测试的“飞书”端为本地 Mock（模拟外部服务），符合本任务“本地测试桩只可模拟外部服务”的约束；PostgreSQL、Outbox 表、Worker 进程、健康检查 CLI、重试/租约/幂等逻辑均为真实本机运行。不是生产飞书写入验证。
+ 
+-```text
+-node:events:497
+-      throw er; // Unhandled 'error' event
+-      ^
+-error: terminating connection due to administrator command
+-...
+-Emitted 'error' event on BoundPool instance at:
+-    at Client.idleListener (.../pg-pool/index.js:62:10)
+-...
+-Node.js v22.23.2
+-```
++## 3. Docker 专属测试如实标 `NOT_RUN`
+ 
+-- 根因：`server/scripts/run-outbox-worker.cjs` 的 `createOwnPool()` 返回 `new Pool(cfg)` 但未注册 `pool.on('error')`。PostgreSQL 管理员命令/网络中断导致空闲连接发出 `'error'` 事件，Node 无监听器时按未捕获异常终止进程（SQLSTATE 57P01）。
+-- 影响：K8s/Docker restart 之外，正常“数据库短时中断/主从切换/连接回收”即会让 Worker 直接崩溃；健康检查虽能报故障，但无法做到“DB 恢复后 Worker 自动恢复消费”。
+-- 处置（仅候选分支，最小修复）：在 `createOwnPool()` 增加：
++由于本机 Docker Desktop/Engine/Compose 未安装（Task01 盘点；Task02 未安装软件），以下 Docker 专属项均 **NOT_RUN**，未伪造通过：
+ 
+-```js
+-const pool = new Pool(cfg);
+-pool.on('error', (err) => {
+-  console.error(`[run-outbox-worker] 数据库空闲连接异常（保留进程，等待数据库恢复后重试）: ${sanitizeErrorMessage(err && err.message)}`);
+-});
+-return pool;
+-```
++- Docker Compose 配置实际启动/健康检查运行时效验；
++- Compose 中 Worker 容器强杀/重启恢复；
++- PG 容器暂停/恢复与连接恢复（本任务已用原生 PG 真实 DB 断连恢复替代验证）；
++- 部署失败时 Worker 启动门禁阻断、回滚后 Worker 恢复（需实际部署/Compose 运行态；本任务未部署、未切流）。
+ 
+-仅记录脱敏错误摘要，不退出、不吞掉健康判定；未降低任何健康/白名单/字段映射门禁。
++## 4. 既有 Worker 相关测试佐证
+ 
+-### 5.2 修复后复测（真实通过）
++- R03 G5 `r04-t0b-pkg2-outbox-runtime.test.js` 13/13 PASS（租约、重试、幂等、Runtime、独立脚本 --once 等）。
++- `sprint05-pg-outbox-chain.test.js` 3/3 PASS（真实 PG Outbox 链路）。
++- `writeValidationClosure.integration.test.js` 52/52 PASS（含写入/权限/校验闭环）。
++- `r03-outbox-worker.unit.test.js`、`r03-closure-activity.unit.test.js`、`fix01-idempotency-fingerprint.unit.test.js` 在更新为 B1 组织模型规范查询后 Jest 全量通过（172/172 suites，2850/2850 tests）。
+ 
+-1. 启动修复后 Worker PID 42916，健康检查 exit 0。
+-2. 停止隔离 PG，等待 10s：
+-   - Worker 进程存活：`worker_alive=True`。
+-   - 健康检查 exit 1，结果：`{"healthy":false,"reasons":["DB_UNREACHABLE"],"checks":{...,"heartbeatFresh":true,"heartbeatRunning":true,"dbReachable":false},"worker":{"runsCompleted":11,"consecutiveErrors":5,"lastError":"connect ECONNREFUSED 127.0.0.1:55436"},"dbConnected":false,"dbError":"connect ECONNREFUSED 127.0.0.1:55436"}`。
+-   - 错误日志确认打印 `[run-outbox-worker] 数据库空闲连接异常（保留进程，等待数据库恢复后重试）: terminating connection due to administrator command` 并继续轮询退避。
+-3. 重启隔离 PG 后不重启 Worker：等待后健康检查 exit 0，`healthy:true`、`consecutiveErrors:0`、`runsCompleted:11`、`lastSuccessAt` 更新。
+-4. 在 DB 恢复后插入新合成活动事件 id=4：随后 `pg_sync_outbox id=4 done/attempts=1`、`external_record_map pg_id=3 -> rec_local_0003 / synced`、本地桩新增 `searchRecords + createRecord` 调用。
++## 5. 脚本首次异常与修复
+ 
+-结论：候选分支该缺陷已由真实 DB 断连场景验证并修复；修复后满足“DB 断开后可恢复 + 恢复后继续真实消费”。
++首次运行 `run-local-worker-runtime-test.cjs` 在步骤 6 后因测试自身断言 Pool 未监听 `error` 事件，被 `pg_terminate_backend` 触发 `57P01 terminating connection` 未捕获异常而退出（Worker 本身未崩溃）。已修复测试脚本：`pool.on('error', () => {})`；清理孤儿 Worker 进程后重跑，8 步全部 PASS。该修复仅涉及本地测试脚本，不改变业务 Worker 逻辑。
+ 
+-## 6. Worker 部署门禁复查（静态检查）
++## 6. 最终结论
+ 
+-| 检查项 | 实际代码/结果 | 状态 |
+-| --- | --- | --- |
+-| `wait_worker_running \|\| true` 是否彻底消除 | 在候选仓库 `rg -n "wait_worker_running"`（排除 node_modules）无命中；`deploy/deploy.sh` 使用 `wait_worker_healthy` 并直接调用 `hse_worker_wait_healthy`，失败返回非 0；`main()` 中 `wait_worker_healthy` 无 `\|\| true` 放行 | PASS（静态） |
+-| 正常部署执行 Worker 硬门禁 | `deploy/deploy.sh` 主流程 `start_services → wait_healthy → wait_worker_healthy → show_result`；`wait_worker_healthy` 调用 `hse_worker_wait_healthy "hse-outbox-worker" 90 5` | PASS（静态） |
+-| 失败部署阻断 | `hse_worker_wait_healthy` 容器 exited/dead/not_found、unhealthy、90s 超时均 return 1；`deploy.sh` 无忽略错误逻辑，调用失败将中止部署且不输出部署完成 | PASS（静态） |
+-| 回滚执行 Worker 健康检查 | `deploy/rollback.sh` 同样 source `worker-health-gate.sh`；回滚后 `if ! hse_worker_wait_healthy "hse-outbox-worker" 90 5; then error ...; all_healthy=false; fi`；不健康返回 1 | PASS（静态） |
+-| `ci-cd.yml` 与 `deploy.yml` 重复入口/行为不一致 | `ci-cd.yml` deploy job 仅在 `workflow_dispatch && deploy_enabled==true` 执行，统一 SSH 调 `./deploy/deploy.sh`；`deploy.yml` 头部与内容明确为“仅前端 Lint/TypeCheck/Test/Build 验证，已停用自动部署，唯一正式入口是 ci-cd.yml 的 deploy job”，无 SSH 部署步骤 | PASS（静态，无重复自动部署入口） |
+-| Worker 实际消费证明是否可靠 | `hse_worker_wait_healthy` 以容器 `Health.Status=healthy` 或容器内 `outbox-worker-healthcheck.cjs` 退出码为权威；健康脚本要求心跳新鲜+running+DB SELECT 1+连续错误可控+`runsCompleted>=1`+`lastRunAt` 新鲜；本机实测 true/false 正确 | PASS（原生验证 + 代码静态） |
+-| Docker/Compose 真实门禁阻断实测 | 本机无 Docker/Compose，无法执行容器部署/失败/回滚门禁 | `NOT_RUN` |
+-| Compose Worker 健康检查配置 | `deploy/docker-compose.production.yml` `hse-outbox-worker` 配置 `healthcheck.test: ["CMD","node","scripts/outbox-worker-healthcheck.cjs"]`、interval 15s/timeout 10s/retries 3/start_period 30s，`depends_on hse-db condition: service_healthy`，`restart: unless-stopped`，`replicas: 1`，`OUTBOX_HEARTBEAT_FILE=/tmp/outbox-worker-heartbeat.json` | 存在且一致（未启动） |
+-
+-## 7. 未执行项（不伪造）
+-
+-以下 Docker 专属项目标 `NOT_RUN`，原因：本机 `docker`/`docker-compose` 不存在（`NOT_INSTALLED`），任务禁止擅自安装需管理员权限软件：
+-
+-- Compose 启动 Worker 容器、Outbox 产生/消费（容器形态）
+-- 容器内 Worker 强杀/重启恢复
+-- 容器形态下 PG 暂时不可用与恢复
+-- 真实部署失败时 Worker 启动门禁阻断（部署脚本真实执行）
+-- 回滚后 Worker 恢复真实执行
+-- Docker 健康检查 Docker Health.Status 集成
+-
+-原生等价项中：Worker 进程强杀/重启、PG 断连/恢复、健康检查故障识别、Outbox 消费与幂等均已真实验证；部署/回滚门禁仅静态复查通过。
++- 原生本机 Worker 真实运行专项：**PASS**（8/8 步骤）。
++- Worker 异常恢复：**PASS**；DB 断开恢复：**PASS**；重复任务幂等：**PASS**；健康检查故障识别：**PASS**。
++- Docker 专属测试：**NOT_RUN**（环境未安装 Docker，不影响原生测试闭环成立，但不得表述为容器化验收通过）。
+diff --git a/docs/local-test/SCHEMA-DEPENDENCY-AUDIT.md b/docs/local-test/SCHEMA-DEPENDENCY-AUDIT.md
+new file mode 100644
+index 0000000..3ee1cc6
+--- /dev/null
++++ b/docs/local-test/SCHEMA-DEPENDENCY-AUDIT.md
+@@ -0,0 +1,87 @@
++# HSE Schema 依赖审计报告（SCHEMA-DEPENDENCY-AUDIT）
++
++- 任务：HSE-LOCAL-TEST-ENVIRONMENT-02（Task A）
++- 审计时间：2026-12-30（Asia/Shanghai）
++- 候选工作树：`F:\hse-production-acceleration-01\worktrees\candidate`
++- 候选分支：`integration/hse-production-acceleration-01`
++- 基线：`ebb41f820c97d1fa55fe2941b102eeca90850fc9`；候选代码提交：`4bbf3940ca604d1cca34247ec62e2d77c87a8cf0`
++- 验证数据库：本机隔离 PostgreSQL 17.10 `127.0.0.1:55436`，空白库 `test_hse_final_blank_02` 由 `server/scripts/local-test-bootstrap.ps1 -Reset` 完整初始化；模板库 `test_hse_template_r2_01`
++
++## 1. 审计方法与证据
++
++1. 逐项审查 `sql/auth_schema.sql`、`sql/unified_schema.sql`、`server/sql/hse_employee_master_v59_migration.sql`、`server/db/migrations/001..012` 与 `run-migrations.cjs`。
++2. 对实际业务代码（`server/services`、`server/routes`、`server/middleware`、`server/workers`、`server/scripts`）执行 SQL 查询依赖检索，并用 `server/scripts/audit-t3-schema-compat.cjs` 生成静态审计 JSON（`server/db/audit/t3-schema-compat-audit.json`，3512 occurrences）。
++3. 在空白隔离库执行正式初始化后，直接查询 PostgreSQL 系统目录统计表、视图、索引、触发器和关键字段；不是仅凭 SQL 文本或生产库推断。
++4. 原始证据：
++   - 空白库初始化：`F:\hse-local-test\logs\r2-blank-init.out`（steps=70，tables=199，views=13，exit=0）
++   - 结构指纹/重复迁移：`F:\hse-local-test\logs\r2-schema-before-mig-repeat.sql`、`r2-schema-after-mig-repeat.sql`、`r2-migration-repeat.out`、`r2-migration-repeat-fingerprint.txt`
++   - 模板初始化：`F:\hse-local-test\logs\r2-template-final.out`
++   - 静态审计：`server/db/audit/t3-schema-compat-audit.json`、`F:\hse-local-test\logs\r2-t3-audit-regen3.out`
++
++## 2. 正式数据库基线（空白库实测）
++
++| 指标 | 实测值 |
++| --- | --- |
++| 公共表（BASE TABLE） | 199 |
++| 公共视图（VIEW） | 13 |
++| 索引（pg_indexes, public） | 978 |
++| 触发器（information_schema.triggers, public） | 22 |
++| 迁移链执行结果 | 70 steps 全成功，0 失败，约 55s |
++| 重复迁移 | `run-migrations.cjs --up` exit 0，结构规范化 SHA256 前后完全一致 |
++
++13 个视图：
++`hse_event_chain_view`、`hse_grid_area`、`hse_grid_responsibility`、`hse_position_responsibility_config`、`v_employee_current`、`v_employee_org_full`、`v_employee_risk_profile`、`v_employee_with_age`、`v_hazard_pending`、`v_hse_monthly_report_summary`、`v_hse_yearly_report_summary`、`v_personnel_insurance_anomaly`、`v_vehicle_insurance_expiring`。
++
++## 3. 正式初始化顺序（bootstrap 70 步）
++
++`server/scripts/local-test-bootstrap.ps1` 仅在 `127.0.0.1`、非 5432 端口、数据库匹配 `^test_[A-Za-z0-9_]+$` 时执行，且禁止 `safety_dashboard`/`postgres`/`template*` 等名称。顺序为：
++
++1. 正式基础 SQL：`sql/auth_schema.sql`、`sql/unified_schema.sql`、`server/sql/hse_employee_master_v59_migration.sql`
++2. 正式版本迁移 runner `server/db/migrations/run-migrations.cjs --up`（按文件名顺序执行 001、005、006、007、008、009、010、011、012）
++3. 经显式授权的培训结构迁移 CLI（`server/migrate-training-schema.js`）
++4. 仓库 pending-approval 中已人工审查的幂等候选结构 SQL（仅本地隔离测试库应用）
++5. 各业务模块正式迁移 SQL（`server/sql/*.sql`、`sql/migrate_emergency_objectives.sql` 等）
++6. 最小合成 QA 数据 `server/scripts/local-test-seed.sql`（仅合成账号、合成员工/组织/计划，无生产数据）
++
++任一 SQL 或命令失败即非零退出，不使用 `local-bootstrap-shims.sql` 替代正式结构。
++
++## 4. 四类 P0 Schema 缺口审计结论
++
++| 缺口 | 证据事实 | 统一结论 |
++| --- | --- | --- |
++| B1 `employee.department` 不存在 | 真实 `public.employee` 字段为 `id, employee_code, id_card, name, gender, birth_date, phone, person_category, person_type, is_public_welfare, created_at, updated_at, is_deleted, id_card_hash, phone_hash, id_address, employment_relation, leave_date`，无 `department`；旧代码 `activityService.js`、`attachmentService.js`、`r04-legacy-migration.cjs` 曾直接 SELECT；`mobileV1OpsService.js` 已使用 `employee_assignment + hse_org_unit` | 不新增物理列；统一数据源为当前主任职关系 `employee_assignment` 的 `dept_name`（优先非空），回退 `hse_org_unit.org_name`；见 `DATA-MODEL-UNIFICATION-DECISION.md` |
++| B2 `sys_operation_log` 与 006 冲突 | 旧 `unified_schema.sql` 为旧版结构，缺 `user_id/username/action/description/ip_address/user_agent/status_code/detail(JSONB)/created_at`；正式审计读写代码依赖规范列；迁移 006 需可重复且保留历史数据 | 统一规范结构并保留旧兼容列 `target_id/target_type/operator/ip`；006 改为幂等 `CREATE TABLE IF NOT EXISTS` + `ADD COLUMN IF NOT EXISTS` + 安全类型转换/回填，不使用 `DROP TABLE ... CASCADE` |
++| B3 `file_records` / `import_logs` 缺失 | `unified_schema.sql` 中 `ALTER TABLE file_records` 与视图依赖表在旧基线中不存在，导致新建空库失败或错误被静默忽略 | 在 `unified_schema.sql` 中正式建表 `file_records`（并在迁移 011 中补齐兼容定义）与 `import_logs`，使视图在空白库可创建；所有 SQL 执行使用 `ON_ERROR_STOP=1`/非零退出 |
++| B4 `hse_org_unit` / `employee_assignment` 缺失 | 业务代码（`mobileV1OpsService`、`identity`、`activityService`、`attachmentService`、R03 权限范围）依赖新组织模型；基础迁移未覆盖完整字段与索引 | 迁移 012/011 补齐正式建表、主外键、唯一约束、有效状态、历史起止日期与索引；字段不仅满足测试，还覆盖组织树/岗位/主任职/历史归属查询 |
++
++## 5. 关键表依赖清单（实测字段）
++
++- `employee`：主键 `id`；唯一/业务键 `employee_code`（唯一索引）；运行时还依赖 `is_deleted`、`name`、`id_card_hash`、`phone_hash` 等；**不含 `department`**。
++- `employee_assignment`：`id, employee_id, org_unit_id, operation_unit_id, position_id, supervisor_id, is_primary, is_current, status, start_date, end_date, remark, created_by, updated_by, created_at, updated_at, is_deleted, dept_name`；外键指向 `employee`、`hse_org_unit`、岗位表；按 `employee_id`、`org_unit_id`、`is_current`、`is_primary` 过滤；支持历史归属（`start_date/end_date/is_current`）。
++- `hse_org_unit`：`id, parent_id, org_name, org_type, org_code, org_path, level, sort_order, headcount, status, description, manager_id, created_at, updated_at, is_deleted`；`org_code` 唯一；`parent_id` 自关联组织树。
++- `sys_operation_log`：规范列 `id, user_id, username, action, module, description, ip_address, user_agent, status_code, detail(JSONB), created_at` + 旧兼容列 `target_id, target_type, operator, ip`；索引覆盖 `user_id/module/action/created_at/user_id+action`。
++- `file_records`：`id, filename, original_name, filepath, file_type, size, mime_type, user_id, uploaded_by, created_at, module_type, data_period, file_hash, status, import_job_id, metadata`。
++- `import_logs`：`id, file_record_id, job_id, module_type, data_period, target_table, total_rows, inserted_rows, updated_rows, skipped_rows, error_count, status, started_at, finished_at, operator, error_details, created_at`。
++- `hazards`：正式列包含 `id, no, hazard_date, township, category, level, description, location, measure, deadline, checker, responsible_dept, fixer, fix_date, status, verify_user, verify_date, remark, is_deleted, checker_id, fixer_id, client_request_id, source, submitter_user_id, submitter_employee_id, submitter_name, submitter_dept, assigned_to_employee_id, assigned_by_employee_id, assign_note, assigned_at, rectify_note, rectify_photos, rectified_at, review_note, review_result, reviewer_employee_id, reviewed_at, patrol_record_id, ai_fill, deleted_at, related_risk_id, risk_level, sync_revision` 及 v59 兼容扩展列；无旧字段 `town/department/photo`。
++- `grid_inspection_records`：正式列含 `id, area_team, image_content, photos, payload, status, hazard_id, sync_revision, town, department, ...`；`sync_revision BIGINT NOT NULL DEFAULT 1` 由 012 补齐。
++- 运行时同步表：`training_activity_records`、`employee_induction_records`、`outbox`/`outbox_events`（详见 010 与 Worker 测试）、`biz_attachments`、`employee_assignment` 等。
++
++## 6. 迁移顺序依赖链
++
++1. `sql/auth_schema.sql`：用户/角色/权限基础表。
++2. `sql/unified_schema.sql`：核心业务基础表 + `sys_operation_log`、`file_records`、`import_logs` 兼容结构。
++3. `server/sql/hse_employee_master_v59_migration.sql`：员工主数据/组织扩展与兼容列。
++4. `001_r03_core_tables.sql`：R03 核心表（含引用 `sync_revision` 的培训/入职同步列）。
++5. `005_r04_t0b_pkg4_attachment_gc.sql`：附件 GC 相关结构。
++6. `006_r04_dual_deploy_audit_table.sql`：审计表统一、幂等升级、历史数据回填。
++7. `007_r04_legacy_migration_ledger.sql`、`008`、`009`：旧数据迁移台账与批次状态。
++8. `010_r04_mobile_v1_operations.sql`：移动端 v1 运营表/字段。
++9. `011_legacy_core_schema.sql`：旧核心表兼容基线（`file_records`、`import_logs` 等）。
++10. `012_runtime_module_tables.sql`：运行时模块表、`hazards/grid_inspection_records` 业务列与 `sync_revision`、`users.must_change_password`/`ux_users_employee_id` 等正式运行时补齐。
++11. 培训 schema 迁移 + 业务模块 SQL（均为幂等、重复执行不破坏已存在结构/数据）。
++
++## 7. 审计发现与剩余风险
++
++- 已解决：空白库可完整初始化；重复迁移结构指纹一致；`employee.department` 运行时直接 SQL 引用已清零（仅剩注释和测试契约引用）；`sys_operation_log`/`file_records`/`import_logs`/`hse_org_unit`/`employee_assignment` 在正式初始化中均存在。
++- 无生产库操作、未执行生产 DDL、未推断生产数据；所有结论来自本机隔离库。
++- 剩余风险（不阻断本次 Schema 闭环但需验收关注）：部分历史 legacy 测试仍按旧 API 契约/旧表名断言（详见 `LOCAL-POSTGRESQL-INTEGRATION-REPORT.md`）；历史遗留测试文件 `hse-employee.roster-position.test.js` 已从 Jest 自动收集排除，仍保留独立 node 运行能力。

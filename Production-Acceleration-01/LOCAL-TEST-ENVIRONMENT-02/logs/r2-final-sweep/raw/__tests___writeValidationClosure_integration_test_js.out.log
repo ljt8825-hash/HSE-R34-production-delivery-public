@@ -1,0 +1,121 @@
+[integration-gate] OK: 数据库门控通过
+  console.log
+    [DB] PostgreSQL 连接池初始化成功
+
+      at Object.log [as testConnection] (config/db.js:48:13)
+
+  console.warn
+    [CONFIG] 以下推荐变量未设置，将使用默认值: PORT, CORS_ORIGINS
+
+      89 |   const missingRecommended = RECOMMENDED_ENV_VARS.filter(key => !process.env[key]);
+      90 |   if (missingRecommended.length > 0) {
+    > 91 |     console.warn(`[CONFIG] 以下推荐变量未设置，将使用默认值: ${missingRecommended.join(', ')}`);
+         |             ^
+      92 |   }
+      93 |
+      94 |   // 4. 校验密钥强度
+
+      at warn (utils/validateEnv.js:91:13)
+      at Object.validateEnv (routes/auth.js:19:1)
+      at require (__tests__/writeValidationClosure.integration.test.js:29:29)
+      at Object.buildApp (__tests__/writeValidationClosure.integration.test.js:99:9)
+
+2026-12-30 23:52:03.376 info: [Auth/Login] 登录流程开始 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","ip":"::ffff:127.0.0.1","db":{"host":"127.0.0.1","port":"55436","user":"postgres","database":"test_hse_fix_p1_write_01","passwordConfigured":true,"passwordMasked":"loc***der"},"username":"qa_admin","passwordProvided":true}
+2026-12-30 23:52:03.378 debug: [Auth/Login] 开发环境跳过锁定检查 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","username":"qa_admin"}
+2026-12-30 23:52:03.378 debug: [Auth/Login] 执行 SQL {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","context":"login.findUser","sql":"SELECT id, username, password_hash, real_name, role, department, phone, email, avatar, is_active FROM users WHERE username = $1","params":["qa_admin"]}
+2026-12-30 23:52:03.386 debug: [Auth/Login] 用户查询完成 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","username":"qa_admin","rowCount":1,"user":{"id":2,"username":"qa_admin","realName":"本地测试管理员","role":"admin","department":"本地测试部","phone":null,"email":null,"avatar":false,"isActive":true,"passwordHashPresent":true}}
+2026-12-30 23:52:03.387 debug: [Auth/Login] 账户状态正常 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","userId":2,"username":"qa_admin"}
+2026-12-30 23:52:03.458 debug: [Auth/Login] 密码校验完成 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","username":"qa_admin","validPassword":true}
+2026-12-30 23:52:03.458 debug: [Auth/Login] 执行 SQL {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","context":"recordLoginAttempt","sql":"INSERT INTO login_attempts (username, ip_address, success) VALUES ($1, $2, $3)","params":["qa_admin","::ffff:127.0.0.1",true]}
+2026-12-30 23:52:03.462 debug: [Auth/Login] 登录尝试已记录 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","username":"qa_admin","ipAddress":"::ffff:127.0.0.1","success":true}
+2026-12-30 23:52:03.462 debug: [Auth/Login] 执行 SQL {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","context":"cleanupLoginAttempts","sql":"DELETE FROM login_attempts WHERE attempt_time < NOW() - INTERVAL '1 day'","params":[]}
+2026-12-30 23:52:03.463 debug: [Auth/Login] 过期登录记录清理完成 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","rowCount":0}
+2026-12-30 23:52:03.463 debug: [Auth/Login] 执行 SQL {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","context":"login.updateLastLogin","sql":"UPDATE users SET last_login_at = NOW() WHERE id = $1","params":[2]}
+2026-12-30 23:52:03.464 debug: [Auth/Login] 最后登录时间已更新 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","userId":2}
+2026-12-30 23:52:03.464 debug: [Auth/Login] Token Payload 已准备 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","id":2,"username":"qa_admin","role":"admin","realName":"本地测试管理员"}
+2026-12-30 23:52:03.468 info: [Auth/Login] Token 生成完成 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","accessToken":{"type":"access","generated":true,"length":315,"jti":"b058a28d-0e81-454c-a870-482fc5732d6e","exp":1798689123,"iat":1798645923},"refreshToken":{"type":"refresh","generated":true,"length":316,"jti":"b8181620-a8f0-4e0c-b02f-6e16cb8d2a62","exp":1799250723,"iat":1798645923},"jwtSecretConfigured":true,"jwtRefreshSecretConfigured":true}
+2026-12-30 23:52:03.470 info: [Auth/Login] 登录流程成功 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","user":{"id":2,"username":"qa_admin","realName":"本地测试管理员","role":"admin","department":"本地测试部","phone":null,"email":null,"avatar":null},"durationMs":95}
+  console.log
+    [Hazards] 数据库表 attachments/versions/related_risk/finder/responsible/corrector/hazard_type/location/grid/rectification/reviewer 已就绪
+
+      at log (services/hazardService.js:169:13)
+
+2026-12-30 23:52:03.649 info: HSE event created from hazard {"service":"safety-dashboard-server","version":"4.1","env":"test","hazardId":"1","eventId":"1","eventCode":"SE-20261130-00001"}
+  console.error
+    [Notification] 创建失败: null value in column "user_id" of relation "notifications" violates not-null constraint
+
+      41 |     return notification;
+      42 |   } catch (err) {
+    > 43 |     console.error('[Notification] 创建失败:', err.message);
+         |             ^
+      44 |     return null;
+      45 |   }
+      46 | }
+
+      at error (services/notificationService.js:43:13)
+      at notifyHazardExpiry (services/hazardService.js:425:5)
+
+PASS __tests__/writeValidationClosure.integration.test.js
+  POST /api/hazards — 必填校验
+    √ {} 空对象 → 400，且不落库 (13 ms)
+    √ 缺少必填字段 description → 400，且不落库 (6 ms)
+    √ 缺少必填字段 measure → 400，且不落库 (5 ms)
+    √ 缺少必填字段 checkDate → 400，且不落库 (7 ms)
+    √ 必填字段 description 为空字符串 → 400，且不落库 (5 ms)
+    √ 必填字段 measure 为空字符串 → 400，且不落库 (6 ms)
+    √ 必填字段 checkDate 为空字符串 → 400，且不落库 (6 ms)
+    √ 必填字段 description 为纯空格 → 400，且不落库 (7 ms)
+    √ 必填字段 measure 为纯空格 → 400，且不落库 (9 ms)
+    √ 必填字段 checkDate 为纯空格 → 400，且不落库 (5 ms)
+    √ 字段类型错误（数组/数字/对象）→ 400，且不落库 (16 ms)
+    √ 合法完整载荷 → 200 成功且库中 +1 (141 ms)
+  POST /api/training/plans — 必填校验
+    √ {} 空对象 → 400，且不落库 (18 ms)
+    √ 缺少必填字段 title → 400，且不落库 (7 ms)
+    √ 缺少必填字段 planType → 400，且不落库 (6 ms)
+    √ 缺少必填字段 trainingType → 400，且不落库 (5 ms)
+    √ 缺少必填字段 targetAudience → 400，且不落库 (4 ms)
+    √ 缺少必填字段 startDate → 400，且不落库 (5 ms)
+    √ 缺少必填字段 endDate → 400，且不落库 (6 ms)
+    √ 必填字段 title 为空字符串 → 400，且不落库 (4 ms)
+    √ 必填字段 planType 为空字符串 → 400，且不落库 (4 ms)
+    √ 必填字段 trainingType 为空字符串 → 400，且不落库 (4 ms)
+    √ 必填字段 targetAudience 为空字符串 → 400，且不落库 (4 ms)
+    √ 必填字段 startDate 为空字符串 → 400，且不落库 (4 ms)
+    √ 必填字段 endDate 为空字符串 → 400，且不落库 (5 ms)
+    √ 必填字段 title 为纯空格 → 400，且不落库 (6 ms)
+    √ 必填字段 planType 为纯空格 → 400，且不落库 (6 ms)
+    √ 必填字段 trainingType 为纯空格 → 400，且不落库 (6 ms)
+    √ 必填字段 targetAudience 为纯空格 → 400，且不落库 (7 ms)
+    √ 必填字段 startDate 为纯空格 → 400，且不落库 (6 ms)
+    √ 必填字段 endDate 为纯空格 → 400，且不落库 (5 ms)
+    √ 字段类型错误（数组/数字）→ 400，且不落库 (9 ms)
+    √ 培训结束时间早于开始时间 → 400，且不落库 (5 ms)
+    √ 合法完整载荷 → 200 成功且库中 +1 (32 ms)
+  POST /api/risk-control — 必填与坐标校验
+    √ {} 空对象 → 400，且不落库 (17 ms)
+    √ 缺少必填字段 name → 400，且不落库 (6 ms)
+    √ 缺少必填字段 level → 400，且不落库 (6 ms)
+    √ 缺少必填字段 area → 400，且不落库 (5 ms)
+    √ 缺少必填字段 measures → 400，且不落库 (5 ms)
+    √ 必填字段 name 为空字符串 → 400，且不落库 (6 ms)
+    √ 必填字段 level 为空字符串 → 400，且不落库 (5 ms)
+    √ 必填字段 area 为空字符串 → 400，且不落库 (4 ms)
+    √ 必填字段 measures 为空字符串 → 400，且不落库 (5 ms)
+    √ 必填字段 name 为纯空格 → 400，且不落库 (4 ms)
+    √ 必填字段 level 为纯空格 → 400，且不落库 (5 ms)
+    √ 必填字段 area 为纯空格 → 400，且不落库 (4 ms)
+    √ 必填字段 measures 为纯空格 → 400，且不落库 (5 ms)
+    √ 字段类型错误（数组/数字/对象）→ 400，且不落库 (13 ms)
+    √ 伪坐标（"" / "abc" / "NaN" / 数组）→ 400，且不落库 (22 ms)
+    √ 未定位（缺省坐标）可创建，库中坐标为 NULL (14 ms)
+    √ 显式 null 坐标视为未定位，可创建且库中为 NULL (10 ms)
+    √ 合法坐标（数字/数字字符串）→ 200 成功且坐标正确落库 (7 ms)
+
+Test Suites: 1 passed, 1 total
+Tests:       52 passed, 52 total
+Snapshots:   0 total
+Time:        1.958 s, estimated 2 s
+Ran all test suites within paths "__tests__/writeValidationClosure.integration.test.js".
+Test results written to: ..\..\..\..\hse-local-test\logs\r2-final-sweep\raw\__tests___writeValidationClosure_integration_test_js.jest.json
+Force exiting Jest: Have you considered using `--detectOpenHandles` to detect async operations that kept running after all tests finished?

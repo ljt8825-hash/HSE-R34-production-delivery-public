@@ -1,0 +1,180 @@
+[integration-gate] OK: 数据库门控通过
+  console.warn
+    [CONFIG] 以下推荐变量未设置，将使用默认值: PORT, CORS_ORIGINS
+
+      89 |   const missingRecommended = RECOMMENDED_ENV_VARS.filter(key => !process.env[key]);
+      90 |   if (missingRecommended.length > 0) {
+    > 91 |     console.warn(`[CONFIG] 以下推荐变量未设置，将使用默认值: ${missingRecommended.join(', ')}`);
+         |             ^
+      92 |   }
+      93 |
+      94 |   // 4. 校验密钥强度
+
+      at warn (utils/validateEnv.js:91:13)
+      at Object.validateEnv (routes/auth.js:19:1)
+      at Object.require (app.js:40:20)
+      at Object.require (__tests__/setup.js:6:13)
+      at Object.require (__tests__/site-mgmt.test.js:5:82)
+
+  console.error
+    [FATAL] import.js: PYTHON_PATH 环境变量未设置，智能导入功能不可用
+
+      17 | const PYTHON_PATH = process.env.PYTHON_PATH;
+      18 | if (!PYTHON_PATH) {
+    > 19 |   console.error('[FATAL] import.js: PYTHON_PATH 环境变量未设置，智能导入功能不可用');
+         |           ^
+      20 | }
+      21 | // 解析脚本路径
+      22 | const PARSER_SCRIPT = path.join(__dirname, '..', '..', 'scripts', 'import_parser.py');
+
+      at Object.error (services/importShared.js:19:11)
+      at Object.require (services/importExcelService.js:18:16)
+      at Object.require (controllers/import.js:11:28)
+      at Object.require (routes/import/main.js:22:5)
+      at Object.require (routes/import.js:31:17)
+      at Object.require (app.js:46:22)
+      at Object.require (__tests__/setup.js:6:13)
+      at Object.require (__tests__/site-mgmt.test.js:5:82)
+
+2026-12-30 23:36:22.144 info: [frontend] 同源托管前端 dist: F:\hse-production-acceleration-01\worktrees\candidate\安全看板vben\apps\web-naive\dist {"service":"safety-dashboard-server","version":"4.1","env":"test"}
+2026-12-30 23:36:22.368 info [a5a5a328a41a41f8]: [Auth/Login] 登录流程开始 {"service":"safety-dashboard-server","version":"4.1","env":"test","ip":"::ffff:127.0.0.1","db":{"host":"127.0.0.1","port":"55436","user":"postgres","database":"test_hse_it_tests_site_mgmt_test_js","passwordConfigured":true,"passwordMasked":"loc***der"},"username":"admin","passwordProvided":true}
+2026-12-30 23:36:22.369 debug [a5a5a328a41a41f8]: [Auth/Login] 开发环境跳过锁定检查 {"service":"safety-dashboard-server","version":"4.1","env":"test","username":"admin"}
+2026-12-30 23:36:22.369 debug [a5a5a328a41a41f8]: [Auth/Login] 执行 SQL {"service":"safety-dashboard-server","version":"4.1","env":"test","context":"login.findUser","sql":"SELECT id, username, password_hash, real_name, role, department, phone, email, avatar, is_active FROM users WHERE username = $1","params":["admin"]}
+2026-12-30 23:36:22.439 debug [a5a5a328a41a41f8]: [Auth/Login] 用户查询完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","username":"admin","rowCount":1,"user":{"id":1,"username":"admin","realName":"系统管理员","role":"admin","department":"安全管理部门","phone":null,"email":null,"avatar":false,"isActive":true,"passwordHashPresent":true}}
+2026-12-30 23:36:22.440 debug [a5a5a328a41a41f8]: [Auth/Login] 账户状态正常 {"service":"safety-dashboard-server","version":"4.1","env":"test","userId":1,"username":"admin"}
+2026-12-30 23:36:22.530 debug [a5a5a328a41a41f8]: [Auth/Login] 密码校验完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","username":"admin","validPassword":true}
+2026-12-30 23:36:22.530 debug [a5a5a328a41a41f8]: [Auth/Login] 执行 SQL {"service":"safety-dashboard-server","version":"4.1","env":"test","context":"recordLoginAttempt","sql":"INSERT INTO login_attempts (username, ip_address, success) VALUES ($1, $2, $3)","params":["admin","::ffff:127.0.0.1",true]}
+2026-12-30 23:36:22.534 debug [a5a5a328a41a41f8]: [Auth/Login] 登录尝试已记录 {"service":"safety-dashboard-server","version":"4.1","env":"test","username":"admin","ipAddress":"::ffff:127.0.0.1","success":true}
+2026-12-30 23:36:22.535 debug [a5a5a328a41a41f8]: [Auth/Login] 执行 SQL {"service":"safety-dashboard-server","version":"4.1","env":"test","context":"cleanupLoginAttempts","sql":"DELETE FROM login_attempts WHERE attempt_time < NOW() - INTERVAL '1 day'","params":[]}
+2026-12-30 23:36:22.536 debug [a5a5a328a41a41f8]: [Auth/Login] 过期登录记录清理完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","rowCount":0}
+2026-12-30 23:36:22.536 debug [a5a5a328a41a41f8]: [Auth/Login] 执行 SQL {"service":"safety-dashboard-server","version":"4.1","env":"test","context":"login.updateLastLogin","sql":"UPDATE users SET last_login_at = NOW() WHERE id = $1","params":[1]}
+2026-12-30 23:36:22.537 debug [a5a5a328a41a41f8]: [Auth/Login] 最后登录时间已更新 {"service":"safety-dashboard-server","version":"4.1","env":"test","userId":1}
+2026-12-30 23:36:22.537 debug [a5a5a328a41a41f8]: [Auth/Login] Token Payload 已准备 {"service":"safety-dashboard-server","version":"4.1","env":"test","id":1,"username":"admin","role":"admin","realName":"系统管理员"}
+2026-12-30 23:36:22.540 info [a5a5a328a41a41f8]: [Auth/Login] Token 生成完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","accessToken":{"type":"access","generated":true,"length":303,"jti":"6074d11b-f7df-4b32-9f81-a955b17248d9","exp":1798688182,"iat":1798644982},"refreshToken":{"type":"refresh","generated":true,"length":304,"jti":"8d852909-e72a-48c2-aa5b-f80c6e699825","exp":1799249782,"iat":1798644982},"jwtSecretConfigured":true,"jwtRefreshSecretConfigured":true}
+2026-12-30 23:36:22.543 info [a5a5a328a41a41f8]: [Auth/Login] 登录流程成功 {"service":"safety-dashboard-server","version":"4.1","env":"test","user":{"id":1,"username":"admin","realName":"系统管理员","role":"admin","department":"安全管理部门","phone":null,"email":null,"avatar":null},"durationMs":175}
+  console.log
+    [MaterialPrice] 数据库表 hse_material_price 已就绪
+
+      at log (routes/hse-material-price.js:47:13)
+
+2026-12-30 23:36:22.549 http [a5a5a328a41a41f8]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/auth/login","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":199,"contentLength":"-"}
+2026-12-30 23:36:22.573 warn [1fc57b2f83844bf2]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/site-mgmt/hazardous-work","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":404,"responseTimeMs":16,"contentLength":"103"}
+2026-12-30 23:36:22.589 warn [74b5b662b5bd4c8c]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/hazardous-work","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":404,"responseTimeMs":5,"contentLength":"103"}
+2026-12-30 23:36:22.597 warn [c26c3e6783b541bf]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/site-mgmt/hazardous-work/999999","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":404,"responseTimeMs":3,"contentLength":"110"}
+2026-12-30 23:36:22.606 warn [adf780e558ca4ef6]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/hazardous-work","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":404,"responseTimeMs":2,"contentLength":"103"}
+2026-12-30 23:36:22.612 warn [0ee455b3669a427e]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/hazardous-work","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":404,"responseTimeMs":2,"contentLength":"103"}
+2026-12-30 23:36:22.620 warn [1c960c20a4df4360]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/site-mgmt/violations","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":410,"responseTimeMs":3,"contentLength":"129"}
+2026-12-30 23:36:22.629 warn [ae939554e565460e]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/violations","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":410,"responseTimeMs":2,"contentLength":"129"}
+2026-12-30 23:36:22.637 http [95323e462f73470f]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/site-mgmt/fire-equipment","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":3,"contentLength":"116"}
+2026-12-30 23:36:22.650 http [3696c3b3cf864326]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/fire-equipment","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":6,"contentLength":"425"}
+2026-12-30 23:36:22.659 http [8835b8dc5db44088]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/site-mgmt/grid-areas","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":3,"contentLength":"116"}
+2026-12-30 23:36:22.665 http [3effbc2a059c4537]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/site-mgmt/grid-areas/999999","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":3,"contentLength":"81"}
+2026-12-30 23:36:22.676 http [01aa241c85084c01]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/site-mgmt/grid-areas?keyword=%E5%9F%8E%E5%8C%BA","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":3,"contentLength":"116"}
+2026-12-30 23:36:22.684 warn [6077d704118b4d91]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/site-mgmt/summary","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":404,"responseTimeMs":3,"contentLength":"96"}
+FAIL __tests__/site-mgmt.test.js
+  现场管理接口
+    危险作业 /api/site-mgmt/hazardous-work
+      × 获取危险作业列表应返回分页数据 (25 ms)
+      × 创建危险作业应返回数据 (11 ms)
+      √ 获取不存在的危险作业应返回错误 (8 ms)
+      × 更新危险作业应成功 (8 ms)
+      × 删除危险作业应成功 (6 ms)
+    三违管理 /api/site-mgmt/violations（遗留端点已废弃）
+      √ 获取三违列表返回 410 Gone 并指向正式接口 (8 ms)
+      √ 创建三违记录返回 410 Gone (7 ms)
+    消防设备 /api/site-mgmt/fire-equipment
+      √ 获取消防设备列表应返回数据 (10 ms)
+      √ 创建消防设备应返回数据 (12 ms)
+    网格管理 /api/site-mgmt/grid-areas
+      √ 获取网格列表应返回分页数据 (8 ms)
+      √ 获取不存在的网格应返回错误 (6 ms)
+      √ keyword 搜索网格应正常工作 (11 ms)
+    汇总统计 /api/site-mgmt/summary
+      × 获取汇总统计应返回四个维度数据 (8 ms)
+
+  ● 现场管理接口 › 危险作业 /api/site-mgmt/hazardous-work › 获取危险作业列表应返回分页数据
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 200
+    Received: 404
+
+      25 |         .set(authHeaders);
+      26 |
+    > 27 |       expect(res.status).toBe(200);
+         |                          ^
+      28 |       expect(res.body.success).toBe(true);
+      29 |       expect(res.body.data).toHaveProperty('list');
+      30 |     });
+
+      at Object.toBe (__tests__/site-mgmt.test.js:27:26)
+
+  ● 现场管理接口 › 危险作业 /api/site-mgmt/hazardous-work › 创建危险作业应返回数据
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 200
+    Received: 404
+
+      36 |         .send({ name: `${marker} 吊装作业`, type: '高处作业', level: '二级' });
+      37 |
+    > 38 |       expect(res.status).toBe(200);
+         |                          ^
+      39 |       expect(res.body.success).toBe(true);
+      40 |       expect(res.body.data).toHaveProperty('id');
+      41 |     });
+
+      at Object.toBe (__tests__/site-mgmt.test.js:38:26)
+
+  ● 现场管理接口 › 危险作业 /api/site-mgmt/hazardous-work › 更新危险作业应成功
+
+    TypeError: Cannot read properties of null (reading 'id')
+
+      56 |
+      57 |       const res = await client
+    > 58 |         .put(`/api/site-mgmt/hazardous-work/${createRes.body.data.id}`)
+         |                                                                   ^
+      59 |         .set(authHeaders)
+      60 |         .send({ status: '已完成' });
+      61 |
+
+      at Object.id (__tests__/site-mgmt.test.js:58:67)
+
+  ● 现场管理接口 › 危险作业 /api/site-mgmt/hazardous-work › 删除危险作业应成功
+
+    TypeError: Cannot read properties of null (reading 'id')
+
+      71 |
+      72 |       const res = await client
+    > 73 |         .delete(`/api/site-mgmt/hazardous-work/${createRes.body.data.id}`)
+         |                                                                      ^
+      74 |         .set(authHeaders);
+      75 |
+      76 |       expect(res.status).toBe(200);
+
+      at Object.id (__tests__/site-mgmt.test.js:73:70)
+
+  ● 现场管理接口 › 汇总统计 /api/site-mgmt/summary › 获取汇总统计应返回四个维度数据
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 200
+    Received: 404
+
+      159 |         .set(authHeaders);
+      160 |
+    > 161 |       expect(res.status).toBe(200);
+          |                          ^
+      162 |       expect(res.body.success).toBe(true);
+      163 |       expect(res.body.data).toHaveProperty('hazardousWork');
+      164 |       expect(res.body.data).toHaveProperty('violations');
+
+      at Object.toBe (__tests__/site-mgmt.test.js:161:26)
+
+Test Suites: 1 failed, 1 total
+Tests:       5 failed, 8 passed, 13 total
+Snapshots:   0 total
+Time:        2.706 s
+Ran all test suites within paths "__tests__/site-mgmt.test.js".
+Test results written to: ..\..\..\..\hse-local-test\logs\r2-final-sweep\raw\__tests___site-mgmt_test_js.jest.json
+Force exiting Jest: Have you considered using `--detectOpenHandles` to detect async operations that kept running after all tests finished?

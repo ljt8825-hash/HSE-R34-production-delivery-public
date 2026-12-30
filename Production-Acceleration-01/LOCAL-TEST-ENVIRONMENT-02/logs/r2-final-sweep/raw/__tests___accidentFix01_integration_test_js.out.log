@@ -1,0 +1,55 @@
+[integration-gate] OK: 数据库门控通过
+  console.log
+    [DB] PostgreSQL 连接池初始化成功
+
+      at Object.log [as testConnection] (config/db.js:48:13)
+
+  console.log
+    [AFIX01][beforeAll] rowCount after pre-clean: {"accidents":0,"accident_rectifications":0}
+
+      at Object.log (__tests__/accidentFix01.integration.test.js:154:11)
+
+2026-12-30 23:22:05.546 info: HSE event created from accident {"service":"safety-dashboard-server","version":"4.1","env":"test","accidentId":"1","eventId":"1","eventCode":"SE-20261129-00001"}
+2026-12-30 23:22:05.603 info: HSE event created from accident {"service":"safety-dashboard-server","version":"4.1","env":"test","accidentId":"2","eventId":"2","eventCode":"SE-20261129-00002"}
+2026-12-30 23:22:05.645 info: HSE event created from accident {"service":"safety-dashboard-server","version":"4.1","env":"test","accidentId":"3","eventId":"3","eventCode":"SE-20261129-00003"}
+2026-12-30 23:22:05.703 info: HSE event created from accident {"service":"safety-dashboard-server","version":"4.1","env":"test","accidentId":"4","eventId":"4","eventCode":"SE-20261129-00004"}
+2026-12-30 23:22:05.735 info: HSE event created from accident {"service":"safety-dashboard-server","version":"4.1","env":"test","accidentId":"5","eventId":"5","eventCode":"SE-20261129-00005"}
+2026-12-30 23:22:05.787 info: HSE event created from accident {"service":"safety-dashboard-server","version":"4.1","env":"test","accidentId":"6","eventId":"6","eventCode":"SE-20261129-00006"}
+2026-12-30 23:22:05.809 info: HSE event created from accident {"service":"safety-dashboard-server","version":"4.1","env":"test","accidentId":"7","eventId":"7","eventCode":"SE-20261129-00007"}
+2026-12-30 23:22:05.846 info: HSE event created from accident {"service":"safety-dashboard-server","version":"4.1","env":"test","accidentId":"8","eventId":"8","eventCode":"SE-20261129-00008"}
+2026-12-30 23:22:05.882 info: HSE event created from accident {"service":"safety-dashboard-server","version":"4.1","env":"test","accidentId":"9","eventId":"9","eventCode":"SE-20261129-00009"}
+2026-12-30 23:22:05.926 info: HSE event created from accident {"service":"safety-dashboard-server","version":"4.1","env":"test","accidentId":"10","eventId":"10","eventCode":"SE-20261129-00010"}
+2026-12-30 23:22:05.988 info: HSE event created from accident {"service":"safety-dashboard-server","version":"4.1","env":"test","accidentId":"11","eventId":"11","eventCode":"SE-20261129-00011"}
+2026-12-30 23:22:06.011 info: HSE event created from accident {"service":"safety-dashboard-server","version":"4.1","env":"test","accidentId":"12","eventId":"12","eventCode":"SE-20251230-00001"}
+2026-12-30 23:22:06.088 info: HSE event created from accident {"service":"safety-dashboard-server","version":"4.1","env":"test","accidentId":"13","eventId":"13","eventCode":"SE-20260114-00001"}
+2026-12-30 23:22:06.155 info: HSE event created from accident {"service":"safety-dashboard-server","version":"4.1","env":"test","accidentId":"14","eventId":"14","eventCode":"SE-20230307-00001"}
+  console.log
+    [AFIX01][afterAll] rowCount before clean: {"accidents":14,"accident_rectifications":12} after clean: {"accidents":0,"accident_rectifications":0}
+
+      at Object.log (__tests__/accidentFix01.integration.test.js:160:11)
+
+PASS __tests__/accidentFix01.integration.test.js
+  A-FIX-01 结构只读校验（无运行时 DDL）
+    √ 迁移后结构就绪：stats/list/rectifications 正常返回 (281 ms)
+    √ 所需表/列在隔离库真实存在（information_schema） (26 ms)
+  A-FIX-02 统一写锁：整改措施 vs 结案
+    √ 新增整改与结案并发：二者仅一个成功，结案后无新增待整改 (182 ms)
+    √ 修改整改与结案并发：结案不得在存在待整改措施时成功 (38 ms)
+    √ 提交验证与结案并发：未验证通过前结案不得成功 (35 ms)
+    √ 验证通过与结案并发：结案成功时整改必须全部已验证 (115 ms)
+    √ 重复结案：并发两次结案仅一次成功 (44 ms)
+    √ 已结案事故继续新增/修改/提交整改均被拒绝且数据不变 (61 ms)
+    √ 失败的结案不改变事故状态与整改数据（回滚一致性） (23 ms)
+  A-FIX-03 年度统计口径以 accident_date 为权威
+    √ 创建时传入的 year 不得覆盖 accident_date 派生年度 (67 ms)
+    √ 修改事故日期后列表/年度统计随之迁移（不保留旧年度） (67 ms)
+    √ 历史 year 与 accident_date 不一致时以日期为准（统计/列表/年度一致） (109 ms)
+    √ 总览 byYear 与 SQL 派生年度一致；未归年计数等于空日期数 (20 ms)
+
+Test Suites: 1 passed, 1 total
+Tests:       13 passed, 13 total
+Snapshots:   0 total
+Time:        2.058 s
+Ran all test suites within paths "__tests__/accidentFix01.integration.test.js".
+Test results written to: ..\..\..\..\hse-local-test\logs\r2-final-sweep\raw\__tests___accidentFix01_integration_test_js.jest.json
+Force exiting Jest: Have you considered using `--detectOpenHandles` to detect async operations that kept running after all tests finished?

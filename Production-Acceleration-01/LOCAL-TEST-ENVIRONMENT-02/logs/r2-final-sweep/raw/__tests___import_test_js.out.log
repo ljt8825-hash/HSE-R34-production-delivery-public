@@ -1,0 +1,162 @@
+[integration-gate] OK: 数据库门控通过
+  console.warn
+    [CONFIG] 以下推荐变量未设置，将使用默认值: PORT, CORS_ORIGINS
+
+      89 |   const missingRecommended = RECOMMENDED_ENV_VARS.filter(key => !process.env[key]);
+      90 |   if (missingRecommended.length > 0) {
+    > 91 |     console.warn(`[CONFIG] 以下推荐变量未设置，将使用默认值: ${missingRecommended.join(', ')}`);
+         |             ^
+      92 |   }
+      93 |
+      94 |   // 4. 校验密钥强度
+
+      at warn (utils/validateEnv.js:91:13)
+      at Object.validateEnv (routes/auth.js:19:1)
+      at Object.require (app.js:40:20)
+      at Object.require (__tests__/setup.js:6:13)
+      at Object.require (__tests__/import.test.js:5:82)
+
+  console.error
+    [FATAL] import.js: PYTHON_PATH 环境变量未设置，智能导入功能不可用
+
+      17 | const PYTHON_PATH = process.env.PYTHON_PATH;
+      18 | if (!PYTHON_PATH) {
+    > 19 |   console.error('[FATAL] import.js: PYTHON_PATH 环境变量未设置，智能导入功能不可用');
+         |           ^
+      20 | }
+      21 | // 解析脚本路径
+      22 | const PARSER_SCRIPT = path.join(__dirname, '..', '..', 'scripts', 'import_parser.py');
+
+      at Object.error (services/importShared.js:19:11)
+      at Object.require (services/importExcelService.js:18:16)
+      at Object.require (controllers/import.js:11:28)
+      at Object.require (routes/import/main.js:22:5)
+      at Object.require (routes/import.js:31:17)
+      at Object.require (app.js:46:22)
+      at Object.require (__tests__/setup.js:6:13)
+      at Object.require (__tests__/import.test.js:5:82)
+
+2026-12-30 23:30:42.726 info: [frontend] 同源托管前端 dist: F:\hse-production-acceleration-01\worktrees\candidate\安全看板vben\apps\web-naive\dist {"service":"safety-dashboard-server","version":"4.1","env":"test"}
+2026-12-30 23:30:42.955 info [d5f3deb453364e02]: [Auth/Login] 登录流程开始 {"service":"safety-dashboard-server","version":"4.1","env":"test","ip":"::ffff:127.0.0.1","db":{"host":"127.0.0.1","port":"55436","user":"postgres","database":"test_hse_it_tests_import_test_js","passwordConfigured":true,"passwordMasked":"loc***der"},"username":"admin","passwordProvided":true}
+2026-12-30 23:30:42.955 debug [d5f3deb453364e02]: [Auth/Login] 开发环境跳过锁定检查 {"service":"safety-dashboard-server","version":"4.1","env":"test","username":"admin"}
+2026-12-30 23:30:42.956 debug [d5f3deb453364e02]: [Auth/Login] 执行 SQL {"service":"safety-dashboard-server","version":"4.1","env":"test","context":"login.findUser","sql":"SELECT id, username, password_hash, real_name, role, department, phone, email, avatar, is_active FROM users WHERE username = $1","params":["admin"]}
+2026-12-30 23:30:44.822 debug [d5f3deb453364e02]: [Auth/Login] 用户查询完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","username":"admin","rowCount":1,"user":{"id":1,"username":"admin","realName":"系统管理员","role":"admin","department":"安全管理部门","phone":null,"email":null,"avatar":false,"isActive":true,"passwordHashPresent":true}}
+2026-12-30 23:30:44.823 debug [d5f3deb453364e02]: [Auth/Login] 账户状态正常 {"service":"safety-dashboard-server","version":"4.1","env":"test","userId":1,"username":"admin"}
+2026-12-30 23:30:44.916 debug [d5f3deb453364e02]: [Auth/Login] 密码校验完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","username":"admin","validPassword":true}
+2026-12-30 23:30:44.917 debug [d5f3deb453364e02]: [Auth/Login] 执行 SQL {"service":"safety-dashboard-server","version":"4.1","env":"test","context":"recordLoginAttempt","sql":"INSERT INTO login_attempts (username, ip_address, success) VALUES ($1, $2, $3)","params":["admin","::ffff:127.0.0.1",true]}
+  console.log
+    [MaterialPrice] 数据库表 hse_material_price 已就绪
+
+      at log (routes/hse-material-price.js:47:13)
+
+2026-12-30 23:30:44.921 debug [d5f3deb453364e02]: [Auth/Login] 登录尝试已记录 {"service":"safety-dashboard-server","version":"4.1","env":"test","username":"admin","ipAddress":"::ffff:127.0.0.1","success":true}
+2026-12-30 23:30:44.922 debug [d5f3deb453364e02]: [Auth/Login] 执行 SQL {"service":"safety-dashboard-server","version":"4.1","env":"test","context":"cleanupLoginAttempts","sql":"DELETE FROM login_attempts WHERE attempt_time < NOW() - INTERVAL '1 day'","params":[]}
+2026-12-30 23:30:44.923 debug [d5f3deb453364e02]: [Auth/Login] 过期登录记录清理完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","rowCount":0}
+2026-12-30 23:30:44.924 debug [d5f3deb453364e02]: [Auth/Login] 执行 SQL {"service":"safety-dashboard-server","version":"4.1","env":"test","context":"login.updateLastLogin","sql":"UPDATE users SET last_login_at = NOW() WHERE id = $1","params":[1]}
+2026-12-30 23:30:44.925 debug [d5f3deb453364e02]: [Auth/Login] 最后登录时间已更新 {"service":"safety-dashboard-server","version":"4.1","env":"test","userId":1}
+2026-12-30 23:30:44.925 debug [d5f3deb453364e02]: [Auth/Login] Token Payload 已准备 {"service":"safety-dashboard-server","version":"4.1","env":"test","id":1,"username":"admin","role":"admin","realName":"系统管理员"}
+2026-12-30 23:30:44.929 info [d5f3deb453364e02]: [Auth/Login] Token 生成完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","accessToken":{"type":"access","generated":true,"length":303,"jti":"61956ca2-7f67-408a-844a-b39424ae4636","exp":1798687844,"iat":1798644644},"refreshToken":{"type":"refresh","generated":true,"length":304,"jti":"368712cf-3ae9-4c67-9abc-9d69d14bcaba","exp":1799249444,"iat":1798644644},"jwtSecretConfigured":true,"jwtRefreshSecretConfigured":true}
+2026-12-30 23:30:44.932 info [d5f3deb453364e02]: [Auth/Login] 登录流程成功 {"service":"safety-dashboard-server","version":"4.1","env":"test","user":{"id":1,"username":"admin","realName":"系统管理员","role":"admin","department":"安全管理部门","phone":null,"email":null,"avatar":null},"durationMs":1978}
+2026-12-30 23:30:44.938 http [d5f3deb453364e02]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/auth/login","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":2005,"contentLength":"-"}
+2026-12-30 23:30:44.955 http [096f49a33d764baa]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/import/parse","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":8,"contentLength":"131"}
+2026-12-30 23:30:44.964 http [d53aafebef2a45c6]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/import/parse","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":3,"contentLength":"131"}
+2026-12-30 23:30:44.972 http [682e25db488045a7]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/import/parse","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":3,"contentLength":"131"}
+2026-12-30 23:30:44.980 http [8c6172f7a4fd4745]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/import/confirm","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":3,"contentLength":"84"}
+2026-12-30 23:30:44.988 http [b032d03b6e934614]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/import/rollback","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":3,"contentLength":"77"}
+2026-12-30 23:30:45.013 http [6fa96ad37d144c53]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/import/logs","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":20,"contentLength":"99"}
+2026-12-30 23:30:45.024 http [2fa2ead916284f5b]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/import/logs?page=1&limit=5","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":4,"contentLength":"98"}
+  console.error
+    [Import] logs error: column reference "module_type" is ambiguous
+
+      52 |     };
+      53 |   } catch (err) {
+    > 54 |     console.error('[Import] logs error:', err.message);
+         |             ^
+      55 |     return { __t: 'error', code: -1, message: '查询日志失败: ' + err.message };
+      56 |   }
+      57 | }
+
+      at Object.error [as getLogs] (services/importQueryService.js:54:13)
+      at run (controllers/import.js:35:15)
+
+2026-12-30 23:30:45.044 http [d8a36068c06a46a8]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/import/logs?moduleType=hazards","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":9,"contentLength":"117"}
+  console.error
+    [Import] logs error: column reference "status" is ambiguous
+
+      52 |     };
+      53 |   } catch (err) {
+    > 54 |     console.error('[Import] logs error:', err.message);
+         |             ^
+      55 |     return { __t: 'error', code: -1, message: '查询日志失败: ' + err.message };
+      56 |   }
+      57 | }
+
+      at Object.error [as getLogs] (services/importQueryService.js:54:13)
+      at run (controllers/import.js:35:15)
+
+2026-12-30 23:30:45.080 http [ab1f2adac0444590]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/import/logs?status=completed","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":24,"contentLength":"112"}
+2026-12-30 23:30:45.109 http [40cc9da45ff54368]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/import/config","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":23,"contentLength":"-"}
+2026-12-30 23:30:45.118 http [744341bc9600472e]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/import/config?moduleType=hazards","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":4,"contentLength":"82"}
+2026-12-30 23:30:45.141 http [b963fc9b3280453c]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/import/stats","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":17,"contentLength":"177"}
+FAIL __tests__/import.test.js
+  数据导入接口
+    POST /api/import/parse — 解析文件
+      √ 缺少 filePath 应返回错误 (13 ms)
+      √ 缺少 fileName 应返回错误 (7 ms)
+      √ 缺少全部参数应返回错误 (8 ms)
+    POST /api/import/confirm — 确认入库
+      √ 缺少 fileRecordId 应返回错误 (7 ms)
+    POST /api/import/rollback — 回滚
+      √ 缺少 jobId 应返回错误 (8 ms)
+    GET /api/import/logs — 导入日志
+      √ 获取导入日志应返回分页数据 (26 ms)
+      √ 分页参数应生效 (10 ms)
+      × 按模块类型过滤 moduleType 应正常工作 (25 ms)
+      × 按状态过滤 status 应正常工作 (31 ms)
+    GET /api/import/config — 字段映射配置
+      √ 获取配置应返回配置列表 (28 ms)
+      √ 按模块类型过滤应正常工作 (8 ms)
+    GET /api/import/stats — 导入统计
+      √ 获取导入统计应返回 byModule/recent/totals (23 ms)
+
+  ● 数据导入接口 › GET /api/import/logs — 导入日志 › 按模块类型过滤 moduleType 应正常工作
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: true
+    Received: false
+
+       97 |
+       98 |       expect(res.status).toBe(200);
+    >  99 |       expect(res.body.success).toBe(true);
+          |                                ^
+      100 |     });
+      101 |
+      102 |     test('按状态过滤 status 应正常工作', async () => {
+
+      at Object.toBe (__tests__/import.test.js:99:32)
+
+  ● 数据导入接口 › GET /api/import/logs — 导入日志 › 按状态过滤 status 应正常工作
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: true
+    Received: false
+
+      106 |
+      107 |       expect(res.status).toBe(200);
+    > 108 |       expect(res.body.success).toBe(true);
+          |                                ^
+      109 |     });
+      110 |   });
+      111 |
+
+      at Object.toBe (__tests__/import.test.js:108:32)
+
+Test Suites: 1 failed, 1 total
+Tests:       2 failed, 10 passed, 12 total
+Snapshots:   0 total
+Time:        4.614 s
+Ran all test suites within paths "__tests__/import.test.js".
+Test results written to: ..\..\..\..\hse-local-test\logs\r2-final-sweep\raw\__tests___import_test_js.jest.json
+Force exiting Jest: Have you considered using `--detectOpenHandles` to detect async operations that kept running after all tests finished?

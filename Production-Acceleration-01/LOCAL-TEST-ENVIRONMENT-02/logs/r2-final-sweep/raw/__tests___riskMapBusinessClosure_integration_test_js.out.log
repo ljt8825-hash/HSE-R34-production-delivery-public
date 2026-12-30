@@ -1,0 +1,28 @@
+[integration-gate] OK: 数据库门控通过
+  console.log
+    [DB] PostgreSQL 连接池初始化成功
+
+      at Object.log [as testConnection] (config/db.js:48:13)
+
+  console.log
+    [RMC01][afterAll] rowCount before clean: {"risk_sources":1,"risk_versions":2} after clean: {"risk_sources":0,"risk_versions":0}
+
+      at Object.log (__tests__/riskMapBusinessClosure.integration.test.js:82:11)
+
+PASS __tests__/riskMapBusinessClosure.integration.test.js
+  C05 列表/统计/数据库口径一致
+    √ 列表 total 与 stats/all 及 SQL 一致，按等级分类守恒 (41 ms)
+  C02/C03/C04 风险点真实数据与坐标维护
+    √ 创建带真实坐标的风险点，可查询详情并在地图数据中定位 (30 ms)
+    √ 更新真实坐标生效，非法坐标不被静默接受 (14 ms)
+    √ 软删除后列表与统计均排除，数据库保留记录（可追溯） (20 ms)
+  C04 写权限边界（FIX-04 延续）
+    √ grid_inspector 不能新增/编辑/删除风险点 (13 ms)
+
+Test Suites: 1 passed, 1 total
+Tests:       5 passed, 5 total
+Snapshots:   0 total
+Time:        0.907 s, estimated 4 s
+Ran all test suites within paths "__tests__/riskMapBusinessClosure.integration.test.js".
+Test results written to: ..\..\..\..\hse-local-test\logs\r2-final-sweep\raw\__tests___riskMapBusinessClosure_integration_test_js.jest.json
+Force exiting Jest: Have you considered using `--detectOpenHandles` to detect async operations that kept running after all tests finished?

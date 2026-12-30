@@ -1,0 +1,50 @@
+[integration-gate] OK: 数据库门控通过
+  console.log
+    [DB] PostgreSQL 连接池初始化成功
+
+      at Object.log [as testConnection] (config/db.js:48:13)
+
+  console.error
+    [Accident] 结案失败: invalid input syntax for type date: "not-a-date"
+
+      3302 |     }
+      3303 |   } catch (err) {
+    > 3304 |     console.error('[Accident] 结案失败:', err.message);
+           |             ^
+      3305 |     throw err;
+      3306 |   }
+      3307 | }
+
+      at Object.error [as accidentClose] (services/accidentService.js:3304:13)
+      at run (controllers/accidentController.js:49:15)
+
+PASS __tests__/accidentInvestigationCloseGuard02.integration.test.js
+  WP-01/WP-03 调查完整性硬条件
+    √ 无调查摘要、无结构化调查记录 → 拒绝结案 (67 ms)
+    √ 仅填写调查负责人 → 拒绝结案 (11 ms)
+    √ 调查摘要缺少原因分析 → 拒绝结案 (8 ms)
+    √ 结构化调查记录不完整 → 拒绝结案（摘要完整也不得绕过台账） (10 ms)
+    √ 结构化调查记录已删除 → 不计入完整调查 (10 ms)
+    √ 调查完整但无整改措施 → 拒绝结案 (8 ms)
+    √ 调查完整但整改未验证 → 拒绝结案 (10 ms)
+    √ 调查完整且整改全部验证通过 → hse_manager 允许结案 (16 ms)
+    √ 历史摘要完整（无结构化记录）→ admin 允许结案（兼容历史数据） (15 ms)
+    √ 已结案事故重复结案 → 拒绝 (10 ms)
+    √ 事故状态不允许结案（调查中）→ 拒绝 (9 ms)
+  WP-02 事务回滚
+    √ 结案事务中途失败 → 事故状态与版本完整回滚 (62 ms)
+  WP-04 调查记录维护与结案并发
+    √ 删除调查记录与结案并发 → 不得绕过调查完整性校验（3 轮） (55 ms)
+    √ 修改调查记录为不完整与结案并发 → 不得绕过（3 轮） (28 ms)
+    √ 新增调查记录与结案并发（事故行锁串行化）→ 结案必须读取最新证据 (319 ms)
+    √ 删除调查记录与结案串行化 → 结案在锁释放后必须重新判定并拒绝 (321 ms)
+  权限边界（不得扩大 hse_manager / viewer 写权限）
+    √ viewer 结案与调查记录写入 403 (12 ms)
+
+Test Suites: 1 passed, 1 total
+Tests:       17 passed, 17 total
+Snapshots:   0 total
+Time:        1.93 s, estimated 2 s
+Ran all test suites within paths "__tests__/accidentInvestigationCloseGuard02.integration.test.js".
+Test results written to: ..\..\..\..\hse-local-test\logs\r2-final-sweep\raw\__tests___accidentInvestigationCloseGuard02_integration_test_js.jest.json
+Force exiting Jest: Have you considered using `--detectOpenHandles` to detect async operations that kept running after all tests finished?

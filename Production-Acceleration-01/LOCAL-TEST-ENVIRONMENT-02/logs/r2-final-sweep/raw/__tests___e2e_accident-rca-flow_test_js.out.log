@@ -1,0 +1,161 @@
+[integration-gate] OK: 数据库门控通过
+  console.warn
+    [CONFIG] 以下推荐变量未设置，将使用默认值: PORT, CORS_ORIGINS
+
+      89 |   const missingRecommended = RECOMMENDED_ENV_VARS.filter(key => !process.env[key]);
+      90 |   if (missingRecommended.length > 0) {
+    > 91 |     console.warn(`[CONFIG] 以下推荐变量未设置，将使用默认值: ${missingRecommended.join(', ')}`);
+         |             ^
+      92 |   }
+      93 |
+      94 |   // 4. 校验密钥强度
+
+      at warn (utils/validateEnv.js:91:13)
+      at Object.validateEnv (routes/auth.js:19:1)
+      at Object.require (app.js:40:20)
+      at Object.require (__tests__/setup.js:6:13)
+      at Object.require (__tests__/e2e/accident-rca-flow.test.js:7:82)
+
+  console.error
+    [FATAL] import.js: PYTHON_PATH 环境变量未设置，智能导入功能不可用
+
+      17 | const PYTHON_PATH = process.env.PYTHON_PATH;
+      18 | if (!PYTHON_PATH) {
+    > 19 |   console.error('[FATAL] import.js: PYTHON_PATH 环境变量未设置，智能导入功能不可用');
+         |           ^
+      20 | }
+      21 | // 解析脚本路径
+      22 | const PARSER_SCRIPT = path.join(__dirname, '..', '..', 'scripts', 'import_parser.py');
+
+      at Object.error (services/importShared.js:19:11)
+      at Object.require (services/importExcelService.js:18:16)
+      at Object.require (controllers/import.js:11:28)
+      at Object.require (routes/import/main.js:22:5)
+      at Object.require (routes/import.js:31:17)
+      at Object.require (app.js:46:22)
+      at Object.require (__tests__/setup.js:6:13)
+      at Object.require (__tests__/e2e/accident-rca-flow.test.js:7:82)
+
+2026-12-30 23:24:48.385 info: [frontend] 同源托管前端 dist: F:\hse-production-acceleration-01\worktrees\candidate\安全看板vben\apps\web-naive\dist {"service":"safety-dashboard-server","version":"4.1","env":"test"}
+2026-12-30 23:24:48.608 info [ac37d84c94e24781]: [Auth/Login] 登录流程开始 {"service":"safety-dashboard-server","version":"4.1","env":"test","ip":"::ffff:127.0.0.1","db":{"host":"127.0.0.1","port":"55436","user":"postgres","database":"test_hse_it_tests_e2e_accident_rca_flow_test_js","passwordConfigured":true,"passwordMasked":"loc***der"},"username":"admin","passwordProvided":true}
+2026-12-30 23:24:48.608 debug [ac37d84c94e24781]: [Auth/Login] 开发环境跳过锁定检查 {"service":"safety-dashboard-server","version":"4.1","env":"test","username":"admin"}
+2026-12-30 23:24:48.609 debug [ac37d84c94e24781]: [Auth/Login] 执行 SQL {"service":"safety-dashboard-server","version":"4.1","env":"test","context":"login.findUser","sql":"SELECT id, username, password_hash, real_name, role, department, phone, email, avatar, is_active FROM users WHERE username = $1","params":["admin"]}
+  console.log
+    [MaterialPrice] 数据库表 hse_material_price 已就绪
+
+      at log (routes/hse-material-price.js:47:13)
+
+2026-12-30 23:24:48.750 debug [ac37d84c94e24781]: [Auth/Login] 用户查询完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","username":"admin","rowCount":1,"user":{"id":1,"username":"admin","realName":"系统管理员","role":"admin","department":"安全管理部门","phone":null,"email":null,"avatar":false,"isActive":true,"passwordHashPresent":true}}
+2026-12-30 23:24:48.751 debug [ac37d84c94e24781]: [Auth/Login] 账户状态正常 {"service":"safety-dashboard-server","version":"4.1","env":"test","userId":1,"username":"admin"}
+2026-12-30 23:24:48.837 debug [ac37d84c94e24781]: [Auth/Login] 密码校验完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","username":"admin","validPassword":true}
+2026-12-30 23:24:48.838 debug [ac37d84c94e24781]: [Auth/Login] 执行 SQL {"service":"safety-dashboard-server","version":"4.1","env":"test","context":"recordLoginAttempt","sql":"INSERT INTO login_attempts (username, ip_address, success) VALUES ($1, $2, $3)","params":["admin","::ffff:127.0.0.1",true]}
+2026-12-30 23:24:48.841 debug [ac37d84c94e24781]: [Auth/Login] 登录尝试已记录 {"service":"safety-dashboard-server","version":"4.1","env":"test","username":"admin","ipAddress":"::ffff:127.0.0.1","success":true}
+2026-12-30 23:24:48.842 debug [ac37d84c94e24781]: [Auth/Login] 执行 SQL {"service":"safety-dashboard-server","version":"4.1","env":"test","context":"cleanupLoginAttempts","sql":"DELETE FROM login_attempts WHERE attempt_time < NOW() - INTERVAL '1 day'","params":[]}
+2026-12-30 23:24:48.843 debug [ac37d84c94e24781]: [Auth/Login] 过期登录记录清理完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","rowCount":0}
+2026-12-30 23:24:48.843 debug [ac37d84c94e24781]: [Auth/Login] 执行 SQL {"service":"safety-dashboard-server","version":"4.1","env":"test","context":"login.updateLastLogin","sql":"UPDATE users SET last_login_at = NOW() WHERE id = $1","params":[1]}
+2026-12-30 23:24:48.844 debug [ac37d84c94e24781]: [Auth/Login] 最后登录时间已更新 {"service":"safety-dashboard-server","version":"4.1","env":"test","userId":1}
+2026-12-30 23:24:48.844 debug [ac37d84c94e24781]: [Auth/Login] Token Payload 已准备 {"service":"safety-dashboard-server","version":"4.1","env":"test","id":1,"username":"admin","role":"admin","realName":"系统管理员"}
+2026-12-30 23:24:48.847 info [ac37d84c94e24781]: [Auth/Login] Token 生成完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","accessToken":{"type":"access","generated":true,"length":303,"jti":"30e53ff8-489b-40e3-9d59-9b9ed5849713","exp":1798687488,"iat":1798644288},"refreshToken":{"type":"refresh","generated":true,"length":304,"jti":"55888790-bdff-4f5a-a394-34d8af42e60b","exp":1799249088,"iat":1798644288},"jwtSecretConfigured":true,"jwtRefreshSecretConfigured":true}
+2026-12-30 23:24:48.850 info [ac37d84c94e24781]: [Auth/Login] 登录流程成功 {"service":"safety-dashboard-server","version":"4.1","env":"test","user":{"id":1,"username":"admin","realName":"系统管理员","role":"admin","department":"安全管理部门","phone":null,"email":null,"avatar":null},"durationMs":243}
+2026-12-30 23:24:48.855 http [ac37d84c94e24781]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/auth/login","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":271,"contentLength":"-"}
+2026-12-30 23:24:48.902 http [3866d306a22b4d5b]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/accidents","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":36,"contentLength":"-"}
+2026-12-30 23:24:48.925 http [7aa6febba3fd43d5]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/accidents?keyword=%5BTEST-1798644288565-obznos%5D","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":15,"contentLength":"116"}
+2026-12-30 23:24:48.934 http [9e039ebc7b064eff]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/accidents/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":3,"contentLength":"67"}
+2026-12-30 23:24:48.944 http [fedb2c3b7a794f85]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/accidents/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":4,"contentLength":"67"}
+2026-12-30 23:24:48.952 http [b48c1111a29647c5]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/accidents","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":4,"contentLength":"-"}
+2026-12-30 23:24:48.961 http [f6c5c62926364b7b]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"DELETE","url":"/api/accidents/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":4,"contentLength":"67"}
+2026-12-30 23:24:48.972 http [19dda8679e314d3f]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/hse/ai/root-cause","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":5,"contentLength":"109"}
+2026-12-30 23:24:48.982 warn [77261e5eb39143e6]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/accidents","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":400,"responseTimeMs":4,"contentLength":"186"}
+2026-12-30 23:24:48.991 http [693ebe85a61c4388]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/accidents/999999","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":3,"contentLength":"67"}
+2026-12-30 23:24:49.000 http [3a78ad97f4814bdb]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/accidents?page=1&pageSize=2","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":3,"contentLength":"115"}
+2026-12-30 23:24:49.007 http [b92ccf79b73a4a29]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/accidents?keyword=%5BTEST-1798644288565-obznos%5D","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":2,"contentLength":"116"}
+2026-12-30 23:24:49.015 http [537aee6ed33547d3]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/accidents/stats/all","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":2,"contentLength":"323"}
+FAIL __tests__/e2e/accident-rca-flow.test.js
+  事故管理 + AI 根因分析 E2E 链路测试
+    √ 创建事故应返回新记录 (44 ms)
+    × 获取事故列表应包含刚创建的记录 (22 ms)
+    × 获取事故详情应返回完整数据 (9 ms)
+    × 更新事故信息应成功 (7 ms)
+    × 删除事故应返回成功 (17 ms)
+    √ AI 根因分析（Mock）：应返回结果或 AI 不可用错误 (9 ms)
+    √ 创建缺少必填字段的事故应返回校验错误 (10 ms)
+    √ 获取不存在的事故应返回错误 (9 ms)
+    √ 事故列表分页应正确 (8 ms)
+    √ 事故列表搜索应返回匹配结果 (7 ms)
+    √ 事故统计接口应返回聚合数据 (7 ms)
+
+  ● 事故管理 + AI 根因分析 E2E 链路测试 › 获取事故列表应包含刚创建的记录
+
+    expect(received).toBeGreaterThanOrEqual(expected)
+
+    Expected: >= 1
+    Received:    0
+
+       95 |     expect(res.body.data).toBeDefined();
+       96 |     expect(Array.isArray(res.body.data.list)).toBe(true);
+    >  97 |     expect(res.body.data.list.length).toBeGreaterThanOrEqual(1);
+          |                                       ^
+       98 |
+       99 |     const found = res.body.data.list.some(item =>
+      100 |       item.description && item.description.includes(marker)
+
+      at Object.toBeGreaterThanOrEqual (__tests__/e2e/accident-rca-flow.test.js:97:39)
+
+  ● 事故管理 + AI 根因分析 E2E 链路测试 › 获取事故详情应返回完整数据
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: true
+    Received: false
+
+      127 |       .set(authHeaders);
+      128 |
+    > 129 |     expect(res.body.success).toBe(true);
+          |                              ^
+      130 |     expect(res.body.data).toBeDefined();
+      131 |     expect(res.body.data.id).toBe(createdId);
+      132 |     expect(res.body.data.description).toContain(marker);
+
+      at Object.toBe (__tests__/e2e/accident-rca-flow.test.js:129:30)
+
+  ● 事故管理 + AI 根因分析 E2E 链路测试 › 更新事故信息应成功
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: true
+    Received: false
+
+      165 |       });
+      166 |
+    > 167 |     expect(res.body.success).toBe(true);
+          |                              ^
+      168 |     expect(res.body.data).toBeDefined();
+      169 |     expect(res.body.data.description).toContain('E2E更新后');
+      170 |     expect(res.body.data.status).toBe('已结案');
+
+      at Object.toBe (__tests__/e2e/accident-rca-flow.test.js:167:30)
+
+  ● 事故管理 + AI 根因分析 E2E 链路测试 › 删除事故应返回成功
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: true
+    Received: false
+
+      194 |       .set(authHeaders);
+      195 |
+    > 196 |     expect(res.body.success).toBe(true);
+          |                              ^
+      197 |
+      198 |     // 验证已删除
+      199 |     const getRes = await client
+
+      at Object.toBe (__tests__/e2e/accident-rca-flow.test.js:196:30)
+
+Test Suites: 1 failed, 1 total
+Tests:       4 failed, 7 passed, 11 total
+Snapshots:   0 total
+Time:        3.021 s, estimated 6 s
+Ran all test suites within paths "__tests__/e2e/accident-rca-flow.test.js".
+Test results written to: ..\..\..\..\hse-local-test\logs\r2-final-sweep\raw\__tests___e2e_accident-rca-flow_test_js.jest.json
+Force exiting Jest: Have you considered using `--detectOpenHandles` to detect async operations that kept running after all tests finished?

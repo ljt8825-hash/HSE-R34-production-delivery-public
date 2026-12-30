@@ -1,0 +1,37 @@
+[integration-gate] OK: 数据库门控通过
+  console.log
+    [DB] PostgreSQL 连接池初始化成功
+
+      at Object.log [as testConnection] (config/db.js:48:13)
+
+  console.log
+    [TBC01][beforeAll] rowCount after pre-clean: {"training_plans":0,"training_records":0,"training_attachments":0,"training_versions":0}
+
+      at Object.log (__tests__/trainingBusinessClosure.integration.test.js:99:11)
+
+  console.log
+    [TBC01][afterAll] rowCount before clean: {"training_plans":3,"training_records":5,"training_attachments":1,"training_versions":1} after clean: {"training_plans":0,"training_records":0,"training_attachments":0,"training_versions":0}
+
+      at Object.log (__tests__/trainingBusinessClosure.integration.test.js:107:11)
+
+PASS __tests__/trainingBusinessClosure.integration.test.js
+  B01/B02 计划 → 实施
+    √ 创建计划并执行，生成真实参训记录 (108 ms)
+    √ 执行培训不允许空参训人员 (12 ms)
+  B05 培训统计口径
+    √ 计划/实施/去重参训口径与 SQL 一致，未实施计划不计入已完成 (417 ms)
+  B04 导出与筛选一致
+    √ 按培训类型导出，CSV 行数与数据库过滤结果一致 (21 ms)
+    √ 导出接口对非授权角色 403 (8 ms)
+  B04 附件一致性
+    √ 上传后列表可见；删除后列表不可见且数据库软删除 (88 ms)
+  权限边界
+    √ grid_inspector 不能创建计划或执行培训 (8 ms)
+
+Test Suites: 1 passed, 1 total
+Tests:       7 passed, 7 total
+Snapshots:   0 total
+Time:        1.736 s, estimated 4 s
+Ran all test suites within paths "__tests__/trainingBusinessClosure.integration.test.js".
+Test results written to: ..\..\..\..\hse-local-test\logs\r2-final-sweep\raw\__tests___trainingBusinessClosure_integration_test_js.jest.json
+Force exiting Jest: Have you considered using `--detectOpenHandles` to detect async operations that kept running after all tests finished?

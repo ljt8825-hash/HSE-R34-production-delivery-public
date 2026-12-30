@@ -1,0 +1,179 @@
+[integration-gate] OK: 数据库门控通过
+  console.warn
+    [CONFIG] 以下推荐变量未设置，将使用默认值: PORT, CORS_ORIGINS
+
+      89 |   const missingRecommended = RECOMMENDED_ENV_VARS.filter(key => !process.env[key]);
+      90 |   if (missingRecommended.length > 0) {
+    > 91 |     console.warn(`[CONFIG] 以下推荐变量未设置，将使用默认值: ${missingRecommended.join(', ')}`);
+         |             ^
+      92 |   }
+      93 |
+      94 |   // 4. 校验密钥强度
+
+      at warn (utils/validateEnv.js:91:13)
+      at Object.validateEnv (routes/auth.js:19:1)
+      at Object.require (app.js:40:20)
+      at Object.require (__tests__/setup.js:6:13)
+      at Object.require (__tests__/objectives.test.js:5:82)
+
+  console.error
+    [FATAL] import.js: PYTHON_PATH 环境变量未设置，智能导入功能不可用
+
+      17 | const PYTHON_PATH = process.env.PYTHON_PATH;
+      18 | if (!PYTHON_PATH) {
+    > 19 |   console.error('[FATAL] import.js: PYTHON_PATH 环境变量未设置，智能导入功能不可用');
+         |           ^
+      20 | }
+      21 | // 解析脚本路径
+      22 | const PARSER_SCRIPT = path.join(__dirname, '..', '..', 'scripts', 'import_parser.py');
+
+      at Object.error (services/importShared.js:19:11)
+      at Object.require (services/importExcelService.js:18:16)
+      at Object.require (controllers/import.js:11:28)
+      at Object.require (routes/import/main.js:22:5)
+      at Object.require (routes/import.js:31:17)
+      at Object.require (app.js:46:22)
+      at Object.require (__tests__/setup.js:6:13)
+      at Object.require (__tests__/objectives.test.js:5:82)
+
+2026-12-30 23:32:45.858 info: [frontend] 同源托管前端 dist: F:\hse-production-acceleration-01\worktrees\candidate\安全看板vben\apps\web-naive\dist {"service":"safety-dashboard-server","version":"4.1","env":"test"}
+2026-12-30 23:32:46.068 info [f7313bfbf3ab4173]: [Auth/Login] 登录流程开始 {"service":"safety-dashboard-server","version":"4.1","env":"test","ip":"::ffff:127.0.0.1","db":{"host":"127.0.0.1","port":"55436","user":"postgres","database":"test_hse_it_tests_objectives_test_js","passwordConfigured":true,"passwordMasked":"loc***der"},"username":"admin","passwordProvided":true}
+2026-12-30 23:32:46.069 debug [f7313bfbf3ab4173]: [Auth/Login] 开发环境跳过锁定检查 {"service":"safety-dashboard-server","version":"4.1","env":"test","username":"admin"}
+2026-12-30 23:32:46.069 debug [f7313bfbf3ab4173]: [Auth/Login] 执行 SQL {"service":"safety-dashboard-server","version":"4.1","env":"test","context":"login.findUser","sql":"SELECT id, username, password_hash, real_name, role, department, phone, email, avatar, is_active FROM users WHERE username = $1","params":["admin"]}
+  console.log
+    [MaterialPrice] 数据库表 hse_material_price 已就绪
+
+      at log (routes/hse-material-price.js:47:13)
+
+2026-12-30 23:32:46.147 debug [f7313bfbf3ab4173]: [Auth/Login] 用户查询完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","username":"admin","rowCount":1,"user":{"id":1,"username":"admin","realName":"系统管理员","role":"admin","department":"安全管理部门","phone":null,"email":null,"avatar":false,"isActive":true,"passwordHashPresent":true}}
+2026-12-30 23:32:46.148 debug [f7313bfbf3ab4173]: [Auth/Login] 账户状态正常 {"service":"safety-dashboard-server","version":"4.1","env":"test","userId":1,"username":"admin"}
+2026-12-30 23:32:46.224 debug [f7313bfbf3ab4173]: [Auth/Login] 密码校验完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","username":"admin","validPassword":true}
+2026-12-30 23:32:46.224 debug [f7313bfbf3ab4173]: [Auth/Login] 执行 SQL {"service":"safety-dashboard-server","version":"4.1","env":"test","context":"recordLoginAttempt","sql":"INSERT INTO login_attempts (username, ip_address, success) VALUES ($1, $2, $3)","params":["admin","::ffff:127.0.0.1",true]}
+2026-12-30 23:32:46.228 debug [f7313bfbf3ab4173]: [Auth/Login] 登录尝试已记录 {"service":"safety-dashboard-server","version":"4.1","env":"test","username":"admin","ipAddress":"::ffff:127.0.0.1","success":true}
+2026-12-30 23:32:46.228 debug [f7313bfbf3ab4173]: [Auth/Login] 执行 SQL {"service":"safety-dashboard-server","version":"4.1","env":"test","context":"cleanupLoginAttempts","sql":"DELETE FROM login_attempts WHERE attempt_time < NOW() - INTERVAL '1 day'","params":[]}
+2026-12-30 23:32:46.229 debug [f7313bfbf3ab4173]: [Auth/Login] 过期登录记录清理完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","rowCount":0}
+2026-12-30 23:32:46.230 debug [f7313bfbf3ab4173]: [Auth/Login] 执行 SQL {"service":"safety-dashboard-server","version":"4.1","env":"test","context":"login.updateLastLogin","sql":"UPDATE users SET last_login_at = NOW() WHERE id = $1","params":[1]}
+2026-12-30 23:32:46.230 debug [f7313bfbf3ab4173]: [Auth/Login] 最后登录时间已更新 {"service":"safety-dashboard-server","version":"4.1","env":"test","userId":1}
+2026-12-30 23:32:46.231 debug [f7313bfbf3ab4173]: [Auth/Login] Token Payload 已准备 {"service":"safety-dashboard-server","version":"4.1","env":"test","id":1,"username":"admin","role":"admin","realName":"系统管理员"}
+2026-12-30 23:32:46.234 info [f7313bfbf3ab4173]: [Auth/Login] Token 生成完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","accessToken":{"type":"access","generated":true,"length":303,"jti":"a45b76b4-7472-4268-aa92-03b8824f4a75","exp":1798687966,"iat":1798644766},"refreshToken":{"type":"refresh","generated":true,"length":304,"jti":"0da1b37c-7dec-4d3c-91be-393cd90d6614","exp":1799249566,"iat":1798644766},"jwtSecretConfigured":true,"jwtRefreshSecretConfigured":true}
+2026-12-30 23:32:46.237 info [f7313bfbf3ab4173]: [Auth/Login] 登录流程成功 {"service":"safety-dashboard-server","version":"4.1","env":"test","user":{"id":1,"username":"admin","realName":"系统管理员","role":"admin","department":"安全管理部门","phone":null,"email":null,"avatar":null},"durationMs":169}
+2026-12-30 23:32:46.241 http [f7313bfbf3ab4173]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/auth/login","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":192,"contentLength":"-"}
+2026-12-30 23:32:46.264 warn [cd90b277e24f4cbb]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/objectives/contract","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":404,"responseTimeMs":12,"contentLength":"98"}
+2026-12-30 23:32:46.277 warn [96f8014f412b4d4e]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/objectives/contract","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":404,"responseTimeMs":5,"contentLength":"98"}
+2026-12-30 23:32:46.285 warn [a18fd9685b7f48c2]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/objectives/contract/999999","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":404,"responseTimeMs":4,"contentLength":"105"}
+2026-12-30 23:32:46.293 warn [ee51e3478fee4e3e]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/objectives/contract","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":404,"responseTimeMs":3,"contentLength":"98"}
+2026-12-30 23:32:46.302 warn [75772dc96d2a431b]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/objectives/contract","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":404,"responseTimeMs":3,"contentLength":"98"}
+2026-12-30 23:32:46.314 http [181c04c50ac34e4b]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/objectives/org-personnel","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":7,"contentLength":"116"}
+2026-12-30 23:32:46.315 http [5a4096a64a864cf0]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/objectives/committees","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":5,"contentLength":"116"}
+2026-12-30 23:32:46.327 http [8944869bdecc4ddc]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/objectives/org-personnel","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":7,"contentLength":"281"}
+2026-12-30 23:32:46.328 http [d2645c0fc9514358]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/objectives/committees","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":5,"contentLength":"281"}
+2026-12-30 23:32:46.337 warn [d3da5950b7584edf]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/objectives/org-personnel/999999","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":404,"responseTimeMs":3,"contentLength":"110"}
+2026-12-30 23:32:46.347 http [9004dfc1b6224fd9]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/objectives/org-personnel","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":5,"contentLength":"262"}
+2026-12-30 23:32:46.347 http [09af6f1a99b74067]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/objectives/committees","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":3,"contentLength":"262"}
+2026-12-30 23:32:46.356 http [925981120f9d4f65]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/objectives/org-personnel/2","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":5,"contentLength":"291"}
+2026-12-30 23:32:46.357 http [26d4eba483de4f88]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/objectives/committees/2","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":3,"contentLength":"291"}
+2026-12-30 23:32:46.367 http [3c49a688e6d24e6b]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/objectives/org-personnel","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":5,"contentLength":"262"}
+2026-12-30 23:32:46.367 http [d4a21e86abaf46d4]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/objectives/committees","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":3,"contentLength":"262"}
+2026-12-30 23:32:46.375 http [84302afd34044729]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"DELETE","url":"/api/objectives/org-personnel/3","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":5,"contentLength":"70"}
+2026-12-30 23:32:46.376 http [795d18e38a314b55]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"DELETE","url":"/api/objectives/committees/3","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":4,"contentLength":"70"}
+2026-12-30 23:32:46.387 http [a5d7bdec5fff440b]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/objectives/responsibility","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":5,"contentLength":"116"}
+2026-12-30 23:32:46.387 http [9fa06d0eb322498e]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/objectives/responsibilities","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":4,"contentLength":"116"}
+2026-12-30 23:32:46.398 http [7e7c2414bd29461c]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/objectives/responsibility","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":5,"contentLength":"249"}
+2026-12-30 23:32:46.398 http [669a1a8132b44469]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/objectives/responsibilities","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":3,"contentLength":"249"}
+2026-12-30 23:32:46.410 http [329ad8f20a8845d6]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/objectives/safety-budget","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":7,"contentLength":"104"}
+2026-12-30 23:32:46.410 http [a8c093f8b1414668]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/objectives/budgets","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":4,"contentLength":"104"}
+2026-12-30 23:32:46.420 http [161556a5e13d418a]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/objectives/safety-budget","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":5,"contentLength":"238"}
+2026-12-30 23:32:46.421 http [4f42c491db534300]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/objectives/budgets","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":3,"contentLength":"238"}
+2026-12-30 23:32:46.434 http [b5d74f958eee49b6]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/objectives/safety-budget?keyword=%E5%9F%B9%E8%AE%AD","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":5,"contentLength":"282"}
+2026-12-30 23:32:46.434 http [f321051b45b34048]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/objectives/budgets?keyword=%E5%9F%B9%E8%AE%AD","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":2,"contentLength":"282"}
+FAIL __tests__/objectives.test.js
+  目标职责接口
+    安全合同 /api/objectives/contract
+      × 获取合同列表应返回分页数据 (22 ms)
+      × 创建合同应返回数据 (9 ms)
+      √ 获取不存在的合同应返回错误 (9 ms)
+      × 更新合同应成功 (8 ms)
+      × 删除合同应成功 (9 ms)
+    组织人员 /api/objectives/org-personnel
+      √ 获取组织人员列表应返回数据 (11 ms)
+      √ 创建组织人员应返回数据 (13 ms)
+      √ 获取不存在的组织人员应返回错误 (9 ms)
+      √ 更新组织人员应成功 (19 ms)
+      √ 删除组织人员应成功 (19 ms)
+    安全责任制 /api/objectives/responsibility
+      √ 获取责任制列表应返回数据 (11 ms)
+      √ 创建责任制应返回数据 (10 ms)
+    安全投入 /api/objectives/safety-budget
+      √ 获取安全投入列表应返回数据 (12 ms)
+      √ 创建安全投入应返回数据 (10 ms)
+      √ keyword 搜索应正常工作 (12 ms)
+
+  ● 目标职责接口 › 安全合同 /api/objectives/contract › 获取合同列表应返回分页数据
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 200
+    Received: 404
+
+      25 |         .set(authHeaders);
+      26 |
+    > 27 |       expect(res.status).toBe(200);
+         |                          ^
+      28 |       expect(res.body.success).toBe(true);
+      29 |       expect(res.body.data).toHaveProperty('list');
+      30 |       expect(res.body.data).toHaveProperty('total');
+
+      at Object.toBe (__tests__/objectives.test.js:27:26)
+
+  ● 目标职责接口 › 安全合同 /api/objectives/contract › 创建合同应返回数据
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 200
+    Received: 404
+
+      37 |         .send({ title: `${marker} 测试安全合同`, party: '甲方' });
+      38 |
+    > 39 |       expect(res.status).toBe(200);
+         |                          ^
+      40 |       expect(res.body.success).toBe(true);
+      41 |       expect(res.body.data).toHaveProperty('id');
+      42 |     });
+
+      at Object.toBe (__tests__/objectives.test.js:39:26)
+
+  ● 目标职责接口 › 安全合同 /api/objectives/contract › 更新合同应成功
+
+    TypeError: Cannot read properties of null (reading 'id')
+
+      57 |         .send({ title: `${marker} 更新合同目标` });
+      58 |
+    > 59 |       const id = createRes.body.data.id;
+         |                                      ^
+      60 |
+      61 |       const res = await client
+      62 |         .put(`/api/objectives/contract/${id}`)
+
+      at Object.id (__tests__/objectives.test.js:59:38)
+
+  ● 目标职责接口 › 安全合同 /api/objectives/contract › 删除合同应成功
+
+    TypeError: Cannot read properties of null (reading 'id')
+
+      74 |         .send({ title: `${marker} 删除合同目标` });
+      75 |
+    > 76 |       const id = createRes.body.data.id;
+         |                                      ^
+      77 |
+      78 |       const res = await client
+      79 |         .delete(`/api/objectives/contract/${id}`)
+
+      at Object.id (__tests__/objectives.test.js:76:38)
+
+Test Suites: 1 failed, 1 total
+Tests:       4 failed, 11 passed, 15 total
+Snapshots:   0 total
+Time:        2.565 s, estimated 4 s
+Ran all test suites within paths "__tests__/objectives.test.js".
+Test results written to: ..\..\..\..\hse-local-test\logs\r2-final-sweep\raw\__tests___objectives_test_js.jest.json
+Force exiting Jest: Have you considered using `--detectOpenHandles` to detect async operations that kept running after all tests finished?

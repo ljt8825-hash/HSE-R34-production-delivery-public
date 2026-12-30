@@ -1,0 +1,30 @@
+[integration-gate] OK: 数据库门控通过
+  console.log
+    [DB] PostgreSQL 连接池初始化成功
+
+      at Object.log [as testConnection] (config/db.js:48:13)
+
+  console.log
+    [SIC01][afterAll] rowCount before clean: {"inspection_plan":3,"inspection_task":1,"inspection_record":1,"hazard_record":1} after clean: {"inspection_plan":1,"inspection_task":0,"inspection_record":0,"hazard_record":0}
+
+      at Object.log (__tests__/specialInspectionBusinessClosure.integration.test.js:109:11)
+
+PASS __tests__/specialInspectionBusinessClosure.integration.test.js
+  D01/D02 专项计划与执行
+    √ 创建专项计划 → 生成任务 → 开始 → 完成 (62 ms)
+  D03 问题与整改责任落实
+    √ 检查记录 fail 转隐患时使用指定责任单位/责任人/期限，不默认检查人 (13 ms)
+    √ 非法隐患等级被拒绝 (5 ms)
+  D04 专项统计范围与守恒
+    √ 总览严格限定 plan_type=special，任务/记录/隐患与 SQL 一致 (260 ms)
+    √ 普通（非专项）计划不计入专项统计，且专项详情拒绝 (65 ms)
+  D05 权限边界
+    √ grid_inspector 不能创建专项计划或录入检查记录 (11 ms)
+
+Test Suites: 1 passed, 1 total
+Tests:       6 passed, 6 total
+Snapshots:   0 total
+Time:        1.627 s, estimated 3 s
+Ran all test suites within paths "__tests__/specialInspectionBusinessClosure.integration.test.js".
+Test results written to: ..\..\..\..\hse-local-test\logs\r2-final-sweep\raw\__tests___specialInspectionBusinessClosure_integration_test_js.jest.json
+Force exiting Jest: Have you considered using `--detectOpenHandles` to detect async operations that kept running after all tests finished?

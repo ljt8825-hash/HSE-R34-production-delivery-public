@@ -1,0 +1,249 @@
+[integration-gate] OK: 数据库门控通过
+  console.warn
+    [CONFIG] 以下推荐变量未设置，将使用默认值: PORT, CORS_ORIGINS
+
+      89 |   const missingRecommended = RECOMMENDED_ENV_VARS.filter(key => !process.env[key]);
+      90 |   if (missingRecommended.length > 0) {
+    > 91 |     console.warn(`[CONFIG] 以下推荐变量未设置，将使用默认值: ${missingRecommended.join(', ')}`);
+         |             ^
+      92 |   }
+      93 |
+      94 |   // 4. 校验密钥强度
+
+      at warn (utils/validateEnv.js:91:13)
+      at Object.validateEnv (routes/auth.js:19:1)
+      at Object.require (app.js:40:20)
+      at Object.require (tests/e2e/test-setup.js:10:13)
+      at Object.require (tests/e2e/import-flow.test.js:27:5)
+
+  console.error
+    [FATAL] import.js: PYTHON_PATH 环境变量未设置，智能导入功能不可用
+
+      17 | const PYTHON_PATH = process.env.PYTHON_PATH;
+      18 | if (!PYTHON_PATH) {
+    > 19 |   console.error('[FATAL] import.js: PYTHON_PATH 环境变量未设置，智能导入功能不可用');
+         |           ^
+      20 | }
+      21 | // 解析脚本路径
+      22 | const PARSER_SCRIPT = path.join(__dirname, '..', '..', 'scripts', 'import_parser.py');
+
+      at Object.error (services/importShared.js:19:11)
+      at Object.require (services/importExcelService.js:18:16)
+      at Object.require (controllers/import.js:11:28)
+      at Object.require (routes/import/main.js:22:5)
+      at Object.require (routes/import.js:31:17)
+      at Object.require (app.js:46:22)
+      at Object.require (tests/e2e/test-setup.js:10:13)
+      at Object.require (tests/e2e/import-flow.test.js:27:5)
+
+2026-12-30 23:54:10.890 info: [frontend] 同源托管前端 dist: F:\hse-production-acceleration-01\worktrees\candidate\安全看板vben\apps\web-naive\dist {"service":"safety-dashboard-server","version":"4.1","env":"test"}
+  console.log
+    [MaterialPrice] 数据库表 hse_material_price 已就绪
+
+      at log (routes/hse-material-price.js:47:13)
+
+  console.log
+    [DB] PostgreSQL 连接池初始化成功
+
+      at log (config/db.js:48:13)
+
+  console.log
+    [E2E Setup] 创建测试用户: e2e_admin (id=11)
+
+      at log (tests/e2e/test-setup.js:69:11)
+
+2026-12-30 23:54:11.330 info [a0fe7fd238bd47c6]: [Auth/Login] 登录流程开始 {"service":"safety-dashboard-server","version":"4.1","env":"test","ip":"::ffff:127.0.0.1","db":{"host":"127.0.0.1","port":"55436","user":"postgres","database":"test_hse_it_tests_e2e_import_flow_test_js","passwordConfigured":true,"passwordMasked":"loc***der"},"username":"e2e_admin","passwordProvided":true}
+2026-12-30 23:54:11.331 debug [a0fe7fd238bd47c6]: [Auth/Login] 开发环境跳过锁定检查 {"service":"safety-dashboard-server","version":"4.1","env":"test","username":"e2e_admin"}
+2026-12-30 23:54:11.332 debug [a0fe7fd238bd47c6]: [Auth/Login] 执行 SQL {"service":"safety-dashboard-server","version":"4.1","env":"test","context":"login.findUser","sql":"SELECT id, username, password_hash, real_name, role, department, phone, email, avatar, is_active FROM users WHERE username = $1","params":["e2e_admin"]}
+2026-12-30 23:54:11.333 debug [a0fe7fd238bd47c6]: [Auth/Login] 用户查询完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","username":"e2e_admin","rowCount":1,"user":{"id":11,"username":"e2e_admin","realName":"E2E管理员","role":"admin","department":"安全管理部","phone":"13800001111","email":"e2e-admin@test.local","avatar":false,"isActive":true,"passwordHashPresent":true}}
+2026-12-30 23:54:11.334 debug [a0fe7fd238bd47c6]: [Auth/Login] 账户状态正常 {"service":"safety-dashboard-server","version":"4.1","env":"test","userId":11,"username":"e2e_admin"}
+2026-12-30 23:54:11.413 debug [a0fe7fd238bd47c6]: [Auth/Login] 密码校验完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","username":"e2e_admin","validPassword":true}
+2026-12-30 23:54:11.414 debug [a0fe7fd238bd47c6]: [Auth/Login] 执行 SQL {"service":"safety-dashboard-server","version":"4.1","env":"test","context":"recordLoginAttempt","sql":"INSERT INTO login_attempts (username, ip_address, success) VALUES ($1, $2, $3)","params":["e2e_admin","::ffff:127.0.0.1",true]}
+2026-12-30 23:54:11.419 debug [a0fe7fd238bd47c6]: [Auth/Login] 登录尝试已记录 {"service":"safety-dashboard-server","version":"4.1","env":"test","username":"e2e_admin","ipAddress":"::ffff:127.0.0.1","success":true}
+2026-12-30 23:54:11.420 debug [a0fe7fd238bd47c6]: [Auth/Login] 执行 SQL {"service":"safety-dashboard-server","version":"4.1","env":"test","context":"cleanupLoginAttempts","sql":"DELETE FROM login_attempts WHERE attempt_time < NOW() - INTERVAL '1 day'","params":[]}
+2026-12-30 23:54:11.421 debug [a0fe7fd238bd47c6]: [Auth/Login] 过期登录记录清理完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","rowCount":0}
+2026-12-30 23:54:11.421 debug [a0fe7fd238bd47c6]: [Auth/Login] 执行 SQL {"service":"safety-dashboard-server","version":"4.1","env":"test","context":"login.updateLastLogin","sql":"UPDATE users SET last_login_at = NOW() WHERE id = $1","params":[11]}
+2026-12-30 23:54:11.422 debug [a0fe7fd238bd47c6]: [Auth/Login] 最后登录时间已更新 {"service":"safety-dashboard-server","version":"4.1","env":"test","userId":11}
+2026-12-30 23:54:11.423 debug [a0fe7fd238bd47c6]: [Auth/Login] Token Payload 已准备 {"service":"safety-dashboard-server","version":"4.1","env":"test","id":11,"username":"e2e_admin","role":"admin","realName":"E2E管理员"}
+2026-12-30 23:54:11.427 info [a0fe7fd238bd47c6]: [Auth/Login] Token 生成完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","accessToken":{"type":"access","generated":true,"length":305,"jti":"131dbde1-04b9-4036-aed4-fe3505693fb4","exp":1798689251,"iat":1798646051},"refreshToken":{"type":"refresh","generated":true,"length":307,"jti":"e1728274-902d-4b2c-ac70-345c58f7b0b6","exp":1799250851,"iat":1798646051},"jwtSecretConfigured":true,"jwtRefreshSecretConfigured":true}
+2026-12-30 23:54:11.430 info [a0fe7fd238bd47c6]: [Auth/Login] 登录流程成功 {"service":"safety-dashboard-server","version":"4.1","env":"test","user":{"id":11,"username":"e2e_admin","realName":"E2E管理员","role":"admin","department":"安全管理部","phone":"13800001111","email":"e2e-admin@test.local","avatar":null},"durationMs":100}
+2026-12-30 23:54:11.436 http [a0fe7fd238bd47c6]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/auth/login","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":129,"contentLength":"-"}
+FAIL tests/e2e/import-flow.test.js
+  E2E: 数据导入三层增量测试
+    正常流：上传 CSV 文件
+      × POST /api/import/parse 解析 CSV 文件应返回成功 (3 ms)
+    正常流：二次导入增量更新
+      × 二次导入相同内容文件应执行增量逻辑（不重复插入） (1 ms)
+    正常流：三次导入变更更新
+      × 导入含修改内容的文件应仅更新变更记录 (1 ms)
+    异常流：缺少必要参数
+      × 不传 filePath 和 fileName 应返回错误 (1 ms)
+      × 只传 fileName 不传 filePath 应返回错误 (1 ms)
+    异常流：格式错误文件
+      × 上传非 Excel/CSV 格式文件应返回错误 (1 ms)
+    异常流：不存在的文件
+      × 传入不存在的文件路径应返回错误 (1 ms)
+    补充：导入日志查询
+      × GET /api/import/logs 应返回日志列表 (1 ms)
+    补充：导入配置查询
+      × GET /api/import/config 应返回字段映射配置
+    补充：导入统计
+      × GET /api/import/stats 应返回统计数据 (1 ms)
+
+  ● E2E: 数据导入三层增量测试 › 正常流：上传 CSV 文件 › POST /api/import/parse 解析 CSV 文件应返回成功
+
+    TypeError: request(...).set is not a function
+
+      105 | // ============================================================
+      106 | function authedRequest(token) {
+    > 107 |   return request(app).set({ Authorization: `Bearer ${token}` });
+          |                       ^
+      108 | }
+      109 |
+      110 | // ============================================================
+
+      at set (tests/e2e/test-setup.js:107:23)
+      at Object.authedRequest (tests/e2e/import-flow.test.js:111:25)
+
+  ● E2E: 数据导入三层增量测试 › 正常流：二次导入增量更新 › 二次导入相同内容文件应执行增量逻辑（不重复插入）
+
+    TypeError: request(...).set is not a function
+
+      105 | // ============================================================
+      106 | function authedRequest(token) {
+    > 107 |   return request(app).set({ Authorization: `Bearer ${token}` });
+          |                       ^
+      108 | }
+      109 |
+      110 | // ============================================================
+
+      at set (tests/e2e/test-setup.js:107:23)
+      at Object.authedRequest (tests/e2e/import-flow.test.js:149:26)
+
+  ● E2E: 数据导入三层增量测试 › 正常流：三次导入变更更新 › 导入含修改内容的文件应仅更新变更记录
+
+    TypeError: request(...).set is not a function
+
+      105 | // ============================================================
+      106 | function authedRequest(token) {
+    > 107 |   return request(app).set({ Authorization: `Bearer ${token}` });
+          |                       ^
+      108 | }
+      109 |
+      110 | // ============================================================
+
+      at set (tests/e2e/test-setup.js:107:23)
+      at Object.authedRequest (tests/e2e/import-flow.test.js:185:26)
+
+  ● E2E: 数据导入三层增量测试 › 异常流：缺少必要参数 › 不传 filePath 和 fileName 应返回错误
+
+    TypeError: request(...).set is not a function
+
+      105 | // ============================================================
+      106 | function authedRequest(token) {
+    > 107 |   return request(app).set({ Authorization: `Bearer ${token}` });
+          |                       ^
+      108 | }
+      109 |
+      110 | // ============================================================
+
+      at set (tests/e2e/test-setup.js:107:23)
+      at Object.authedRequest (tests/e2e/import-flow.test.js:213:25)
+
+  ● E2E: 数据导入三层增量测试 › 异常流：缺少必要参数 › 只传 fileName 不传 filePath 应返回错误
+
+    TypeError: request(...).set is not a function
+
+      105 | // ============================================================
+      106 | function authedRequest(token) {
+    > 107 |   return request(app).set({ Authorization: `Bearer ${token}` });
+          |                       ^
+      108 | }
+      109 |
+      110 | // ============================================================
+
+      at set (tests/e2e/test-setup.js:107:23)
+      at Object.authedRequest (tests/e2e/import-flow.test.js:222:25)
+
+  ● E2E: 数据导入三层增量测试 › 异常流：格式错误文件 › 上传非 Excel/CSV 格式文件应返回错误
+
+    TypeError: request(...).set is not a function
+
+      105 | // ============================================================
+      106 | function authedRequest(token) {
+    > 107 |   return request(app).set({ Authorization: `Bearer ${token}` });
+          |                       ^
+      108 | }
+      109 |
+      110 | // ============================================================
+
+      at set (tests/e2e/test-setup.js:107:23)
+      at Object.authedRequest (tests/e2e/import-flow.test.js:240:25)
+
+  ● E2E: 数据导入三层增量测试 › 异常流：不存在的文件 › 传入不存在的文件路径应返回错误
+
+    TypeError: request(...).set is not a function
+
+      105 | // ============================================================
+      106 | function authedRequest(token) {
+    > 107 |   return request(app).set({ Authorization: `Bearer ${token}` });
+          |                       ^
+      108 | }
+      109 |
+      110 | // ============================================================
+
+      at set (tests/e2e/test-setup.js:107:23)
+      at Object.authedRequest (tests/e2e/import-flow.test.js:258:25)
+
+  ● E2E: 数据导入三层增量测试 › 补充：导入日志查询 › GET /api/import/logs 应返回日志列表
+
+    TypeError: request(...).set is not a function
+
+      105 | // ============================================================
+      106 | function authedRequest(token) {
+    > 107 |   return request(app).set({ Authorization: `Bearer ${token}` });
+          |                       ^
+      108 | }
+      109 |
+      110 | // ============================================================
+
+      at set (tests/e2e/test-setup.js:107:23)
+      at Object.authedRequest (tests/e2e/import-flow.test.js:275:25)
+
+  ● E2E: 数据导入三层增量测试 › 补充：导入配置查询 › GET /api/import/config 应返回字段映射配置
+
+    TypeError: request(...).set is not a function
+
+      105 | // ============================================================
+      106 | function authedRequest(token) {
+    > 107 |   return request(app).set({ Authorization: `Bearer ${token}` });
+          |                       ^
+      108 | }
+      109 |
+      110 | // ============================================================
+
+      at set (tests/e2e/test-setup.js:107:23)
+      at Object.authedRequest (tests/e2e/import-flow.test.js:291:25)
+
+  ● E2E: 数据导入三层增量测试 › 补充：导入统计 › GET /api/import/stats 应返回统计数据
+
+    TypeError: request(...).set is not a function
+
+      105 | // ============================================================
+      106 | function authedRequest(token) {
+    > 107 |   return request(app).set({ Authorization: `Bearer ${token}` });
+          |                       ^
+      108 | }
+      109 |
+      110 | // ============================================================
+
+      at set (tests/e2e/test-setup.js:107:23)
+      at Object.authedRequest (tests/e2e/import-flow.test.js:306:25)
+
+Test Suites: 1 failed, 1 total
+Tests:       10 failed, 10 total
+Snapshots:   0 total
+Time:        2.904 s
+Ran all test suites within paths "tests/e2e/import-flow.test.js".
+Test results written to: ..\..\..\..\hse-local-test\logs\r2-final-sweep\raw\tests_e2e_import-flow_test_js.jest.json
+Force exiting Jest: Have you considered using `--detectOpenHandles` to detect async operations that kept running after all tests finished?

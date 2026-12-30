@@ -1,0 +1,222 @@
+[integration-gate] OK: 数据库门控通过
+  console.warn
+    [CONFIG] 以下推荐变量未设置，将使用默认值: PORT, CORS_ORIGINS
+
+      89 |   const missingRecommended = RECOMMENDED_ENV_VARS.filter(key => !process.env[key]);
+      90 |   if (missingRecommended.length > 0) {
+    > 91 |     console.warn(`[CONFIG] 以下推荐变量未设置，将使用默认值: ${missingRecommended.join(', ')}`);
+         |             ^
+      92 |   }
+      93 |
+      94 |   // 4. 校验密钥强度
+
+      at warn (utils/validateEnv.js:91:13)
+      at Object.validateEnv (routes/auth.js:19:1)
+      at Object.require (app.js:40:20)
+      at Object.require (__tests__/setup.js:6:13)
+      at Object.require (__tests__/hazards.test.js:6:82)
+
+  console.error
+    [FATAL] import.js: PYTHON_PATH 环境变量未设置，智能导入功能不可用
+
+      17 | const PYTHON_PATH = process.env.PYTHON_PATH;
+      18 | if (!PYTHON_PATH) {
+    > 19 |   console.error('[FATAL] import.js: PYTHON_PATH 环境变量未设置，智能导入功能不可用');
+         |           ^
+      20 | }
+      21 | // 解析脚本路径
+      22 | const PARSER_SCRIPT = path.join(__dirname, '..', '..', 'scripts', 'import_parser.py');
+
+      at Object.error (services/importShared.js:19:11)
+      at Object.require (services/importExcelService.js:18:16)
+      at Object.require (controllers/import.js:11:28)
+      at Object.require (routes/import/main.js:22:5)
+      at Object.require (routes/import.js:31:17)
+      at Object.require (app.js:46:22)
+      at Object.require (__tests__/setup.js:6:13)
+      at Object.require (__tests__/hazards.test.js:6:82)
+
+2026-12-30 23:28:57.884 info: [frontend] 同源托管前端 dist: F:\hse-production-acceleration-01\worktrees\candidate\安全看板vben\apps\web-naive\dist {"service":"safety-dashboard-server","version":"4.1","env":"test"}
+2026-12-30 23:28:58.209 info [c24927e89cf54cfe]: [Auth/Login] 登录流程开始 {"service":"safety-dashboard-server","version":"4.1","env":"test","ip":"::ffff:127.0.0.1","db":{"host":"127.0.0.1","port":"55436","user":"postgres","database":"test_hse_it_tests_hazards_test_js","passwordConfigured":true,"passwordMasked":"loc***der"},"username":"admin","passwordProvided":true}
+2026-12-30 23:28:58.211 debug [c24927e89cf54cfe]: [Auth/Login] 开发环境跳过锁定检查 {"service":"safety-dashboard-server","version":"4.1","env":"test","username":"admin"}
+2026-12-30 23:28:58.213 debug [c24927e89cf54cfe]: [Auth/Login] 执行 SQL {"service":"safety-dashboard-server","version":"4.1","env":"test","context":"login.findUser","sql":"SELECT id, username, password_hash, real_name, role, department, phone, email, avatar, is_active FROM users WHERE username = $1","params":["admin"]}
+2026-12-30 23:28:58.561 debug [c24927e89cf54cfe]: [Auth/Login] 用户查询完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","username":"admin","rowCount":1,"user":{"id":1,"username":"admin","realName":"系统管理员","role":"admin","department":"安全管理部门","phone":null,"email":null,"avatar":false,"isActive":true,"passwordHashPresent":true}}
+2026-12-30 23:28:58.562 debug [c24927e89cf54cfe]: [Auth/Login] 账户状态正常 {"service":"safety-dashboard-server","version":"4.1","env":"test","userId":1,"username":"admin"}
+2026-12-30 23:28:58.664 debug [c24927e89cf54cfe]: [Auth/Login] 密码校验完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","username":"admin","validPassword":true}
+2026-12-30 23:28:58.665 debug [c24927e89cf54cfe]: [Auth/Login] 执行 SQL {"service":"safety-dashboard-server","version":"4.1","env":"test","context":"recordLoginAttempt","sql":"INSERT INTO login_attempts (username, ip_address, success) VALUES ($1, $2, $3)","params":["admin","::ffff:127.0.0.1",true]}
+  console.log
+    [MaterialPrice] 数据库表 hse_material_price 已就绪
+
+      at log (routes/hse-material-price.js:47:13)
+
+2026-12-30 23:28:58.670 debug [c24927e89cf54cfe]: [Auth/Login] 登录尝试已记录 {"service":"safety-dashboard-server","version":"4.1","env":"test","username":"admin","ipAddress":"::ffff:127.0.0.1","success":true}
+2026-12-30 23:28:58.671 debug [c24927e89cf54cfe]: [Auth/Login] 执行 SQL {"service":"safety-dashboard-server","version":"4.1","env":"test","context":"cleanupLoginAttempts","sql":"DELETE FROM login_attempts WHERE attempt_time < NOW() - INTERVAL '1 day'","params":[]}
+2026-12-30 23:28:58.673 debug [c24927e89cf54cfe]: [Auth/Login] 过期登录记录清理完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","rowCount":0}
+2026-12-30 23:28:58.673 debug [c24927e89cf54cfe]: [Auth/Login] 执行 SQL {"service":"safety-dashboard-server","version":"4.1","env":"test","context":"login.updateLastLogin","sql":"UPDATE users SET last_login_at = NOW() WHERE id = $1","params":[1]}
+2026-12-30 23:28:58.675 debug [c24927e89cf54cfe]: [Auth/Login] 最后登录时间已更新 {"service":"safety-dashboard-server","version":"4.1","env":"test","userId":1}
+2026-12-30 23:28:58.676 debug [c24927e89cf54cfe]: [Auth/Login] Token Payload 已准备 {"service":"safety-dashboard-server","version":"4.1","env":"test","id":1,"username":"admin","role":"admin","realName":"系统管理员"}
+2026-12-30 23:28:58.681 info [c24927e89cf54cfe]: [Auth/Login] Token 生成完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","accessToken":{"type":"access","generated":true,"length":303,"jti":"714c2941-20c6-4d10-82a8-6f5a3c3f8d89","exp":1798687738,"iat":1798644538},"refreshToken":{"type":"refresh","generated":true,"length":304,"jti":"2b02f835-4935-48d9-a15e-1cb06254328e","exp":1799249338,"iat":1798644538},"jwtSecretConfigured":true,"jwtRefreshSecretConfigured":true}
+2026-12-30 23:28:58.685 info [c24927e89cf54cfe]: [Auth/Login] 登录流程成功 {"service":"safety-dashboard-server","version":"4.1","env":"test","user":{"id":1,"username":"admin","realName":"系统管理员","role":"admin","department":"安全管理部门","phone":null,"email":null,"avatar":null},"durationMs":477}
+2026-12-30 23:28:58.693 http [c24927e89cf54cfe]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/auth/login","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":509,"contentLength":"-"}
+2026-12-30 23:28:58.729 http [d80a11ef69574792]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/hazards","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":24,"contentLength":"116"}
+2026-12-30 23:28:58.744 http [6b9e14641e8c43a0]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/hazards?page=1&pageSize=5","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":4,"contentLength":"115"}
+2026-12-30 23:28:58.754 http [739976ec014e4de6]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/hazards?keyword=%E6%B5%8B%E8%AF%95%E9%9A%90%E6%82%A3","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":4,"contentLength":"116"}
+2026-12-30 23:28:58.765 http [4537ef54d2a9435f]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/hazards/stats","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":5,"contentLength":"239"}
+2026-12-30 23:28:58.780 warn [f49e8f5988a34cb1]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/hazards","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":400,"responseTimeMs":6,"contentLength":"234"}
+2026-12-30 23:28:58.791 warn [cde223191d1e42ea]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/hazards","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":400,"responseTimeMs":4,"contentLength":"234"}
+2026-12-30 23:28:58.801 warn [752aa3f5a0bb4ed4]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/hazards","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":400,"responseTimeMs":4,"contentLength":"234"}
+2026-12-30 23:28:58.813 warn [0126596a55a74f0f]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/hazards","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":400,"responseTimeMs":4,"contentLength":"234"}
+2026-12-30 23:28:58.824 http [02b42d38e8094c3c]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/hazards/999999","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":3,"contentLength":"64"}
+2026-12-30 23:28:58.833 warn [55b49cf8445e4bff]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/hazards","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":400,"responseTimeMs":4,"contentLength":"234"}
+2026-12-30 23:28:58.844 http [68095da0173547d7]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/hazards/999999","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":4,"contentLength":"67"}
+2026-12-30 23:28:58.852 warn [3662361b46004e5e]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/hazards","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":400,"responseTimeMs":3,"contentLength":"234"}
+2026-12-30 23:28:58.861 http [b440e37feaac4b19]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"DELETE","url":"/api/hazards/999999","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":4,"contentLength":"67"}
+2026-12-30 23:28:58.868 http [5f0888afdf93422a]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/hazards?township=%E5%9F%8E%E5%8C%BA","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":3,"contentLength":"116"}
+2026-12-30 23:28:58.878 http [77a030bba57c4ae4]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/hazards?status=%E6%9C%AA%E5%AE%8C%E6%88%90","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":5,"contentLength":"116"}
+2026-12-30 23:28:58.887 http [9fb6498d881f459f]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/hazards?level=%E4%B8%80%E8%88%AC","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":3,"contentLength":"116"}
+FAIL __tests__/hazards.test.js
+  隐患管理接口
+    GET /api/hazards — 隐患列表
+      √ 获取隐患列表应返回分页数据 (33 ms)
+      √ 分页参数应生效（page=1&pageSize=5） (12 ms)
+      √ keyword 关键词搜索应过滤结果 (9 ms)
+    GET /api/hazards/stats — 隐患统计
+      × 获取统计数据应返回 byStatus/byLevel/byCategory (12 ms)
+    POST /api/hazards — 创建隐患
+      × 正常创建隐患记录应返回完整数据 (13 ms)
+      × 创建隐患时缺少必填字段应也能成功（字段有默认值） (8 ms)
+      × 创建隐患返回数据应包含 id (10 ms)
+    GET /api/hazards/:id — 隐患详情
+      × 获取存在的隐患详情应返回数据 (11 ms)
+      √ 获取不存在的隐患应返回错误 (9 ms)
+    PUT /api/hazards/:id — 更新隐患
+      × 更新隐患状态应生效 (9 ms)
+      √ 更新不存在的隐患应返回错误 (10 ms)
+    DELETE /api/hazards/:id — 删除隐患
+      × 软删除隐患应成功 (8 ms)
+      √ 删除不存在的隐患应返回错误 (8 ms)
+    搜索与过滤
+      √ 按乡镇过滤 township 应正常工作 (7 ms)
+      √ 按状态过滤 status 应正常工作 (10 ms)
+      √ 按等级过滤 level 应正常工作 (8 ms)
+
+  ● 隐患管理接口 › GET /api/hazards/stats — 隐患统计 › 获取统计数据应返回 byStatus/byLevel/byCategory
+
+    expect(received).toHaveProperty(path)
+
+    Expected path: "byStatus"
+    Received path: []
+
+    Received value: {"byDepartment": [], "byPosition": [], "byRegion": [], "closed": 0, "discovered": 0, "pendingReview": 0, "processing": 0, "repeatedHazards": [], "resolved": 0, "total": 0, "unresolved": 0}
+
+      63 |       expect(res.body.success).toBe(true);
+      64 |       expect(res.body.data).toHaveProperty('total');
+    > 65 |       expect(res.body.data).toHaveProperty('byStatus');
+         |                             ^
+      66 |       expect(res.body.data).toHaveProperty('byLevel');
+      67 |       expect(res.body.data).toHaveProperty('byCategory');
+      68 |     });
+
+      at Object.toHaveProperty (__tests__/hazards.test.js:65:29)
+
+  ● 隐患管理接口 › POST /api/hazards — 创建隐患 › 正常创建隐患记录应返回完整数据
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 200
+    Received: 400
+
+      85 |         });
+      86 |
+    > 87 |       expect(res.status).toBe(200);
+         |                          ^
+      88 |       expect(res.body.success).toBe(true);
+      89 |       expect(res.body.data).toBeDefined();
+      90 |       expect(res.body.data.description).toContain('[TEST]');
+
+      at Object.toBe (__tests__/hazards.test.js:87:26)
+
+  ● 隐患管理接口 › POST /api/hazards — 创建隐患 › 创建隐患时缺少必填字段应也能成功（字段有默认值）
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 200
+    Received: 400
+
+       99 |         });
+      100 |
+    > 101 |       expect(res.status).toBe(200);
+          |                          ^
+      102 |       expect(res.body.success).toBe(true);
+      103 |     });
+      104 |
+
+      at Object.toBe (__tests__/hazards.test.js:101:26)
+
+  ● 隐患管理接口 › POST /api/hazards — 创建隐患 › 创建隐患返回数据应包含 id
+
+    expect(received).toHaveProperty(path)
+
+    Matcher error: received value must not be null nor undefined
+
+    Received has value: undefined
+
+      111 |         });
+      112 |
+    > 113 |       expect(res.body.data).toHaveProperty('id');
+          |                             ^
+      114 |     });
+      115 |   });
+      116 |
+
+      at Object.toHaveProperty (__tests__/hazards.test.js:113:29)
+
+  ● 隐患管理接口 › GET /api/hazards/:id — 隐患详情 › 获取存在的隐患详情应返回数据
+
+    TypeError: Cannot read properties of undefined (reading 'id')
+
+      123 |         .send({ description: `${marker} 详情查询目标` });
+      124 |
+    > 125 |       const id = createRes.body.data.id;
+          |                                      ^
+      126 |
+      127 |       const res = await client
+      128 |         .get(`/api/hazards/${id}`)
+
+      at Object.id (__tests__/hazards.test.js:125:38)
+
+  ● 隐患管理接口 › PUT /api/hazards/:id — 更新隐患 › 更新隐患状态应生效
+
+    TypeError: Cannot read properties of undefined (reading 'id')
+
+      150 |         .send({ description: `${marker} 更新目标` });
+      151 |
+    > 152 |       const id = createRes.body.data.id;
+          |                                      ^
+      153 |
+      154 |       const res = await client
+      155 |         .put(`/api/hazards/${id}`)
+
+      at Object.id (__tests__/hazards.test.js:152:38)
+
+  ● 隐患管理接口 › DELETE /api/hazards/:id — 删除隐患 › 软删除隐患应成功
+
+    TypeError: Cannot read properties of undefined (reading 'id')
+
+      179 |         .send({ description: `${marker} 删除目标` });
+      180 |
+    > 181 |       const id = createRes.body.data.id;
+          |                                      ^
+      182 |
+      183 |       const res = await client
+      184 |         .delete(`/api/hazards/${id}`)
+
+      at Object.id (__tests__/hazards.test.js:181:38)
+
+Test Suites: 1 failed, 1 total
+Tests:       7 failed, 9 passed, 16 total
+Snapshots:   0 total
+Time:        3.475 s, estimated 4 s
+Ran all test suites within paths "__tests__/hazards.test.js".
+Test results written to: ..\..\..\..\hse-local-test\logs\r2-final-sweep\raw\__tests___hazards_test_js.jest.json
+Force exiting Jest: Have you considered using `--detectOpenHandles` to detect async operations that kept running after all tests finished?
