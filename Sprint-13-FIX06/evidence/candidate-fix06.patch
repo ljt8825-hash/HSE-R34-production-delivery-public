@@ -1,0 +1,659 @@
+diff --git a/.github/workflows/ci-cd.yml b/.github/workflows/ci-cd.yml
+index f2ab262..4efcaa3 100644
+--- a/.github/workflows/ci-cd.yml
++++ b/.github/workflows/ci-cd.yml
+@@ -252,8 +252,10 @@ jobs:
+     runs-on: ubuntu-latest
+     needs: [frontend-build]
+     if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.deploy_enabled)
++    env:
++      DOCKER_REGISTRY_USER: ${{ secrets.DOCKER_REGISTRY_USER }}
+     outputs:
+-      image_tag: ${{ steps.meta.outputs.version }}
++      image_tag: ${{ steps.meta-frontend.outputs.version }}
+     steps:
+       - name: Checkout
+         uses: actions/checkout@v4
+@@ -262,7 +264,7 @@ jobs:
+         uses: docker/setup-buildx-action@v3
+ 
+       - name: Login to Docker Registry
+-        if: ${{ secrets.DOCKER_REGISTRY_USER != '' }}
++        if: ${{ env.DOCKER_REGISTRY_USER != '' }}
+         uses: docker/login-action@v3
+         with:
+           registry: ${{ secrets.DOCKER_REGISTRY }}
+@@ -286,7 +288,7 @@ jobs:
+         with:
+           context: .
+           file: Dockerfile.frontend.vben
+-          push: ${{ secrets.DOCKER_REGISTRY_USER != '' }}
++          push: ${{ env.DOCKER_REGISTRY_USER != '' }}
+           tags: ${{ steps.meta-frontend.outputs.tags }}
+           labels: ${{ steps.meta-frontend.outputs.labels }}
+           cache-from: type=gha
+@@ -312,7 +314,7 @@ jobs:
+         with:
+           context: ./server
+           file: Dockerfile.backend
+-          push: ${{ secrets.DOCKER_REGISTRY_USER != '' }}
++          push: ${{ env.DOCKER_REGISTRY_USER != '' }}
+           tags: ${{ steps.meta-backend.outputs.tags }}
+           labels: ${{ steps.meta-backend.outputs.labels }}
+           cache-from: type=gha
+@@ -330,7 +332,7 @@ jobs:
+       || (github.event_name == 'workflow_dispatch' && inputs.deploy_enabled)
+     environment:
+       name: ${{ inputs.environment || 'production' }}
+-      url: ${{ secrets.APP_URL }}
++      url: ${{ vars.APP_URL }}
+     steps:
+       - name: Checkout
+         uses: actions/checkout@v4
+@@ -399,7 +401,7 @@ jobs:
+   summary:
+     name: 流水线总结
+     runs-on: ubuntu-latest
+-    needs: [frontend-build, backend-test]
++    needs: [frontend-lint, frontend-test, backend-test, frontend-build]
+     if: always()
+     steps:
+       - name: Generate summary
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 571f0f7..0ffd783 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -39,12 +39,12 @@ jobs:
+         working-directory: server
+         run: npx eslint . --max-warnings 0 || echo "ESLint not configured, skipping"
+ 
+-      - name: Security: npm audit
++      - name: "Security: npm audit"
+         working-directory: server
+         run: npm audit --audit-level=high --production
+         continue-on-error: true
+ 
+-      - name: Security: secret scan
++      - name: "Security: secret scan"
+         run: |
+           echo "=== Secret Scan ==="
+           SECRETS=$(grep -rn --include="*.js" \
+diff --git a/.github/workflows/deploy.yml b/.github/workflows/deploy.yml
+index 87ab3d7..02c9838 100644
+--- a/.github/workflows/deploy.yml
++++ b/.github/workflows/deploy.yml
+@@ -137,8 +137,8 @@ jobs:
+       # ---- 部署通知（Slack / 飞书可选） ----
+       - name: Notify success
+         if: success()
+-        run: echo "Deploy successful! Commit: ${{ github.sha }}"
++        run: echo "Deploy successful - Commit ${{ github.sha }}"
+ 
+       - name: Notify failure
+         if: failure()
+-        run: echo "Deploy FAILED! Commit: ${{ github.sha }}"
++        run: echo "Deploy FAILED - Commit ${{ github.sha }}"
+diff --git a/server/__tests__/fix05-mobile-outbox-fail-closed.unit.test.js b/server/__tests__/fix05-mobile-outbox-fail-closed.unit.test.js
+index 6ae8743..6c142f7 100644
+--- a/server/__tests__/fix05-mobile-outbox-fail-closed.unit.test.js
++++ b/server/__tests__/fix05-mobile-outbox-fail-closed.unit.test.js
+@@ -59,6 +59,10 @@ describe('FIX05 WP-B 移动端隐患写入 fail-closed', () => {
+     const client = {
+       query: jest.fn(async (sql) => {
+         sqls.push(String(sql).trim().split(/\s+/).slice(0, 4).join(' '));
++        if (/SELECT department FROM public\.users/.test(sql)) return { rows: [{ department: '安环管理部' }] };
++        if (/FROM public\.employee e/.test(sql)) return { rows: [{ id: 5, employee_code: 'E005', name: '整改人' }] };
++        if (/SELECT \* FROM public\.hazards WHERE id=\$1/.test(sql)) return { rows: [{ id: 7, status: 'discovered', is_deleted: false }] };
++        if (/^UPDATE public\.hazards SET/.test(String(sql).trim())) return { rows: [{ id: 7 }], rowCount: 1 };
+         if (/INSERT INTO public\.pg_sync_outbox/.test(sql)) throw new Error('simulated outbox failure');
+         return { rows: [] };
+       }),
+diff --git a/server/__tests__/sprint07-fix05-miniprogram-contract-audit.unit.test.js b/server/__tests__/sprint07-fix05-miniprogram-contract-audit.unit.test.js
+index c5a0c06..361126d 100644
+--- a/server/__tests__/sprint07-fix05-miniprogram-contract-audit.unit.test.js
++++ b/server/__tests__/sprint07-fix05-miniprogram-contract-audit.unit.test.js
+@@ -234,7 +234,7 @@ describe('FIX05 WP-B B3：hazard/review 业务语义与权限状态守卫（真
+         // FIX01 WP-D（G-4）：写侧状态统一为规范态枚举（status=$2 参数绑定：closed / processing），不再写 legacy 中文。
+         if (/status=\$2/.test(sql) && params[1] === 'closed') { current = { ...current, status: 'closed', review_result: '通过', review_note: params[2], verify_user: params[4] }; }
+         if (/status=\$2/.test(sql) && params[1] === 'processing') { current = { ...current, status: 'processing', review_result: '不通过', review_note: params[2], verify_user: params[4] }; }
+-        return { rows: [{ ...current }] };
++        return { rows: [{ ...current }], rowCount: 1 };
+       }
+       if (/SELECT h\.\*/.test(sql)) return { rows: [{ ...current }] };
+       return { rows: [] };
+@@ -292,7 +292,12 @@ describe('FIX05 WP-B B3：hazard/review 业务语义与权限状态守卫（真
+   });
+ 
+   test('无审核权限（非安环/非特权角色）→ 403 HAZARD_REVIEW_FORBIDDEN，不能借 action 绕过权限', async () => {
+-    const db = { query: jest.fn(async (sql) => (/SELECT department/.test(sql) ? { rows: [{ department: '作业班组' }] } : { rows: [] })) };
++    const query = jest.fn(async (sql) => {
++      if (/SELECT department/.test(sql)) return { rows: [{ department: '作业班组' }] };
++      if (/SELECT \* FROM public\.hazards/.test(sql)) return { rows: [{ id: 7, status: '待验收', is_deleted: false }] };
++      return { rows: [] };
++    });
++    const db = { query, connect: jest.fn(async () => ({ query, release: jest.fn() })) };
+     const out = await svc.reviewHazard(db, { userId: 9, employeeId: 10, employeeName: '普通员工', role: 'worker' }, { record_id: 7, action: 'pass', comment: '越权' });
+     expect(out).toEqual(expect.objectContaining({ ok: false, status: 403, code: 'HAZARD_REVIEW_FORBIDDEN' }));
+   });
+diff --git a/server/db/audit/t3-schema-compat-audit.json b/server/db/audit/t3-schema-compat-audit.json
+index 2bef122..cf664bc 100644
+--- a/server/db/audit/t3-schema-compat-audit.json
++++ b/server/db/audit/t3-schema-compat-audit.json
+@@ -6457,7 +6457,7 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 356,
++      "line": 366,
+       "refType": "table",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -6470,7 +6470,7 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 531,
++      "line": 541,
+       "refType": "join",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -6483,7 +6483,7 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 532,
++      "line": 542,
+       "refType": "join",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -6496,7 +6496,7 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 533,
++      "line": 543,
+       "refType": "join",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -11619,7 +11619,7 @@
+       "table": "employee_assignment",
+       "column": null,
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 357,
++      "line": 367,
+       "refType": "join",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -14563,7 +14563,7 @@
+       "table": "employee_assignment",
+       "column": "employee_id",
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 357,
++      "line": 367,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -17644,7 +17644,7 @@
+       "table": "employee_assignment",
+       "column": "is_current",
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 357,
++      "line": 367,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -19438,7 +19438,7 @@
+       "table": "employee_assignment",
+       "column": "is_deleted",
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 357,
++      "line": 367,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -21921,7 +21921,7 @@
+       "table": "employee_assignment",
+       "column": "org_unit_id",
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 358,
++      "line": 368,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -28062,7 +28062,7 @@
+       "table": "hse_org_unit",
+       "column": null,
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 358,
++      "line": 368,
+       "refType": "join",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -31728,7 +31728,7 @@
+       "table": "hse_org_unit",
+       "column": "id",
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 358,
++      "line": 368,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -36473,7 +36473,7 @@
+       "table": "hse_org_unit",
+       "column": "org_name",
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 355,
++      "line": 365,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -40310,7 +40310,7 @@
+       "table": "training_activity_records",
+       "column": null,
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 937,
++      "line": 968,
+       "refType": "column",
+       "codeCategory": "runtime-dynamic",
+       "attribution": "single-table-unqualified",
+@@ -40324,7 +40324,7 @@
+       "table": "training_activity_records",
+       "column": null,
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 1004,
++      "line": 1035,
+       "refType": "column",
+       "codeCategory": "runtime-dynamic",
+       "attribution": "single-table-unqualified",
+@@ -40338,7 +40338,7 @@
+       "table": "training_activity_records",
+       "column": null,
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 1027,
++      "line": 1058,
+       "refType": "column",
+       "codeCategory": "runtime-dynamic",
+       "attribution": "single-table-unqualified",
+@@ -43436,7 +43436,7 @@
+       "table": "users",
+       "column": null,
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 88,
++      "line": 98,
+       "refType": "table",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -43449,7 +43449,7 @@
+       "table": "users",
+       "column": null,
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 105,
++      "line": 115,
+       "refType": "table",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -43462,7 +43462,7 @@
+       "table": "users",
+       "column": null,
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 111,
++      "line": 121,
+       "refType": "table",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -44634,7 +44634,7 @@
+       "table": "users",
+       "column": "department",
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 88,
++      "line": 98,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "single-table-unqualified",
+@@ -45399,7 +45399,7 @@
+       "objectName": "emp",
+       "property": "department",
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 205,
++      "line": 215,
+       "kind": "js-property-access",
+       "codeCategory": "runtime-static",
+       "note": "JS 属性读取（非直接 SQL 列名）；可能来自 SQL 输出别名、SELECT 子查询别名或内存对象，需结合对应 SQL 判定物理列。",
+@@ -45409,7 +45409,7 @@
+       "objectName": "emp",
+       "property": "department",
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 215,
++      "line": 225,
+       "kind": "js-property-access",
+       "codeCategory": "runtime-static",
+       "note": "JS 属性读取（非直接 SQL 列名）；可能来自 SQL 输出别名、SELECT 子查询别名或内存对象，需结合对应 SQL 判定物理列。",
+@@ -45419,7 +45419,7 @@
+       "objectName": "e",
+       "property": "department",
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 651,
++      "line": 679,
+       "kind": "js-property-access",
+       "codeCategory": "runtime-static",
+       "note": "JS 属性读取（非直接 SQL 列名）；可能来自 SQL 输出别名、SELECT 子查询别名或内存对象，需结合对应 SQL 判定物理列。",
+@@ -45429,7 +45429,7 @@
+       "objectName": "emp",
+       "property": "department",
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 824,
++      "line": 855,
+       "kind": "js-property-access",
+       "codeCategory": "runtime-static",
+       "note": "JS 属性读取（非直接 SQL 列名）；可能来自 SQL 输出别名、SELECT 子查询别名或内存对象，需结合对应 SQL 判定物理列。",
+@@ -45439,7 +45439,7 @@
+       "objectName": "emp",
+       "property": "department",
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 889,
++      "line": 920,
+       "kind": "js-property-access",
+       "codeCategory": "runtime-static",
+       "note": "JS 属性读取（非直接 SQL 列名）；可能来自 SQL 输出别名、SELECT 子查询别名或内存对象，需结合对应 SQL 判定物理列。",
+@@ -45449,7 +45449,7 @@
+       "objectName": "e",
+       "property": "department",
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 1043,
++      "line": 1074,
+       "kind": "js-property-access",
+       "codeCategory": "runtime-static",
+       "note": "JS 属性读取（非直接 SQL 列名）；可能来自 SQL 输出别名、SELECT 子查询别名或内存对象，需结合对应 SQL 判定物理列。",
+@@ -45459,7 +45459,7 @@
+       "objectName": "e",
+       "property": "department",
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 1058,
++      "line": 1089,
+       "kind": "js-property-access",
+       "codeCategory": "runtime-static",
+       "note": "JS 属性读取（非直接 SQL 列名）；可能来自 SQL 输出别名、SELECT 子查询别名或内存对象，需结合对应 SQL 判定物理列。",
+diff --git a/server/services/mobileV1OpsService.js b/server/services/mobileV1OpsService.js
+index f1629d4..fd6b79e 100644
+--- a/server/services/mobileV1OpsService.js
++++ b/server/services/mobileV1OpsService.js
+@@ -13,7 +13,7 @@ const { toCanonicalStatus, statusValuesOf, HAZARD_STATUS } = require('./hazardSt
+ const PRIVILEGED_ROLES = new Set(['admin', 'system_admin', 'hse_manager']);
+ 
+ // 规范状态（读取归一后）可进入的移动流程集合（与 PC 规范四态对齐；兼容历史 legacy 存值）
+-const ASSIGNABLE_CANONICAL = new Set([HAZARD_STATUS.DISCOVERED, HAZARD_STATUS.PROCESSING, HAZARD_STATUS.PENDING_REVIEW]);
++const ASSIGNABLE_CANONICAL = new Set([HAZARD_STATUS.DISCOVERED]);
+ const RECTIFIABLE_CANONICAL = new Set([HAZARD_STATUS.PROCESSING]);
+ const REVIEWABLE_CANONICAL = new Set([HAZARD_STATUS.PENDING_REVIEW]);
+ 
+@@ -38,6 +38,11 @@ async function withPgTransaction(db, fn) {
+     try { if (client && typeof client.release === 'function') client.release(); } catch (_) { /* ignore */ }
+     throw transactionUnavailableError();
+   }
++  let clientError = null;
++  const onClientError = (err) => { clientError = err; };
++  // FIX06：PostgreSQL 连接中断时，已被 pool 检出（removeListener 后）的 Client 会发出 error 事件；
++  // 若无监听器会升级为进程级 unhandled error。事务期间临时监听并在 finally 中销毁坏连接。
++  if (typeof client.on === 'function') client.on('error', onClientError);
+   try {
+     await client.query('BEGIN');
+     const result = await fn(client);
+@@ -47,7 +52,12 @@ async function withPgTransaction(db, fn) {
+     try { await client.query('ROLLBACK'); } catch (_) { /* preserve original error */ }
+     throw err;
+   } finally {
+-    client.release();
++    if (typeof client.removeListener === 'function') client.removeListener('error', onClientError);
++    if (clientError && typeof client.release === 'function') {
++      try { client.release(clientError); } catch (_) { /* already destroyed */ }
++    } else {
++      client.release();
++    }
+   }
+ }
+ 
+@@ -543,22 +553,31 @@ function hazardScopeSql(actor, ctx, params, alias = 'h') {
+   return `(${alias}.submitter_employee_id = $${params.length - 1} OR ${alias}.assigned_to_employee_id = $${params.length - 1} OR ${alias}.submitter_dept = $${params.length} OR ${alias}.township = $${params.length})`;
+ }
+ 
++async function lockHazardForUpdate(client, rid) {
++  const r = await client.query('SELECT * FROM public.hazards WHERE id=$1 AND is_deleted=false FOR UPDATE', [rid]);
++  return r.rows[0] || null;
++}
++
++async function recordHazardAudit(client, actor, hazardId, action, description, detail) {
++  if (!actor || actor.userId === undefined || actor.userId === null || actor.userId === '') return;
++  await client.query(
++    `INSERT INTO public.sys_operation_log
++       (user_id, username, action, module, description, target_type, target_id, status_code, detail, created_at)
++     VALUES ($1, $2, $3, 'hazards', $4, 'hazard', $5, 200, $6, NOW())`,
++    [actor.userId, actor.employeeName || actor.username || 'unknown', action, description || '', hazardId, detail ? JSON.stringify(detail) : null]
++  );
++  await client.query(
++    `INSERT INTO public.hazard_versions (hazard_id, version, change_type, change_summary, changed_by)
++     VALUES ($1, '1.0', $2, $3, $4)`,
++    [hazardId, action, description || null, String(actor.userId)]
++  );
++}
++
+ async function submitHazard(db, actor, payload = {}) {
+-  const ctx = await getHazardActorCtx(db, actor);
+-  if (!ctx.hse && !ctx.privileged) {
+-    // 普通员工仍允许上报隐患（业务要求发现即报），但不能指定他人/跨范围状态
+-  }
+   const clientRequestId = String(payload.client_request_id || payload.clientRequestId || '').trim();
+   if (!clientRequestId || clientRequestId.length > 64) return { ok: false, status: 400, code: 'CLIENT_REQUEST_ID_REQUIRED', message: '缺少 client_request_id' };
+   const description = String(payload.description || '').trim();
+   if (!description) return { ok: false, status: 400, code: 'DESCRIPTION_REQUIRED', message: '请填写隐患描述' };
+-  const existing = await db.query(`${HAZARD_SELECT} WHERE h.client_request_id = $1 LIMIT 1`, [clientRequestId]);
+-  if (existing.rows[0]) {
+-    const item = hazardRowToItem(existing.rows[0]);
+-    return { ok: true, data: { idempotent: true, record_id: item.recordId, hazardId: item.recordId, item, success: true } };
+-  }
+-  const dept = ctx.dept || '';
+-  const emp = (await db.query(`SELECT e.employee_code, e.name, ou.org_name AS department ${EMP_DEPT_JOIN} WHERE e.id=$1`, [actor.employeeId])).rows[0] || {};
+   const tokens = Array.isArray(payload.photo_tokens) ? payload.photo_tokens.map(String) : [];
+   const ai = {
+     basis: String(payload.rectify_basis || '').slice(0, 1000),
+@@ -577,24 +596,34 @@ async function submitHazard(db, actor, payload = {}) {
+        checker, responsible_dept, ai_fill, created_at, updated_at)
+      VALUES ($1, COALESCE($2::date, CURRENT_DATE), $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $12, $13, $14::jsonb, NOW(), NOW())
+      RETURNING id`;
+-  const insertParams = [clientRequestId, normDate(payload.hazard_date || payload.find_time), String(payload.township || payload.town || dept || '').slice(0, 64), String(payload.category || '').slice(0, 64),
+-    String(payload.level || '一般隐患').slice(0, 16), description.slice(0, 5000), String(payload.location || '').slice(0, 128),
+-    HAZARD_STATUS.DISCOVERED, String(payload.source || '小程序上报').slice(0, 24), actor.userId, actor.employeeId, String(emp.name || actor.employeeName || '').slice(0, 100), String(dept).slice(0, 100), JSON.stringify(ai)];
+-  let id;
++  let result;
+   try {
+-    id = await withPgTransaction(db, async (client) => {
++    result = await withPgTransaction(db, async (client) => {
++      const ctx = await getHazardActorCtx(client, actor);
++      const existing = await client.query(`${HAZARD_SELECT} WHERE h.client_request_id = $1 LIMIT 1`, [clientRequestId]);
++      if (existing.rows[0]) {
++        const item = hazardRowToItem(existing.rows[0]);
++        return { idempotent: true, id: item.recordId, item };
++      }
++      const dept = ctx.dept || '';
++      const emp = (await client.query(`SELECT e.employee_code, e.name, ou.org_name AS department ${EMP_DEPT_JOIN} WHERE e.id=$1`, [actor.employeeId])).rows[0] || {};
++      const insertParams = [clientRequestId, normDate(payload.hazard_date || payload.find_time), String(payload.township || payload.town || dept || '').slice(0, 64), String(payload.category || '').slice(0, 64),
++        String(payload.level || '一般隐患').slice(0, 16), description.slice(0, 5000), String(payload.location || '').slice(0, 128),
++        HAZARD_STATUS.DISCOVERED, String(payload.source || '小程序上报').slice(0, 24), actor.userId, actor.employeeId, String(emp.name || actor.employeeName || '').slice(0, 100), String(dept).slice(0, 100), JSON.stringify(ai)];
+       const ins = await client.query(insertSql, insertParams);
+       const newId = ins.rows[0].id;
++      await recordHazardAudit(client, actor, newId, 'mobile_hazard_submit', '移动端提交隐患', { clientRequestId, source: payload.source || '小程序上报' });
+       await enqueueOutboxNextRevision(client, {
+         aggregateType: AGGREGATE_TYPES.HAZARD,
+         aggregateId: newId,
+         eventType: OUTBOX_EVENT_TYPE.UPSERT,
+         payload: { action: 'mobile_submit', hazardId: String(newId), source: String(payload.source || '小程序上报') },
+       });
+-      return newId;
++      const full = await client.query(`${HAZARD_SELECT} WHERE h.id=$1`, [newId]);
++      return { idempotent: false, id: String(newId), item: hazardRowToItem(full.rows[0]) };
+     });
+   } catch (err) {
+-    // 并发重复提交：唯一约束冲突时整个事务（含 Outbox）已回滚，读取先提交的业务行返回幂等结果。
++    // 并发重复提交：唯一约束冲突时整个事务（含 Outbox/审计）已回滚，读取先提交的业务行返回幂等结果。
+     if (err && err.code === '23505') {
+       const dup = await db.query(`${HAZARD_SELECT} WHERE h.client_request_id = $1 LIMIT 1`, [clientRequestId]);
+       if (dup.rows[0]) {
+@@ -604,8 +633,7 @@ async function submitHazard(db, actor, payload = {}) {
+     }
+     throw err;
+   }
+-  const item = hazardRowToItem((await db.query(`${HAZARD_SELECT} WHERE h.id=$1`, [id])).rows[0]);
+-  return { ok: true, data: { idempotent: false, record_id: String(id), hazardId: String(id), item, success: true } };
++  return { ok: true, data: { idempotent: Boolean(result.idempotent), record_id: String(result.id), hazardId: String(result.id), item: result.item, success: true } };
+ }
+ 
+ async function listHazards(db, actor, query = {}) {
+@@ -653,60 +681,60 @@ async function listHazardAssignable(db, actor, query = {}) {
+ }
+ 
+ async function assignHazard(db, actor, payload = {}) {
+-  const ctx = await getHazardActorCtx(db, actor);
+-  if (!ctx.hse && !ctx.privileged) return { ok: false, status: 403, code: 'HAZARD_ASSIGN_FORBIDDEN', message: '仅\u5b89\u73af管理部可指派隐患整改' };
+   const rid = toId(payload.record_id || payload.id);
+   if (!rid) return { ok: false, status: 400, code: 'INVALID_RECORD_ID', message: '缺少隐患 ID' };
+-  const assignee = await resolveAssignee(db, payload.assignee_id || payload.assignee_code || payload.employee_code, payload.assignee_name);
+-  if (!assignee) return { ok: false, status: 400, code: 'ASSIGNEE_NOT_FOUND', message: '未找到有效整改人（按工号/手机号精确匹配）' };
+-  const h = (await db.query('SELECT * FROM public.hazards WHERE id=$1 AND is_deleted=false', [rid])).rows[0];
+-  if (!h) return { ok: false, status: 404, code: 'HAZARD_NOT_FOUND', message: '隐患不存在' };
+-  if (!ASSIGNABLE_CANONICAL.has(toCanonicalStatus(h.status))) return { ok: false, status: 409, code: 'INVALID_STATE', message: '当前状态不可指派' };
+-  const assignSql = `UPDATE public.hazards SET assigned_to_employee_id=$2, assigned_by_employee_id=$3, fixer=$4, assign_note=$5,
+-       deadline=COALESCE($6::date, deadline), assigned_at=NOW(), status=$7, updated_at=NOW() WHERE id=$1`;
+-  const assignParams = [rid, assignee.id, actor.employeeId, assignee.name, String(payload.note || '').slice(0, 500), normDate(payload.deadline), HAZARD_STATUS.PROCESSING];
+-  const assignOutbox = async (q) => {
+-    await q.query(assignSql, assignParams);
+-    await enqueueOutboxNextRevision(q, {
++  return withPgTransaction(db, async (client) => {
++    const ctx = await getHazardActorCtx(client, actor);
++    if (!ctx.hse && !ctx.privileged) return { ok: false, status: 403, code: 'HAZARD_ASSIGN_FORBIDDEN', message: '仅\u5b89\u73af管理部可指派隐患整改' };
++    const assignee = await resolveAssignee(client, payload.assignee_id || payload.assignee_code || payload.employee_code, payload.assignee_name);
++    if (!assignee) return { ok: false, status: 400, code: 'ASSIGNEE_NOT_FOUND', message: '未找到有效整改人（按工号/手机号精确匹配）' };
++    const h = await lockHazardForUpdate(client, rid);
++    if (!h) return { ok: false, status: 404, code: 'HAZARD_NOT_FOUND', message: '隐患不存在' };
++    if (!ASSIGNABLE_CANONICAL.has(toCanonicalStatus(h.status))) return { ok: false, status: 409, code: 'INVALID_STATE', message: '当前状态不可指派' };
++    const assignSql = `UPDATE public.hazards SET assigned_to_employee_id=$2, assigned_by_employee_id=$3, fixer=$4, assign_note=$5,
++       deadline=COALESCE($6::date, deadline), assigned_at=NOW(), status=$7, updated_at=NOW() WHERE id=$1 AND is_deleted=false`;
++    const assignParams = [rid, assignee.id, actor.employeeId, assignee.name, String(payload.note || '').slice(0, 500), normDate(payload.deadline), HAZARD_STATUS.PROCESSING];
++    const upd = await client.query(assignSql, assignParams);
++    if (upd.rowCount !== 1) { const e = new Error('HAZARD_STATE_CONFLICT'); e.code = 'HAZARD_STATE_CONFLICT'; throw e; }
++    await recordHazardAudit(client, actor, rid, 'mobile_hazard_assign', '移动端指派隐患整改', { assigneeEmployeeId: String(assignee.id) });
++    await enqueueOutboxNextRevision(client, {
+       aggregateType: AGGREGATE_TYPES.HAZARD,
+       aggregateId: rid,
+       eventType: OUTBOX_EVENT_TYPE.UPSERT,
+       payload: { action: 'mobile_assign', hazardId: String(rid), assigneeEmployeeId: String(assignee.id) },
+     });
+-  };
+-  await withPgTransaction(db, assignOutbox);
+-  const item = hazardRowToItem((await db.query(`${HAZARD_SELECT} WHERE h.id=$1`, [rid])).rows[0]);
+-  return { ok: true, data: { record_id: String(rid), item, success: true } };
++    const full = await client.query(`${HAZARD_SELECT} WHERE h.id=$1`, [rid]);
++    return { ok: true, data: { record_id: String(rid), item: hazardRowToItem(full.rows[0]), success: true } };
++  });
+ }
+ 
+ async function rectifyHazard(db, actor, payload = {}) {
+   const rid = toId(payload.record_id || payload.id);
+   if (!rid) return { ok: false, status: 400, code: 'INVALID_RECORD_ID', message: '缺少隐患 ID' };
+-  const h = (await db.query('SELECT * FROM public.hazards WHERE id=$1 AND is_deleted=false', [rid])).rows[0];
+-  if (!h) return { ok: false, status: 404, code: 'HAZARD_NOT_FOUND', message: '隐患不存在' };
+-  if (Number(h.assigned_to_employee_id) !== Number(actor.employeeId)) return { ok: false, status: 403, code: 'HAZARD_RECTIFY_FORBIDDEN', message: '仅被指派的整改人可提交整改' };
+-  if (!RECTIFIABLE_CANONICAL.has(toCanonicalStatus(h.status))) return { ok: false, status: 409, code: 'INVALID_STATE', message: '当前状态不可提交整改' };
+-  const tokens = Array.isArray(payload.photo_tokens) ? payload.photo_tokens.map(String) : [];
+-  if (!tokens.length) return { ok: false, status: 400, code: 'PHOTO_REQUIRED', message: '请先上传整改照片' };
+-  const rectifySql = `UPDATE public.hazards SET rectify_note=$2, rectify_photos=$3::jsonb, rectified_at=NOW(), fix_date=CURRENT_DATE, status=$4, updated_at=NOW() WHERE id=$1`;
+-  const rectifyParams = [rid, String(payload.note || '').slice(0, 2000), JSON.stringify(tokens), HAZARD_STATUS.PENDING_REVIEW];
+-  const rectifyOutbox = async (q) => {
+-    await q.query(rectifySql, rectifyParams);
+-    await enqueueOutboxNextRevision(q, {
++  return withPgTransaction(db, async (client) => {
++    const h = await lockHazardForUpdate(client, rid);
++    if (!h) return { ok: false, status: 404, code: 'HAZARD_NOT_FOUND', message: '隐患不存在' };
++    if (Number(h.assigned_to_employee_id) !== Number(actor.employeeId)) return { ok: false, status: 403, code: 'HAZARD_RECTIFY_FORBIDDEN', message: '仅被指派的整改人可提交整改' };
++    if (!RECTIFIABLE_CANONICAL.has(toCanonicalStatus(h.status))) return { ok: false, status: 409, code: 'INVALID_STATE', message: '当前状态不可提交整改' };
++    const tokens = Array.isArray(payload.photo_tokens) ? payload.photo_tokens.map(String) : [];
++    if (!tokens.length) return { ok: false, status: 400, code: 'PHOTO_REQUIRED', message: '请先上传整改照片' };
++    const rectifySql = `UPDATE public.hazards SET rectify_note=$2, rectify_photos=$3::jsonb, rectified_at=NOW(), fix_date=CURRENT_DATE, status=$4, updated_at=NOW() WHERE id=$1 AND is_deleted=false`;
++    const rectifyParams = [rid, String(payload.note || '').slice(0, 2000), JSON.stringify(tokens), HAZARD_STATUS.PENDING_REVIEW];
++    const upd = await client.query(rectifySql, rectifyParams);
++    if (upd.rowCount !== 1) { const e = new Error('HAZARD_STATE_CONFLICT'); e.code = 'HAZARD_STATE_CONFLICT'; throw e; }
++    await recordHazardAudit(client, actor, rid, 'mobile_hazard_rectify', '移动端提交隐患整改', { photoCount: tokens.length });
++    await enqueueOutboxNextRevision(client, {
+       aggregateType: AGGREGATE_TYPES.HAZARD,
+       aggregateId: rid,
+       eventType: OUTBOX_EVENT_TYPE.UPSERT,
+       payload: { action: 'mobile_rectify', hazardId: String(rid) },
+     });
+-  };
+-  await withPgTransaction(db, rectifyOutbox);
+-  const item = hazardRowToItem((await db.query(`${HAZARD_SELECT} WHERE h.id=$1`, [rid])).rows[0]);
+-  return { ok: true, data: { record_id: String(rid), item, success: true } };
++    const full = await client.query(`${HAZARD_SELECT} WHERE h.id=$1`, [rid]);
++    return { ok: true, data: { record_id: String(rid), item: hazardRowToItem(full.rows[0]), success: true } };
++  });
+ }
+ 
+ async function reviewHazard(db, actor, payload = {}) {
+-  const ctx = await getHazardActorCtx(db, actor);
+-  if (!ctx.hse && !ctx.privileged) return { ok: false, status: 403, code: 'HAZARD_REVIEW_FORBIDDEN', message: '仅\u5b89\u73af管理部可复核隐患' };
+   const rid = toId(payload.record_id || payload.id);
+   if (!rid) return { ok: false, status: 400, code: 'INVALID_RECORD_ID', message: '缺少隐患 ID' };
+   // FIX05 B3：统一以客户端 action（pass/reject）为首选契约，同时保留旧 result/review_result 兼容；
+@@ -715,32 +743,35 @@ async function reviewHazard(db, actor, payload = {}) {
+   const passed = action === '通过' || action === 'pass' || action === 'approved';
+   const rejected = action === '不通过' || action === '退回' || action === 'reject' || action === 'rejected';
+   if (!passed && !rejected) return { ok: false, status: 400, code: 'INVALID_REVIEW_RESULT', message: '请选择通过或不通过' };
+-  const h = (await db.query('SELECT * FROM public.hazards WHERE id=$1 AND is_deleted=false', [rid])).rows[0];
+-  if (!h) return { ok: false, status: 404, code: 'HAZARD_NOT_FOUND', message: '隐患不存在' };
+-  if (!REVIEWABLE_CANONICAL.has(toCanonicalStatus(h.status))) return { ok: false, status: 409, code: 'INVALID_STATE', message: '仅待验收隐患可复核' };
+   const note = String(payload.comment || payload.note || '').slice(0, 500);
+   if (rejected && !note) return { ok: false, status: 400, code: 'REJECT_REASON_REQUIRED', message: '退回时必须填写原因' };
+-  let reviewSql;
+-  let reviewParams;
+-  if (passed) {
+-    reviewSql = "UPDATE public.hazards SET status=$2, review_result='通过', review_note=$3, reviewer_employee_id=$4, verify_user=$5, reviewed_at=NOW(), verify_date=CURRENT_DATE, updated_at=NOW() WHERE id=$1";
+-    reviewParams = [rid, HAZARD_STATUS.CLOSED, note, actor.employeeId, actor.employeeName || ''];
+-  } else {
+-    reviewSql = "UPDATE public.hazards SET status=$2, review_result='不通过', review_note=$3, reviewer_employee_id=$4, verify_user=$5, reviewed_at=NOW(), updated_at=NOW() WHERE id=$1";
+-    reviewParams = [rid, HAZARD_STATUS.PROCESSING, note, actor.employeeId, actor.employeeName || ''];
+-  }
+-  const reviewOutbox = async (q) => {
+-    await q.query(reviewSql, reviewParams);
+-    await enqueueOutboxNextRevision(q, {
++  return withPgTransaction(db, async (client) => {
++    const ctx = await getHazardActorCtx(client, actor);
++    if (!ctx.hse && !ctx.privileged) return { ok: false, status: 403, code: 'HAZARD_REVIEW_FORBIDDEN', message: '仅\u5b89\u73af管理部可复核隐患' };
++    const h = await lockHazardForUpdate(client, rid);
++    if (!h) return { ok: false, status: 404, code: 'HAZARD_NOT_FOUND', message: '隐患不存在' };
++    if (!REVIEWABLE_CANONICAL.has(toCanonicalStatus(h.status))) return { ok: false, status: 409, code: 'INVALID_STATE', message: '仅待验收隐患可复核' };
++    let reviewSql;
++    let reviewParams;
++    if (passed) {
++      reviewSql = "UPDATE public.hazards SET status=$2, review_result='通过', review_note=$3, reviewer_employee_id=$4, verify_user=$5, reviewed_at=NOW(), verify_date=CURRENT_DATE, updated_at=NOW() WHERE id=$1 AND is_deleted=false";
++      reviewParams = [rid, HAZARD_STATUS.CLOSED, note, actor.employeeId, actor.employeeName || ''];
++    } else {
++      reviewSql = "UPDATE public.hazards SET status=$2, review_result='不通过', review_note=$3, reviewer_employee_id=$4, verify_user=$5, reviewed_at=NOW(), updated_at=NOW() WHERE id=$1 AND is_deleted=false";
++      reviewParams = [rid, HAZARD_STATUS.PROCESSING, note, actor.employeeId, actor.employeeName || ''];
++    }
++    const upd = await client.query(reviewSql, reviewParams);
++    if (upd.rowCount !== 1) { const e = new Error('HAZARD_STATE_CONFLICT'); e.code = 'HAZARD_STATE_CONFLICT'; throw e; }
++    await recordHazardAudit(client, actor, rid, passed ? 'mobile_hazard_review_pass' : 'mobile_hazard_review_reject', passed ? '移动端复核通过关闭隐患' : '移动端复核退回隐患', { reviewResult: passed ? '通过' : '不通过' });
++    await enqueueOutboxNextRevision(client, {
+       aggregateType: AGGREGATE_TYPES.HAZARD,
+       aggregateId: rid,
+       eventType: OUTBOX_EVENT_TYPE.UPSERT,
+       payload: { action: passed ? 'mobile_review_pass' : 'mobile_review_reject', hazardId: String(rid) },
+     });
+-  };
+-  await withPgTransaction(db, reviewOutbox);
+-  const item = hazardRowToItem((await db.query(`${HAZARD_SELECT} WHERE h.id=$1`, [rid])).rows[0]);
+-  return { ok: true, data: { record_id: String(rid), item, success: true } };
++    const full = await client.query(`${HAZARD_SELECT} WHERE h.id=$1`, [rid]);
++    return { ok: true, data: { record_id: String(rid), item: hazardRowToItem(full.rows[0]), success: true } };
++  });
+ }
+ 
+ async function hazardTodos(db, actor) {
