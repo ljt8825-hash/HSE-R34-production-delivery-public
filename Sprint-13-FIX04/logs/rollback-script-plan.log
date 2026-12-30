@@ -1,0 +1,5 @@
+PLAN ONLY。审批后设置 HSE_APPLY_ROLLBACK=YES 执行；动作：
+  1. 若存在 /opt/hse-candidate/current 且指定/存在 previous_release，则把 current 软链切回上一 release；
+  2. systemctl restart hse-candidate.service（只重启候选服务，不触碰 h5-mobile.service / Nginx）；
+  3. 轮询 127.0.0.1:8791/api/health；若失败可设置 HSE_STOP_SERVICE=YES 停止并 disable 候选服务；
+  4. 不删除 release 目录、不改生产数据库、不修改密钥。

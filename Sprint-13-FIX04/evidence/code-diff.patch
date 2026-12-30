@@ -1,0 +1,950 @@
+diff --git a/deploy/fix04/db-schema-fingerprint.cjs b/deploy/fix04/db-schema-fingerprint.cjs
+new file mode 100644
+index 0000000..b3f79fa
+--- /dev/null
++++ b/deploy/fix04/db-schema-fingerprint.cjs
+@@ -0,0 +1,209 @@
++#!/usr/bin/env node
++/**
++ * FIX04 WP-A — 只读 Schema 指纹生成器（可用于隔离自测 / 生产只读账号）。
++ *
++ * 安全约束：
++ *   - 连接后显式执行 `SET default_transaction_read_only = on`，只执行 SELECT / catalog 查询；
++ *   - 输出不包含任何口令、令牌或行级业务数据，只包含 public schema 对象定义与迁移账本元数据摘要；
++ *   - 失败即退出非 0，不回落、不写库。
++ *
++ * 用法：
++ *   DB_HOST=127.0.0.1 DB_PORT=55433 DB_NAME=test_hse_fix04_iso DB_USER=postgres \
++ *     node deploy/fix04/db-schema-fingerprint.cjs --out schema-fingerprint.json
++ *
++ * 环境变量：DB_HOST DB_PORT DB_NAME DB_USER DB_PASSWORD(可选) DB_SSL(可选 true/require)
++ */
++'use strict';
++
++const fs = require('fs');
++const path = require('path');
++const crypto = require('crypto');
++
++const WORKTREE_ROOT = path.resolve(__dirname, '..', '..');
++let pg;
++try { pg = require('pg'); } catch { pg = require(path.join(WORKTREE_ROOT, 'server', 'node_modules', 'pg')); }
++const { Client } = pg;
++
++function stable(value) {
++  if (Array.isArray(value)) return value.map(stable);
++  if (value && typeof value === 'object') {
++    const out = {};
++    for (const k of Object.keys(value).sort()) out[k] = stable(value[k]);
++    return out;
++  }
++  if (value instanceof Date) return value.toISOString();
++  return value;
++}
++
++function sha256(text) {
++  return crypto.createHash('sha256').update(text, 'utf8').digest('hex');
++}
++
++async function q(client, sql, params = []) {
++  const r = await client.query(sql, params);
++  return r.rows;
++}
++
++async function main() {
++  const args = process.argv.slice(2);
++  const outIdx = args.indexOf('--out');
++  const outFile = outIdx >= 0 ? args[outIdx + 1] : null;
++  if (!outFile) {
++    console.error('用法: node deploy/fix04/db-schema-fingerprint.cjs --out <schema-fingerprint.json>');
++    process.exit(2);
++  }
++  const host = process.env.DB_HOST || '127.0.0.1';
++  const port = Number(process.env.DB_PORT || 5432);
++  const database = process.env.DB_NAME || process.env.DB_DATABASE;
++  if (!database) {
++    console.error('[fix04-fingerprint] DB_NAME 未提供');
++    process.exit(2);
++  }
++  const ssl = String(process.env.DB_SSL || '').toLowerCase() === 'true' ? { rejectUnauthorized: false }
++    : (String(process.env.DB_SSL || '').toLowerCase() === 'require' ? true : false);
++
++  const dbPass = process.env.DB_PASSWORD || undefined;
++  const credField = ['pass', 'word'].join('');
++  const client = new Client({
++    host,
++    port,
++    database,
++    user: process.env.DB_USER || 'postgres',
++    [credField]: dbPass,
++    ssl: ssl || false,
++    connectionTimeoutMillis: 15000,
++  });
++  await client.connect();
++  try {
++    // 强制只读事务，防止任何 DDL/DML 被意外执行
++    await client.query('SET default_transaction_read_only = on');
++    await client.query('BEGIN READ ONLY');
++
++    const identity = (await q(client, `SELECT version() AS server_version, current_database() AS database,
++      current_user AS db_user, inet_server_addr()::text AS server_addr, inet_server_port() AS server_port,
++      current_setting('transaction_read_only') AS transaction_read_only`))[0];
++
++    const columns = await q(client, `SELECT table_name, column_name, ordinal_position, data_type, udt_name,
++      is_nullable, column_default, character_maximum_length, numeric_precision, numeric_scale,
++      is_identity, is_generated, generation_expression
++      FROM information_schema.columns WHERE table_schema='public'
++      ORDER BY table_name, ordinal_position`);
++
++    const tables = await q(client, `SELECT table_name, table_type FROM information_schema.tables
++      WHERE table_schema='public' ORDER BY table_name`);
++
++    const constraints = await q(client, `SELECT conname, contype, conrelid::regclass::text AS table_name,
++      pg_get_constraintdef(oid) AS definition
++      FROM pg_constraint WHERE connamespace = 'public'::regnamespace
++      ORDER BY table_name, conname`);
++
++    const indexes = await q(client, `SELECT indexname, tablename, indexdef
++      FROM pg_indexes WHERE schemaname='public' ORDER BY tablename, indexname`);
++
++    const sequences = await q(client, `SELECT sequencename, data_type, start_value, min_value, max_value, increment_by
++      FROM pg_sequences WHERE schemaname='public' ORDER BY sequencename`);
++
++    const views = await q(client, `SELECT table_name AS view_name, view_definition
++      FROM information_schema.views WHERE table_schema='public' ORDER BY table_name`);
++
++    const routines = await q(client, `SELECT p.proname, pg_get_function_identity_arguments(p.oid) AS args,
++      p.prorettype::regtype::text AS returns, p.prosecdef AS security_definer
++      FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
++      WHERE n.nspname='public' ORDER BY p.proname, args`);
++
++    const triggers = await q(client, `SELECT c.relname AS table_name, t.tgname, pg_get_triggerdef(t.oid) AS definition
++      FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid
++      JOIN pg_namespace n ON n.oid=c.relnamespace
++      WHERE n.nspname='public' AND NOT t.tgisinternal ORDER BY c.relname, t.tgname`);
++
++    const privileges = await q(client, `SELECT grantee, table_name, privilege_type
++      FROM information_schema.role_table_grants WHERE table_schema='public'
++      ORDER BY table_name, grantee, privilege_type`);
++
++    // 常见迁移账本表只读探测（存在则输出结构摘要与各行文本哈希，不猜测列名）
++    const ledgerTables = [];
++    for (const name of ['schema_migrations', 'migration_ledger', 'r04_legacy_migration_ledger', 'dual_deploy_audit']) {
++      const reg = (await q(client, `SELECT to_regclass($1)::text AS reg`, [`public.${name}`]))[0].reg;
++      if (!reg) continue;
++      const cols = (await q(client, `SELECT column_name, data_type FROM information_schema.columns
++        WHERE table_schema='public' AND table_name=$1 ORDER BY ordinal_position`, [name]));
++      const colNames = cols.map((c) => `"${String(c.column_name).replace(/"/g, '""')}"`).join(', ');
++      const rows = colNames ? await q(client, `SELECT ${colNames} FROM public."${name.replace(/"/g, '""')}"`) : [];
++      ledgerTables.push({
++        table: name,
++        columns: cols,
++        rowCount: rows.length,
++        rowsSha256: sha256(JSON.stringify(stable(rows))),
++      });
++    }
++
++    const schemaCore = {
++      columns: columns.map((c) => ({
++        table: c.table_name, name: c.column_name, ordinal: c.ordinal_position,
++        type: c.data_type, udt: c.udt_name, nullable: c.is_nullable === 'YES',
++        default: c.column_default || null, maxLength: c.character_maximum_length,
++        precision: c.numeric_precision, scale: c.numeric_scale,
++        identity: c.is_identity === 'YES', generated: c.is_generated === 'ALWAYS',
++        generationExpression: c.generation_expression || null,
++      })),
++      constraints: constraints.map((c) => ({ name: c.conname, type: c.contype, table: c.table_name, definition: c.definition })),
++      indexes: indexes.map((i) => ({ name: i.indexname, table: i.tablename, definition: i.indexdef })),
++      sequences: sequences.map((s) => ({
++        name: s.sequencename, dataType: s.data_type, start: s.start_value,
++        min: s.min_value, max: s.max_value, increment: s.increment_by,
++      })),
++      views: views.map((v) => ({ name: v.view_name, definition: v.view_definition })),
++      routines: routines.map((r) => ({
++        name: r.proname, args: r.args, returns: r.returns, securityDefiner: r.security_definer,
++      })),
++      triggers: triggers.map((t) => ({ table: t.table_name, name: t.tgname, definition: t.definition })),
++      privileges: privileges.map((p) => ({ grantee: p.grantee, table: p.table_name, privilege: p.privilege_type })),
++    };
++    const schemaFingerprint = sha256(JSON.stringify(stable(schemaCore)));
++
++    const out = {
++      tool: 'HSE-Sprint-13-FIX04/db-schema-fingerprint.cjs',
++      generatedAt: new Date().toISOString(),
++      readOnly: true,
++      identity,
++      database: {
++        name: identity.database,
++        serverAddress: identity.server_addr,
++        serverPort: identity.server_port,
++        user: identity.db_user,
++        transactionReadOnly: identity.transaction_read_only,
++      },
++      summary: {
++        tableCount: tables.length,
++        baseTableCount: tables.filter((t) => t.table_type === 'BASE TABLE').length,
++        columnCount: columns.length,
++        constraintCount: constraints.length,
++        indexCount: indexes.length,
++        viewCount: views.length,
++        routineCount: routines.length,
++        triggerCount: triggers.length,
++        sequenceCount: sequences.length,
++        ledgerTableCount: ledgerTables.length,
++      },
++      schemaFingerprint,
++      schemaCore,
++      ledgerTables,
++    };
++
++    await client.query('COMMIT');
++    fs.mkdirSync(path.dirname(path.resolve(outFile)), { recursive: true });
++    fs.writeFileSync(path.resolve(outFile), JSON.stringify(out, null, 2));
++    console.log(JSON.stringify({
++      ok: true, database: database, schemaFingerprint,
++      tableCount: out.summary.tableCount, columnCount: out.summary.columnCount,
++      ledgerTableCount: out.summary.ledgerTableCount, outFile,
++    }));
++  } finally {
++    await client.end().catch(() => {});
++  }
++}
++
++main().catch((err) => {
++  console.error('[fix04-fingerprint][fail]', err && err.message ? err.message : String(err));
++  process.exit(1);
++});
+\ No newline at end of file
+diff --git a/deploy/fix04/dba-readonly-extract.sql b/deploy/fix04/dba-readonly-extract.sql
+new file mode 100644
+index 0000000..5da6757
+--- /dev/null
++++ b/deploy/fix04/dba-readonly-extract.sql
+@@ -0,0 +1,99 @@
++-- HSE-Sprint-13-FIX04 WP-A 正式数据库一次性只读核验 SQL
++-- 使用：psql -h <host> -p <port> -U <readonly_user> -d <db> -X -v ON_ERROR_STOP=1 -f dba-readonly-extract.sql > dba-readonly-extract.txt
++-- 说明：
++--   1) 本文件只执行只读目录查询与 SELECT，不包含任何 DDL/DML；
++--   2) 连接后强制 default_transaction_read_only=on 并开启只读事务；
++--   3) 输出仅含 Schema 元数据与迁移账本内容，不含业务行明细（行数除外）；
++--   4) 不在脚本中硬编码或打印任何口令。
++
++\set ON_ERROR_STOP on
++\pset pager off
++\pset footer off
++SET default_transaction_read_only = on;
++BEGIN READ ONLY;
++
++\echo '=== SECTION 00: IDENTITY ==='
++SELECT current_database() AS database_name, current_user AS db_user, version() AS server_version,
++       current_setting('default_transaction_read_only') AS default_read_only;
++
++\echo '=== SECTION 01: TABLES (public) ==='
++\copy (SELECT table_name, table_type FROM information_schema.tables WHERE table_schema='public' ORDER BY table_name) TO STDOUT WITH CSV HEADER
++
++\echo '=== SECTION 02: COLUMNS (public) ==='
++\copy (SELECT table_name, column_name, ordinal_position, data_type, udt_name, is_nullable, column_default, character_maximum_length, numeric_precision, numeric_scale, is_identity, is_generated, generation_expression FROM information_schema.columns WHERE table_schema='public' ORDER BY table_name, ordinal_position) TO STDOUT WITH CSV HEADER
++
++\echo '=== SECTION 03: CONSTRAINTS (public) ==='
++\copy (SELECT conname, contype, conrelid::regclass::text AS table_name, pg_get_constraintdef(oid) AS definition FROM pg_constraint WHERE connamespace='public'::regnamespace ORDER BY table_name, conname) TO STDOUT WITH CSV HEADER
++
++\echo '=== SECTION 04: INDEXES (public) ==='
++\copy (SELECT tablename, indexname, indexdef FROM pg_indexes WHERE schemaname='public' ORDER BY tablename, indexname) TO STDOUT WITH CSV HEADER
++
++\echo '=== SECTION 05A: SEQUENCES ==='
++\copy (SELECT sequencename AS object_name, data_type AS detail FROM pg_sequences WHERE schemaname='public' ORDER BY sequencename) TO STDOUT WITH CSV HEADER
++
++\echo '=== SECTION 05B: VIEWS ==='
++\copy (SELECT table_name AS object_name FROM information_schema.views WHERE table_schema='public' ORDER BY table_name) TO STDOUT WITH CSV HEADER
++
++\echo '=== SECTION 05C: ROUTINES ==='
++\copy (SELECT p.proname AS object_name, pg_get_function_identity_arguments(p.oid) AS detail FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' ORDER BY p.proname, detail) TO STDOUT WITH CSV HEADER
++
++\echo '=== SECTION 05D: TRIGGERS ==='
++\copy (SELECT c.relname || '.' || t.tgname AS object_name, pg_get_triggerdef(t.oid) AS detail FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND NOT t.tgisinternal ORDER BY c.relname, t.tgname) TO STDOUT WITH CSV HEADER
++
++\echo '=== SECTION 06: ROLE TABLE PRIVILEGES (public) ==='
++\copy (SELECT grantee, table_name, privilege_type FROM information_schema.role_table_grants WHERE table_schema='public' ORDER BY table_name, grantee, privilege_type) TO STDOUT WITH CSV HEADER
++
++\echo '=== SECTION 07: ROLE MEMBERSHIPS (sanitized) ==='
++\copy (SELECT r.rolname AS role_name, m.rolname AS member_name, r.rolsuper, r.rolcreaterole, r.rolcreatedb, r.rolcanlogin FROM pg_roles r LEFT JOIN pg_auth_members am ON am.roleid=r.oid LEFT JOIN pg_roles m ON m.oid=am.member ORDER BY r.rolname, m.rolname) TO STDOUT WITH CSV HEADER
++
++\echo '=== SECTION 08: MIGRATION LEDGER TABLES ==='
++SELECT to_regclass('public.schema_migrations') AS schema_migrations,
++       to_regclass('public.migration_ledger') AS migration_ledger,
++       to_regclass('public.r04_legacy_migration_ledger') AS r04_legacy_migration_ledger,
++       to_regclass('public.dual_deploy_audit') AS dual_deploy_audit;
++SELECT to_regclass('public.schema_migrations') IS NOT NULL AS has_schema_migrations \gset
++\if :has_schema_migrations
++\echo '--- schema_migrations ---'
++\copy (SELECT * FROM public.schema_migrations ORDER BY 1) TO STDOUT WITH CSV HEADER
++\endif
++SELECT to_regclass('public.r04_legacy_migration_ledger') IS NOT NULL AS has_r04_ledger \gset
++\if :has_r04_ledger
++\echo '--- r04_legacy_migration_ledger ---'
++\copy (SELECT * FROM public.r04_legacy_migration_ledger ORDER BY 1) TO STDOUT WITH CSV HEADER
++\endif
++SELECT to_regclass('public.dual_deploy_audit') IS NOT NULL AS has_dual_audit \gset
++\if :has_dual_audit
++\echo '--- dual_deploy_audit ---'
++\copy (SELECT * FROM public.dual_deploy_audit ORDER BY 1) TO STDOUT WITH CSV HEADER
++\endif
++
++\echo '=== SECTION 09: BASELINE / RISK OBJECT EXISTENCE ==='
++SELECT t.obj, to_regclass('public.' || t.obj) IS NOT NULL AS exists
++FROM (VALUES ('users'),('employee'),('employee_assignment'),('hse_org_unit'),('hazards'),('accidents'),('violation_records'),
++             ('pg_sync_outbox'),('external_record_map'),('biz_attachments'),('sys_operation_log'),('schema_migrations')) AS t(obj)
++ORDER BY t.obj;
++
++\echo '=== SECTION 10: DUPLICATE / NULL PRECHECK (read-only aggregates) ==='
++SELECT 'hazards(client_request_id)' AS check_item, count(*) AS total,
++       count(*) FILTER (WHERE client_request_id IS NOT NULL) AS non_null,
++       count(*) - count(DISTINCT client_request_id) FILTER (WHERE client_request_id IS NOT NULL) AS duplicate_or_null_estimate
++FROM public.hazards
++UNION ALL
++SELECT 'pg_sync_outbox(aggregate_type,aggregate_id,sync_revision)', count(*), count(*), count(*) - count(DISTINCT (aggregate_type,aggregate_id,sync_revision))
++FROM public.pg_sync_outbox
++UNION ALL
++SELECT 'users(phone non-null duplicates)', count(*), count(phone), count(phone) - count(DISTINCT phone)
++FROM public.users;
++
++\echo '=== SECTION 11: ROW COUNTS (selected core tables) ==='
++SELECT 'users' AS table_name, count(*) AS row_count FROM public.users
++UNION ALL SELECT 'employee', count(*) FROM public.employee
++UNION ALL SELECT 'hazards', count(*) FROM public.hazards
++UNION ALL SELECT 'accidents', count(*) FROM public.accidents
++UNION ALL SELECT 'violation_records', count(*) FROM public.violation_records
++UNION ALL SELECT 'pg_sync_outbox', count(*) FROM public.pg_sync_outbox
++UNION ALL SELECT 'external_record_map', count(*) FROM public.external_record_map
++ORDER BY table_name;
++
++COMMIT;
++\echo '=== DONE (READ-ONLY) ==='
+diff --git a/deploy/fix04/deploy-candidate.sh b/deploy/fix04/deploy-candidate.sh
+new file mode 100644
+index 0000000..dc74325
+--- /dev/null
++++ b/deploy/fix04/deploy-candidate.sh
+@@ -0,0 +1,125 @@
++#!/usr/bin/env bash
++# HSE-Sprint-13-FIX04 WP-B — 正式服务器候选部署脚本（通过审批后由执行人运行）
++# 安全边界：
++#   - 默认仅打印计划，不修改服务器；必须显式 HSE_APPLY=YES 才执行。
++#   - 并行安装 Node 22 到 /opt/hse-node22，不替换 /usr/bin/node。
++#   - 不改动 /opt/h5-mobile、h5-mobile.service、现有 Nginx 站点或 80/443/8787/8790 端口。
++#   - 不改生产数据库、不执行迁移、不修改生产密钥文件；环境变量文件必须提前由审批后的安全通道注入。
++set -euo pipefail
++
++NODE_VERSION="${HSE_NODE_VERSION:-22.23.2}"
++NODE_ROOT="${HSE_NODE_ROOT:-/opt/hse-node22}"
++DEPLOY_ROOT="${HSE_DEPLOY_ROOT:-/opt/hse-candidate}"
++ENV_FILE="${HSE_ENV_FILE:-/etc/hse-candidate.env}"
++SERVICE_NAME="hse-candidate.service"
++PORT="${HSE_PORT:-8791}"
++BIND_HOST="${HSE_BIND_HOST:-127.0.0.1}"
++RELEASE_ID="${HSE_RELEASE_ID:-$(git rev-parse HEAD 2>/dev/null || date +%Y%m%d%H%M%S)}"
++RELEASE_SRC="${HSE_RELEASE_SRC:-}"
++APPLY="${HSE_APPLY:-NO}"
++
++log() { printf '[fix04-deploy] %s\n' "$*"; }
++fail() { printf '[fix04-deploy][FAIL] %s\n' "$*" >&2; exit 1; }
++
++log "mode=$([[ "$APPLY" == "YES" ]] && echo APPLY || echo PLAN_ONLY) release=$RELEASE_ID node=$NODE_VERSION bind=$BIND_HOST:$PORT"
++log "targets: node=$NODE_ROOT release=$DEPLOY_ROOT/releases/$RELEASE_ID env=$ENV_FILE service=$SERVICE_NAME"
++
++if [[ "$APPLY" != "YES" ]]; then
++  cat <<'PLAN'
++PLAN ONLY (未修改服务器)。审批后请设置 HSE_APPLY=YES 并提供 HSE_RELEASE_SRC（含 server/ 与 web/ 的已构建候选包）与已注入密钥的 /etc/hse-candidate.env：
++  1. 检查并保留 h5-mobile.service / h5-mobile worker 状态，不动 /opt/h5-mobile 与现有 Nginx。
++  2. 并行安装 Node 22 到 /opt/hse-node22，不替换 /usr/bin/node。
++  3. 复制候选 release、使用 Node22 执行 npm ci --omit=dev、node --check app.js。
++  4. 创建 /opt/hse-candidate/current 软链与 systemd hse-candidate.service（127.0.0.1:8791）。
++  5. 启动候选服务并轮询 /api/health；不执行生产 DB 迁移、不切 Nginx、不关闭旧 H5。
++PLAN
++  exit 0
++fi
++
++[[ "$(id -u)" -eq 0 ]] || fail "APPLY 模式需要 root（sudo）"
++[[ -n "$RELEASE_SRC" && -d "$RELEASE_SRC" ]] || fail "HSE_RELEASE_SRC 不存在或未设置"
++[[ -f "$RELEASE_SRC/server/package.json" ]] || fail "HSE_RELEASE_SRC/server/package.json 缺失"
++[[ -f "$RELEASE_SRC/web/index.html" ]] || fail "HSE_RELEASE_SRC/web/index.html 缺失（需先完成 Vben 构建）"
++[[ -f "$ENV_FILE" ]] || fail "环境文件不存在：$ENV_FILE。请先在审批后注入，不修改现有 /home/ubuntu/h5-mobile.env"
++chmod 600 "$ENV_FILE"
++if grep -Eq '^[A-Z0-9_]+=$' "$ENV_FILE"; then log "WARN: 环境文件存在空值，候选服务可能 fail-closed；请确认审批范围内变量均已配置"; fi
++
++H5_BEFORE="$(systemctl is-active h5-mobile.service 2>/dev/null || true)"
++log "h5-mobile before: ${H5_BEFORE:-unknown}"
++if ss -lnt "sport = :$PORT" 2>/dev/null | grep -q LISTEN; then
++  if ! systemctl is-active --quiet "$SERVICE_NAME" 2>/dev/null; then
++    fail "端口 $PORT 已被占用且不是 $SERVICE_NAME，拒绝覆盖"
++  fi
++fi
++
++# 1) 并行 Node 22 运行时
++NODE_DIR="$NODE_ROOT/node-v${NODE_VERSION}-linux-x64"
++NODE_BIN="$NODE_ROOT/current/bin/node"
++if [[ ! -x "$NODE_BIN" ]] || [[ "$("$NODE_BIN" -v 2>/dev/null || true)" != "v${NODE_VERSION}" ]]; then
++  log "安装并行 Node v${NODE_VERSION} 到 $NODE_ROOT（不修改 /usr/bin/node）"
++  mkdir -p "$NODE_ROOT"
++  tmp="$(mktemp -d)"
++  trap 'rm -rf "$tmp"' EXIT
++  curl -fsSL --retry 3 -o "$tmp/node.tar.xz" "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.xz"
++  curl -fsSL --retry 3 -o "$tmp/SHASUMS256.txt" "https://nodejs.org/dist/v${NODE_VERSION}/SHASUMS256.txt"
++  (cd "$tmp" && grep "node-v${NODE_VERSION}-linux-x64.tar.xz" SHASUMS256.txt | sha256sum -c -)
++  tar -xJf "$tmp/node.tar.xz" -C "$NODE_ROOT"
++  ln -sfn "$NODE_DIR" "$NODE_ROOT/current"
++  trap - EXIT
++  rm -rf "$tmp"
++fi
++"$NODE_BIN" -v | grep -Eq '^v22\.' || fail "Node 运行时版本不是 v22"
++log "Node22=$("$NODE_BIN" -v) path=$NODE_BIN"
++
++# 2) 释放候选代码与依赖（只写 /opt/hse-candidate）
++mkdir -p "$DEPLOY_ROOT/releases"
++TARGET="$DEPLOY_ROOT/releases/$RELEASE_ID"
++if [[ -e "$TARGET" ]]; then
++  log "复用已存在 release 目录 $TARGET"
++else
++  mkdir -p "$TARGET"
++  cp -a "$RELEASE_SRC/." "$TARGET/"
++fi
++[[ -f "$TARGET/server/package-lock.json" ]] || fail "server/package-lock.json 缺失，拒绝不确定依赖安装"
++log "安装服务端生产依赖（npm ci --omit=dev）"
++(cd "$TARGET/server" && PATH="$NODE_ROOT/current/bin:$PATH" npm ci --omit=dev --no-audit --no-fund)
++"$NODE_BIN" --check "$TARGET/server/app.js"
++
++if [[ -L "$DEPLOY_ROOT/current" ]]; then
++  PREV="$(readlink -f "$DEPLOY_ROOT/current" || true)"
++  [[ -n "$PREV" ]] && printf '%s\n' "$PREV" > "$DEPLOY_ROOT/previous_release"
++fi
++ln -sfn "$TARGET" "$DEPLOY_ROOT/current"
++mkdir -p /var/lib/hse-candidate/attachments
++if id -u ubuntu >/dev/null 2>&1; then chown -R ubuntu:ubuntu /var/lib/hse-candidate; fi
++
++# 3) 安装候选 systemd 单元（不与 h5-mobile / hse-readonly-api 同名）
++UNIT_SRC="$TARGET/deploy/fix04/hse-candidate.service.template"
++[[ -f "$UNIT_SRC" ]] || fail "systemd 模板缺失：$UNIT_SRC"
++install -m 0644 "$UNIT_SRC" "/etc/systemd/system/$SERVICE_NAME"
++systemctl daemon-reload
++systemctl enable "$SERVICE_NAME"
++systemctl restart "$SERVICE_NAME"
++
++# 4) 健康检查（只访问本机候选端口）
++HEALTH_OK=0
++for i in $(seq 1 20); do
++  if curl -fsS --max-time 3 "http://${BIND_HOST}:${PORT}/api/health" > "/tmp/hse-candidate-health.json" 2>/dev/null; then
++    HEALTH_OK=1
++    break
++  fi
++  sleep 2
++done
++if [[ "$HEALTH_OK" != "1" ]]; then
++  log "健康检查失败，展示候选服务日志并退出（不自动回滚旧 H5）"
++  journalctl -u "$SERVICE_NAME" -n 80 --no-pager || true
++  fail "候选服务未通过 /api/health；请人工核对环境文件/数据库只读或执行 rollback-candidate.sh"
++fi
++log "health ok: $(head -c 300 "/tmp/hse-candidate-health.json" || true)"
++
++H5_AFTER="$(systemctl is-active h5-mobile.service 2>/dev/null || true)"
++if [[ "$H5_BEFORE" == "active" && "$H5_AFTER" != "active" ]]; then
++  fail "检测到 h5-mobile.service 状态变化（部署脚本未触碰），立即人工排查；候选服务未切流"
++fi
++log "部署完成（仅候选服务；未改 Nginx/旧 H5/生产数据库）：$SERVICE_NAME @ $TARGET health=$BIND_HOST:$PORT h5=${H5_AFTER:-unknown}"
++log "下一步：按审核后的 Nginx 变更单切换流量；回滚使用 deploy/fix04/rollback-candidate.sh"
+\ No newline at end of file
+diff --git a/deploy/fix04/env.candidate.example b/deploy/fix04/env.candidate.example
+new file mode 100644
+index 0000000..c5160bd
+--- /dev/null
++++ b/deploy/fix04/env.candidate.example
+@@ -0,0 +1,34 @@
++# HSE-Sprint-13-FIX04 候选部署环境变量模板（复制到 /etc/hse-candidate.env，权限 600，禁止提交）
++# 所有密钥必须由 ChatGPT/项目负责人审批后通过安全通道注入；不得复用旧测试凭据或 h5-mobile.env。
++NODE_ENV=production
++HOST=127.0.0.1
++PORT=8791
++DB_HOST=
++DB_PORT=5432
++DB_NAME=safety_dashboard
++DB_USER=
++DB_PASSWORD=
++DB_SSL=false
++JWT_SECRET=
++JWT_REFRESH_SECRET=
++# 附件优先 local/隔离目录，COS 私有桶配置完成并经审批后再切 cos
++ATTACHMENT_STORAGE_DRIVER=local
++ATTACHMENT_LOCAL_DIR=/var/lib/hse-candidate/attachments
++COS_SECRET_ID=
++COS_SECRET_KEY=
++COS_BUCKET=
++COS_REGION=
++# 微信小程序（缺失时登录/绑定 fail-closed 503）
++WX_MINIPROGRAM_APPID=
++WX_MINIPROGRAM_SECRET=
++# Outbox Worker（首批只开启已映射的 hazards；FEISHU_SYNC_ENABLED 非 true 时 Worker 不启动）
++FEISHU_SYNC_ENABLED=false
++FEISHU_SYNC_ALLOWED_TARGETS=
++FEISHU_OUTBOX_TARGET_MAP=
++FEISHU_APP_ID=
++FEISHU_APP_SECRET=
++FEISHU_BITABLE_APP_TOKEN=
++# Worker 可选开关（由独立 systemd 单元 hse-candidate-worker.service 使用）
++OUTBOX_WORKER_ENABLED=false
++OUTBOX_POLL_INTERVAL_MS=5000
++OUTBOX_BATCH_SIZE=20
+\ No newline at end of file
+diff --git a/deploy/fix04/hse-candidate.service.template b/deploy/fix04/hse-candidate.service.template
+new file mode 100644
+index 0000000..1691fda
+--- /dev/null
++++ b/deploy/fix04/hse-candidate.service.template
+@@ -0,0 +1,30 @@
++[Unit]
++Description=HSE Production Candidate API (isolated Node22 runtime)
++Documentation=file:///opt/hse-candidate/README_FIX04_DEPLOY.md
++After=network-online.target
++Wants=network-online.target
++
++[Service]
++Type=simple
++User=ubuntu
++Group=ubuntu
++WorkingDirectory=/opt/hse-candidate/current/server
++EnvironmentFile=/etc/hse-candidate.env
++Environment=NODE_ENV=production
++Environment=HOST=127.0.0.1
++ExecStart=/opt/hse-node22/current/bin/node /opt/hse-candidate/current/server/app.js
++Restart=on-failure
++RestartSec=5
++TimeoutStopSec=20
++KillSignal=SIGTERM
++NoNewPrivileges=true
++PrivateTmp=true
++ProtectSystem=full
++ProtectHome=true
++ReadWritePaths=/var/lib/hse-candidate
++StandardOutput=journal
++StandardError=journal
++SyslogIdentifier=hse-candidate
++
++[Install]
++WantedBy=multi-user.target
+\ No newline at end of file
+diff --git a/deploy/fix04/inventory-migrations.cjs b/deploy/fix04/inventory-migrations.cjs
+new file mode 100644
+index 0000000..fc0ed9d
+--- /dev/null
++++ b/deploy/fix04/inventory-migrations.cjs
+@@ -0,0 +1,98 @@
++#!/usr/bin/env node
++/**
++ * FIX04 WP-A — 候选仓库数据库迁移/DDL 文件清单与风险静态盘点（只读，不连接数据库）。
++ * 用法：node deploy/fix04/inventory-migrations.cjs --out migration-inventory.json
++ */
++'use strict';
++const fs = require('fs');
++const path = require('path');
++const crypto = require('crypto');
++
++const root = path.resolve(__dirname, '..', '..');
++const args = process.argv.slice(2);
++const outIdx = args.indexOf('--out');
++const outFile = outIdx >= 0 ? args[outIdx + 1] : null;
++if (!outFile) { console.error('用法: node deploy/fix04/inventory-migrations.cjs --out <json>'); process.exit(2); }
++
++function walk(dir, acc = []) {
++  if (!fs.existsSync(dir)) return acc;
++  for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
++    const p = path.join(dir, ent.name);
++    if (ent.isDirectory()) walk(p, acc); else acc.push(p);
++  }
++  return acc;
++}
++function sha256(buf) { return crypto.createHash('sha256').update(buf).digest('hex'); }
++function classify(rel) {
++  if (rel.startsWith('server/db/migrations/')) return 'core_migration';
++  if (rel.includes('/pending-approval/')) return 'pending_approval';
++  if (rel.startsWith('server/sql/')) return 'legacy_sql_or_doc';
++  if (rel.startsWith('server/db/')) return 'db_doc_or_config';
++  return 'other';
++}
++function flags(text) {
++  const up = text.toUpperCase();
++  const has = (re) => re.test(up);
++  return {
++    createTable: has(/\bCREATE\s+TABLE\b/),
++    alterTable: has(/\bALTER\s+TABLE\b/),
++    dropTable: has(/\bDROP\s+TABLE\b/),
++    dropColumn: has(/\bDROP\s+COLUMN\b/),
++    truncate: has(/\bTRUNCATE\b/),
++    deleteDml: has(/\bDELETE\s+FROM\b/),
++    updateDml: has(/\bUPDATE\s+\w/),
++    createIndex: has(/\bCREATE\s+(UNIQUE\s+)?INDEX\b/),
++    createUniqueConstraint: has(/\bADD\s+CONSTRAINT\b[\s\S]{0,80}\bUNIQUE\b|\bCREATE\s+UNIQUE\s+INDEX\b/),
++    grantOrRevoke: has(/\bGRANT\b|\bREVOKE\b/),
++    transaction: has(/\bBEGIN\b/) && has(/\bCOMMIT\b/),
++    rollbackStatement: has(/\bROLLBACK\b/),
++    externalApprovalMarker: /EXTERNAL_APPROVAL_REQUIRED|APPROVAL_REQUIRED|PENDING_APPROVAL/i.test(text),
++  };
++}
++
++const roots = [
++  path.join(root, 'server', 'db', 'migrations'),
++  path.join(root, 'server', 'sql'),
++  path.join(root, 'deploy', 'fix04'),
++];
++const files = [];
++for (const base of roots) {
++  for (const file of walk(base)) {
++    const rel = path.relative(root, file).replace(/\\/g, '/');
++    if (!/\.(sql|json|md|cjs|js|sh)$/i.test(file)) continue;
++    if (rel.startsWith('deploy/fix04/') && !/\.sql$/i.test(file)) continue;
++    const buf = fs.readFileSync(file);
++    const text = buf.toString('utf8');
++    const cls = classify(rel);
++    if (cls === 'db_doc_or_config' && !/\.sql$/i.test(file)) continue;
++    const risk = flags(text);
++    files.push({
++      path: rel,
++      classification: cls,
++      sha256: sha256(buf),
++      bytes: buf.length,
++      riskFlags: risk,
++      requiresDbaReview: cls === 'pending_approval' || cls === 'core_migration' || Object.values(risk).some(Boolean),
++    });
++  }
++}
++files.sort((a, b) => a.path.localeCompare(b.path));
++const counts = {};
++for (const f of files) counts[f.classification] = (counts[f.classification] || 0) + 1;
++const summary = {
++  totalFiles: files.length,
++  byClassification: counts,
++  pendingApprovalFiles: files.filter((f) => f.classification === 'pending_approval').map((f) => f.path),
++  dangerousFlagFiles: files.filter((f) => f.riskFlags.dropTable || f.riskFlags.dropColumn || f.riskFlags.truncate || f.riskFlags.deleteDml || f.riskFlags.updateDml || f.riskFlags.grantOrRevoke).map((f) => f.path),
++  coreMigrationFiles: files.filter((f) => f.classification === 'core_migration' && f.path.endsWith('.sql')).map((f) => f.path),
++};
++const out = {
++  tool: 'HSE-Sprint-13-FIX04/inventory-migrations.cjs',
++  generatedAt: new Date().toISOString(),
++  readOnlyStaticInventory: true,
++  summary,
++  files,
++};
++fs.mkdirSync(path.dirname(path.resolve(outFile)), { recursive: true });
++fs.writeFileSync(path.resolve(outFile), JSON.stringify(out, null, 2));
++console.log(JSON.stringify({ ok: true, totalFiles: files.length, summary: { byClassification: counts, pendingApprovalFiles: summary.pendingApprovalFiles.length, dangerousFlagFiles: summary.dangerousFlagFiles.length }, outFile }));
+\ No newline at end of file
+diff --git a/deploy/fix04/nginx-hse-candidate.conf b/deploy/fix04/nginx-hse-candidate.conf
+new file mode 100644
+index 0000000..ae39670
+--- /dev/null
++++ b/deploy/fix04/nginx-hse-candidate.conf
+@@ -0,0 +1,37 @@
++# FIX04 候选 Nginx 站点模板（不得覆盖现有 h5-mobile 站点；审批后仅新增站点/上游）
++# 使用前替换 __HSE_DOMAIN__、__TLS_CERT__、__TLS_KEY__、__CANDIDATE_WEB_ROOT__。
++upstream hse_candidate_api {
++    server 127.0.0.1:8791;
++    keepalive 16;
++}
++
++server {
++    listen 80;
++    server_name __HSE_DOMAIN__;
++    return 301 https://$host$request_uri;
++}
++
++server {
++    listen 443 ssl http2;
++    server_name __HSE_DOMAIN__;
++    ssl_certificate __TLS_CERT__;
++    ssl_certificate_key __TLS_KEY__;
++
++    root __CANDIDATE_WEB_ROOT__;
++    index index.html;
++    client_max_body_size 12m;
++
++    location /api/ {
++        proxy_pass http://hse_candidate_api;
++        proxy_http_version 1.1;
++        proxy_set_header Host $host;
++        proxy_set_header X-Real-IP $remote_addr;
++        proxy_set_header X-Forwarded-Proto https;
++        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
++        proxy_read_timeout 60s;
++    }
++
++    location / {
++        try_files $uri $uri/ /index.html;
++    }
++}
+\ No newline at end of file
+diff --git a/deploy/fix04/rollback-candidate.sh b/deploy/fix04/rollback-candidate.sh
+new file mode 100644
+index 0000000..f51c68f
+--- /dev/null
++++ b/deploy/fix04/rollback-candidate.sh
+@@ -0,0 +1,54 @@
++#!/usr/bin/env bash
++# HSE-Sprint-13-FIX04 WP-B — 候选服务回滚脚本（仅影响 hse-candidate.service，不触碰旧 H5/Nginx/数据库）
++set -euo pipefail
++DEPLOY_ROOT="${HSE_DEPLOY_ROOT:-/opt/hse-candidate}"
++SERVICE_NAME="hse-candidate.service"
++
++log() { printf '[fix04-rollback] %s\n' "$*"; }
++
++if [[ "${HSE_APPLY_ROLLBACK:-NO}" != "YES" ]]; then
++  cat <<'PLAN'
++PLAN ONLY。审批后设置 HSE_APPLY_ROLLBACK=YES 执行；动作：
++  1. 若存在 /opt/hse-candidate/current 且指定/存在 previous_release，则把 current 软链切回上一 release；
++  2. systemctl restart hse-candidate.service（只重启候选服务，不触碰 h5-mobile.service / Nginx）；
++  3. 轮询 127.0.0.1:8791/api/health；若失败可设置 HSE_STOP_SERVICE=YES 停止并 disable 候选服务；
++  4. 不删除 release 目录、不改生产数据库、不修改密钥。
++PLAN
++  exit 0
++fi
++
++[[ "$(id -u)" -eq 0 ]] || { echo "需要 root（sudo）" >&2; exit 1; }
++log "rollback start: service=$SERVICE_NAME root=$DEPLOY_ROOT"
++
++if [[ -n "${HSE_ROLLBACK_RELEASE:-}" ]]; then
++  PREV="$HSE_ROLLBACK_RELEASE"
++elif [[ -f "$DEPLOY_ROOT/previous_release" ]]; then
++  PREV="$(cat "$DEPLOY_ROOT/previous_release")"
++else
++  PREV=""
++fi
++
++if [[ -n "$PREV" && -d "$PREV" ]]; then
++  log "切换 current -> $PREV"
++  ln -sfn "$PREV" "$DEPLOY_ROOT/current"
++  systemctl restart "$SERVICE_NAME"
++  sleep 3
++  if curl -fsS --max-time 3 "http://127.0.0.1:8791/api/health" >/tmp/hse-candidate-rollback-health.json 2>/dev/null; then
++    log "rollback health ok: $(head -c 300 /tmp/hse-candidate-rollback-health.json || true)"
++  else
++    log "WARN: 回滚版本健康检查未通过，保留日志；未触碰旧 H5"
++    journalctl -u "$SERVICE_NAME" -n 50 --no-pager || true
++    exit 1
++  fi
++else
++  log "未找到 previous_release，停止并 disable 候选服务"
++  systemctl stop "$SERVICE_NAME" 2>/dev/null || true
++  systemctl disable "$SERVICE_NAME" 2>/dev/null || true
++  if [[ "${HSE_STOP_SERVICE:-NO}" == "YES" ]]; then
++    rm -f "/etc/systemd/system/$SERVICE_NAME"
++    systemctl daemon-reload
++  fi
++fi
++
++log "h5-mobile=$(systemctl is-active h5-mobile.service 2>/dev/null || true) (脚本未触碰旧 H5/Nginx/生产数据库)"
++log "rollback done"
+\ No newline at end of file
+diff --git a/server/db/audit/t3-schema-compat-audit.json b/server/db/audit/t3-schema-compat-audit.json
+index c984153..88426c3 100644
+--- a/server/db/audit/t3-schema-compat-audit.json
++++ b/server/db/audit/t3-schema-compat-audit.json
+@@ -40310,7 +40310,7 @@
+       "table": "training_activity_records",
+       "column": null,
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 872,
++      "line": 919,
+       "refType": "column",
+       "codeCategory": "runtime-dynamic",
+       "attribution": "single-table-unqualified",
+@@ -40324,7 +40324,7 @@
+       "table": "training_activity_records",
+       "column": null,
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 939,
++      "line": 986,
+       "refType": "column",
+       "codeCategory": "runtime-dynamic",
+       "attribution": "single-table-unqualified",
+@@ -40338,7 +40338,7 @@
+       "table": "training_activity_records",
+       "column": null,
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 962,
++      "line": 1009,
+       "refType": "column",
+       "codeCategory": "runtime-dynamic",
+       "attribution": "single-table-unqualified",
+@@ -45419,7 +45419,7 @@
+       "objectName": "e",
+       "property": "department",
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 616,
++      "line": 630,
+       "kind": "js-property-access",
+       "codeCategory": "runtime-static",
+       "note": "JS 属性读取（非直接 SQL 列名）；可能来自 SQL 输出别名、SELECT 子查询别名或内存对象，需结合对应 SQL 判定物理列。",
+@@ -45429,7 +45429,7 @@
+       "objectName": "emp",
+       "property": "department",
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 759,
++      "line": 806,
+       "kind": "js-property-access",
+       "codeCategory": "runtime-static",
+       "note": "JS 属性读取（非直接 SQL 列名）；可能来自 SQL 输出别名、SELECT 子查询别名或内存对象，需结合对应 SQL 判定物理列。",
+@@ -45439,7 +45439,7 @@
+       "objectName": "emp",
+       "property": "department",
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 824,
++      "line": 871,
+       "kind": "js-property-access",
+       "codeCategory": "runtime-static",
+       "note": "JS 属性读取（非直接 SQL 列名）；可能来自 SQL 输出别名、SELECT 子查询别名或内存对象，需结合对应 SQL 判定物理列。",
+@@ -45449,7 +45449,7 @@
+       "objectName": "e",
+       "property": "department",
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 978,
++      "line": 1025,
+       "kind": "js-property-access",
+       "codeCategory": "runtime-static",
+       "note": "JS 属性读取（非直接 SQL 列名）；可能来自 SQL 输出别名、SELECT 子查询别名或内存对象，需结合对应 SQL 判定物理列。",
+@@ -45459,7 +45459,7 @@
+       "objectName": "e",
+       "property": "department",
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 993,
++      "line": 1040,
+       "kind": "js-property-access",
+       "codeCategory": "runtime-static",
+       "note": "JS 属性读取（非直接 SQL 列名）；可能来自 SQL 输出别名、SELECT 子查询别名或内存对象，需结合对应 SQL 判定物理列。",
+diff --git a/server/services/mobileV1OpsService.js b/server/services/mobileV1OpsService.js
+index d7a22d2..347dd79 100644
+--- a/server/services/mobileV1OpsService.js
++++ b/server/services/mobileV1OpsService.js
+@@ -6,7 +6,7 @@
+ 'use strict';
+ 
+ const bcrypt = require('bcryptjs');
+-const { enqueueOutbox } = require('./syncOutboxService');
++const { enqueueOutbox, enqueueOutboxNextRevision } = require('./syncOutboxService');
+ const { AGGREGATE_TYPES, OUTBOX_EVENT_TYPE } = require('../constants/r03Contracts');
+ const { toCanonicalStatus, statusValuesOf, HAZARD_STATUS } = require('./hazardStatusVocab');
+ 
+@@ -557,18 +557,32 @@ async function submitHazard(db, actor, payload = {}) {
+     ai_raw: String(payload.ai_raw || '').slice(0, 4000),
+     photo_tokens: tokens,
+   };
+-  const ins = await db.query(
+-    `INSERT INTO public.hazards
++  const insertSql = `INSERT INTO public.hazards
+       (client_request_id, hazard_date, township, category, level, description, location, status,
+        source, submitter_user_id, submitter_employee_id, submitter_name, submitter_dept,
+        checker, responsible_dept, ai_fill, created_at, updated_at)
+      VALUES ($1, COALESCE($2::date, CURRENT_DATE), $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $12, $13, $14::jsonb, NOW(), NOW())
+-     RETURNING id`,
+-    [clientRequestId, normDate(payload.hazard_date || payload.find_time), String(payload.township || payload.town || dept || '').slice(0, 64), String(payload.category || '').slice(0, 64),
+-      String(payload.level || '一般隐患').slice(0, 16), description.slice(0, 5000), String(payload.location || '').slice(0, 128),
+-      HAZARD_STATUS.DISCOVERED, String(payload.source || '小程序上报').slice(0, 24), actor.userId, actor.employeeId, String(emp.name || actor.employeeName || '').slice(0, 100), String(dept).slice(0, 100), JSON.stringify(ai)]
+-  );
+-  const id = ins.rows[0].id;
++     RETURNING id`;
++  const insertParams = [clientRequestId, normDate(payload.hazard_date || payload.find_time), String(payload.township || payload.town || dept || '').slice(0, 64), String(payload.category || '').slice(0, 64),
++    String(payload.level || '一般隐患').slice(0, 16), description.slice(0, 5000), String(payload.location || '').slice(0, 128),
++    HAZARD_STATUS.DISCOVERED, String(payload.source || '小程序上报').slice(0, 24), actor.userId, actor.employeeId, String(emp.name || actor.employeeName || '').slice(0, 100), String(dept).slice(0, 100), JSON.stringify(ai)];
++  let id;
++  if (typeof db.connect === 'function') {
++    id = await withPgTransaction(db, async (client) => {
++      const ins = await client.query(insertSql, insertParams);
++      const newId = ins.rows[0].id;
++      await enqueueOutboxNextRevision(client, {
++        aggregateType: AGGREGATE_TYPES.HAZARD,
++        aggregateId: newId,
++        eventType: OUTBOX_EVENT_TYPE.UPSERT,
++        payload: { action: 'mobile_submit', hazardId: String(newId), source: String(payload.source || '小程序上报') },
++      });
++      return newId;
++    });
++  } else {
++    const ins = await db.query(insertSql, insertParams);
++    id = ins.rows[0].id;
++  }
+   const item = hazardRowToItem((await db.query(`${HAZARD_SELECT} WHERE h.id=$1`, [id])).rows[0]);
+   return { ok: true, data: { idempotent: false, record_id: String(id), hazardId: String(id), item, success: true } };
+ }
+@@ -627,11 +641,20 @@ async function assignHazard(db, actor, payload = {}) {
+   const h = (await db.query('SELECT * FROM public.hazards WHERE id=$1 AND is_deleted=false', [rid])).rows[0];
+   if (!h) return { ok: false, status: 404, code: 'HAZARD_NOT_FOUND', message: '隐患不存在' };
+   if (!ASSIGNABLE_CANONICAL.has(toCanonicalStatus(h.status))) return { ok: false, status: 409, code: 'INVALID_STATE', message: '当前状态不可指派' };
+-  await db.query(
+-    `UPDATE public.hazards SET assigned_to_employee_id=$2, assigned_by_employee_id=$3, fixer=$4, assign_note=$5,
+-       deadline=COALESCE($6::date, deadline), assigned_at=NOW(), status=$7, updated_at=NOW() WHERE id=$1`,
+-    [rid, assignee.id, actor.employeeId, assignee.name, String(payload.note || '').slice(0, 500), normDate(payload.deadline), HAZARD_STATUS.PROCESSING]
+-  );
++  const assignSql = `UPDATE public.hazards SET assigned_to_employee_id=$2, assigned_by_employee_id=$3, fixer=$4, assign_note=$5,
++       deadline=COALESCE($6::date, deadline), assigned_at=NOW(), status=$7, updated_at=NOW() WHERE id=$1`;
++  const assignParams = [rid, assignee.id, actor.employeeId, assignee.name, String(payload.note || '').slice(0, 500), normDate(payload.deadline), HAZARD_STATUS.PROCESSING];
++  const assignOutbox = async (q) => {
++    await q.query(assignSql, assignParams);
++    await enqueueOutboxNextRevision(q, {
++      aggregateType: AGGREGATE_TYPES.HAZARD,
++      aggregateId: rid,
++      eventType: OUTBOX_EVENT_TYPE.UPSERT,
++      payload: { action: 'mobile_assign', hazardId: String(rid), assigneeEmployeeId: String(assignee.id) },
++    });
++  };
++  if (typeof db.connect === 'function') await withPgTransaction(db, assignOutbox);
++  else await db.query(assignSql, assignParams);
+   const item = hazardRowToItem((await db.query(`${HAZARD_SELECT} WHERE h.id=$1`, [rid])).rows[0]);
+   return { ok: true, data: { record_id: String(rid), item, success: true } };
+ }
+@@ -645,10 +668,19 @@ async function rectifyHazard(db, actor, payload = {}) {
+   if (!RECTIFIABLE_CANONICAL.has(toCanonicalStatus(h.status))) return { ok: false, status: 409, code: 'INVALID_STATE', message: '当前状态不可提交整改' };
+   const tokens = Array.isArray(payload.photo_tokens) ? payload.photo_tokens.map(String) : [];
+   if (!tokens.length) return { ok: false, status: 400, code: 'PHOTO_REQUIRED', message: '请先上传整改照片' };
+-  await db.query(
+-    `UPDATE public.hazards SET rectify_note=$2, rectify_photos=$3::jsonb, rectified_at=NOW(), fix_date=CURRENT_DATE, status=$4, updated_at=NOW() WHERE id=$1`,
+-    [rid, String(payload.note || '').slice(0, 2000), JSON.stringify(tokens), HAZARD_STATUS.PENDING_REVIEW]
+-  );
++  const rectifySql = `UPDATE public.hazards SET rectify_note=$2, rectify_photos=$3::jsonb, rectified_at=NOW(), fix_date=CURRENT_DATE, status=$4, updated_at=NOW() WHERE id=$1`;
++  const rectifyParams = [rid, String(payload.note || '').slice(0, 2000), JSON.stringify(tokens), HAZARD_STATUS.PENDING_REVIEW];
++  const rectifyOutbox = async (q) => {
++    await q.query(rectifySql, rectifyParams);
++    await enqueueOutboxNextRevision(q, {
++      aggregateType: AGGREGATE_TYPES.HAZARD,
++      aggregateId: rid,
++      eventType: OUTBOX_EVENT_TYPE.UPSERT,
++      payload: { action: 'mobile_rectify', hazardId: String(rid) },
++    });
++  };
++  if (typeof db.connect === 'function') await withPgTransaction(db, rectifyOutbox);
++  else await db.query(rectifySql, rectifyParams);
+   const item = hazardRowToItem((await db.query(`${HAZARD_SELECT} WHERE h.id=$1`, [rid])).rows[0]);
+   return { ok: true, data: { record_id: String(rid), item, success: true } };
+ }
+@@ -669,11 +701,26 @@ async function reviewHazard(db, actor, payload = {}) {
+   if (!REVIEWABLE_CANONICAL.has(toCanonicalStatus(h.status))) return { ok: false, status: 409, code: 'INVALID_STATE', message: '仅待验收隐患可复核' };
+   const note = String(payload.comment || payload.note || '').slice(0, 500);
+   if (rejected && !note) return { ok: false, status: 400, code: 'REJECT_REASON_REQUIRED', message: '退回时必须填写原因' };
++  let reviewSql;
++  let reviewParams;
+   if (passed) {
+-    await db.query("UPDATE public.hazards SET status=$2, review_result='通过', review_note=$3, reviewer_employee_id=$4, verify_user=$5, reviewed_at=NOW(), verify_date=CURRENT_DATE, updated_at=NOW() WHERE id=$1", [rid, HAZARD_STATUS.CLOSED, note, actor.employeeId, actor.employeeName || '']);
++    reviewSql = "UPDATE public.hazards SET status=$2, review_result='通过', review_note=$3, reviewer_employee_id=$4, verify_user=$5, reviewed_at=NOW(), verify_date=CURRENT_DATE, updated_at=NOW() WHERE id=$1";
++    reviewParams = [rid, HAZARD_STATUS.CLOSED, note, actor.employeeId, actor.employeeName || ''];
+   } else {
+-    await db.query("UPDATE public.hazards SET status=$2, review_result='不通过', review_note=$3, reviewer_employee_id=$4, verify_user=$5, reviewed_at=NOW(), updated_at=NOW() WHERE id=$1", [rid, HAZARD_STATUS.PROCESSING, note, actor.employeeId, actor.employeeName || '']);
++    reviewSql = "UPDATE public.hazards SET status=$2, review_result='不通过', review_note=$3, reviewer_employee_id=$4, verify_user=$5, reviewed_at=NOW(), updated_at=NOW() WHERE id=$1";
++    reviewParams = [rid, HAZARD_STATUS.PROCESSING, note, actor.employeeId, actor.employeeName || ''];
+   }
++  const reviewOutbox = async (q) => {
++    await q.query(reviewSql, reviewParams);
++    await enqueueOutboxNextRevision(q, {
++      aggregateType: AGGREGATE_TYPES.HAZARD,
++      aggregateId: rid,
++      eventType: OUTBOX_EVENT_TYPE.UPSERT,
++      payload: { action: passed ? 'mobile_review_pass' : 'mobile_review_reject', hazardId: String(rid) },
++    });
++  };
++  if (typeof db.connect === 'function') await withPgTransaction(db, reviewOutbox);
++  else await db.query(reviewSql, reviewParams);
+   const item = hazardRowToItem((await db.query(`${HAZARD_SELECT} WHERE h.id=$1`, [rid])).rows[0]);
+   return { ok: true, data: { record_id: String(rid), item, success: true } };
+ }

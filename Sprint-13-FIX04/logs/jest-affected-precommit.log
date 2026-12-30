@@ -1,0 +1,290 @@
+FAIL __tests__/r04-t3-schema-compat-audit.unit.test.js (9.193 s)
+  T3 静态审计 JSON 确定性再生成与结构
+    × committed JSON 与 buildAudit()/generateAudit() 实时生成结果 deepStrictEqual，且无时间戳 (5544 ms)
+    × CLI 默认 stdout 精确输出 JSON.stringify(result, null, 2)，--out 文件字节一致 (1812 ms)
+    √ occurrences 结构、refType/codeCategory 枚举与排序规则正确，含 runtime-static 与 test-only (986 ms)
+  attachmentService.js / activityService.js 的 employee/users SQL 引用与精确行号
+    √ server/services/attachmentService.js 捕获 employee.department 与 users.department 且行号落在正确 SQL 语句上 (2 ms)
+    √ server/services/activityService.js 捕获 employee.department 与 users.department 且行号落在正确 SQL 语句上 (2 ms)
+    √ 两个重点服务中所有涉及 employee/users 的直接 SQL 查询及其列均被完整列出 (1 ms)
+  migrationGuarantees 与入职日期候选列结论
+    √ migrationGuarantees 字段结构完整，productionVerified/inferredFromLocalTestDb 恒 false (15 ms)
+    √ R03 001 与 005 迁移文件不创建/不修改四张目标表（四表标记全 false） (1 ms)
+    √ employee.department 迁移保证结论与真实扫描结果一致（当前扫描为无 CREATE/ADD 保证） (1 ms)
+    √ 入职日期候选列区分 employee 物理列与 training_activity_records 快照列 (1 ms)
+  静态扫描器合成用例：别名归属、动态 SQL、test-only 与注释排除
+    √ 带别名多行模板 SQL：explicit-qualified 行号精确，单表动态列位为 runtime-dynamic (2 ms)
+    √ 多表语句未限定裸列名不做归属，注释中的 SQL 不捕获，测试路径为 test-only
+  check-t3-schema-status --status 连接前拒绝与只读约束（spy clientFactory，零真实连接）
+    √ 非合规库名 safety_dashboard 在连接前拒绝：exitCode=2 且 clientFactory 0 调用 (2 ms)
+    √ 非合规库名 hse_prod 在连接前拒绝：exitCode=2 且 clientFactory 0 调用
+    √ 非合规库名 prod_db 在连接前拒绝：exitCode=2 且 clientFactory 0 调用
+    √ 非合规库名 test-bad-char 在连接前拒绝：exitCode=2 且 clientFactory 0 调用
+    √ 非合规库名 test_bad-dash 在连接前拒绝：exitCode=2 且 clientFactory 0 调用
+    √ 未传 --db 时即使设置 process.env.DB_NAME 也不兜底，clientFactory 0 调用 (1 ms)
+    √ --expect-db 与 --db 不一致在连接前拒绝（含 main 输出纯 JSON） (1 ms)
+    √ 子进程运行 --db safety_dashboard：exit 2 且 stdout JSON.parse 成功 (212 ms)
+    √ 合法 test_ 库名使用 mock client 全流程：仅 SELECT（外加 BEGIN/ROLLBACK）、ROLLBACK 与 end，且不传 password (14 ms)
+  生产只读 SQL 草案纯 SELECT 安全校验
+    √ 文件头含醒目未授权禁执行声明，去注释后每条语句仅 BEGIN/ROLLBACK/SELECT 且无写操作关键字 (4 ms)
+
+  ● T3 静态审计 JSON 确定性再生成与结构 › committed JSON 与 buildAudit()/generateAudit() 实时生成结果 deepStrictEqual，且无时间戳
+
+    expect(received).toEqual(expected) // deep equality
+
+    - Expected  - 8
+    + Received  + 8
+
+    @@ -43571,11 +43571,11 @@
+            "clause": "WHERE",
+            "codeCategory": "runtime-dynamic",
+            "column": null,
+            "dynamicExpression": "where.join(' AND ')",
+            "file": "server/services/mobileV1OpsService.js",
+    -       "line": 872,
+    +       "line": 919,
+            "refType": "column",
+            "sourceKind": "js-string-literal",
+            "sqlSnippet": "SELECT * FROM public.training_activity_records WHERE ${where.join(' AND ')} ORDER BY created_at DESC, id DESC LIMIT 300",
+            "table": "training_activity_records",
+          },
+    @@ -43585,11 +43585,11 @@
+            "clause": "WHERE",
+            "codeCategory": "runtime-dynamic",
+            "column": null,
+            "dynamicExpression": "where",
+            "file": "server/services/mobileV1OpsService.js",
+    -       "line": 939,
+    +       "line": 986,
+            "refType": "column",
+            "sourceKind": "js-string-literal",
+            "sqlSnippet": "SELECT activity_kind, training_category, review_status, count(*)::int AS n FROM public.training_activity_records WHERE ${where} GROUP BY activity_kind, training_category, review_status",
+            "table": "training_activity_records",
+          },
+    @@ -43599,11 +43599,11 @@
+            "clause": "WHERE",
+            "codeCategory": "runtime-dynamic",
+            "column": null,
+            "dynamicExpression": "where",
+            "file": "server/services/mobileV1OpsService.js",
+    -       "line": 962,
+    +       "line": 1009,
+            "refType": "column",
+            "sourceKind": "js-string-literal",
+            "sqlSnippet": "SELECT * FROM public.training_activity_records WHERE ${where} ORDER BY updated_at DESC LIMIT 200",
+            "table": "training_activity_records",
+          },
+    @@ -48521,51 +48521,51 @@
+          },
+          Object {
+            "codeCategory": "runtime-static",
+            "file": "server/services/mobileV1OpsService.js",
+            "kind": "js-property-access",
+    -       "line": 616,
+    +       "line": 630,
+            "lineText": "const items = r.rows.map((e) => ({ code: e.employee_code, name: e.name, meta: [e.department, e.phone].filter(Boolean).join(' · '), employeeId: String(e.id) }));",
+            "note": "JS 属性读取（非直接 SQL 列名）；可能来自 SQL 输出别名、SELECT 子查询别名或内存对象，需结合对应 SQL 判定物理列。",
+            "objectName": "e",
+            "property": "department",
+          },
+          Object {
+            "codeCategory": "runtime-static",
+            "file": "server/services/mobileV1OpsService.js",
+            "kind": "js-property-access",
+    -       "line": 759,
+    +       "line": 806,
+            "lineText": "const dept = ctx.dept || emp.department || '';",
+            "note": "JS 属性读取（非直接 SQL 列名）；可能来自 SQL 输出别名、SELECT 子查询别名或内存对象，需结合对应 SQL 判定物理列。",
+            "objectName": "emp",
+            "property": "department",
+          },
+          Object {
+            "codeCategory": "runtime-static",
+            "file": "server/services/mobileV1OpsService.js",
+            "kind": "js-property-access",
+    -       "line": 824,
+    +       "line": 871,
+            "lineText": "actor.role || '', emp.department || ctx.dept || '未分派', month, emp.id, emp.employee_code, emp.name, toId(e.originRecordId), clientRequestId]",
+            "note": "JS 属性读取（非直接 SQL 列名）；可能来自 SQL 输出别名、SELECT 子查询别名或内存对象，需结合对应 SQL 判定物理列。",
+            "objectName": "emp",
+            "property": "department",
+          },
+          Object {
+            "codeCategory": "runtime-static",
+            "file": "server/services/mobileV1OpsService.js",
+            "kind": "js-property-access",
+    -       "line": 978,
+    +       "line": 1025,
+            "lineText": "return { code: e.employee_code, name: e.name, dept: e.department || '', status: rec ? rec.review_status : 'untrained', recordId: rec ? String(rec.id) : '', rejectReason: rec ? (rec.reject_reason || '') : '', state: '', r...",
+            "note": "JS 属性读取（非直接 SQL 列名）；可能来自 SQL 输出别名、SELECT 子查询别名或内存对象，需结合对应 SQL 判定物理列。",
+            "objectName": "e",
+            "property": "department",
+          },
+          Object {
+            "codeCategory": "runtime-static",
+            "file": "server/services/mobileV1OpsService.js",
+            "kind": "js-property-access",
+    -       "line": 993,
+    +       "line": 1040,
+            "lineText": "return { code: e.employee_code, name: e.name, dept: e.department || '', hireDate: '', isNewHire: true, submitted: Boolean(rec), status: rec ? rec.review_status : 'pending', recordId: rec ? String(rec.id) : '' };",
+            "note": "JS 属性读取（非直接 SQL 列名）；可能来自 SQL 输出别名、SELECT 子查询别名或内存对象，需结合对应 SQL 判定物理列。",
+            "objectName": "e",
+            "property": "department",
+          },
+
+      52 |     const viaAlias = generateAudit({ rootDir: WORKTREE_ROOT });
+      53 |
+    > 54 |     expect(regenerated).toEqual(committed);
+         |                         ^
+      55 |     expect(viaAlias).toEqual(committed);
+      56 |     expect(JSON.stringify(viaAlias)).toBe(JSON.stringify(committed));
+      57 |     expect(committed.determinism.containsTimestamps).toBe(false);
+
+      at Object.toEqual (__tests__/r04-t3-schema-compat-audit.unit.test.js:54:25)
+
+  ● T3 静态审计 JSON 确定性再生成与结构 › CLI 默认 stdout 精确输出 JSON.stringify(result, null, 2)，--out 文件字节一致
+
+    expect(received).toBe(expected) // Object.is equality
+
+    - Expected  - 8
+    + Received  + 8
+
+    @@ -40308,11 +40308,11 @@
+          },
+          {
+            "table": "training_activity_records",
+            "column": null,
+            "file": "server/services/mobileV1OpsService.js",
+    -       "line": 872,
+    +       "line": 919,
+            "refType": "column",
+            "codeCategory": "runtime-dynamic",
+            "attribution": "single-table-unqualified",
+            "sqlSnippet": "SELECT * FROM public.training_activity_records WHERE ${where.join(' AND ')} ORDER BY created_at DESC, id DESC LIMIT 300",
+            "sourceKind": "js-string-literal",
+    @@ -40322,11 +40322,11 @@
+          },
+          {
+            "table": "training_activity_records",
+            "column": null,
+            "file": "server/services/mobileV1OpsService.js",
+    -       "line": 939,
+    +       "line": 986,
+            "refType": "column",
+            "codeCategory": "runtime-dynamic",
+            "attribution": "single-table-unqualified",
+            "sqlSnippet": "SELECT activity_kind, training_category, review_status, count(*)::int AS n FROM public.training_activity_records WHERE ${where} GROUP BY activity_kind, training_category, review_status",
+            "sourceKind": "js-string-literal",
+    @@ -40336,11 +40336,11 @@
+          },
+          {
+            "table": "training_activity_records",
+            "column": null,
+            "file": "server/services/mobileV1OpsService.js",
+    -       "line": 962,
+    +       "line": 1009,
+            "refType": "column",
+            "codeCategory": "runtime-dynamic",
+            "attribution": "single-table-unqualified",
+            "sqlSnippet": "SELECT * FROM public.training_activity_records WHERE ${where} ORDER BY updated_at DESC LIMIT 200",
+            "sourceKind": "js-string-literal",
+    @@ -45417,51 +45417,51 @@
+          },
+          {
+            "objectName": "e",
+            "property": "department",
+            "file": "server/services/mobileV1OpsService.js",
+    -       "line": 616,
+    +       "line": 630,
+            "kind": "js-property-access",
+            "codeCategory": "runtime-static",
+            "note": "JS 属性读取（非直接 SQL 列名）；可能来自 SQL 输出别名、SELECT 子查询别名或内存对象，需结合对应 SQL 判定物理列。",
+            "lineText": "const items = r.rows.map((e) => ({ code: e.employee_code, name: e.name, meta: [e.department, e.phone].filter(Boolean).join(' · '), employeeId: String(e.id) }));"
+          },
+          {
+            "objectName": "emp",
+            "property": "department",
+            "file": "server/services/mobileV1OpsService.js",
+    -       "line": 759,
+    +       "line": 806,
+            "kind": "js-property-access",
+            "codeCategory": "runtime-static",
+            "note": "JS 属性读取（非直接 SQL 列名）；可能来自 SQL 输出别名、SELECT 子查询别名或内存对象，需结合对应 SQL 判定物理列。",
+            "lineText": "const dept = ctx.dept || emp.department || '';"
+          },
+          {
+            "objectName": "emp",
+            "property": "department",
+            "file": "server/services/mobileV1OpsService.js",
+    -       "line": 824,
+    +       "line": 871,
+            "kind": "js-property-access",
+            "codeCategory": "runtime-static",
+            "note": "JS 属性读取（非直接 SQL 列名）；可能来自 SQL 输出别名、SELECT 子查询别名或内存对象，需结合对应 SQL 判定物理列。",
+            "lineText": "actor.role || '', emp.department || ctx.dept || '未分派', month, emp.id, emp.employee_code, emp.name, toId(e.originRecordId), clientRequestId]"
+          },
+          {
+            "objectName": "e",
+            "property": "department",
+            "file": "server/services/mobileV1OpsService.js",
+    -       "line": 978,
+    +       "line": 1025,
+            "kind": "js-property-access",
+            "codeCategory": "runtime-static",
+            "note": "JS 属性读取（非直接 SQL 列名）；可能来自 SQL 输出别名、SELECT 子查询别名或内存对象，需结合对应 SQL 判定物理列。",
+            "lineText": "return { code: e.employee_code, name: e.name, dept: e.department || '', status: rec ? rec.review_status : 'untrained', recordId: rec ? String(rec.id) : '', rejectReason: rec ? (rec.reject_reason || '') : '', state: '', r..."
+          },
+          {
+            "objectName": "e",
+            "property": "department",
+            "file": "server/services/mobileV1OpsService.js",
+    -       "line": 993,
+    +       "line": 1040,
+            "kind": "js-property-access",
+            "codeCategory": "runtime-static",
+            "note": "JS 属性读取（非直接 SQL 列名）；可能来自 SQL 输出别名、SELECT 子查询别名或内存对象，需结合对应 SQL 判定物理列。",
+            "lineText": "return { code: e.employee_code, name: e.name, dept: e.department || '', hireDate: '', isNewHire: true, submitted: Boolean(rec), status: rec ? rec.review_status : 'pending', recordId: rec ? String(rec.id) : '' };"
+          },
+
+      70 |     });
+      71 |     expect(res.status).toBe(0);
+    > 72 |     expect(res.stdout).toBe(expectedText);
+         |                        ^
+      73 |     expect(JSON.parse(res.stdout)).toEqual(JSON.parse(expectedText));
+      74 |   }, 60000);
+      75 |
+
+      at Object.toBe (__tests__/r04-t3-schema-compat-audit.unit.test.js:72:24)
+
+PASS __tests__/sprint07-fix05-miniprogram-contract-audit.unit.test.js
+  FIX05 WP-B 接口契约：动态路径/参数消费/业务语义/门禁
+    √ 动态路径：模板字符串 + encodeURIComponent + 函数参数 → 精确映射到 Express :id 与 Service (25 ms)
+    √ 动态路径：多段路径参数 + 对象属性来源 → 多段分别映射且全部消费 (29 ms)
+    √ 动态路径：路径参数名不一致（客户端 attachmentId / Express :id）→ path_param_name_mismatch 且阻断 (15 ms)
+    √ 路径参数未进入 Service（handler 不读取 req.params）→ path_param_not_consumed 且阻断 (16 ms)
+    √ handler 丢弃业务参数（对象字面量未转发 id）→ handler_parameter_dropped 且阻断 (16 ms)
+    √ 参数进入 Service 但未被实际业务消费（只读不用）→ service_parameter_not_consumed 且阻断 (16 ms)
+    √ handler 覆盖业务参数 → handler_parameter_overwritten 且阻断 (15 ms)
+    √ 客户端 action / 服务端 result 不一致 → action 未被消费，阻断 cutover_ready (16 ms)
+    √ 动态路径无法静态解析（函数调用表达式）→ DYNAMIC_UNRESOLVED，不默认 PASS (12 ms)
+    √ 真实仓库：56 个 v1 调用全部方法+路径+动态参数+业务参数消费匹配，cutover_ready=true 且无未解决业务问题 (294 ms)
+  FIX05 WP-B B3：hazard/review 业务语义与权限状态守卫（真实 Service）
+    √ action=pass 真实触发“通过”闭环更新（且优先于旧 result 字段） (1 ms)
+    √ action=reject 无原因 → 400 REJECT_REASON_REQUIRED，零 UPDATE (1 ms)
+    √ action=reject 带原因 → 退回待整改；action 优先于旧 result=通过 (1 ms)
+    √ 旧 result 字段保持向后兼容（result=通过）
+    √ 非待验收状态 → 409 INVALID_STATE，不能借 action 绕过状态守卫 (1 ms)
+    √ 无审核权限（非安环/非特权角色）→ 403 HAZARD_REVIEW_FORBIDDEN，不能借 action 绕过权限 (1 ms)
+
+PASS __tests__/fix03-hazard-outbox-tx.unit.test.js
+  FIX03 enqueueOutboxNextRevision（事务内原子分配 revision）
+    √ 拒绝 pg.Pool，且不触发 query (2 ms)
+    √ 在事务 client 上以单条 INSERT 原子计算 MAX+1 并返回 revision (1 ms)
+    √ 冲突去重返回 deduplicated，不伪造成功事件 id
+
+Test Suites: 1 failed, 2 passed, 3 total
+Tests:       2 failed, 39 passed, 41 total
+Snapshots:   0 total
+Time:        10.089 s
+Ran all test suites matching __tests__/sprint07-fix05-miniprogram-contract-audit.unit.test.js|__tests__/fix03-hazard-outbox-tx.unit.test.js|__tests__/r04-t3-schema-compat-audit.unit.test.js.
+Force exiting Jest: Have you considered using `--detectOpenHandles` to detect async operations that kept running after all tests finished?
