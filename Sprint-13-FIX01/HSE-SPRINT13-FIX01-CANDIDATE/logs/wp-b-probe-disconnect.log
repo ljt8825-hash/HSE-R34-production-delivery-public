@@ -1,0 +1,16 @@
+
+!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+[DB][严重] PostgreSQL 连接失败，开发环境已进入「内存降级模式」。
+           原因: connect ECONNREFUSED 127.0.0.1:55999
+           影响: isConnected() 返回 false，全部读接口静默返回空数据
+                 （HTTP 200 + 空数组/零值），前端显示「暂无数据」而非报错。
+                 【请勿把「空数据」误判为业务上没有数据！】
+           范围: 仅开发环境。生产环境 isConnected() 恒为 true，
+                 DB 故障会正常抛出错误，不受此降级影响。
+           修复: 确认 PostgreSQL 可用后重启后端。
+!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+
+initial connect error (expected): null
+[assessment-event] 事件登记失败（fail-closed，不静默放行）: connect ECONNREFUSED 127.0.0.1:55999
+consume fail-closed: {"code":"ECONNREFUSED","message":"connect ECONNREFUSED 127.0.0.1:55999"}
+retryPendingEvents fail-closed: {"code":"ECONNREFUSED","message":"connect ECONNREFUSED 127.0.0.1:55999"}

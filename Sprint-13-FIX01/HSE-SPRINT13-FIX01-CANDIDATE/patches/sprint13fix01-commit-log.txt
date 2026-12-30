@@ -1,0 +1,97 @@
+commit a585862f3b0b275b8f7bcd4ae52072dafd94230c
+parent 8cfd53aaae317137937c6b639b27dc9e9f538800
+author Wave2 Local Agent <wave2-local@local.invalid>
+date 2026-12-30 06:50:10 +0800
+
+chore(fix01): regenerate t3 schema compat audit after FIX01 candidates; align hazard/review contract test with canonical write status (G-4)
+
+commit 8cfd53aaae317137937c6b639b27dc9e9f538800
+parent dc1ce39b88ff3b826ef9f09d5b057ac4b004b1ba 9790e56c323215320a535b961517a26c081bbf83
+author Wave2 Local Agent <wave2-local@local.invalid>
+date 2026-12-30 06:44:04 +0800
+
+Merge WP-E (fix01): PC build hygiene (remove dev auto-login default credential & mock prefill) (FIX01)
+
+commit 9790e56c323215320a535b961517a26c081bbf83
+parent 53933c1ccf3c1b41d53412fdce5140ee7f6cd225
+author Wave2 Local Agent <wave2-local@local.invalid>
+date 2026-12-30 06:38:40 +0800
+
+fix01(web-naive): remove hardcoded demo password from dev auto-login and account prefill
+
+- bootstrap.ts: devAutoLogin no longer falls back to built-in admin/admin123; requires explicit VITE_DEV_USERNAME/VITE_DEV_PASSWORD, otherwise skips auto-login.
+- login.vue: stop prefilling the demo password when selecting a mock account.
+
+WP-E FIX01 PC production build must not ship default test credentials.
+
+commit dc1ce39b88ff3b826ef9f09d5b057ac4b004b1ba
+parent 2b3cc2fc9e57a74b5846e7a83b0b3a61e691147e d6c30cb41ae460964a95524e6b3257170c050b33
+author Wave2 Local Agent <wave2-local@local.invalid>
+date 2026-12-30 06:14:47 +0800
+
+Merge WP-D (fix01): org/permission gap closure (grid fail-closed, detail route, write vocab, training dept join) (FIX01)
+
+commit 2b3cc2fc9e57a74b5846e7a83b0b3a61e691147e
+parent 02b4d5aa6e984178b252b644df31934da4c12f55 0eaf9ad0e1b185d0134eedae1203700afa5f1ebd
+author Wave2 Local Agent <wave2-local@local.invalid>
+date 2026-12-30 06:12:08 +0800
+
+Merge WP-F (fix01): runtime/backup/rollback verification, fp-self-test env adaptation (FIX01)
+
+commit 02b4d5aa6e984178b252b644df31934da4c12f55
+parent d982b8abb3910c445ad8f4423b901f7d410cb98d 4dce28298d8d896fad297ee25c2bc07db24f6299
+author Wave2 Local Agent <wave2-local@local.invalid>
+date 2026-12-30 06:12:01 +0800
+
+Merge WP-C (fix01): migration chain review, rollback verification & verify harness (FIX01)
+
+commit d982b8abb3910c445ad8f4423b901f7d410cb98d
+parent 53933c1ccf3c1b41d53412fdce5140ee7f6cd225 57f633c2c622a6ec1d05474481264f1210a04107
+author Wave2 Local Agent <wave2-local@local.invalid>
+date 2026-12-30 06:11:39 +0800
+
+Merge WP-B (fix01): assessment event compensation & concurrency safety (FIX01)
+
+commit d6c30cb41ae460964a95524e6b3257170c050b33
+parent 53933c1ccf3c1b41d53412fdce5140ee7f6cd225
+author Wave2 Local Agent <wave2-local@local.invalid>
+date 2026-12-30 06:11:29 +0800
+
+fix(sprint13-fix01-wpd): 收口 PC 网格台账身份 fail-closed、补齐详情 GET、培训部门读法与移动隐患写侧状态归一
+
+G-3 grid-records 列表身份链 fail-closed（未绑定/无组织/离职 403，不再 200 空列表）；G-5 新增 GET /grid-records/:id 详情路由与同范围行级校验；G-7 培训候选/提交/入职读法改走 employee_assignment→hse_org_unit，去除 employee.department 缺列 500；G-4 移动隐患写侧状态落规范态 discovered/processing/pending_review/closed。配套补 site-mgmt 授权闭环单测 mock 清单。
+
+commit 4dce28298d8d896fad297ee25c2bc07db24f6299
+parent 53933c1ccf3c1b41d53412fdce5140ee7f6cd225
+author Wave2 Local Agent <wave2-local@local.invalid>
+date 2026-12-30 06:10:02 +0800
+
+test(fix01/wp-c): add migration chain roundtrip/rollback verify harness
+
+- fail-closed loopback guards, psql ON_ERROR_STOP=1
+- snapshot/compare over tables/columns/constraints/indexes/triggers/functions/sequences
+- covers 01/02/sprint13-dedup up, idempotent up, down13 restore, idempotent down, full down to baseline, reconnect re-apply
+- core chain SQL unchanged; pending-approval still EXTERNAL_APPROVAL_REQUIRED
+
+commit 0eaf9ad0e1b185d0134eedae1203700afa5f1ebd
+parent 53933c1ccf3c1b41d53412fdce5140ee7f6cd225
+author hse-agent <agent@local>
+date 2026-12-30 06:06:09 +0800
+
+fix01/wp-f-runtime: fp-self-test 库名适配 FP_DB_A/FP_DB_B 环境变量（保留 sprint13 默认值）
+
+commit 57f633c2c622a6ec1d05474481264f1210a04107
+parent 53933c1ccf3c1b41d53412fdce5140ee7f6cd225
+author Wave2 Local Agent <wave2-local@local.invalid>
+date 2026-12-30 05:51:03 +0800
+
+fix01(wp-b): 修复事件补偿失败回写 SQL 并实现并发安全领取
+
+- 失败回写退避时间由 'INTERVAL 文本拼接' 改为 make_interval(secs=>\)，
+  修复基线 PG17 报 42883 operator does not exist: timestamp + text 的缺陷；
+  failed 状态 / error_message / retry_count / last_retry_at / next_retry_at 正确落库。
+- retryPendingEvents 改为单事务 FOR UPDATE SKIP LOCKED 原子领取并置 processing，
+  多 Worker 不重复消费；processing 残留按 claimed_at stale 窗口重新收敛。
+- 新增 fix01 候选迁移：event_log 补 claimed_at 列与 (status,claimed_at) 索引及配对 rollback。
+- 单测补充状态机 / 幂等 / 领取事务 / ROLLBACK 释放 / stale 领取条件。
+

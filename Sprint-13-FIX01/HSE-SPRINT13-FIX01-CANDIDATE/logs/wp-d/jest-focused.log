@@ -1,0 +1,550 @@
+PASS __tests__/specialHazardStatus.unit.test.js
+  buildHazardStatusSummary 分类守恒
+    √ 整改中/已整改/已驳回/未分类之和 = 分类总数 (8 ms)
+    √ 空数据全部为 0 (1 ms)
+
+PASS __tests__/hazard-state-guard.unit.test.js
+  A.1/A.2 状态流转（discovered → processing → pending_review）
+    √ 1. discovered 可以提交整改（事务 + FOR UPDATE + COMMIT） (13 ms)
+    √ 2. processing 可以提交复查（discovered 直接提交被锁后校验拒绝） (4 ms)
+    √ 4. closed 不能再次整改（锁后校验拒绝） (2 ms)
+    √ 4b. 记录不存在时事务回滚且不更新 (1 ms)
+  A.1 通用 update 不得绕过状态机（显式拒绝，零 SQL）
+    √ 5. 通用 update 不能修改 status (2 ms)
+    √ 6. 通用 update 不能修改 isResolved（isResolved=是 曾可直通 closed） (1 ms)
+    √ 7. 通用 update 不能修改 reviewerId/reviewResult/reviewDate (3 ms)
+    √ 5b. 普通隐患信息编辑仍按原契约放行（update SQL 不含受保护列） (1 ms)
+    √ 5c. 创建接口不得指定状态字段（一律 discovered 起步） (1 ms)
+  A.1-D/E 复查与关闭入口的安全前提（FIX-09 适配：受保护入口已恢复）
+    √ 8. 无复查通过记录时不得直接关闭（事务回滚，零状态更新） (4 ms)
+    √ 9. review 拒绝非法结果与冒用他人身份（零 SQL） (1 ms)
+  A.2-G 内存降级 fail-closed（状态流转不允许伪造成功）
+    √ 10. 数据库不可用时 rectify/submitReview 明确拒绝，不修改内存记录 (2 ms)
+  A.1-F 并发与事务保护
+    √ 11. 两个并发状态请求只有合法的一个能够成功（锁后重校验） (1 ms)
+    √ 12. 事务失败后状态不发生部分提交（UPDATE 抛错 → ROLLBACK → 状态不变） (68 ms)
+    √ 13. 风险点联动不得在状态更新失败时提前执行（成功流转 SQL 中亦无 risk_sources 写） (2 ms)
+
+  console.log
+    [Violations] 数据库表已就绪
+
+      at log (services/violationService.js:180:13)
+
+  console.warn
+    [Violation] hseEventSync.syncViolation 未实现，跳过事件同步（不影响三违记录本身）
+
+    [0m [90m 1007 |[39m     })[33m;[39m
+     [90m 1008 |[39m   } [36melse[39m {
+    [31m[1m>[22m[39m[90m 1009 |[39m     console[33m.[39mwarn([32m'[Violation] hseEventSync.syncViolation 未实现，跳过事件同步（不影响三违记录本身）'[39m)[33m;[39m
+     [90m      |[39m             [31m[1m^[22m[39m
+     [90m 1010 |[39m   }
+     [90m 1011 |[39m
+     [90m 1012 |[39m   [90m// 月度自动考核：触发三违扣分（个人 + 直属上级传导）[39m[0m
+
+      at Object.warn [as create] (services/violationService.js:1009:13)
+      at Object.<anonymous> (__tests__/w2-b-violation-identity.unit.test.js:63:13)
+
+  console.warn
+    [Violation] hseEventSync.syncViolation 未实现，跳过事件同步（不影响三违记录本身）
+
+    [0m [90m 1007 |[39m     })[33m;[39m
+     [90m 1008 |[39m   } [36melse[39m {
+    [31m[1m>[22m[39m[90m 1009 |[39m     console[33m.[39mwarn([32m'[Violation] hseEventSync.syncViolation 未实现，跳过事件同步（不影响三违记录本身）'[39m)[33m;[39m
+     [90m      |[39m             [31m[1m^[22m[39m
+     [90m 1010 |[39m   }
+     [90m 1011 |[39m
+     [90m 1012 |[39m   [90m// 月度自动考核：触发三违扣分（个人 + 直属上级传导）[39m[0m
+
+      at Object.warn [as create] (services/violationService.js:1009:13)
+      at Object.<anonymous> (__tests__/w2-b-violation-identity.unit.test.js:79:13)
+
+PASS __tests__/w2-b-violation-identity.unit.test.js
+  √ W2-B02 静态 SQL：不再按姓名关联违规人/主管/岗位 (13 ms)
+  √ W2-B02 创建：显式外键无效返回校验错误且不 INSERT (103 ms)
+  √ W2-B02 创建：checkerScope 不可解析时 inspector 强制 null，纯姓名不反查 violator_id (48 ms)
+  √ W2-B02 创建：显式 violatorId 核验通过才落键并按 id_card 解析 (31 ms)
+
+PASS __tests__/trainingRecordClosure.unit.test.js
+  GET /training/records 计划过滤
+    √ trainingPlanId 进入服务端 WHERE，仅返回该计划关联记录 (14 ms)
+    √ planId 兼容别名同样生效
+  POST /training/records 不伪造结果与学时
+    √ 未填写结果/学时时写入 NULL，并持久化 training_plan_id (10 ms)
+    √ 显式结果原样保存，不被覆盖 (1 ms)
+  培训计划 planNo / planHours 落库
+    √ 创建计划写入 plan_no 与 plan_hours (2 ms)
+    √ 更新计划写入 plan_no 与 plan_hours (4 ms)
+
+  console.warn
+    [HazardScope] 组织数据范围解析失败: db down
+
+    [0m [90m 136 |[39m     }[33m;[39m
+     [90m 137 |[39m   } [36mcatch[39m (err) {
+    [31m[1m>[22m[39m[90m 138 |[39m     console[33m.[39mwarn([32m'[HazardScope] 组织数据范围解析失败:'[39m[33m,[39m err [33m&&[39m err[33m.[39mmessage)[33m;[39m
+     [90m     |[39m             [31m[1m^[22m[39m
+     [90m 139 |[39m     [36mreturn[39m denied([33mMESSAGES[39m[33m.[39m[33mRESOLVE_FAILED[39m)[33m;[39m
+     [90m 140 |[39m   }
+     [90m 141 |[39m }[0m
+
+      at warn (services/hazardScope.js:138:13)
+
+  console.warn
+    [HazardScope] 员工组织归属解析失败: db down
+
+    [0m [90m 223 |[39m     [36mreturn[39m { ok[33m:[39m [36mtrue[39m[33m,[39m orgUnitIds[33m:[39m r[33m.[39mrows[33m.[39mmap((x) [33m=>[39m [33mNumber[39m(x[33m.[39morg_unit_id))[33m,[39m reason[33m:[39m [36mnull[39m }[33m;[39m
+     [90m 224 |[39m   } [36mcatch[39m (err) {
+    [31m[1m>[22m[39m[90m 225 |[39m     console[33m.[39mwarn([32m'[HazardScope] 员工组织归属解析失败:'[39m[33m,[39m err [33m&&[39m err[33m.[39mmessage)[33m;[39m
+     [90m     |[39m             [31m[1m^[22m[39m
+     [90m 226 |[39m     [36mreturn[39m { ok[33m:[39m [36mfalse[39m[33m,[39m orgUnitIds[33m:[39m [36mnull[39m[33m,[39m reason[33m:[39m [32m'RESOLVE_FAILED'[39m }[33m;[39m
+     [90m 227 |[39m   }
+     [90m 228 |[39m }[0m
+
+      at Object.warn [as resolveEmployeeOrgUnitIds] (services/hazardScope.js:225:13)
+      at Object.<anonymous> (__tests__/lineATrainingOrgScope.unit.test.js:355:15)
+
+PASS __tests__/lineATrainingOrgScope.unit.test.js
+  A. exportRecords 组织范围（导出必须与列表同口径）
+    √ production：导出 SQL 必须带 dept_id 范围条件并传组织参数 (11 ms)
+    √ production 未绑定员工：导出 403 fail-closed（不返回全量 CSV） (3 ms)
+    √ 数据库降级 + 受限角色：403（不得导出内存演示数据） (81 ms)
+    √ admin：导出无范围条件（既有行为不变） (2 ms)
+  B. getRecord 归属校验（范围外按不存在处理，不泄露存在性）
+    √ production 读范围外记录：-2（记录不存在） (2 ms)
+    √ production 读归属为空的记录：-2（无归属 fail-closed） (1 ms)
+    √ production 读范围内记录：正常返回 (4 ms)
+    √ production 未绑定员工：403 描述符 (5 ms)
+    √ admin：无范围条件（带 dept_id=999 的行也可见） (1 ms)
+  C. createRecord 服务端归属派生（不信任客户端 dept_id）
+    √ production 为其他单位员工创建：403，且零写入 (7 ms)
+    √ production 为本单位员工创建：INSERT 携带服务端派生 dept_id (2 ms)
+    √ production 无员工绑定：归属落到创建人本级组织 (2 ms)
+    √ production 未绑定员工身份：创建 403（fail-closed） (3 ms)
+    √ admin 创建：INSERT 不含客户端伪造 dept_id 之外的新语义，行为保持（归属服务端派生） (1 ms)
+  D. updateRecord 归属校验与改绑防护
+    √ production 更新范围外记录：-2 且零写入 (3 ms)
+    √ production 改绑其他单位员工：403 且零写入（禁止跨组织转移） (1 ms)
+    √ production 改绑本单位员工：允许，dept_id 由服务端刷新 (1 ms)
+    √ production 未绑定身份：更新 403 (1 ms)
+    √ admin 更新：行为保持（无范围条件拦截） (1 ms)
+  E. deleteRecord 归属校验
+    √ production 删除范围外记录：-2 且零写入 (2 ms)
+    √ production 删除范围内记录：软删执行 (1 ms)
+    √ production 未绑定身份：403
+    √ admin 删除：行为保持
+  F. 附件/版本入口（凭 record_id 的跨组织读写防护）
+    √ production 读其他单位记录的附件：not-found（不泄露） (1 ms)
+    √ production 读范围内记录附件：正常 (1 ms)
+    √ production 向其他单位记录上传附件：not-found 且零写入 (2 ms)
+    √ production 删除其他单位记录附件：not-found (1 ms)
+    √ production 读其他单位记录版本履历：not-found (1 ms)
+    √ admin 附件入口：行为保持
+  G. 身份链助手（resolveEmployeeOrgUnitIds 复用唯一口径）
+    √ 员工有在职归属 → 返回组织 id 列表 (1 ms)
+    √ 员工无在职归属 → ok=false（EMPLOYEE_NO_ACTIVE_ASSIGNMENT）
+    √ 参数无效 → ok=false (1 ms)
+    √ 查询异常 → ok=false（RESOLVE_FAILED） (34 ms)
+
+PASS __tests__/hazardResolvedMapping.unit.test.js
+  statusToIsResolved
+    √ closed 视为已解决 (7 ms)
+    √ 历史词表仍兼容 (1 ms)
+    √ 流程中间态与未知值视为未解决 (2 ms)
+  buildIsResolvedSql
+    √ 「是」展开为状态集合 IN 条件（标准终态在首位） (3 ms)
+    √ 「否」包含空状态并取补集 (1 ms)
+    √ 占位符序号连续，可与后续条件拼接不冲突 (1 ms)
+    √ FIX-01：历史「已关闭/已整改/已验收」也算已解决（读取兼容，非写入值） (1 ms)
+
+  console.warn
+    [CONFIG] 以下推荐变量未设置，将使用默认值: CORS_ORIGINS
+
+    [0m [90m 89 |[39m   [36mconst[39m missingRecommended [33m=[39m [33mRECOMMENDED_ENV_VARS[39m[33m.[39mfilter(key [33m=>[39m [33m![39mprocess[33m.[39menv[key])[33m;[39m
+     [90m 90 |[39m   [36mif[39m (missingRecommended[33m.[39mlength [33m>[39m [35m0[39m) {
+    [31m[1m>[22m[39m[90m 91 |[39m     console[33m.[39mwarn([32m`[CONFIG] 以下推荐变量未设置，将使用默认值: ${missingRecommended.join(', ')}`[39m)[33m;[39m
+     [90m    |[39m             [31m[1m^[22m[39m
+     [90m 92 |[39m   }
+     [90m 93 |[39m
+     [90m 94 |[39m   [90m// 4. 校验密钥强度[39m[0m
+
+      at warn (utils/validateEnv.js:91:13)
+      at Object.validateEnv (routes/auth.js:19:1)
+      at Object.require (app.js:40:20)
+      at Object.require (__tests__/site-mgmt-write-authorization-closure.unit.test.js:40:13)
+
+  console.warn
+    [WARNING] JWT_SECRET 长度 (30) 小于建议的最小长度 (32)
+
+    [0m [90m 114 |[39m
+     [90m 115 |[39m   [36mif[39m (value[33m.[39mlength [33m<[39m minLength) {
+    [31m[1m>[22m[39m[90m 116 |[39m     console[33m.[39mwarn([32m`[WARNING] ${envName} 长度 (${value.length}) 小于建议的最小长度 (${minLength})`[39m)[33m;[39m
+     [90m     |[39m             [31m[1m^[22m[39m
+     [90m 117 |[39m   }
+     [90m 118 |[39m }
+     [90m 119 |[39m[0m
+
+      at warn (utils/validateEnv.js:116:13)
+      at validateSecretStrength (utils/validateEnv.js:95:3)
+      at Object.validateEnv (routes/auth.js:19:1)
+      at Object.require (app.js:40:20)
+      at Object.require (__tests__/site-mgmt-write-authorization-closure.unit.test.js:40:13)
+
+  console.warn
+    [HazardScope] 组织数据范围解析失败: db down
+
+    [0m [90m 136 |[39m     }[33m;[39m
+     [90m 137 |[39m   } [36mcatch[39m (err) {
+    [31m[1m>[22m[39m[90m 138 |[39m     console[33m.[39mwarn([32m'[HazardScope] 组织数据范围解析失败:'[39m[33m,[39m err [33m&&[39m err[33m.[39mmessage)[33m;[39m
+     [90m     |[39m             [31m[1m^[22m[39m
+     [90m 139 |[39m     [36mreturn[39m denied([33mMESSAGES[39m[33m.[39m[33mRESOLVE_FAILED[39m)[33m;[39m
+     [90m 140 |[39m   }
+     [90m 141 |[39m }[0m
+
+      at warn (services/hazardScope.js:138:13)
+
+  console.warn
+    [HazardScope] 组织数据范围解析失败: db down
+
+    [0m [90m 136 |[39m     }[33m;[39m
+     [90m 137 |[39m   } [36mcatch[39m (err) {
+    [31m[1m>[22m[39m[90m 138 |[39m     console[33m.[39mwarn([32m'[HazardScope] 组织数据范围解析失败:'[39m[33m,[39m err [33m&&[39m err[33m.[39mmessage)[33m;[39m
+     [90m     |[39m             [31m[1m^[22m[39m
+     [90m 139 |[39m     [36mreturn[39m denied([33mMESSAGES[39m[33m.[39m[33mRESOLVE_FAILED[39m)[33m;[39m
+     [90m 140 |[39m   }
+     [90m 141 |[39m }[0m
+
+      at warn (services/hazardScope.js:138:13)
+
+  console.warn
+    [HazardScope] 组织数据范围解析失败: db down
+
+    [0m [90m 136 |[39m     }[33m;[39m
+     [90m 137 |[39m   } [36mcatch[39m (err) {
+    [31m[1m>[22m[39m[90m 138 |[39m     console[33m.[39mwarn([32m'[HazardScope] 组织数据范围解析失败:'[39m[33m,[39m err [33m&&[39m err[33m.[39mmessage)[33m;[39m
+     [90m     |[39m             [31m[1m^[22m[39m
+     [90m 139 |[39m     [36mreturn[39m denied([33mMESSAGES[39m[33m.[39m[33mRESOLVE_FAILED[39m)[33m;[39m
+     [90m 140 |[39m   }
+     [90m 141 |[39m }[0m
+
+      at warn (services/hazardScope.js:138:13)
+
+PASS __tests__/lineBTrainingIsolation.unit.test.js
+  1. 列表与导出
+    √ production 列表：SQL 带 tr.dept_id 范围并传组织参数 (52 ms)
+    √ 篡改查询参数（department_id/dept_id）不能扩大范围 (14 ms)
+    √ production 未绑定员工身份：列表 HTTP 403（不是 200 空列表） (10 ms)
+    √ 数据库降级 + production：403 fail-closed（不返回演示数据） (64 ms)
+    √ admin 列表：无范围条件（既有行为不变） (7 ms)
+    √ production 导出：路由层 403（导出仅 admin/hse_manager），不返回任何记录数据 (8 ms)
+    √ hse_manager 导出：200 CSV（导出服务端带 dept_id 范围的纵深防御在 service 层断言） (9 ms)
+  2. 详情与写操作归属校验
+    √ 详情：production 猜测他组织 id → code -2「记录不存在」，data 为空（不泄露存在性） (9 ms)
+    √ 详情：范围内记录正常返回 (15 ms)
+    √ 新增：production 伪造 dept_id=999 / 员工属其他单位 → HTTP 403，零写入 (26 ms)
+    √ 新增：production 为本单位员工创建 → 200，INSERT 携带服务端派生 dept_id（非客户端值） (8 ms)
+    √ 编辑：范围外记录 → code -2，零写入 (6 ms)
+    √ 编辑：改绑其他单位员工 → HTTP 403，零写入（禁止归属转移） (6 ms)
+    √ 删除：production 被路由层 requireRole 拦截（403），不产生任何写入 (6 ms)
+    √ 删除：范围内记录（production 路由层 403 语义不变；service 层归属校验由 A 线套件覆盖） (4 ms)
+  3. 附件与版本入口
+    √ 附件列表：他组织记录 → code -2（不泄露附件存在性） (6 ms)
+    √ 版本履历：他组织记录 → code -2 (7 ms)
+    √ 删除附件：production 被路由层 403 拦截，零写入 (6 ms)
+    √ 范围内记录附件：正常返回 (6 ms)
+  4. 台账 / 统计 / 提醒关联入口
+    √ 台账导出：受限角色服务端带 dept_id 范围（与列表同口径） (1 ms)
+    √ 人员月度明细：他组织员工 → HTTP 403 (6 ms)
+    √ 人员月度明细：本单位员工 → 200 (5 ms)
+    √ 未培训名单：他组织员工 → HTTP 403 (7 ms)
+    √ 人员月度汇总：SQL 按 v_employee_org_full.org_unit_id 收敛 (6 ms)
+    √ 统计：记录维度 SQL 带 dept_id 范围（不能用合格率反推他单位） (7 ms)
+    √ 统计增强：员工维度 SQL 带 org_unit_id 范围（防止枚举他单位员工） (4 ms)
+    √ 到期提醒：SQL 带 org_unit_id 范围 (7 ms)
+    √ 统计（service 直调）：未绑定身份的 production → 403 描述符 (1 ms)
+  5. 批量写入口（服务端 fail-closed）
+    √ batchCreate：production（绕过路由直调 service）→ 403 且零写入 (1 ms)
+    √ batchDelete：production 直调 → 403 且零写入
+    √ signin confirm：production 直调 → 403 且零写入
+    √ batchCreate：admin 正常路径 → INSERT 携带服务端派生 dept_id（员工组织） (1 ms)
+  6. 身份链与 fail-closed 语义
+    √ resolveDataScope 对 production 恒为唯一身份链（无第二套体系） (1 ms)
+    √ 身份链查询异常 → denied（fail-closed），六类接口全部 403 (8 ms)
+    √ 无归属记录（dept_id NULL）对受限角色列表不可见（SQL 条件为 1=0 兜底或范围 ANY） (5 ms)
+
+  console.error
+    [FATAL] import.js: PYTHON_PATH 环境变量未设置，智能导入功能不可用
+
+    [0m [90m 17 |[39m [36mconst[39m [33mPYTHON_PATH[39m [33m=[39m process[33m.[39menv[33m.[39m[33mPYTHON_PATH[39m[33m;[39m
+     [90m 18 |[39m [36mif[39m ([33m![39m[33mPYTHON_PATH[39m) {
+    [31m[1m>[22m[39m[90m 19 |[39m   console[33m.[39merror([32m'[FATAL] import.js: PYTHON_PATH 环境变量未设置，智能导入功能不可用'[39m)[33m;[39m
+     [90m    |[39m           [31m[1m^[22m[39m
+     [90m 20 |[39m }
+     [90m 21 |[39m [90m// 解析脚本路径[39m
+     [90m 22 |[39m [36mconst[39m [33mPARSER_SCRIPT[39m [33m=[39m path[33m.[39mjoin(__dirname[33m,[39m [32m'..'[39m[33m,[39m [32m'..'[39m[33m,[39m [32m'scripts'[39m[33m,[39m [32m'import_parser.py'[39m)[33m;[39m[0m
+
+      at Object.error (services/importShared.js:19:11)
+      at Object.require (services/importExcelService.js:18:16)
+      at Object.require (controllers/import.js:11:28)
+      at Object.require (routes/import/main.js:22:5)
+      at Object.require (routes/import.js:31:17)
+      at Object.require (app.js:46:22)
+      at Object.require (__tests__/site-mgmt-write-authorization-closure.unit.test.js:40:13)
+
+2026-12-30 06:13:33.350 [32minfo[39m: [frontend] 未托管 dist，根路径回退重定向至 http://localhost:5173 {"service":"safety-dashboard-server","version":"4.1","env":"test"}
+  console.log
+    [MaterialPrice] 数据库表 hse_material_price 已就绪
+
+      at log (routes/hse-material-price.js:47:13)
+
+2026-12-30 06:13:33.616 [33mwarn[39m [4a5cdfab31c448f8]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/site-mgmt/violations","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":410,"responseTimeMs":19,"contentLength":"129"}
+2026-12-30 06:13:33.627 [33mwarn[39m [9cc880b791fe4c89]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/site-mgmt/violations/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":410,"responseTimeMs":3,"contentLength":"129"}
+2026-12-30 06:13:33.635 [33mwarn[39m [8fe6ab4c8e0d4b76]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/violations","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":410,"responseTimeMs":1,"contentLength":"129"}
+2026-12-30 06:13:33.641 [33mwarn[39m [3a48e0476ce646de]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/site-mgmt/violations/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":410,"responseTimeMs":1,"contentLength":"129"}
+2026-12-30 06:13:33.648 [33mwarn[39m [28bf57b1d6244ca5]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"DELETE","url":"/api/site-mgmt/violations/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":410,"responseTimeMs":2,"contentLength":"129"}
+2026-12-30 06:13:33.654 [33mwarn[39m [9221000c6cbd47ae]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/fire-equipment","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":401,"responseTimeMs":1,"contentLength":"62"}
+2026-12-30 06:13:33.659 [33mwarn[39m [7e0542b4be55421e]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/site-mgmt/fire-equipment/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":401,"responseTimeMs":2,"contentLength":"62"}
+2026-12-30 06:13:33.665 [33mwarn[39m [34c789d005734484]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"DELETE","url":"/api/site-mgmt/fire-equipment/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":401,"responseTimeMs":1,"contentLength":"62"}
+2026-12-30 06:13:33.675 [33mwarn[39m [2088ac538aae46f3]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/driver-assessments","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":401,"responseTimeMs":2,"contentLength":"62"}
+2026-12-30 06:13:33.681 [33mwarn[39m [93169cdf518b4eac]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/site-mgmt/driver-assessments/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":401,"responseTimeMs":0,"contentLength":"62"}
+2026-12-30 06:13:33.684 [33mwarn[39m [7eb0a411c2044520]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"DELETE","url":"/api/site-mgmt/driver-assessments/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":401,"responseTimeMs":1,"contentLength":"62"}
+2026-12-30 06:13:33.689 [33mwarn[39m [433229b986ea4417]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/driver-assessments/renumber","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":401,"responseTimeMs":1,"contentLength":"62"}
+2026-12-30 06:13:33.695 [33mwarn[39m [76456ab106dd4da8]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/driver-violations","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":401,"responseTimeMs":2,"contentLength":"62"}
+2026-12-30 06:13:33.700 [33mwarn[39m [72c84033e2d14270]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/site-mgmt/driver-violations/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":401,"responseTimeMs":1,"contentLength":"62"}
+2026-12-30 06:13:33.705 [33mwarn[39m [d911f3a7142d47fa]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"DELETE","url":"/api/site-mgmt/driver-violations/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":401,"responseTimeMs":1,"contentLength":"62"}
+2026-12-30 06:13:33.710 [33mwarn[39m [638d4ff1688e4bc6]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/driver-three-violations","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":401,"responseTimeMs":1,"contentLength":"62"}
+2026-12-30 06:13:33.715 [33mwarn[39m [0cd2bdfdbd4e4203]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/site-mgmt/driver-three-violations/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":401,"responseTimeMs":1,"contentLength":"62"}
+2026-12-30 06:13:33.719 [33mwarn[39m [baf8c0f71edd4b3d]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"DELETE","url":"/api/site-mgmt/driver-three-violations/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":401,"responseTimeMs":1,"contentLength":"62"}
+2026-12-30 06:13:33.723 [33mwarn[39m [c38bda99fb0b4282]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/driver-monthly","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":401,"responseTimeMs":1,"contentLength":"62"}
+2026-12-30 06:13:33.726 [33mwarn[39m [9b94d3defe684c94]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/site-mgmt/driver-monthly/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":401,"responseTimeMs":1,"contentLength":"62"}
+2026-12-30 06:13:33.730 [33mwarn[39m [7571623460584e36]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"DELETE","url":"/api/site-mgmt/driver-monthly/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":401,"responseTimeMs":1,"contentLength":"62"}
+2026-12-30 06:13:33.733 [33mwarn[39m [ab28520d4efd41c3]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/grid-areas","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":401,"responseTimeMs":0,"contentLength":"62"}
+2026-12-30 06:13:33.737 [33mwarn[39m [798caa8965384708]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/site-mgmt/grid-areas/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":401,"responseTimeMs":1,"contentLength":"62"}
+2026-12-30 06:13:33.740 [33mwarn[39m [7e7e8148d8ae4072]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"DELETE","url":"/api/site-mgmt/grid-areas/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":401,"responseTimeMs":1,"contentLength":"62"}
+2026-12-30 06:13:33.748 [33mwarn[39m [27db1b7a9bfa4146]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/fire-equipment","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":3,"contentLength":"90"}
+2026-12-30 06:13:33.754 [33mwarn[39m [cda84f77f9904c41]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/site-mgmt/fire-equipment/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"90"}
+2026-12-30 06:13:33.759 [33mwarn[39m [d9cfc2c327254a1a]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"DELETE","url":"/api/site-mgmt/fire-equipment/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"90"}
+2026-12-30 06:13:33.765 [33mwarn[39m [cff33a3f0850442b]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/driver-assessments","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":2,"contentLength":"103"}
+2026-12-30 06:13:33.771 [33mwarn[39m [b2dc0b4b30af4b81]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/site-mgmt/driver-assessments/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":2,"contentLength":"103"}
+2026-12-30 06:13:33.777 [33mwarn[39m [24eae4a30379483e]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"DELETE","url":"/api/site-mgmt/driver-assessments/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":3,"contentLength":"103"}
+2026-12-30 06:13:33.782 [33mwarn[39m [d1fbd523ad73459f]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/driver-assessments/renumber","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"103"}
+2026-12-30 06:13:33.788 [33mwarn[39m [611e7817c2164115]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/driver-violations","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"102"}
+2026-12-30 06:13:33.795 [33mwarn[39m [57353bdba4174329]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/site-mgmt/driver-violations/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":2,"contentLength":"102"}
+2026-12-30 06:13:33.800 [33mwarn[39m [7306af633fe44d34]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"DELETE","url":"/api/site-mgmt/driver-violations/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"102"}
+2026-12-30 06:13:33.806 [33mwarn[39m [796a4a1b03884bf1]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/driver-three-violations","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":2,"contentLength":"108"}
+2026-12-30 06:13:33.811 [33mwarn[39m [24db5b50f88f44b4]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/site-mgmt/driver-three-violations/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":2,"contentLength":"108"}
+2026-12-30 06:13:33.815 [33mwarn[39m [41a5821848684278]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"DELETE","url":"/api/site-mgmt/driver-three-violations/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"108"}
+2026-12-30 06:13:33.820 [33mwarn[39m [9dded5bb8c214956]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/driver-monthly","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"100"}
+2026-12-30 06:13:33.826 [33mwarn[39m [41d6a039e75a4a01]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/site-mgmt/driver-monthly/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":3,"contentLength":"100"}
+2026-12-30 06:13:33.833 [33mwarn[39m [7f54a44475f743e3]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"DELETE","url":"/api/site-mgmt/driver-monthly/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":3,"contentLength":"100"}
+2026-12-30 06:13:33.842 [33mwarn[39m [9663973fa4c34264]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/grid-areas","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":5,"contentLength":"95"}
+2026-12-30 06:13:33.851 [33mwarn[39m [25482b412aa5409d]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/site-mgmt/grid-areas/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":2,"contentLength":"95"}
+2026-12-30 06:13:33.860 [33mwarn[39m [7e2a381c56514e5d]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"DELETE","url":"/api/site-mgmt/grid-areas/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":2,"contentLength":"95"}
+2026-12-30 06:13:33.877 [33mwarn[39m [181bb1a1eb83426d]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/fire-equipment","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":2,"contentLength":"90"}
+2026-12-30 06:13:33.888 [33mwarn[39m [884efcb78c20482e]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/site-mgmt/fire-equipment/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":2,"contentLength":"90"}
+2026-12-30 06:13:33.895 [33mwarn[39m [043101991d7c424d]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"DELETE","url":"/api/site-mgmt/fire-equipment/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":2,"contentLength":"90"}
+2026-12-30 06:13:33.906 [33mwarn[39m [d6683411495d4f02]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/driver-assessments","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":2,"contentLength":"103"}
+2026-12-30 06:13:33.917 [33mwarn[39m [e5909916953942c9]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/site-mgmt/driver-assessments/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":2,"contentLength":"103"}
+2026-12-30 06:13:33.922 [33mwarn[39m [74f9eea5ed6341ae]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"DELETE","url":"/api/site-mgmt/driver-assessments/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"103"}
+2026-12-30 06:13:33.932 [33mwarn[39m [7e671fe1073549d0]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/driver-assessments/renumber","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":6,"contentLength":"103"}
+2026-12-30 06:13:33.943 [33mwarn[39m [264c3a7e845c4990]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/driver-violations","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":2,"contentLength":"102"}
+2026-12-30 06:13:33.952 [33mwarn[39m [24cacc4669374958]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/site-mgmt/driver-violations/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":3,"contentLength":"102"}
+2026-12-30 06:13:33.959 [33mwarn[39m [8c7b8163fba24953]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"DELETE","url":"/api/site-mgmt/driver-violations/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":4,"contentLength":"102"}
+2026-12-30 06:13:33.968 [33mwarn[39m [f395f6eb0b1a4d2e]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/driver-three-violations","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"108"}
+2026-12-30 06:13:33.974 [33mwarn[39m [a47dc45ce72e4a89]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/site-mgmt/driver-three-violations/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":2,"contentLength":"108"}
+2026-12-30 06:13:33.982 [33mwarn[39m [4e569e356ccf4d57]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"DELETE","url":"/api/site-mgmt/driver-three-violations/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":2,"contentLength":"108"}
+2026-12-30 06:13:33.989 [33mwarn[39m [83a45cedee114a5a]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/driver-monthly","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"100"}
+2026-12-30 06:13:33.996 [33mwarn[39m [2edc171bb89d494e]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/site-mgmt/driver-monthly/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":2,"contentLength":"100"}
+2026-12-30 06:13:34.003 [33mwarn[39m [4fecf1eb51684897]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"DELETE","url":"/api/site-mgmt/driver-monthly/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"100"}
+2026-12-30 06:13:34.013 [33mwarn[39m [ca85458b30cc4c1c]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/grid-areas","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":3,"contentLength":"95"}
+2026-12-30 06:13:34.024 [33mwarn[39m [8487c1e74e0749de]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/site-mgmt/grid-areas/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":5,"contentLength":"95"}
+2026-12-30 06:13:34.038 [33mwarn[39m [bb5fae63775546b1]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"DELETE","url":"/api/site-mgmt/grid-areas/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":2,"contentLength":"95"}
+2026-12-30 06:13:34.050 [33mwarn[39m [4b57fda86b18428b]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/fire-equipment","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":3,"contentLength":"90"}
+2026-12-30 06:13:34.059 [33mwarn[39m [eccb769eaf0f4431]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/site-mgmt/fire-equipment/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":2,"contentLength":"90"}
+2026-12-30 06:13:34.071 [33mwarn[39m [2418972e41de4a40]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"DELETE","url":"/api/site-mgmt/fire-equipment/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":2,"contentLength":"90"}
+2026-12-30 06:13:34.079 [33mwarn[39m [9434c3c3509e40ab]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/driver-assessments","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"103"}
+2026-12-30 06:13:34.085 [33mwarn[39m [86849df08716478f]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/site-mgmt/driver-assessments/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"103"}
+2026-12-30 06:13:34.092 [33mwarn[39m [7801eec388634dce]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"DELETE","url":"/api/site-mgmt/driver-assessments/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"103"}
+2026-12-30 06:13:34.099 [33mwarn[39m [42c590e631ae41f4]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/driver-assessments/renumber","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"103"}
+2026-12-30 06:13:34.105 [33mwarn[39m [aa6c609111124322]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/driver-violations","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"102"}
+2026-12-30 06:13:34.112 [33mwarn[39m [9069aa28d81c46fb]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/site-mgmt/driver-violations/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":2,"contentLength":"102"}
+2026-12-30 06:13:34.121 [33mwarn[39m [e1e86078fdb843b1]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"DELETE","url":"/api/site-mgmt/driver-violations/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"102"}
+2026-12-30 06:13:34.126 [33mwarn[39m [b11aa0dcb94b4c03]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/driver-three-violations","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"108"}
+2026-12-30 06:13:34.134 [33mwarn[39m [7e8e214ed9ba4e8b]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/site-mgmt/driver-three-violations/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":2,"contentLength":"108"}
+2026-12-30 06:13:34.142 [33mwarn[39m [700c204a81504d7c]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"DELETE","url":"/api/site-mgmt/driver-three-violations/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"108"}
+2026-12-30 06:13:34.149 [33mwarn[39m [072c2bdffe064642]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/driver-monthly","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":2,"contentLength":"100"}
+2026-12-30 06:13:34.155 [33mwarn[39m [95d7e6b302da4922]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/site-mgmt/driver-monthly/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"100"}
+2026-12-30 06:13:34.160 [33mwarn[39m [ea4f08654a3e4e41]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"DELETE","url":"/api/site-mgmt/driver-monthly/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"100"}
+2026-12-30 06:13:34.168 [33mwarn[39m [4f2b83ff399b485e]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/grid-areas","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":4,"contentLength":"95"}
+2026-12-30 06:13:34.177 [33mwarn[39m [a3061c5bbd794c1f]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/site-mgmt/grid-areas/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":2,"contentLength":"95"}
+2026-12-30 06:13:34.183 [33mwarn[39m [25b50370a4cd4131]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"DELETE","url":"/api/site-mgmt/grid-areas/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":0,"contentLength":"95"}
+2026-12-30 06:13:34.188 [33mwarn[39m [81ec3949ea6845d7]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/fire-equipment","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"90"}
+2026-12-30 06:13:34.196 [33mwarn[39m [864a6a571d614da6]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/site-mgmt/fire-equipment/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":3,"contentLength":"90"}
+2026-12-30 06:13:34.203 [33mwarn[39m [9dc7b10812f546cd]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"DELETE","url":"/api/site-mgmt/fire-equipment/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"90"}
+2026-12-30 06:13:34.208 [33mwarn[39m [85d4b19596d74c50]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/driver-assessments","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":2,"contentLength":"103"}
+2026-12-30 06:13:34.213 [33mwarn[39m [ddc56efb0a0d4c8b]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/site-mgmt/driver-assessments/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"103"}
+2026-12-30 06:13:34.220 [33mwarn[39m [395d867b778a457c]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"DELETE","url":"/api/site-mgmt/driver-assessments/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":2,"contentLength":"103"}
+2026-12-30 06:13:34.225 [33mwarn[39m [70766089afbc4e32]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/driver-assessments/renumber","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"103"}
+2026-12-30 06:13:34.232 [33mwarn[39m [1d452f58944240be]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/driver-violations","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"102"}
+2026-12-30 06:13:34.238 [33mwarn[39m [a75161a83fea45b4]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/site-mgmt/driver-violations/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"102"}
+2026-12-30 06:13:34.245 [33mwarn[39m [356c025b2ae94ccc]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"DELETE","url":"/api/site-mgmt/driver-violations/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":2,"contentLength":"102"}
+2026-12-30 06:13:34.253 [33mwarn[39m [e28ab2d9ab394fd6]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/driver-three-violations","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":2,"contentLength":"108"}
+2026-12-30 06:13:34.261 [33mwarn[39m [30bd4fe0e3234a7f]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/site-mgmt/driver-three-violations/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":2,"contentLength":"108"}
+2026-12-30 06:13:34.269 [33mwarn[39m [8b255dc98fe24f94]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"DELETE","url":"/api/site-mgmt/driver-three-violations/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":2,"contentLength":"108"}
+2026-12-30 06:13:34.279 [33mwarn[39m [443203ac9f304fba]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/driver-monthly","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":3,"contentLength":"100"}
+2026-12-30 06:13:34.285 [33mwarn[39m [33b78bdf7c9c4d78]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/site-mgmt/driver-monthly/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":2,"contentLength":"100"}
+2026-12-30 06:13:34.292 [33mwarn[39m [40f67786a4d143a4]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"DELETE","url":"/api/site-mgmt/driver-monthly/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":3,"contentLength":"100"}
+2026-12-30 06:13:34.301 [33mwarn[39m [c985bba57c84448c]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/grid-areas","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"95"}
+2026-12-30 06:13:34.307 [33mwarn[39m [3467772bf61d421b]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/site-mgmt/grid-areas/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"95"}
+2026-12-30 06:13:34.314 [33mwarn[39m [f78523347b4a4f06]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"DELETE","url":"/api/site-mgmt/grid-areas/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"95"}
+2026-12-30 06:13:34.322 [33mwarn[39m [b0e06ca24e2048e6]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/fire-equipment","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":3,"contentLength":"90"}
+2026-12-30 06:13:34.328 [33mwarn[39m [9da9903ff1f8492d]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/site-mgmt/fire-equipment/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"90"}
+2026-12-30 06:13:34.335 [33mwarn[39m [09aee7c0cd0d4074]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"DELETE","url":"/api/site-mgmt/fire-equipment/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"90"}
+2026-12-30 06:13:34.341 [33mwarn[39m [c3db75fcb4964171]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/driver-assessments","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"103"}
+2026-12-30 06:13:34.347 [33mwarn[39m [195b9b96cbc54f65]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/site-mgmt/driver-assessments/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":2,"contentLength":"103"}
+2026-12-30 06:13:34.351 [33mwarn[39m [2558b2a3681a4c4a]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"DELETE","url":"/api/site-mgmt/driver-assessments/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"103"}
+2026-12-30 06:13:34.357 [33mwarn[39m [ec6812981c7c4fea]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/driver-assessments/renumber","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"103"}
+2026-12-30 06:13:34.363 [33mwarn[39m [098ff245a98f4a42]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/driver-violations","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"102"}
+2026-12-30 06:13:34.370 [33mwarn[39m [a6f2519b638d45ab]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/site-mgmt/driver-violations/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":2,"contentLength":"102"}
+2026-12-30 06:13:34.376 [33mwarn[39m [9c9780a4ce2641c9]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"DELETE","url":"/api/site-mgmt/driver-violations/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"102"}
+2026-12-30 06:13:34.382 [33mwarn[39m [11361ce14d8f4b4f]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/driver-three-violations","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":3,"contentLength":"108"}
+2026-12-30 06:13:34.388 [33mwarn[39m [f1c0436e2a3a4eca]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/site-mgmt/driver-three-violations/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":2,"contentLength":"108"}
+2026-12-30 06:13:34.396 [33mwarn[39m [7abdb7166601403e]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"DELETE","url":"/api/site-mgmt/driver-three-violations/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":3,"contentLength":"108"}
+2026-12-30 06:13:34.404 [33mwarn[39m [7b2a5bdccb0a46db]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/driver-monthly","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":3,"contentLength":"100"}
+2026-12-30 06:13:34.410 [33mwarn[39m [4926b9d9ae69476a]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/site-mgmt/driver-monthly/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"100"}
+2026-12-30 06:13:34.414 [33mwarn[39m [9ff5b61802a046a8]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"DELETE","url":"/api/site-mgmt/driver-monthly/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"100"}
+2026-12-30 06:13:34.420 [33mwarn[39m [cccc365a6cb5495c]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/grid-areas","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"95"}
+2026-12-30 06:13:34.426 [33mwarn[39m [f917534ff9074e1b]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/site-mgmt/grid-areas/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"95"}
+2026-12-30 06:13:34.432 [33mwarn[39m [c722fdf234ad4ec7]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"DELETE","url":"/api/site-mgmt/grid-areas/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"95"}
+2026-12-30 06:13:34.438 [33mwarn[39m [402ae4f1904e4944]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/fire-equipment","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"90"}
+2026-12-30 06:13:34.442 [33mwarn[39m [5be84a4597084273]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/site-mgmt/fire-equipment/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"90"}
+2026-12-30 06:13:34.449 [33mwarn[39m [918de4a9a2234772]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"DELETE","url":"/api/site-mgmt/fire-equipment/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":2,"contentLength":"90"}
+2026-12-30 06:13:34.465 [33mwarn[39m [95ec96ffe9a94612]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/driver-assessments","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":3,"contentLength":"103"}
+2026-12-30 06:13:34.472 [33mwarn[39m [61ce7801da794840]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/site-mgmt/driver-assessments/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":2,"contentLength":"103"}
+2026-12-30 06:13:34.483 [33mwarn[39m [560fb6e0fe5d4628]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"DELETE","url":"/api/site-mgmt/driver-assessments/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":8,"contentLength":"103"}
+2026-12-30 06:13:34.494 [33mwarn[39m [a3b96688ff5242fa]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/driver-assessments/renumber","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":4,"contentLength":"103"}
+2026-12-30 06:13:34.507 [33mwarn[39m [635b438b41d2446c]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/driver-violations","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":3,"contentLength":"102"}
+2026-12-30 06:13:34.514 [33mwarn[39m [5b95efd4ac9f4f85]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/site-mgmt/driver-violations/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":2,"contentLength":"102"}
+2026-12-30 06:13:34.518 [33mwarn[39m [e35becfd91974e4b]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"DELETE","url":"/api/site-mgmt/driver-violations/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"102"}
+2026-12-30 06:13:34.523 [33mwarn[39m [b3ed3ef8bb774f77]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/driver-three-violations","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"108"}
+2026-12-30 06:13:34.529 [33mwarn[39m [963a74c830374c62]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/site-mgmt/driver-three-violations/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"108"}
+2026-12-30 06:13:34.543 [33mwarn[39m [d13cf0e64c7e4cec]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"DELETE","url":"/api/site-mgmt/driver-three-violations/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":4,"contentLength":"108"}
+2026-12-30 06:13:34.549 [33mwarn[39m [7f2ac26da5cf48f4]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/driver-monthly","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"100"}
+2026-12-30 06:13:34.556 [33mwarn[39m [64880b5279084815]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/site-mgmt/driver-monthly/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":2,"contentLength":"100"}
+2026-12-30 06:13:34.563 [33mwarn[39m [a0704ed7f5d24cae]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"DELETE","url":"/api/site-mgmt/driver-monthly/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"100"}
+2026-12-30 06:13:34.573 [33mwarn[39m [f07842fa4449446c]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/grid-areas","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":2,"contentLength":"95"}
+2026-12-30 06:13:34.586 [33mwarn[39m [9ef724783b3e4289]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/site-mgmt/grid-areas/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":2,"contentLength":"95"}
+2026-12-30 06:13:34.593 [33mwarn[39m [a2f9f5fbe05c4fac]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"DELETE","url":"/api/site-mgmt/grid-areas/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"95"}
+2026-12-30 06:13:34.599 [33mwarn[39m [99530946e298433d]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/fire-equipment","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"90"}
+2026-12-30 06:13:34.605 [33mwarn[39m [beb2749b95a64682]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/site-mgmt/fire-equipment/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"90"}
+2026-12-30 06:13:34.609 [33mwarn[39m [ccffec06054c45a0]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"DELETE","url":"/api/site-mgmt/fire-equipment/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"90"}
+2026-12-30 06:13:34.613 [33mwarn[39m [d559b882fd734a38]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/driver-assessments","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"103"}
+2026-12-30 06:13:34.620 [33mwarn[39m [da209c6d61704ce8]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/site-mgmt/driver-assessments/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":4,"contentLength":"103"}
+2026-12-30 06:13:34.628 [33mwarn[39m [dca284eb39094670]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"DELETE","url":"/api/site-mgmt/driver-assessments/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":2,"contentLength":"103"}
+2026-12-30 06:13:34.635 [33mwarn[39m [40f540e095a14f04]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/driver-assessments/renumber","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"103"}
+2026-12-30 06:13:34.640 [33mwarn[39m [451a17e8744040c9]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/driver-violations","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":0,"contentLength":"102"}
+2026-12-30 06:13:34.645 [33mwarn[39m [695fa880eb49453a]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/site-mgmt/driver-violations/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":2,"contentLength":"102"}
+2026-12-30 06:13:34.648 [33mwarn[39m [db1b5dba9a2642a5]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"DELETE","url":"/api/site-mgmt/driver-violations/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"102"}
+2026-12-30 06:13:34.652 [33mwarn[39m [3bcadee8723a4479]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/driver-three-violations","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":2,"contentLength":"108"}
+2026-12-30 06:13:34.655 [33mwarn[39m [6a4d54421e2c4c31]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/site-mgmt/driver-three-violations/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":0,"contentLength":"108"}
+2026-12-30 06:13:34.660 [33mwarn[39m [fad55a57f634497e]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"DELETE","url":"/api/site-mgmt/driver-three-violations/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"108"}
+2026-12-30 06:13:34.667 [33mwarn[39m [1ddb63d7d6244969]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/driver-monthly","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"100"}
+2026-12-30 06:13:34.671 [33mwarn[39m [6878c9749bd148a4]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/site-mgmt/driver-monthly/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"100"}
+2026-12-30 06:13:34.676 [33mwarn[39m [fb0852f9eeec49e7]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"DELETE","url":"/api/site-mgmt/driver-monthly/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"100"}
+2026-12-30 06:13:34.682 [33mwarn[39m [27f3ce6d4f5941a6]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/grid-areas","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"95"}
+2026-12-30 06:13:34.685 [33mwarn[39m [12ce9f20b0754997]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/site-mgmt/grid-areas/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"95"}
+2026-12-30 06:13:34.689 [33mwarn[39m [af04ab89983c40de]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"DELETE","url":"/api/site-mgmt/grid-areas/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"95"}
+2026-12-30 06:13:34.693 [33mwarn[39m [81c53149b3fb4414]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/fire-equipment","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"90"}
+2026-12-30 06:13:34.697 [33mwarn[39m [6047fc63bd044fad]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/site-mgmt/fire-equipment/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"90"}
+2026-12-30 06:13:34.701 [33mwarn[39m [8eab33a5e08f48af]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"DELETE","url":"/api/site-mgmt/fire-equipment/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"90"}
+2026-12-30 06:13:34.705 [33mwarn[39m [0c4224ef69624544]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/driver-assessments","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"103"}
+2026-12-30 06:13:34.709 [33mwarn[39m [02fd8fbb647046ee]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/site-mgmt/driver-assessments/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"103"}
+2026-12-30 06:13:34.712 [33mwarn[39m [a9de6066bca7499b]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"DELETE","url":"/api/site-mgmt/driver-assessments/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"103"}
+2026-12-30 06:13:34.716 [33mwarn[39m [3a11589be9ce4eda]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/driver-assessments/renumber","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"103"}
+2026-12-30 06:13:34.720 [33mwarn[39m [5ff2f719d5ef4617]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/driver-violations","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":0,"contentLength":"102"}
+2026-12-30 06:13:34.724 [33mwarn[39m [772ca102a2dd4246]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/site-mgmt/driver-violations/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"102"}
+2026-12-30 06:13:34.729 [33mwarn[39m [468743b89e49484e]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"DELETE","url":"/api/site-mgmt/driver-violations/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":2,"contentLength":"102"}
+2026-12-30 06:13:34.736 [33mwarn[39m [8e77f5a9862b4635]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/driver-three-violations","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":3,"contentLength":"108"}
+2026-12-30 06:13:34.743 [33mwarn[39m [68ba500a7c3a4f37]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/site-mgmt/driver-three-violations/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":2,"contentLength":"108"}
+2026-12-30 06:13:34.747 [33mwarn[39m [bdb8af979dd94f42]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"DELETE","url":"/api/site-mgmt/driver-three-violations/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"108"}
+2026-12-30 06:13:34.751 [33mwarn[39m [a44da74475fa4f2a]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/driver-monthly","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"100"}
+2026-12-30 06:13:34.755 [33mwarn[39m [fc0e0188758840d0]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/site-mgmt/driver-monthly/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"100"}
+2026-12-30 06:13:34.761 [33mwarn[39m [23b6e403c1144177]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"DELETE","url":"/api/site-mgmt/driver-monthly/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"100"}
+2026-12-30 06:13:34.767 [33mwarn[39m [c6f33a9a53dc41ff]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/grid-areas","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"95"}
+2026-12-30 06:13:34.773 [33mwarn[39m [e8cbbcf05c9247ac]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/site-mgmt/grid-areas/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"95"}
+2026-12-30 06:13:34.779 [33mwarn[39m [0852a7f5480746fd]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"DELETE","url":"/api/site-mgmt/grid-areas/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"95"}
+2026-12-30 06:13:34.786 [32mhttp[39m [ddbe53397db04651]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/fire-equipment","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":1,"contentLength":"44"}
+2026-12-30 06:13:34.793 [32mhttp[39m [a44a0a41d7dd4822]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/site-mgmt/fire-equipment/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":2,"contentLength":"44"}
+2026-12-30 06:13:34.798 [32mhttp[39m [cf6e94dedb4e4244]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"DELETE","url":"/api/site-mgmt/fire-equipment/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":2,"contentLength":"44"}
+2026-12-30 06:13:34.802 [32mhttp[39m [0a898e7602e44cef]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/driver-assessments","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":1,"contentLength":"44"}
+2026-12-30 06:13:34.808 [32mhttp[39m [e935aa18d83a4ee0]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/site-mgmt/driver-assessments/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":1,"contentLength":"44"}
+2026-12-30 06:13:34.814 [32mhttp[39m [ea3c67fecd134e72]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"DELETE","url":"/api/site-mgmt/driver-assessments/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":1,"contentLength":"44"}
+2026-12-30 06:13:34.820 [32mhttp[39m [1897d7986dff4a19]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/driver-assessments/renumber","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":1,"contentLength":"44"}
+2026-12-30 06:13:34.825 [32mhttp[39m [57d3b229f2584ef0]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/driver-violations","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":1,"contentLength":"44"}
+2026-12-30 06:13:34.829 [32mhttp[39m [08bf89b57b8545f6]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/site-mgmt/driver-violations/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":1,"contentLength":"44"}
+2026-12-30 06:13:34.836 [32mhttp[39m [8605cbb3252246c6]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"DELETE","url":"/api/site-mgmt/driver-violations/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":2,"contentLength":"44"}
+2026-12-30 06:13:34.842 [32mhttp[39m [7a0f07f192744abd]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/driver-three-violations","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":1,"contentLength":"44"}
+2026-12-30 06:13:34.847 [32mhttp[39m [b2389e0fbc9c4184]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/site-mgmt/driver-three-violations/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":1,"contentLength":"44"}
+2026-12-30 06:13:34.852 [32mhttp[39m [19d39a3aa8324db5]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"DELETE","url":"/api/site-mgmt/driver-three-violations/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":2,"contentLength":"44"}
+2026-12-30 06:13:34.858 [32mhttp[39m [8704f58e85644c5a]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/driver-monthly","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":1,"contentLength":"44"}
+2026-12-30 06:13:34.864 [32mhttp[39m [de3c0541a46f4a0e]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/site-mgmt/driver-monthly/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":2,"contentLength":"44"}
+2026-12-30 06:13:34.871 [32mhttp[39m [654d19a513944f2c]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"DELETE","url":"/api/site-mgmt/driver-monthly/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":1,"contentLength":"44"}
+2026-12-30 06:13:34.877 [32mhttp[39m [c06e3ff64af54f46]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/grid-areas","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":2,"contentLength":"44"}
+2026-12-30 06:13:34.883 [32mhttp[39m [93f318a5c4d9427a]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/site-mgmt/grid-areas/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":1,"contentLength":"44"}
+2026-12-30 06:13:34.886 [32mhttp[39m [e5f456f3dce24645]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"DELETE","url":"/api/site-mgmt/grid-areas/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":1,"contentLength":"44"}
+2026-12-30 06:13:34.891 [32mhttp[39m [19df128fef584554]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/fire-equipment","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":1,"contentLength":"44"}
+2026-12-30 06:13:34.896 [32mhttp[39m [d4b944a681b74d45]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/site-mgmt/fire-equipment/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":1,"contentLength":"44"}
+2026-12-30 06:13:34.900 [32mhttp[39m [7647eed87fd14485]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"DELETE","url":"/api/site-mgmt/fire-equipment/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":1,"contentLength":"44"}
+2026-12-30 06:13:34.904 [32mhttp[39m [144833aeb8e04677]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/driver-assessments","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":0,"contentLength":"44"}
+2026-12-30 06:13:34.908 [32mhttp[39m [9973d94492e847a5]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/site-mgmt/driver-assessments/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":1,"contentLength":"44"}
+2026-12-30 06:13:34.912 [32mhttp[39m [f194ce2ef88f4307]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"DELETE","url":"/api/site-mgmt/driver-assessments/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":1,"contentLength":"44"}
+2026-12-30 06:13:34.917 [32mhttp[39m [bfae7e44b5094e32]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/driver-assessments/renumber","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":1,"contentLength":"44"}
+2026-12-30 06:13:34.920 [32mhttp[39m [81ea0da76de74dc6]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/driver-violations","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":1,"contentLength":"44"}
+2026-12-30 06:13:34.923 [32mhttp[39m [c8ad3854648b43e5]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/site-mgmt/driver-violations/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":0,"contentLength":"44"}
+2026-12-30 06:13:34.927 [32mhttp[39m [5ff431db840f41a5]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"DELETE","url":"/api/site-mgmt/driver-violations/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":1,"contentLength":"44"}
+2026-12-30 06:13:34.931 [32mhttp[39m [f80d96ed410142ea]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/driver-three-violations","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":1,"contentLength":"44"}
+2026-12-30 06:13:34.936 [32mhttp[39m [dfaee0e1e7cd43de]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/site-mgmt/driver-three-violations/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":1,"contentLength":"44"}
+2026-12-30 06:13:34.940 [32mhttp[39m [5ae80f6ef4584f05]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"DELETE","url":"/api/site-mgmt/driver-three-violations/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":1,"contentLength":"44"}
+2026-12-30 06:13:34.944 [32mhttp[39m [df65ada4237e44d4]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/driver-monthly","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":1,"contentLength":"44"}
+2026-12-30 06:13:34.948 [32mhttp[39m [44464c5967d64833]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/site-mgmt/driver-monthly/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":0,"contentLength":"44"}
+2026-12-30 06:13:34.952 [32mhttp[39m [bda3caf0a7ff4a7f]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"DELETE","url":"/api/site-mgmt/driver-monthly/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":1,"contentLength":"44"}
+2026-12-30 06:13:34.955 [32mhttp[39m [dc963fa769b548f1]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/grid-areas","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":1,"contentLength":"44"}
+2026-12-30 06:13:34.959 [32mhttp[39m [b677ceb3de9241bf]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/site-mgmt/grid-areas/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":1,"contentLength":"44"}
+2026-12-30 06:13:34.963 [32mhttp[39m [949d52bdf2c24c54]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"DELETE","url":"/api/site-mgmt/grid-areas/1","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":1,"contentLength":"44"}
+2026-12-30 06:13:34.968 [33mwarn[39m [09884b96b7554a3c]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/fire-equipment","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"90"}
+2026-12-30 06:13:34.972 [33mwarn[39m [b96307759b9042d7]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/driver-assessments","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"103"}
+2026-12-30 06:13:34.976 [33mwarn[39m [6118c4ce0dc64a10]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/grid-areas","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":2,"contentLength":"95"}
+2026-12-30 06:13:34.981 [33mwarn[39m [d8235aa95e6d4767]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/fire-equipment","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"90"}
+2026-12-30 06:13:34.985 [33mwarn[39m [6285609d30ec493f]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/driver-assessments","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"103"}
+2026-12-30 06:13:34.989 [33mwarn[39m [2864c511dfaa46a7]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/grid-areas","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"95"}
+2026-12-30 06:13:34.995 [33mwarn[39m [29549936fe09425c]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/driver-assessments/renumber","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"103"}
+2026-12-30 06:13:34.999 [32mhttp[39m [92ddc9b048b341b8]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/driver-assessments/renumber","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":1,"contentLength":"44"}
+2026-12-30 06:13:35.008 [33mwarn[39m [e13fc2f60f504473]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/fire-equipment","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"90"}
+2026-12-30 06:13:35.013 [33mwarn[39m [5536209bff0341de]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/grid-records","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":1,"contentLength":"90"}
+2026-12-30 06:13:35.016 [32mhttp[39m [012fe0deb9864aa9]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/site-mgmt/grid-records","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":1,"contentLength":"44"}
+2026-12-30 06:13:35.021 [33mwarn[39m [f291a17d7c5841e5]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"DELETE","url":"/api/site-mgmt/grid-records/all","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":2,"contentLength":"89"}
+PASS __tests__/site-mgmt-write-authorization-closure.unit.test.js
+  现场管理写接口授权闭环
+    √ 遗留内存三违端点 /api/site-mgmt/violations 全方法安全废弃（410 Gone） (76 ms)
+    √ 未登录访问任一写接口返回 401，且不触发写操作 (91 ms)
+    √ 角色 hse_manager 访问全部写接口返回 403，且不触发写操作 (119 ms)
+    √ 角色 township_manager 访问全部写接口返回 403，且不触发写操作 (181 ms)
+    √ 角色 manager 访问全部写接口返回 403，且不触发写操作 (142 ms)
+    √ 角色 production 访问全部写接口返回 403，且不触发写操作 (132 ms)
+    √ 角色 grid_inspector 访问全部写接口返回 403，且不触发写操作 (117 ms)
+    √ 角色 viewer 访问全部写接口返回 403，且不触发写操作 (161 ms)
+    √ 角色 unknown_role 访问全部写接口返回 403，且不触发写操作 (96 ms)
+    √ 角色 auditor_typo 访问全部写接口返回 403，且不触发写操作 (91 ms)
+    √ 角色 system_admin 可进入全部写接口（controller 被调用） (107 ms)
+    √ 角色 admin 可进入全部写接口（controller 被调用） (76 ms)
+    √ 不同业务模块权限不能相互替代：模块级 hse:site:create/update/delete 不覆盖子模块写接口 (26 ms)
+    √ renumber 独立校验：无 update 权限的角色被拒，有权限角色可执行 (10 ms)
+    √ FIX-01：hse_manager 不持有七类现场管理生产执行写权限，但仍保留监督类权限 (2 ms)
+    √ FIX-01：admin 显式持有全部 21 个现场管理写权限码，system_admin 保持通配 (2 ms)
+    √ 缺失角色上下文（role=null）fail-closed 403 (5 ms)
+    √ grid-records 原有权限边界不回退 (8 ms)
+    √ grid-records/all purge 仍要求 grid:purge + admin 角色（不会因本次改动放宽） (5 ms)
+
+Test Suites: 8 passed, 8 total
+Tests:       121 passed, 121 total
+Snapshots:   0 total
+Time:        5.551 s
+Ran all test suites matching __tests__/site-mgmt-write-authorization-closure.unit.test.js|__tests__/specialHazardStatus.unit.test.js|__tests__/hazard-state-guard.unit.test.js|__tests__/hazardResolvedMapping.unit.test.js|__tests__/w2-b-violation-identity.unit.test.js|__tests__/lineATrainingOrgScope.unit.test.js|__tests__/lineBTrainingIsolation.unit.test.js|__tests__/trainingRecordClosure.unit.test.js.

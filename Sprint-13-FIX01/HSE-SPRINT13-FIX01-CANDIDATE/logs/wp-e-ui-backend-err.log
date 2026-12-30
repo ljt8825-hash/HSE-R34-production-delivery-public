@@ -1,0 +1,208 @@
+[FATAL] import.js: PYTHON_PATH 环境变量未设置，智能导入功能不可用
+[慢查询] 2098ms | ALTER TABLE file_records ADD COLUMN IF NOT EXISTS user_id VARCHAR(64)
+[慢查询] 2271ms | ALTER TABLE hse_material_price ADD COLUMN IF NOT EXISTS measure_item VARCHAR(200) DEFAULT ''
+[慢查询] 3960ms | SELECT id, username, password_hash, real_name, role, department, phone, email, avatar, is_active FROM users WHERE username = $1 | 参数: ["admin"]
+[慢查询] 3570ms | INSERT INTO login_attempts (username, ip_address, success) VALUES ($1, $2, $3) | 参数: ["admin","::ffff:127.0.0.1",true]
+[慢查询] 1097ms | DELETE FROM login_attempts WHERE attempt_time < NOW() - INTERVAL '1 day'
+[慢查询] 695ms | UPDATE users SET last_login_at = NOW() WHERE id = $1 | 参数: [1]
+[慢查询] 1241ms | INSERT INTO sys_operation_log
+        (user_id, username, action, module, description, ip_address, user_agent, status_code, detail, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW()) | 参数: [1,"admin","login","auth","用户登录","::ffff:127.0.0.1","Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWeb...(已截断)",200,null]
+[慢查询] 514ms | SELECT 1 FROM token_blacklist WHERE token_jti = $1 LIMIT 1 | 参数: ["94b286bf-33c3-4226-b761-99c826fd20b0"]
+[慢查询] 515ms | SELECT 1 FROM token_blacklist WHERE token_jti = $1 LIMIT 1 | 参数: ["94b286bf-33c3-4226-b761-99c826fd20b0"]
+[查询错误] 201ms | SELECT COALESCE(status, '未定') AS k, COUNT(*) AS v FROM training_plans
+     WHERE is_deleted = false GROUP BY 1 | 错误: relation "training_plans" does not exist
+[查询错误] 304ms | SELECT id, contract_no, title, version, status, contract_type, period_year,
+              org_unit_id, department, township, effective_date, created_at
+       FROM hse_target_contracts
+       WHERE is_deleted=false AND status='signed'
+         AND period_year=$1 AND contract_type = ANY($2::varchar[])
+       ORDER BY (contract_type='company_level') DESC, effective_date DESC NULLS LAST, created_at DESC
+       LIMIT 1 | 错误: relation "hse_target_contracts" does not exist
+[查询错误] 380ms | SELECT COUNT(*) AS total,
+            COUNT(*) FILTER (WHERE status <> 'closed') AS open_cnt,
+            COUNT(*) FILTER (WHERE status = 'closed') AS closed_cnt,
+            COUNT(*) FILTER (WHERE deadline_date IS NOT NULL AND deadline_date < CURRENT_DATE AND status <> 'closed') AS overdue_cnt,
+            COUNT(*) FILTER (WHERE org_unit_id IS NOT NULL) AS org_attributed,
+            COUNT(*) FILTER (WHERE org_unit_id IS NULL) AS org_unattributed
+     FROM hazards WHERE is_deleted = false | 错误: column "deadline_date" does not exist
+[慢查询] 595ms | SELECT COUNT(*) AS total,
+            COUNT(*) FILTER (WHERE need_rectification = '是') AS need_rectification,
+            COUNT(*) FILTER (WHERE need_rectification = '否') AS no_rectification
+     FROM grid_inspection_records
+[慢查询] 631ms | SELECT COUNT(*) AS total,
+            COUNT(*) FILTER (WHERE deadline_date IS NOT NULL AND deadline_date < CURRENT_DATE AND actual_completion_date IS NULL) AS overdue_cnt,
+            COUNT(*) FILTER (WHERE actual_completion_date IS NOT NULL) AS completed_cnt
+     FROM rectification_task WHERE is_deleted = false
+[慢查询] 788ms | SELECT org_type, COUNT(*) AS n FROM hse_org_unit WHERE is_deleted = false GROUP BY 1 ORDER BY 1
+[慢查询] 803ms | SELECT COUNT(*) AS total,
+            COUNT(*) FILTER (WHERE status = 'open') AS open_cnt,
+            COUNT(*) FILTER (WHERE status = 'processing') AS processing_cnt,
+            COUNT(*) FILTER (WHERE review_status = 'pending') AS review_pending,
+            COUNT(*) FILTER (WHERE review_status = 'rejected') AS review_rejected,
+            COUNT(*) FILTER (WHERE is_closed = true) AS closed_cnt
+     FROM hazard_record WHERE is_deleted = false
+[慢查询] 983ms | SELECT COUNT(*) AS n FROM review_record WHERE is_deleted = false
+[查询错误] 3ms | SELECT COUNT(*) AS total,
+            COUNT(*) FILTER (WHERE status <> 'closed') AS open_cnt,
+            COUNT(*) FILTER (WHERE status = 'closed') AS closed_cnt,
+            COUNT(*) FILTER (WHERE deadline_date IS NOT NULL AND deadline_date < CURRENT_DATE AND status <> 'closed') AS overdue_cnt,
+            COUNT(*) FILTER (WHERE org_unit_id IS NOT NULL) AS org_attributed,
+            COUNT(*) FILTER (WHERE org_unit_id IS NULL) AS org_unattributed
+     FROM hazards WHERE is_deleted = false | 错误: column "deadline_date" does not exist
+[查询错误] 23ms | SELECT COALESCE(status, '未定') AS k, COUNT(*) AS v FROM training_plans
+     WHERE is_deleted = false GROUP BY 1 | 错误: relation "training_plans" does not exist
+[查询错误] 217ms | SELECT id, contract_no, title, version, status, contract_type, period_year,
+              org_unit_id, department, township, effective_date, created_at
+       FROM hse_target_contracts
+       WHERE is_deleted=false AND status='signed'
+         AND period_year=$1 AND contract_type = ANY($2::varchar[])
+       ORDER BY (contract_type='company_level') DESC, effective_date DESC NULLS LAST, created_at DESC
+       LIMIT 1 | 错误: relation "hse_target_contracts" does not exist
+[慢查询] 569ms | SELECT COUNT(*) FROM violation_records v LEFT JOIN LATERAL (
+       SELECT count(*)::int AS deduction_count,
+              COALESCE(sum(COALESCE(d.confirmed_score, d.suggested_score)), 0)::numeric AS deduction_total_score
+         FROM hse_assessment_deduction d
+        WHERE d.source_table = 'violation_records' AND d.source_id = v.id AND d.is_deleted = false
+     ) dd ON true WHERE is_deleted = false
+[慢查询] 4119ms | SELECT v.*,
+      dd.deduction_count,
+      dd.deduction_total_score,
+      CASE
+    WHEN v.is_deleted THEN 'revoked'
+    WHEN v.source_type IS NULL THEN 'history'
+    WHEN COALESCE(dd.deduction_count, 0) > 0 THEN 'deducted'
+    WHEN v.check_source IN ('self', 'township') THEN 'no_deduct'
+    WHEN v.check_source = 'company' AND v.violator_id IS NULL THEN 'unresolved'
+    WHEN v.check_source = 'company' AND v.violator_id IS NOT NULL AND FALSE THEN 'pending_deduct'
+    ELSE 'pending_review'
+  END ... | 参数: [20,0]
+[查询错误] 4ms | SELECT COUNT(*) AS total,
+            COUNT(*) FILTER (WHERE status <> 'closed') AS open_cnt,
+            COUNT(*) FILTER (WHERE status = 'closed') AS closed_cnt,
+            COUNT(*) FILTER (WHERE deadline_date IS NOT NULL AND deadline_date < CURRENT_DATE AND status <> 'closed') AS overdue_cnt,
+            COUNT(*) FILTER (WHERE org_unit_id IS NOT NULL) AS org_attributed,
+            COUNT(*) FILTER (WHERE org_unit_id IS NULL) AS org_unattributed
+     FROM hazards WHERE is_deleted = false | 错误: column "deadline_date" does not exist
+[查询错误] 329ms | SELECT COALESCE(status, '未定') AS k, COUNT(*) AS v FROM training_plans
+     WHERE is_deleted = false GROUP BY 1 | 错误: relation "training_plans" does not exist
+[查询错误] 401ms | SELECT id, contract_no, title, version, status, contract_type, period_year,
+              org_unit_id, department, township, effective_date, created_at
+       FROM hse_target_contracts
+       WHERE is_deleted=false AND status='signed'
+         AND period_year=$1 AND contract_type = ANY($2::varchar[])
+       ORDER BY (contract_type='company_level') DESC, effective_date DESC NULLS LAST, created_at DESC
+       LIMIT 1 | 错误: relation "hse_target_contracts" does not exist
+[慢查询] 505ms | SELECT COUNT(*) AS total FROM accidents WHERE is_deleted = false
+[慢查询] 553ms | SELECT org_type, COUNT(*) AS n FROM hse_org_unit WHERE is_deleted = false GROUP BY 1 ORDER BY 1
+[查询错误] 3ms | SELECT COUNT(*) AS total,
+            COUNT(*) FILTER (WHERE status <> 'closed') AS open_cnt,
+            COUNT(*) FILTER (WHERE status = 'closed') AS closed_cnt,
+            COUNT(*) FILTER (WHERE deadline_date IS NOT NULL AND deadline_date < CURRENT_DATE AND status <> 'closed') AS overdue_cnt,
+            COUNT(*) FILTER (WHERE org_unit_id IS NOT NULL) AS org_attributed,
+            COUNT(*) FILTER (WHERE org_unit_id IS NULL) AS org_unattributed
+     FROM hazards WHERE is_deleted = false | 错误: column "deadline_date" does not exist
+[查询错误] 16ms | SELECT COALESCE(status, '未定') AS k, COUNT(*) AS v FROM training_plans
+     WHERE is_deleted = false GROUP BY 1 | 错误: relation "training_plans" does not exist
+[查询错误] 172ms | SELECT id, contract_no, title, version, status, contract_type, period_year,
+              org_unit_id, department, township, effective_date, created_at
+       FROM hse_target_contracts
+       WHERE is_deleted=false AND status='signed'
+         AND period_year=$1 AND contract_type = ANY($2::varchar[])
+       ORDER BY (contract_type='company_level') DESC, effective_date DESC NULLS LAST, created_at DESC
+       LIMIT 1 | 错误: relation "hse_target_contracts" does not exist
+[查询错误] 5ms | SELECT COUNT(*) AS total,
+            COUNT(*) FILTER (WHERE status <> 'closed') AS open_cnt,
+            COUNT(*) FILTER (WHERE status = 'closed') AS closed_cnt,
+            COUNT(*) FILTER (WHERE deadline_date IS NOT NULL AND deadline_date < CURRENT_DATE AND status <> 'closed') AS overdue_cnt,
+            COUNT(*) FILTER (WHERE org_unit_id IS NOT NULL) AS org_attributed,
+            COUNT(*) FILTER (WHERE org_unit_id IS NULL) AS org_unattributed
+     FROM hazards WHERE is_deleted = false | 错误: column "deadline_date" does not exist
+[查询错误] 402ms | SELECT COALESCE(status, '未定') AS k, COUNT(*) AS v FROM training_plans
+     WHERE is_deleted = false GROUP BY 1 | 错误: relation "training_plans" does not exist
+[查询错误] 488ms | SELECT id, contract_no, title, version, status, contract_type, period_year,
+              org_unit_id, department, township, effective_date, created_at
+       FROM hse_target_contracts
+       WHERE is_deleted=false AND status='signed'
+         AND period_year=$1 AND contract_type = ANY($2::varchar[])
+       ORDER BY (contract_type='company_level') DESC, effective_date DESC NULLS LAST, created_at DESC
+       LIMIT 1 | 错误: relation "hse_target_contracts" does not exist
+[慢查询] 693ms | SELECT org_type, COUNT(*) AS n FROM hse_org_unit WHERE is_deleted = false GROUP BY 1 ORDER BY 1
+[查询错误] 2ms | SELECT COUNT(*) AS total,
+            COUNT(*) FILTER (WHERE status <> 'closed') AS open_cnt,
+            COUNT(*) FILTER (WHERE status = 'closed') AS closed_cnt,
+            COUNT(*) FILTER (WHERE deadline_date IS NOT NULL AND deadline_date < CURRENT_DATE AND status <> 'closed') AS overdue_cnt,
+            COUNT(*) FILTER (WHERE org_unit_id IS NOT NULL) AS org_attributed,
+            COUNT(*) FILTER (WHERE org_unit_id IS NULL) AS org_unattributed
+     FROM hazards WHERE is_deleted = false | 错误: column "deadline_date" does not exist
+[查询错误] 71ms | SELECT COALESCE(status, '未定') AS k, COUNT(*) AS v FROM training_plans
+     WHERE is_deleted = false GROUP BY 1 | 错误: relation "training_plans" does not exist
+[查询错误] 254ms | SELECT id, contract_no, title, version, status, contract_type, period_year,
+              org_unit_id, department, township, effective_date, created_at
+       FROM hse_target_contracts
+       WHERE is_deleted=false AND status='signed'
+         AND period_year=$1 AND contract_type = ANY($2::varchar[])
+       ORDER BY (contract_type='company_level') DESC, effective_date DESC NULLS LAST, created_at DESC
+       LIMIT 1 | 错误: relation "hse_target_contracts" does not exist
+[查询错误] 2ms | INSERT INTO hse_assessment_event_log (event_type, event_key, payload, status, related_cycle_id, retry_count)
+       VALUES ($1, $2, $3, $4, $5, 0)
+       RETURNING * | 错误: relation "hse_assessment_event_log" does not exist
+[assessment-event] 事件登记失败（fail-closed，不静默放行）: relation "hse_assessment_event_log" does not exist
+[assessment-event] VIOLATION_CLOSED 处理失败: relation "hse_assessment_event_log" does not exist
+[查询错误] 3ms | SELECT COUNT(*) AS total,
+            COUNT(*) FILTER (WHERE status <> 'closed') AS open_cnt,
+            COUNT(*) FILTER (WHERE status = 'closed') AS closed_cnt,
+            COUNT(*) FILTER (WHERE deadline_date IS NOT NULL AND deadline_date < CURRENT_DATE AND status <> 'closed') AS overdue_cnt,
+            COUNT(*) FILTER (WHERE org_unit_id IS NOT NULL) AS org_attributed,
+            COUNT(*) FILTER (WHERE org_unit_id IS NULL) AS org_unattributed
+     FROM hazards WHERE is_deleted = false | 错误: column "deadline_date" does not exist
+[查询错误] 247ms | SELECT COALESCE(status, '未定') AS k, COUNT(*) AS v FROM training_plans
+     WHERE is_deleted = false GROUP BY 1 | 错误: relation "training_plans" does not exist
+[查询错误] 307ms | SELECT id, contract_no, title, version, status, contract_type, period_year,
+              org_unit_id, department, township, effective_date, created_at
+       FROM hse_target_contracts
+       WHERE is_deleted=false AND status='signed'
+         AND period_year=$1 AND contract_type = ANY($2::varchar[])
+       ORDER BY (contract_type='company_level') DESC, effective_date DESC NULLS LAST, created_at DESC
+       LIMIT 1 | 错误: relation "hse_target_contracts" does not exist
+[查询错误] 4ms | SELECT COUNT(*) AS total,
+            COUNT(*) FILTER (WHERE status <> 'closed') AS open_cnt,
+            COUNT(*) FILTER (WHERE status = 'closed') AS closed_cnt,
+            COUNT(*) FILTER (WHERE deadline_date IS NOT NULL AND deadline_date < CURRENT_DATE AND status <> 'closed') AS overdue_cnt,
+            COUNT(*) FILTER (WHERE org_unit_id IS NOT NULL) AS org_attributed,
+            COUNT(*) FILTER (WHERE org_unit_id IS NULL) AS org_unattributed
+     FROM hazards WHERE is_deleted = false | 错误: column "deadline_date" does not exist
+[查询错误] 339ms | SELECT COALESCE(status, '未定') AS k, COUNT(*) AS v FROM training_plans
+     WHERE is_deleted = false GROUP BY 1 | 错误: relation "training_plans" does not exist
+[查询错误] 425ms | SELECT id, contract_no, title, version, status, contract_type, period_year,
+              org_unit_id, department, township, effective_date, created_at
+       FROM hse_target_contracts
+       WHERE is_deleted=false AND status='signed'
+         AND period_year=$1 AND contract_type = ANY($2::varchar[])
+       ORDER BY (contract_type='company_level') DESC, effective_date DESC NULLS LAST, created_at DESC
+       LIMIT 1 | 错误: relation "hse_target_contracts" does not exist
+[查询错误] 1ms | INSERT INTO hse_assessment_event_log (event_type, event_key, payload, status, related_cycle_id, retry_count)
+       VALUES ($1, $2, $3, $4, $5, 0)
+       RETURNING * | 错误: relation "hse_assessment_event_log" does not exist
+[assessment-event] 事件登记失败（fail-closed，不静默放行）: relation "hse_assessment_event_log" does not exist
+[assessment-event] VIOLATION_CLOSED 处理失败: relation "hse_assessment_event_log" does not exist
+[查询错误] 4ms | SELECT COUNT(*) AS total,
+            COUNT(*) FILTER (WHERE status <> 'closed') AS open_cnt,
+            COUNT(*) FILTER (WHERE status = 'closed') AS closed_cnt,
+            COUNT(*) FILTER (WHERE deadline_date IS NOT NULL AND deadline_date < CURRENT_DATE AND status <> 'closed') AS overdue_cnt,
+            COUNT(*) FILTER (WHERE org_unit_id IS NOT NULL) AS org_attributed,
+            COUNT(*) FILTER (WHERE org_unit_id IS NULL) AS org_unattributed
+     FROM hazards WHERE is_deleted = false | 错误: column "deadline_date" does not exist
+[查询错误] 183ms | SELECT COALESCE(status, '未定') AS k, COUNT(*) AS v FROM training_plans
+     WHERE is_deleted = false GROUP BY 1 | 错误: relation "training_plans" does not exist
+[查询错误] 233ms | SELECT id, contract_no, title, version, status, contract_type, period_year,
+              org_unit_id, department, township, effective_date, created_at
+       FROM hse_target_contracts
+       WHERE is_deleted=false AND status='signed'
+         AND period_year=$1 AND contract_type = ANY($2::varchar[])
+       ORDER BY (contract_type='company_level') DESC, effective_date DESC NULLS LAST, created_at DESC
+       LIMIT 1 | 错误: relation "hse_target_contracts" does not exist
+[慢查询] 792ms | SELECT table_name, column_name
+       FROM information_schema.columns
+      WHERE table_schema = ANY (current_schemas(false))
+        AND table_name = ANY ($1::text[]) | 参数: [["accidents","accident_attachments","accident_versions","accident_investigations","accident_rectifications"]]

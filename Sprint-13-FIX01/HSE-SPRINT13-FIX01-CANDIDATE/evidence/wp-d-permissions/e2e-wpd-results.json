@@ -1,0 +1,76 @@
+{
+  "env": {
+    "base": "http://127.0.0.1:15842",
+    "db": "test_hse_fix01_perm @ 127.0.0.1:55432",
+    "evidence_run_at": "2026-12-30"
+  },
+  "accounts": {
+    "wpd01_admin": {"role": "admin", "employee_id": 13},
+    "wpd01_manager": {"role": "hse_manager", "employee_id": 14},
+    "wpd01_inspector": {"role": "grid_inspector", "employee_id": 15},
+    "wpd01_orgA_admin": {"role": "township_manager", "employee_id": 16},
+    "wpd01_orgA_emp": {"role": "production", "employee_id": 17},
+    "wpd01_orgB_admin": {"role": "township_manager", "employee_id": 18},
+    "wpd01_orgB_emp": {"role": "production", "employee_id": 19},
+    "wpd01_nobind": {"role": "production", "employee_id": null},
+    "wpd01_noorg": {"role": "production", "employee_id": 20},
+    "wpd01_resigned": {"role": "production", "employee_id": 21},
+    "wpd01_disabled": {"role": "production", "employee_id": 22, "is_active": false}
+  },
+  "G3_grid_records_fail_closed": {
+    "endpoint": "GET /api/site-mgmt/grid-records",
+    "result": [
+      {"account": "wpd01_nobind", "http": 403, "code": "EMPLOYEE_NOT_BOUND", "db_changed": false},
+      {"account": "wpd01_noorg", "http": 403, "code": "EMPLOYEE_NO_ACTIVE_ORG", "db_changed": false},
+      {"account": "wpd01_resigned", "http": 403, "code": "EMPLOYEE_NO_ACTIVE_ORG", "db_changed": false},
+      {"account": "wpd01_orgA_emp", "http": 200, "visible_record_ids": [3]},
+      {"account": "wpd01_orgB_emp", "http": 200, "visible_record_ids": [4]},
+      {"account": "wpd01_admin", "http": 200, "visible_record_ids": [3, 4]},
+      {"account": "wpd01_manager", "http": 200, "visible_record_ids": [3, 4]},
+      {"account": "wpd01_orgA_admin", "http": 200, "visible_record_ids": [3, 4]},
+      {"account": "wpd01_orgB_admin", "http": 200, "visible_record_ids": [3, 4]}
+    ],
+    "db_fingerprint_before": {"grid_records": 2, "submitted": 2},
+    "db_fingerprint_after": {"grid_records": 2, "submitted": 2}
+  },
+  "G5_grid_record_detail": {
+    "endpoint": "GET /api/site-mgmt/grid-records/:id",
+    "result": [
+      {"account": "wpd01_orgA_emp", "detail_id": 3, "http": 200, "code": 0},
+      {"account": "wpd01_orgA_emp", "detail_id": 4, "http": 200, "code": -2, "note": "跨组织不可见（not-found 描述符）"},
+      {"account": "wpd01_orgB_emp", "detail_id": 4, "http": 200, "code": 0},
+      {"account": "wpd01_orgB_emp", "detail_id": 3, "http": 200, "code": -2},
+      {"account": "wpd01_admin", "detail_id": 3, "http": 200, "code": 0},
+      {"account": "wpd01_admin", "detail_id": 4, "http": 200, "code": 0},
+      {"account": "wpd01_nobind", "detail_id": 3, "http": 403, "code": "EMPLOYEE_NOT_BOUND"},
+      {"account": "wpd01_noorg", "detail_id": 3, "http": 403, "code": "EMPLOYEE_NO_ACTIVE_ORG"},
+      {"account": "wpd01_resigned", "detail_id": 3, "http": 403, "code": "EMPLOYEE_NO_ACTIVE_ORG"}
+    ]
+  },
+  "G7_training_department": {
+    "endpoint": "POST /api/mobile/v1/training/inspect/candidates",
+    "account": "wpd01_manager",
+    "http": 200,
+    "note": "修复前 SQL 直读 employee.department（缺列）→ 500；修复后经 employee_assignment→hse_org_unit 取 org_name，返回候选及部门"
+  },
+  "G7_training_onboard_candidates": {
+    "endpoint": "POST /api/mobile/v1/training/onboard/candidates",
+    "account": "wpd01_manager",
+    "http": 200
+  },
+  "G4_hazard_write_canonical": {
+    "endpoint": "POST /api/mobile/v1/hazard/submit",
+    "account": "wpd01_orgA_emp",
+    "http": 200,
+    "db_row": {"id": 2, "status": "discovered", "submitter_employee_id": 17, "submitter_dept": "乡镇A"},
+    "note": "新隐患落库状态为规范态 discovered；不再写 legacy 中文「待整改」"
+  },
+  "G8_dispatch_flow": {
+    "endpoint_assign": "POST /api/mobile/v1/assign",
+    "endpoint_complete": "POST /api/mobile/v1/assign/complete",
+    "createTask": {"account": "wpd01_orgA_admin", "http": 200, "task_id": 1, "record_id": 3, "assigner_employee_id": 16, "assignee_employee_id": 17},
+    "cross_complete": {"account": "wpd01_orgB_emp", "http": 403, "code": "TASK_FORBIDDEN", "db_changed": false},
+    "own_complete": {"account": "wpd01_orgA_emp", "http": 200, "task_id": 1},
+    "db_after": {"id": 1, "record_id": 3, "assigner_employee_id": 16, "assignee_employee_id": 17, "status": "done"}
+  }
+}

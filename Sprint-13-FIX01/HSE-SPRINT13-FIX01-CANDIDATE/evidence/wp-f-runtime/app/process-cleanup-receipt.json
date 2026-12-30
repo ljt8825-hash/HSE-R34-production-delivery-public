@@ -1,0 +1,12 @@
+{
+  "finishedAt": "2026-12-30T06:15:00+08:00",
+  "worktree": "F:/hse-sprint13-fix01/worktrees/wp-f-runtime",
+  "processes": [
+    {"release": "release-a", "pid": 50080, "port": 15844, "finalState": "stopped", "note": "first healthy release-a, stopped before restart cycle"},
+    {"release": "release-a-restart", "pid": 47684, "port": 15844, "finalState": "stopped", "note": "restart after rollback; stopped at cleanup"},
+    {"release": "release-b-baddb", "pid": 43252, "port": 15845, "finalState": "exited", "exitCode": 1, "note": "nonexistent DB, DB_IDENTITY_CHECK_FAILED"},
+    {"release": "release-c-badport", "pid": 43668, "port": 15846, "finalState": "exited", "exitCode": 1, "note": "ECONNREFUSED 127.0.0.1:55999, DB_IDENTITY_CHECK_FAILED"}
+  ],
+  "portCheck": {"range": "15844-15849", "listening": [], "result": "all released"},
+  "scope": "only this round's own node/Express processes stopped; no other process touched"
+}

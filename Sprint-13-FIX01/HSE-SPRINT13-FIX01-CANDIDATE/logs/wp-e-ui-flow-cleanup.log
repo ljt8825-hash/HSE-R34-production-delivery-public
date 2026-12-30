@@ -1,0 +1,35 @@
+frontend pid=20400 alive_before=True
+stopped frontend
+chrome pid=49492 alive_before=True
+stopped chrome
+backend pid=12296 alive_before=True
+stopped backend
+frontend alive_after=False
+chrome alive_after=False
+backend alive_after=False
+port 15843 listening_after=False
+port 5193 listening_after=False
+port 9343 listening_after=False
+
+=== second round 2026-12-30 (CDP page-target) ===
+backend pid=32808 alive_before=True (app.js, fix01-mainline/server, 15843)
+frontend pid=7868 alive_before=True (vite.js, wp-e-pc web-naive, 5193)
+chrome pid=43884 alive_before=True (profile chrome-profile-9343, CDP 9343)
+stopped backend / frontend / chrome
+port 15843 listening_after=False
+port 5193 listening_after=False
+port 9343 listening_after=False
+no leftover app.js / vite.js / chrome-profile-9343 process for this stack
+worktree fix01/wp-e-pc HEAD=9790e56c323215320a535b961517a26c081bbf83, git status clean, no new commit
+
+=== third round 2026-12-30 (CDP page-target, three-chain PASS) ===
+backend pid=2460 alive_before=True (app.js, fix01-mainline/server, 15843)
+frontend pid=44800 alive_before=True (vite.js, wp-e-pc web-naive, 5193)
+chrome pid=29676 alive_before=True (profile chrome-profile-9343, CDP 9343)
+stopped chrome / frontend / backend
+port 15843 listening_after=False
+port 5193 listening_after=False
+port 9343 listening_after=False
+no leftover app.js / vite.js / chrome-profile-9343 process for this stack
+PG 55432 left running (PID 20900); this round recovered the crashed isolated cluster, PG not part of this stack cleanup
+worktree fix01/wp-e-pc HEAD=9790e56c323215320a535b961517a26c081bbf83, git status clean, no new commit

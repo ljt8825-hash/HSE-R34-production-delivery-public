@@ -1,0 +1,78 @@
+[DB] PostgreSQL 连接池初始化成功
+=== A) 首扫：consume VIOLATION_CREATED:2（事件驱动产生扣分） ===
+consume#1: {"ok":true,"result":{"affected":1,"ok":true,"reason":"violation-adapter-rescanned","cycleId":"1"},"eventKey":"VIOLATION_CREATED:2"}
+active deductions after#1: 1
+[
+  {
+    "id": "1",
+    "target_id": "1",
+    "source_id": "2",
+    "kind": "violation_event",
+    "suggested_score": "1.00",
+    "review_status": "pending",
+    "is_deleted": false
+  }
+]
+
+=== B) 重复事件：再次 consume 同一业务键，应 duplicate-event，不重复扣分 ===
+consume#2: {"ok":false,"reason":"duplicate-event","eventKey":"VIOLATION_CREATED:2"}
+active deductions after#2: 1 | duplicate: true
+
+=== C) 并发领取：4 路并行 retryPendingEvents，验证事件只被消费一次 ===
+parallel replay results: [{"replayed":4,"failures":0},{"replayed":0,"failures":0},{"replayed":0,"failures":0},{"replayed":0,"failures":0}]
+total replayed: 4 total failures: 0
+
+=== D) 事件日志回读 ===
+[
+  {
+    "id": "1",
+    "event_type": "VIOLATION_CREATED",
+    "event_key": "VIOLATION_CREATED:2",
+    "status": "applied",
+    "retry_count": 0,
+    "error_message": null,
+    "next_retry_at": null,
+    "claimed_at": null
+  },
+  {
+    "id": "3",
+    "event_type": "VIOLATION_CREATED",
+    "event_key": "VIOLATION_CREATED:31",
+    "status": "applied",
+    "retry_count": 0,
+    "error_message": null,
+    "next_retry_at": null,
+    "claimed_at": "2026-12-29T21:48:23.188Z"
+  },
+  {
+    "id": "4",
+    "event_type": "VIOLATION_CREATED",
+    "event_key": "VIOLATION_CREATED:32",
+    "status": "applied",
+    "retry_count": 0,
+    "error_message": null,
+    "next_retry_at": null,
+    "claimed_at": "2026-12-29T21:48:23.188Z"
+  },
+  {
+    "id": "5",
+    "event_type": "VIOLATION_CREATED",
+    "event_key": "VIOLATION_CREATED:33",
+    "status": "applied",
+    "retry_count": 0,
+    "error_message": null,
+    "next_retry_at": null,
+    "claimed_at": "2026-12-29T21:48:23.188Z"
+  },
+  {
+    "id": "6",
+    "event_type": "VIOLATION_CREATED",
+    "event_key": "VIOLATION_CREATED:34",
+    "status": "applied",
+    "retry_count": 0,
+    "error_message": null,
+    "next_retry_at": null,
+    "claimed_at": "2026-12-29T21:48:23.188Z"
+  }
+]
+active deductions after compensation: 1

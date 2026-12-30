@@ -1,0 +1,51 @@
+{
+  "capturedAt": "2026-12-30",
+  "db": "test_hse_fix01_pc @127.0.0.1:55432",
+  "note": "只读 SQL 回读；与浏览器页面最终态对照。三链均由真实浏览器 CDP page-target 驱动。",
+  "hazards": [
+    {
+      "id": 4,
+      "stamp": "UI2-HAZARD-1798586436791",
+      "status": "closed",
+      "uiFinal": "已完成 / 已关闭",
+      "match": true,
+      "chain": "新增→整改→提交复查→复核(复查通过)→正式关闭，UI 全链 HTTP 200"
+    }
+  ],
+  "accidents": [
+    {
+      "id": 3,
+      "stamp": "UI2-ACC-1798586533784",
+      "status": "已结案",
+      "closeDate": "2026-12-29",
+      "rectifications": [
+        { "id": 2, "status": "已通过" },
+        { "id": 3, "status": "已通过" },
+        { "id": 4, "status": "已通过" }
+      ],
+      "closeStatus": "已结案",
+      "closeApi": "POST /api/accidents/3/close 200（此前 POST /api/accidents/3/rectifications/4/verify 200）",
+      "chainResult": "PASS：UI 登记→调查录入→整改措施保存→措施 id=4 提交实施→验证通过→结案；页面终态「已结案」，DB 回读一致"
+    }
+  ],
+  "violations": [
+    {
+      "id": 3,
+      "stamp": "UI2-VIOL-1798587157577",
+      "status": "已关闭",
+      "handlerId": 2,
+      "reviewResult": "合格",
+      "rectification": "UI2 整改反馈：已开展安全头盔佩戴教育与现场复测，作业人员已落实防护要求。",
+      "rectifyApi": "PUT /api/violations/3/rectify 200（handlerId=2）",
+      "reviewApi": "PUT /api/violations/3/review 200（reviewResult=合格）",
+      "chainResult": "PASS：UI 新增（前序 API/UI 登记）→整改(选处理人)→复查(合格)→关闭；页面终态「已关闭」，DB 回读一致"
+    }
+  ],
+  "fixtureSeeding": {
+    "note": "隔离库初始缺少 active 员工组织关系，员工选择器（v_employee_org_full 过滤 is_current=true）返回空，整改弹窗处理人员下拉无候选。已在本地隔离库补最小夹具：hse_org_unit id=19（E2E Org），hse_employee_relation id=1/2（employee 1/2，org_unit_id=19，is_current=true，is_primary=true，status=active）。未修改后端守卫或放宽校验；选择器仍走原有真实 SQL。",
+    "tables": ["hse_org_unit", "hse_employee_relation"]
+  },
+  "sideEffects": [
+    "首轮脚本行映射误点到记录 id=1（该记录本已 已关闭），其 rectification 文本被本轮整改文案覆盖、handler_id=2、review_result=合格；隔离库内既有记录，不影响 id=3 闭环判定。"
+  ]
+}

@@ -1,0 +1,233 @@
+{
+  "startedAt": "2026-12-29T22:00:02.659Z",
+  "target": {
+    "host": "127.0.0.1",
+    "port": 55432,
+    "databases": [
+      "test_hse_fix01_fp",
+      "test_hse_fix01_fp2"
+    ]
+  },
+  "steps": {
+    "baseline": {
+      "file": "F:\\hse-sprint13-fix01\\evidence\\wp-f-runtime\\fp\\fp-baseline.json",
+      "tableCount": 5,
+      "totalRows": 618,
+      "elapsedMs": 2052
+    },
+    "ctidChange": {
+      "file": "F:\\hse-sprint13-fix01\\evidence\\wp-f-runtime\\fp\\fp-after-ctid-change.json",
+      "tableCount": 5,
+      "totalRows": 618,
+      "elapsedMs": 983,
+      "legacyBefore": {
+        "fp_jsonb_types": "1fa07ddf88eac7b476e832784eb6f41f",
+        "fp_no_pk": "379d8c826fa8a2b5e4bc525c594f73d3",
+        "fp_pk_composite": "c0fc62fc1e31f434a630791c7c84cebb",
+        "fp_pk_int": "f98c2c4f328f1fe881db3924ef95e91d",
+        "fp_wide": "e83742baed25f98563264f3573345907"
+      },
+      "legacyAfter": {
+        "fp_jsonb_types": "1fa07ddf88eac7b476e832784eb6f41f",
+        "fp_no_pk": "6e26ce3e0eb704c4db8c18c32c0a1ffe",
+        "fp_pk_composite": "c0fc62fc1e31f434a630791c7c84cebb",
+        "fp_pk_int": "5750f23157c60e08818cbd56ed12ecb6",
+        "fp_wide": "49d0b39568b0f78bec4f56e5bcb9f6c0"
+      }
+    },
+    "dumpRestore": {
+      "dumpFile": "F:\\hse-sprint13-fix01\\evidence\\wp-f-runtime\\fp\\fp-baseline.dump",
+      "dumpBytes": 65817,
+      "dumpSha256": "e18cea56d37491b67654f63826c9648f1b8cca1219889ce9e61e565973e76d3b",
+      "restoredDb": "test_hse_fix01_fp2",
+      "fingerprintFile": "F:\\hse-sprint13-fix01\\evidence\\wp-f-runtime\\fp\\fp-restored.json",
+      "tableCount": 5,
+      "totalRows": 618,
+      "elapsedMs": 440,
+      "compare": {
+        "onlyInSource": [],
+        "onlyInTarget": [],
+        "rowDiff": [],
+        "checksumDiff": [],
+        "identical": true
+      }
+    },
+    "contentChange": {
+      "file": "F:\\hse-sprint13-fix01\\evidence\\wp-f-runtime\\fp\\fp-after-content-change.json",
+      "compare": {
+        "onlyInSource": [],
+        "onlyInTarget": [],
+        "rowDiff": [
+          {
+            "table": "fp_no_pk",
+            "source": 5,
+            "target": 6
+          },
+          {
+            "table": "fp_pk_composite",
+            "source": 4,
+            "target": 3
+          },
+          {
+            "table": "fp_pk_int",
+            "source": 5,
+            "target": 6
+          }
+        ],
+        "checksumDiff": [
+          {
+            "table": "fp_no_pk",
+            "source": "6e0072d6737a2826bb83a32e7214375d",
+            "target": "1c3ccb515628cb532fd9eff315720f4f"
+          },
+          {
+            "table": "fp_pk_composite",
+            "source": "aaee6e042083a8b167065f0803279978",
+            "target": "48ea0f808be2e1dded66b2177d8fdde3"
+          },
+          {
+            "table": "fp_pk_int",
+            "source": "8b51b9c3dc9e828f096412b2f60f1f95",
+            "target": "6d10d9dc1f88f034be9b28fd654f703c"
+          }
+        ],
+        "identical": false
+      }
+    },
+    "cleanRestore": {
+      "file": "F:\\hse-sprint13-fix01\\evidence\\wp-f-runtime\\fp\\fp-after-clean-restore.json",
+      "compare": {
+        "onlyInSource": [],
+        "onlyInTarget": [],
+        "rowDiff": [],
+        "checksumDiff": [],
+        "identical": true
+      },
+      "identical": true
+    }
+  },
+  "assertions": [
+    {
+      "id": "A-new-fingerprint-stable-after-ctid-change",
+      "pass": true,
+      "detail": {
+        "onlyInSource": [],
+        "onlyInTarget": [],
+        "rowDiff": [],
+        "checksumDiff": [],
+        "identical": true
+      }
+    },
+    {
+      "id": "A-legacy-ctid-method-changed-on-same-content",
+      "pass": true,
+      "legacyChangedCount": 3,
+      "legacyChangedTables": [
+        "fp_no_pk",
+        "fp_pk_int",
+        "fp_wide"
+      ]
+    },
+    {
+      "id": "B-dump-restore-identical",
+      "pass": true,
+      "detail": {
+        "onlyInSource": [],
+        "onlyInTarget": [],
+        "rowDiff": [],
+        "checksumDiff": [],
+        "identical": true
+      }
+    },
+    {
+      "id": "C-content-change-detected",
+      "pass": true,
+      "affectedTables": [
+        "fp_pk_int",
+        "fp_pk_composite",
+        "fp_no_pk"
+      ],
+      "detail": {
+        "onlyInSource": [],
+        "onlyInTarget": [],
+        "rowDiff": [
+          {
+            "table": "fp_no_pk",
+            "source": 5,
+            "target": 6
+          },
+          {
+            "table": "fp_pk_composite",
+            "source": 4,
+            "target": 3
+          },
+          {
+            "table": "fp_pk_int",
+            "source": 5,
+            "target": 6
+          }
+        ],
+        "checksumDiff": [
+          {
+            "table": "fp_no_pk",
+            "source": "6e0072d6737a2826bb83a32e7214375d",
+            "target": "1c3ccb515628cb532fd9eff315720f4f"
+          },
+          {
+            "table": "fp_pk_composite",
+            "source": "aaee6e042083a8b167065f0803279978",
+            "target": "48ea0f808be2e1dded66b2177d8fdde3"
+          },
+          {
+            "table": "fp_pk_int",
+            "source": "8b51b9c3dc9e828f096412b2f60f1f95",
+            "target": "6d10d9dc1f88f034be9b28fd654f703c"
+          }
+        ],
+        "identical": false
+      }
+    }
+  ],
+  "seed": {
+    "tables": 618
+  },
+  "perf": {
+    "wideTableRows": 600,
+    "wideTableChecksum": "84bd10638db76c678596dde67fa75717",
+    "baselineCollectMs": 2052,
+    "tables": [
+      {
+        "table": "fp_jsonb_types",
+        "count": 4,
+        "hasPk": true,
+        "checksum": "4813516b7532760c355472971a125d46"
+      },
+      {
+        "table": "fp_no_pk",
+        "count": 5,
+        "hasPk": false,
+        "checksum": "6e0072d6737a2826bb83a32e7214375d"
+      },
+      {
+        "table": "fp_pk_composite",
+        "count": 4,
+        "hasPk": true,
+        "checksum": "aaee6e042083a8b167065f0803279978"
+      },
+      {
+        "table": "fp_pk_int",
+        "count": 5,
+        "hasPk": true,
+        "checksum": "8b51b9c3dc9e828f096412b2f60f1f95"
+      },
+      {
+        "table": "fp_wide",
+        "count": 600,
+        "hasPk": true,
+        "checksum": "84bd10638db76c678596dde67fa75717"
+      }
+    ]
+  },
+  "finishedAt": "2026-12-29T22:01:08.787Z",
+  "allPass": true
+}

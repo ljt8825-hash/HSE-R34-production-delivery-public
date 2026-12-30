@@ -1,0 +1,66 @@
+[DB] PostgreSQL 连接池初始化成功
+=== 1) 旧表达式：NOW() + ($4 || INTERVAL ...)，期望报错 ===
+旧表达式报错（复现基线缺陷）: 42883 | operator does not exist: timestamp with time zone + text
+
+=== 2) 新表达式：make_interval(secs => $n)，期望成功并落退避时间 ===
+
+[OLD-EXPR]
+[
+  {
+    "id": "7",
+    "event_key": "OLD-EXPR",
+    "status": "failed",
+    "retry_count": 1,
+    "error_message": "adapter boom (fixed SQL)",
+    "next_retry_at": "2026-12-29T21:49:49.911Z",
+    "claimed_at": null
+  }
+]
+
+=== 3) 过期 failed 事件被补偿重放收敛 ===
+retryPendingEvents: {"replayed":1,"failures":0,"items":[{"id":"8","eventKey":"FAIL-RECOVER","status":"applied"}]}
+
+[FAIL-RECOVER]
+[
+  {
+    "id": "8",
+    "event_key": "FAIL-RECOVER",
+    "status": "applied",
+    "retry_count": 1,
+    "error_message": null,
+    "next_retry_at": null,
+    "claimed_at": "2026-12-29T21:48:49.921Z"
+  }
+]
+
+=== 4) 未来退避窗口内的 failed 事件不被领取 ===
+retryPendingEvents: {"replayed":0,"failures":0,"items":[]}
+
+[FAIL-FUTURE]
+[
+  {
+    "id": "9",
+    "event_key": "FAIL-FUTURE",
+    "status": "failed",
+    "retry_count": 1,
+    "error_message": null,
+    "next_retry_at": "2026-12-29T22:18:50.175Z",
+    "claimed_at": null
+  }
+]
+
+=== 5) processing 残留（claimed_at 过期）被重新领取 ===
+retryPendingEvents: {"replayed":1,"failures":0,"items":[{"id":"10","eventKey":"PROC-STALE","status":"applied"}]}
+
+[PROC-STALE]
+[
+  {
+    "id": "10",
+    "event_key": "PROC-STALE",
+    "status": "applied",
+    "retry_count": 0,
+    "error_message": null,
+    "next_retry_at": null,
+    "claimed_at": "2026-12-29T21:48:50.177Z"
+  }
+]

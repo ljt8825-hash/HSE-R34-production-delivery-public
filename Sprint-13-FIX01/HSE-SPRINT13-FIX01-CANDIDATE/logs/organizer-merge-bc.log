@@ -1,0 +1,30 @@
+=== 2026-12-30T06:11:33.1196000+08:00 merge WP-B ===
+Merge made by the 'ort' strategy.
+ .../__tests__/assessmentEventService.unit.test.js  | 102 ++++++++++---
+ server/services/assessmentEventService.js          | 168 +++++++++++++--------
+ ...0261230_fix01_assessment_event_compensation.sql |  51 +++++++
+ ...ix01_assessment_event_compensation_rollback.sql |  24 +++
+ 4 files changed, 264 insertions(+), 81 deletions(-)
+ create mode 100644 server/sql/pending-approval/20261230_fix01_assessment_event_compensation.sql
+ create mode 100644 server/sql/pending-approval/rollback/20261230_fix01_assessment_event_compensation_rollback.sql
+exitB=0
+=== 2026-12-30T06:12:01.0103550+08:00 merge WP-C ===
+Merge made by the 'ort' strategy.
+ deploy/tests/fix01/fix01-migration-verify.cjs | 444 ++++++++++++++++++++++++++
+ 1 file changed, 444 insertions(+)
+ create mode 100644 deploy/tests/fix01/fix01-migration-verify.cjs
+exitC=0
+02b4d5a Merge WP-C (fix01): migration chain review, rollback verification & verify harness (FIX01)
+d982b8a Merge WP-B (fix01): assessment event compensation & concurrency safety (FIX01)
+4dce282 test(fix01/wp-c): add migration chain roundtrip/rollback verify harness
+57f633c fix01(wp-b): 修复事件补偿失败回写 SQL 并实现并发安全领取
+53933c1 chore(sprint13): regenerate t3 schema compatibility audit after sprint13 candidates and gate scripts
+e2d4504 Merge branch 'sprint13/wp-f-gates' into integration/hse-sprint13-production-candidate
+1d8057b Merge branch 'sprint13/wp-e-isolation' into integration/hse-sprint13-production-candidate
+d000399 Merge branch 'sprint13/wp-c-assessment' into integration/hse-sprint13-production-candidate
+ deploy/tests/fix01/fix01-migration-verify.cjs      | 444 +++++++++++++++++++++
+ .../__tests__/assessmentEventService.unit.test.js  | 102 ++++-
+ server/services/assessmentEventService.js          | 168 +++++---
+ ...0261230_fix01_assessment_event_compensation.sql |  51 +++
+ ...ix01_assessment_event_compensation_rollback.sql |  24 ++
+ 5 files changed, 708 insertions(+), 81 deletions(-)

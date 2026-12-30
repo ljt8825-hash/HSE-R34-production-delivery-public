@@ -1,0 +1,33 @@
+  console.error
+    [assessment-event] 事件登记失败（fail-closed，不静默放行）: connection refused
+
+    [0m [90m 119 |[39m     }
+     [90m 120 |[39m     [90m// fail-closed：事件日志不可用（DB 连接失败等）不再静默降级为未登记处理[39m
+    [31m[1m>[22m[39m[90m 121 |[39m     console[33m.[39merror([32m'[assessment-event] 事件登记失败（fail-closed，不静默放行）:'[39m[33m,[39m e[33m.[39mmessage)[33m;[39m
+     [90m     |[39m             [31m[1m^[22m[39m
+     [90m 122 |[39m     [36mthrow[39m e[33m;[39m
+     [90m 123 |[39m   }
+     [90m 124 |[39m[0m
+
+      at Object.error [as consume] (services/assessmentEventService.js:121:13)
+      at Object.<anonymous> (services/__tests__/assessmentEventService.unit.test.js:92:5)
+
+PASS services/__tests__/assessmentEventService.unit.test.js (37.427 s)
+  assessmentEventService · consume 状态机
+    √ 新事件：登记 pending → 分发成功 → applied，返回 ok (3 ms)
+    √ 唯一键冲突 23505 → duplicate-event，不再分发、不回写 (2 ms)
+    √ 登记 DB 失败（非唯一键冲突）→ fail-closed 抛错，不分发 (58 ms)
+    √ 分发失败 → failed，retry_count 累加，错误信息落库，退避用 make_interval 数字秒 (1 ms)
+  assessmentEventService · 补偿领取 retryPendingEvents（并发安全）
+    √ 单事务内 FOR UPDATE SKIP LOCKED 领取并置 processing，成功置 applied (1 ms)
+    √ 第 1 条成功、第 2 条再次失败：replayed=1，failures=1，失败条回写 failed (1 ms)
+    √ 领取事务异常时 ROLLBACK 并释放客户端，不吞错 (1 ms)
+    √ 超过 maxRetries 的事件不在领取 SQL 条件中被遗漏（SQL 含 retry_count 与 stale 领取条件） (1 ms)
+  assessmentEventService · listEvents 只读回读
+    √ 带 status 过滤时 WHERE 含 status，参数绑定正确 (1 ms)
+
+Test Suites: 1 passed, 1 total
+Tests:       9 passed, 9 total
+Snapshots:   0 total
+Time:        51.746 s
+Ran all test suites within paths "services/__tests__/assessmentEventService.unit.test.js".

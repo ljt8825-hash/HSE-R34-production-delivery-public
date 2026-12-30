@@ -1,0 +1,319 @@
+  console.log
+    [assessment-scheduler] 自动确保考核周期存在（当月+上月兜底）
+
+      at Object.log [as createScheduledCycles] (services/assessmentScheduler.js:58:11)
+
+  console.log
+    [assessment-scheduler] 周期创建结果 2026-09: {"ok":true,"skipped":"cycle-exists","cycleId":999}
+
+      at Object.log [as createScheduledCycles] (services/assessmentScheduler.js:63:15)
+
+  console.log
+    [assessment-scheduler] 周期创建结果 2026-08: {"ok":true,"skipped":"cycle-exists","cycleId":999}
+
+      at Object.log [as createScheduledCycles] (services/assessmentScheduler.js:63:15)
+
+  console.log
+    [assessment-scheduler] 自动确保考核周期存在（当月+上月兜底）
+
+      at Object.log [as createScheduledCycles] (services/assessmentScheduler.js:58:11)
+
+  console.log
+    [assessment-scheduler] 周期创建结果 2026-09: {"ok":true,"cycleId":100,"synced":{"inserted":0,"removed":0}}
+
+      at Object.log [as createScheduledCycles] (services/assessmentScheduler.js:63:15)
+
+  console.log
+    [assessment-scheduler] 周期创建结果 2026-08: {"ok":true,"cycleId":100,"synced":{"inserted":0,"removed":0}}
+
+      at Object.log [as createScheduledCycles] (services/assessmentScheduler.js:63:15)
+
+  console.log
+    [assessment-scheduler] 网格巡查校验完成: cycles=1 scanned=10 affected=5
+
+      at Object.log [as runGridCheck] (services/assessmentScheduler.js:413:11)
+
+PASS services/ruleEngine/__tests__/categoryCap.unit.test.js
+  getCategoryCap
+    √ 读到上限 → 返回数值 (8 ms)
+    √ 未配置（0 行） → Infinity（不设上限） (1 ms)
+    √ max_deduct 为 NULL → Infinity (6 ms)
+    √ 查询抛异常 → Infinity（不阻断扣分通路） (1 ms)
+    √ category 为空 → Infinity 且不查库 (1 ms)
+    √ 负值上限 → 夹到 0 (2 ms)
+    √ 按岗位(role)分套读取：管理员 → admin 套 (22 ms)
+    √ 按岗位(role)分套读取：缺省/经理 → manager 套 (1 ms)
+  roleFromPosition
+    √ 管理员 → admin；乡镇作业中心经理/空/未知 → manager (8 ms)
+  getOtherCategoryScore
+    √ 排除当前行（excludeId）后，同类别其他扣分（含同 kind 多行）全部累加 (3 ms)
+    √ 同 kind 多行正确累加（修复 excludeKind 旧语义漏算：一人多次三违应合计受上限约束） (1 ms)
+    √ 不同 kind 但同类别的行也累加（grid + violation 共存，仅排除当前行） (1 ms)
+    √ approved/adjusted 取 confirmed_score，pending 取 suggested_score (1 ms)
+    √ approved 但 confirmed_score 为空 → 回退 suggested_score (1 ms)
+    √ 无行 → 0，且不调用 resolveRuleForDeductionRows (1 ms)
+    √ DB 未连接 / category 为空 → 0 且不查库 (1 ms)
+  applyCap
+    √ allowed = max(0, cap − 其他)；cappedScore = min(raw, allowed) (2 ms)
+    √ 原始分超过剩余额度 → 被钳制到 allowed (5 ms)
+    √ 其他扣分已顶满上限 → allowed=0，cappedScore=0 且 cappedOut=true (1 ms)
+    √ 排除当前行：其自身历史分不计入 otherCatScore（其余同类别行照常累加） (1 ms)
+    √ cap 缺失（Infinity）→ allowed=Infinity，cappedScore=原始分 (5 ms)
+    √ rawScore=0 → cappedScore=0 且 cappedOut=false（零分不算被钳制）
+  computeManualCapWarning（任务A 人工扣分上限提示 · 纯 advisory）
+    √ 未超限：合计 10 + 本次 3 = 13 ≤ 上限 15 → 返回 null（不提示） (1 ms)
+    √ 刚好超限：合计 13 + 本次 5 = 18 > 15 → 返回 warning（category/cap/currentTotal/adding/wouldTotal） (2 ms)
+    √ 编辑排除本行：excludeId 行不计入合计（自身 5 分被排除 → 8 + 10 = 18 仍超限，currentTotal=8） (1 ms)
+    √ 无上限：类别无 max_deduct 配置 → cap=Infinity → 返回 null（不提示） (1 ms)
+    √ 类别缺失：resolveDeductionRule 未命中类别 → 返回 null 且不查库 (1 ms)
+    √ rejected 与软删行由 SQL 排除：校验 getValidCategoryScore 查询含 is_deleted=FALSE / review_status 排除 / 全部来源 (7 ms)
+
+PASS services/__tests__/assessmentScheduler.unit.test.js
+  getScheduledTargetMonths（纯函数）
+    √ 2026-09-01 → 当月 {2026,9} + 上月 {2026,8} (26 ms)
+    √ 2026-01-15 跨年 → 当月 {2026,1} + 上月 {2025,12} (2 ms)
+    √ 2026-12-31 年末 → 当月 {2026,12} + 上月 {2026,11} (1 ms)
+    √ 默认参数（new Date()）返回两项 (1 ms)
+  createScheduledCycles（当月+上月兜底，幂等跳过）
+    √ 9/1 触发：当月与上月各被尝试一次；已存在时 skipped 不报错、不插入 (113 ms)
+    √ 周期不存在时调用 INSERT（建当月），且仅建一项 (90 ms)
+  runGridCheck（3 天收尾宽限 WHERE）
+    √ memory-mode：isConnected=false 直接跳过 (2 ms)
+    √ 选中窗口含今天 + 刚结束 3 天内的周期，并聚合 upsert 结果 (16 ms)
+  cycleBoundary（本地午夜边界，禁止 Date.UTC）
+    √ 2026-09 返回本地 00:00:00 / 23:59:59.999 且月末借位正确 (7 ms)
+    √ 2026-12（年末）月末 = 12-31，month 索引自动借位不溢出到下年 (5 ms)
+    √ 2025-01（年初）月末 = 1-31，始终落在传入年份 (1 ms)
+    √ 边界为本地墙钟（非 UTC）：start 的本地小时必为 0（与 Date.UTC 方案区分） (1 ms)
+  SCHEDULER_ENABLED 外置
+    √ 导出值存在（默认由 env 决定，非硬编码 true） (4 ms)
+    √ node-cron 的 schedule 可通过 initAssessmentScheduler 调用（验证注册可用） (1 ms)
+
+PASS services/ruleEngine/__tests__/deductionWriter.unit.test.js
+  deductionWriter · upsert 状态机
+    √ 无既有行 → inserted，INSERT 参数含 source_table/kind/deductKey/pending/current_version=1 (117 ms)
+    √ 同分同 detail（键序不同也算同） → noop，且不执行写操作 (5 ms)
+    √ 分数变化 → updated，UPDATE 写入新分数与新 detail (7 ms)
+    √ 软删行 → revived（is_deleted=FALSE、review_status 重置 pending、confirmed_score 清空） (14 ms)
+    √ 人工锁定 review_status=approved → locked 且不执行 UPDATE/INSERT (6 ms)
+    √ 人工锁定 review_status=adjusted → locked 且不执行 UPDATE/INSERT (2 ms)
+    √ dryRun 不写库，一律返回 noop (27 ms)
+  deductionWriter · revoke
+    √ 无既有行 → none (3 ms)
+    √ 锁定行 → locked 且不软删 (1 ms)
+    √ 锁定行 → locked 且不软删 (8 ms)
+    √ 普通行 → removed（软删） (1 ms)
+    √ dryRun 预演返回 removed 但不写库 (1 ms)
+  stableStringify
+    √ 键序不同但内容相同 → 字符串一致 (1 ms)
+    √ 内容不同 → 字符串不同
+  createDeductionWriter 参数校验
+    √ 必填参数缺失时抛错（{
+  kind: 'grid_unchecked_monthly',
+  deductKeyFn: [Function: deductKeyFn]
+}） (334 ms)
+    √ 必填参数缺失时抛错（{
+  sourceTable: 'grid_inspection_records',
+  deductKeyFn: [Function: deductKeyFn]
+}） (3 ms)
+    √ 必填参数缺失时抛错（{
+  sourceTable: 'grid_inspection_records',
+  kind: 'grid_unchecked_monthly'
+}） (1 ms)
+  deductionWriter · 事件模式（source_id 幂等）
+    √ 无既有行 → inserted，INSERT 写入真实 source_id（参数 $8）与 kind/deductKey (2 ms)
+    √ 同 source_id 重跑 → noop（事件幂等：不重复插入） (1 ms)
+    √ 分数变化（公司查处 5 → 乡镇查处 1） → updated
+    √ revoke 按 source_id 定位（即便 employeeId 不同，仍命中同一源记录）
+    √ 事件模式锁定行 revoke → locked 不软删 (1 ms)
+    √ 事件模式锁定行 revoke → locked 不软删
+  deductionWriter · 事件幂等补 kind 维度（提示词-07 A）
+    √ 同 (target,cycle,source_table,source_id) 但 kind 不同 → 视为两条不同扣分（各自 upsert 不互相命中） (1 ms)
+    √ 同 kind 同 source_id 重跑 → 幂等 noop，且定位 SQL 含 kind 过滤
+    √ 月度模式行为不受影响（回归）：仍走 monthly 查询（含 deductKey），不含事件式 source_id=$4 匹配 (1 ms)
+  deductionWriter · 并发竞态 23505 兜底
+    √ 事件模式：INSERT 命中 23505 → 回查既有行 → noop（不重复插入、不抛错） (1 ms)
+    √ 23505 回查仍无既有行 → 异常数据，向上层抛出（fail-closed） (1 ms)
+    √ 非唯一键冲突错误（如连接断开）→ 直接抛出，不收敛 (1 ms)
+
+PASS services/ruleEngine/__tests__/violationAdapter.unit.test.js
+  violationAdapter · 纯函数
+    √ buildDeductKey = violation:{cycleId}:{sourceId}:{employeeId|-"-"} (7 ms)
+    √ buildItem：公司查处带括号标注，其余仅「三违1次」 (1 ms)
+    √ buildDetail 含 kind/sourceId/violationDate/checkSource/cap/cappedScore (2 ms)
+    √ buildReportDetail：deduct / revoke / capped-out 三种形态（E-08-04 增 isTransmission） (3 ms)
+  violationAdapter · ensureMetric
+    √ 规则配的 metric_code 已存在 → 直接复用 (4 ms)
+    √ 指标不存在 → 补建 HSE-KPI-SAF-001 并返回新 id (1 ms)
+  violationAdapter · scan 计分口径
+    √ 公司查处普通三违 1 分 / 乡镇查处 1 分；非考核对象与无日期跳过；口径 scanned=2 assessed=1 (6 ms)
+    √ 规则库 scope_config 驱动：company_score=5；命中「不戴安全头盔」特殊项目 5 分、普通项目仍 1 分 (2 ms)
+    √ 撤销：既有自动扣分 source_id 不在本月有效集 → 产出 revocation (2 ms)
+    √ 换人撤销（A2 修复）：violator_id 由 A 改挂 B → A 的旧扣分 revoke，B 产出新 intent (4 ms)
+    √ 未换人不误撤销：记录仍在同人名下 → 不产出 revocation (1 ms)
+    √ 历史行无 employeeId → 跳过换人判定，不误撤销 (1 ms)
+    √ buildDetail 落 employeeId / targetId（换人撤销判定依据）
+
+  console.warn
+    [assessment-scoring] 旧培训补扣路已停用 (LEGACY_TRAINING_FILL=false)
+
+    [0m [90m 654 |[39m   [36mif[39m ([33m![39m_legacyFillWarned[kind]) {
+     [90m 655 |[39m     _legacyFillWarned[kind] [33m=[39m [36mtrue[39m[33m;[39m
+    [31m[1m>[22m[39m[90m 656 |[39m     console[33m.[39mwarn([32m`[assessment-scoring] 旧${kind === 'training' ? '培训补扣' : '事故否决'}路已停用 (${envKey}=false)`[39m)[33m;[39m
+     [90m     |[39m             [31m[1m^[22m[39m
+     [90m 657 |[39m   }
+     [90m 658 |[39m }
+     [90m 659 |[39m[0m
+
+      at warn (services/assessmentScoringEngine.js:656:13)
+      at warnLegacyFillOnce (services/assessmentScoringEngine.js:807:5)
+
+  console.warn
+    [assessment-scoring] 旧培训补扣路已停用 (LEGACY_TRAINING_FILL=false)
+
+    [0m [90m 654 |[39m   [36mif[39m ([33m![39m_legacyFillWarned[kind]) {
+     [90m 655 |[39m     _legacyFillWarned[kind] [33m=[39m [36mtrue[39m[33m;[39m
+    [31m[1m>[22m[39m[90m 656 |[39m     console[33m.[39mwarn([32m`[assessment-scoring] 旧${kind === 'training' ? '培训补扣' : '事故否决'}路已停用 (${envKey}=false)`[39m)[33m;[39m
+     [90m     |[39m             [31m[1m^[22m[39m
+     [90m 657 |[39m   }
+     [90m 658 |[39m }
+     [90m 659 |[39m[0m
+
+      at warn (services/assessmentScoringEngine.js:656:13)
+      at warnLegacyFillOnce (services/assessmentScoringEngine.js:807:5)
+
+PASS services/__tests__/assessmentScoringEngine.fill.unit.test.js
+  旧路开关（默认=现状，env 未设）
+    √ 仅 training fetch 执行并产生培训补扣；accident 不再走 config/legacy 路径 (13 ms)
+  LEGACY_TRAINING_FILL=false（停用培训补扣路）
+    √ training fetch 不被调用、不产生培训补扣；accident 亦不在路径（零补扣） (57 ms)
+  LEGACY_ACCIDENT_VETO=false（停用事故否决路）
+    √ accident fetch 不被调用、不产生否决；training 路仍运行 (2 ms)
+  两开关同时关闭
+    √ 两条旧路均跳过，无 fetch、无补扣 (10 ms)
+
+  console.warn
+    [rule-engine] 预载考核对象岗位失败，类别上限按 manager 套处理: roleFromPosition is not a function
+
+    [0m [90m 167 |[39m   } [36mcatch[39m (e) {
+     [90m 168 |[39m     [90m// 岗位表读取失败不阻断：退回全 manager（历史语义）[39m
+    [31m[1m>[22m[39m[90m 169 |[39m     console[33m.[39mwarn([32m'[rule-engine] 预载考核对象岗位失败，类别上限按 manager 套处理:'[39m[33m,[39m e[33m.[39mmessage)[33m;[39m
+     [90m     |[39m             [31m[1m^[22m[39m
+     [90m 170 |[39m     targetRoleMap [33m=[39m [36mnew[39m [33mMap[39m()[33m;[39m
+     [90m 171 |[39m   }
+     [90m 172 |[39m[0m
+
+      at warn (services/ruleEngine/engine.js:169:13)
+      at Object.<anonymous> (services/ruleEngine/__tests__/engine.unit.test.js:124:17)
+
+  console.warn
+    [rule-engine] 预载考核对象岗位失败，类别上限按 manager 套处理: roleFromPosition is not a function
+
+    [0m [90m 167 |[39m   } [36mcatch[39m (e) {
+     [90m 168 |[39m     [90m// 岗位表读取失败不阻断：退回全 manager（历史语义）[39m
+    [31m[1m>[22m[39m[90m 169 |[39m     console[33m.[39mwarn([32m'[rule-engine] 预载考核对象岗位失败，类别上限按 manager 套处理:'[39m[33m,[39m e[33m.[39mmessage)[33m;[39m
+     [90m     |[39m             [31m[1m^[22m[39m
+     [90m 170 |[39m     targetRoleMap [33m=[39m [36mnew[39m [33mMap[39m()[33m;[39m
+     [90m 171 |[39m   }
+     [90m 172 |[39m[0m
+
+      at warn (services/ruleEngine/engine.js:169:13)
+      at Object.<anonymous> (services/ruleEngine/__tests__/engine.unit.test.js:140:17)
+
+  console.warn
+    [rule-engine] 预载考核对象岗位失败，类别上限按 manager 套处理: roleFromPosition is not a function
+
+    [0m [90m 167 |[39m   } [36mcatch[39m (e) {
+     [90m 168 |[39m     [90m// 岗位表读取失败不阻断：退回全 manager（历史语义）[39m
+    [31m[1m>[22m[39m[90m 169 |[39m     console[33m.[39mwarn([32m'[rule-engine] 预载考核对象岗位失败，类别上限按 manager 套处理:'[39m[33m,[39m e[33m.[39mmessage)[33m;[39m
+     [90m     |[39m             [31m[1m^[22m[39m
+     [90m 170 |[39m     targetRoleMap [33m=[39m [36mnew[39m [33mMap[39m()[33m;[39m
+     [90m 171 |[39m   }
+     [90m 172 |[39m[0m
+
+      at warn (services/ruleEngine/engine.js:169:13)
+      at Object.<anonymous> (services/ruleEngine/__tests__/engine.unit.test.js:156:17)
+
+  console.warn
+    [rule-engine] 预载考核对象岗位失败，类别上限按 manager 套处理: roleFromPosition is not a function
+
+    [0m [90m 167 |[39m   } [36mcatch[39m (e) {
+     [90m 168 |[39m     [90m// 岗位表读取失败不阻断：退回全 manager（历史语义）[39m
+    [31m[1m>[22m[39m[90m 169 |[39m     console[33m.[39mwarn([32m'[rule-engine] 预载考核对象岗位失败，类别上限按 manager 套处理:'[39m[33m,[39m e[33m.[39mmessage)[33m;[39m
+     [90m     |[39m             [31m[1m^[22m[39m
+     [90m 170 |[39m     targetRoleMap [33m=[39m [36mnew[39m [33mMap[39m()[33m;[39m
+     [90m 171 |[39m   }
+     [90m 172 |[39m[0m
+
+      at warn (services/ruleEngine/engine.js:169:13)
+      at Object.<anonymous> (services/ruleEngine/__tests__/engine.unit.test.js:167:17)
+
+  console.warn
+    [rule-engine] 预载考核对象岗位失败，类别上限按 manager 套处理: roleFromPosition is not a function
+
+    [0m [90m 167 |[39m   } [36mcatch[39m (e) {
+     [90m 168 |[39m     [90m// 岗位表读取失败不阻断：退回全 manager（历史语义）[39m
+    [31m[1m>[22m[39m[90m 169 |[39m     console[33m.[39mwarn([32m'[rule-engine] 预载考核对象岗位失败，类别上限按 manager 套处理:'[39m[33m,[39m e[33m.[39mmessage)[33m;[39m
+     [90m     |[39m             [31m[1m^[22m[39m
+     [90m 170 |[39m     targetRoleMap [33m=[39m [36mnew[39m [33mMap[39m()[33m;[39m
+     [90m 171 |[39m   }
+     [90m 172 |[39m[0m
+
+      at warn (services/ruleEngine/engine.js:169:13)
+      at Object.<anonymous> (services/ruleEngine/__tests__/engine.unit.test.js:246:17)
+
+  console.warn
+    [rule-engine] 预载考核对象岗位失败，类别上限按 manager 套处理: roleFromPosition is not a function
+
+    [0m [90m 167 |[39m   } [36mcatch[39m (e) {
+     [90m 168 |[39m     [90m// 岗位表读取失败不阻断：退回全 manager（历史语义）[39m
+    [31m[1m>[22m[39m[90m 169 |[39m     console[33m.[39mwarn([32m'[rule-engine] 预载考核对象岗位失败，类别上限按 manager 套处理:'[39m[33m,[39m e[33m.[39mmessage)[33m;[39m
+     [90m     |[39m             [31m[1m^[22m[39m
+     [90m 170 |[39m     targetRoleMap [33m=[39m [36mnew[39m [33mMap[39m()[33m;[39m
+     [90m 171 |[39m   }
+     [90m 172 |[39m[0m
+
+      at warn (services/ruleEngine/engine.js:169:13)
+      at Object.<anonymous> (services/ruleEngine/__tests__/engine.unit.test.js:262:17)
+
+  console.warn
+    [rule-engine] 预载考核对象岗位失败，类别上限按 manager 套处理: roleFromPosition is not a function
+
+    [0m [90m 167 |[39m   } [36mcatch[39m (e) {
+     [90m 168 |[39m     [90m// 岗位表读取失败不阻断：退回全 manager（历史语义）[39m
+    [31m[1m>[22m[39m[90m 169 |[39m     console[33m.[39mwarn([32m'[rule-engine] 预载考核对象岗位失败，类别上限按 manager 套处理:'[39m[33m,[39m e[33m.[39mmessage)[33m;[39m
+     [90m     |[39m             [31m[1m^[22m[39m
+     [90m 170 |[39m     targetRoleMap [33m=[39m [36mnew[39m [33mMap[39m()[33m;[39m
+     [90m 171 |[39m   }
+     [90m 172 |[39m[0m
+
+      at warn (services/ruleEngine/engine.js:169:13)
+      at Object.<anonymous> (services/ruleEngine/__tests__/engine.unit.test.js:272:17)
+
+PASS services/ruleEngine/__tests__/engine.unit.test.js (5.435 s)
+  runCycleAdapters · noLedger 按适配器跳过
+    √ 某适配器 noLedger 时不整轮中止，adapters 含两项，另一适配器仍正常处理 (2380 ms)
+    √ 两适配器均正常 → adapters 两项均 ok，口径累加 (12 ms)
+  runCycleAutoDeductions · 统一门面
+    √ 执行全部自动扣分适配器（grid_unchecked + violation_record）并返回 adapters 明细 (9 ms)
+    √ dryRun 只算不写（applyCap 仍调用以预览，但 recordRuleRun 不写、重算不触发） (11 ms)
+  runCycleAdapters · 守卫
+    √ 周期不存在 → ok:false reason cycle-not-found，adapters:[] (1 ms)
+    √ 周期状态 frozen → ok:false reason cycle-status-frozen，adapters:[] (1 ms)
+    √ 未连接数据库（内存模式） → ok:false reason memory-mode，adapters:[] (2 ms)
+  shouldWriteObservability · 纯函数边界
+    √ 窗口内（now ∈ [start, end]）→ true (1 ms)
+    √ 未来周期（now < start）→ false（人工预创建当月但不刷观测） (1 ms)
+    √ 宽限期（end_time 已过去 5 天）→ false（不覆写当月观测） (1 ms)
+    √ 月末当秒（now === end_time）→ true
+    √ 缺 start/end → false（安全默认：不写）
+  runCycleAdapters · 观测写入守卫（提示词-14）
+    √ 窗口内周期真实运行 → 扣分正常落库且 recordRuleRun 被调用（每适配器一次） (4 ms)
+    √ 宽限期周期（end_time 已过）真实运行 → 扣分 writer 照常调用，但 recordRuleRun 不写观测 (3 ms)
+    √ dryRun → 仅预览，recordRuleRun 不写（回归保护） (5 ms)
+
+Test Suites: 6 passed, 6 total
+Tests:       103 passed, 103 total
+Snapshots:   0 total
+Time:        6.519 s
+Ran all test suites within paths "services/__tests__/assessmentScheduler.unit.test.js", "services/__tests__/assessmentScoringEngine.fill.unit.test.js", "services/ruleEngine/__tests__/deductionWriter.unit.test.js", "services/ruleEngine/__tests__/engine.unit.test.js", "services/ruleEngine/__tests__/categoryCap.unit.test.js", "services/ruleEngine/__tests__/violationAdapter.unit.test.js".
