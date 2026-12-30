@@ -1,0 +1,226 @@
+{
+  "startedAt": "2026-12-30T02:01:26.696Z",
+  "base": "http://127.0.0.1:15853",
+  "checks": [
+    {
+      "name": "health_anonymous_200",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "statusField": "ok"
+      }
+    },
+    {
+      "name": "protected_anonymous_401",
+      "ok": true,
+      "detail": {
+        "status": 401
+      }
+    },
+    {
+      "name": "login_200_token_issued",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "tokenIssued": true
+      }
+    },
+    {
+      "name": "admin_users_200",
+      "ok": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "manager_users_forbidden",
+      "ok": true,
+      "detail": {
+        "status": 403
+      }
+    },
+    {
+      "name": "read__api_hazards",
+      "ok": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "read__api_accidents",
+      "ok": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "read__api_violations",
+      "ok": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "read__api_core_users",
+      "ok": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "hazard_create",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "id": "3"
+      }
+    },
+    {
+      "name": "hazard_closed_in_db",
+      "ok": true,
+      "detail": [
+        {
+          "id": "3",
+          "status": "closed",
+          "description": "FIX02 隔离隐患闭环-1798596086696：线路裸露",
+          "rectify_date": "2026-12-29T16:00:00.000Z",
+          "review_date": "2026-12-29T16:00:00.000Z"
+        }
+      ]
+    },
+    {
+      "name": "accident_create",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "id": "3"
+      }
+    },
+    {
+      "name": "accident_investigation_persisted",
+      "ok": true,
+      "detail": [
+        {
+          "id": "4",
+          "investigator": "安环管理员",
+          "findings": "倒车观察不足",
+          "conclusion": "一般责任事故"
+        }
+      ]
+    },
+    {
+      "name": "accident_closed_in_db",
+      "ok": true,
+      "detail": [
+        {
+          "id": "3",
+          "status": "已结案",
+          "description": "隔离测试车辆轻微剐蹭，无受伤",
+          "close_date": "2026-12-29T16:00:00.000Z"
+        }
+      ]
+    },
+    {
+      "name": "violation_create",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "id": "2"
+      }
+    },
+    {
+      "name": "violation_persisted",
+      "ok": true,
+      "detail": [
+        {
+          "id": "2",
+          "status": "已关闭",
+          "description": "FIX02 三违闭环-1798596086696",
+          "violation_type": "违章作业",
+          "handler_id": "2"
+        }
+      ]
+    }
+  ],
+  "hazard": {
+    "id": "3",
+    "createStatus": 200,
+    "rectifyStatus": 200,
+    "submitReviewStatus": 200,
+    "reviewStatus": 200,
+    "closeStatus": 200,
+    "dbRow": [
+      {
+        "id": "3",
+        "status": "closed",
+        "description": "FIX02 隔离隐患闭环-1798596086696：线路裸露",
+        "rectify_date": "2026-12-29T16:00:00.000Z",
+        "review_date": "2026-12-29T16:00:00.000Z"
+      }
+    ]
+  },
+  "accident": {
+    "id": "3",
+    "createStatus": 200,
+    "investigationStatus": 200,
+    "rectificationStatus": 200,
+    "rectificationId": "2",
+    "submitRectStatus": 200,
+    "verifyRectStatus": 200,
+    "closeStatus": 200,
+    "dbRow": [
+      {
+        "id": "3",
+        "status": "已结案",
+        "description": "隔离测试车辆轻微剐蹭，无受伤",
+        "close_date": "2026-12-29T16:00:00.000Z"
+      }
+    ],
+    "dbInvestigations": [
+      {
+        "id": "4",
+        "investigator": "安环管理员",
+        "findings": "倒车观察不足",
+        "conclusion": "一般责任事故"
+      }
+    ],
+    "dbRectifications": [
+      {
+        "id": "2",
+        "status": "已通过"
+      }
+    ]
+  },
+  "violation": {
+    "id": "2",
+    "createStatus": 200,
+    "rectifyStatus": 200,
+    "reviewStatus": 200,
+    "dbRow": [
+      {
+        "id": "2",
+        "status": "已关闭",
+        "description": "FIX02 三违闭环-1798596086696",
+        "violation_type": "违章作业",
+        "handler_id": "2"
+      }
+    ]
+  },
+  "login": {
+    "status": 200,
+    "tokenIssued": true,
+    "tokenValuePersisted": false
+  },
+  "permission": {
+    "adminUsersStatus": 200,
+    "managerUsersStatus": 403
+  },
+  "outbox": {
+    "count": 0
+  },
+  "audit": {
+    "operationLogCount": 44
+  },
+  "finishedAt": "2026-12-30T02:01:32.159Z",
+  "allPass": true
+}
