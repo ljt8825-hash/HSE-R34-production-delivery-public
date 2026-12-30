@@ -1,0 +1,47 @@
+{
+  "checkedAt": "2026-12-30T08:44:08.9738958+08:00",
+  "repository": "ljt8825-hash/HSE-R34-production-delivery-public",
+  "checks": [
+    {
+      "url": "https://github.com/ljt8825-hash/HSE-R34-production-delivery-public/tree/main/SPRINT10-FIX03",
+      "anonymousHttp": 404,
+      "expected": "old directory not reachable from main",
+      "pass": true
+    },
+    {
+      "url": "https://raw.githubusercontent.com/ljt8825-hash/HSE-R34-production-delivery-public/main/SPRINT10-FIX03/evidence/browser-e2e.cjs",
+      "anonymousHttp": 404,
+      "expected": "old file not served from main",
+      "pass": true
+    },
+    {
+      "url": "https://github.com/ljt8825-hash/HSE-R34-production-delivery-public/tree/main/SPRINT10-FIX03-SECURITY-CLOSURE",
+      "anonymousHttp": 200,
+      "expected": "new sanitized directory reachable",
+      "pass": true
+    },
+    {
+      "url": "https://github.com/ljt8825-hash/HSE-R34-production-delivery-public/commit/e28b591ef2f0dddd97ba7dca6814d260de306f4c",
+      "anonymousHttp": 200,
+      "expected": "old commit should be inaccessible if GitHub cache purged",
+      "pass": false
+    },
+    {
+      "url": "https://github.com/ljt8825-hash/HSE-R34-production-delivery-public/blob/e28b591ef2f0dddd97ba7dca6814d260de306f4c/SPRINT10-FIX03/evidence/browser-e2e.cjs",
+      "anonymousHttp": 200,
+      "expected": "old leaked blob should be inaccessible if GitHub cache purged",
+      "pass": false
+    },
+    {
+      "url": "https://raw.githubusercontent.com/ljt8825-hash/HSE-R34-production-delivery-public/e28b591ef2f0dddd97ba7dca6814d260de306f4c/SPRINT10-FIX03/evidence/browser-e2e.cjs",
+      "anonymousHttp": "000(timeout/unreachable in this environment)",
+      "expected": "raw endpoint check inconclusive",
+      "pass": false
+    }
+  ],
+  "summary": [
+    "Main branch and tag references no longer reach old commit.",
+    "Old directory and file paths on main return HTTP 404.",
+    "GitHub web UI still serves old commit/blob by exact commit SHA over anonymous access, likely cached/dangling object; repository-owner API cannot purge this cache."
+  ]
+}
