@@ -1,0 +1,357 @@
+2026-12-30 10:43:46.073 CST [38680] LOG:  starting PostgreSQL 17.10 on x86_64-windows, compiled by msvc-19.44.35227, 64-bit
+2026-12-30 10:43:46.083 CST [38680] LOG:  listening on IPv4 address "127.0.0.1", port 55433
+2026-12-30 10:43:48.484 CST [40088] LOG:  database system was shut down at 2026-12-30 10:25:59 CST
+2026-12-30 10:43:49.471 CST [38680] LOG:  database system is ready to accept connections
+2026-12-30 10:47:44.328 CST [39736] ERROR:  syntax error at or near "WHERE" at character 33
+2026-12-30 10:47:44.328 CST [39736] STATEMENT:  UPDATE users SET password_hash= WHERE username=
+2026-12-30 10:47:44.341 CST [39736] LOG:  could not receive data from client: An existing connection was forcibly closed by the remote host.
+	
+2026-12-30 10:48:16.186 CST [37628] ERROR:  inconsistent types deduced for parameter $1 at character 130
+2026-12-30 10:48:16.186 CST [37628] DETAIL:  text versus character varying
+2026-12-30 10:48:16.186 CST [37628] STATEMENT:  INSERT INTO public.pg_sync_outbox
+	       (aggregate_type, aggregate_id, sync_revision, event_type, payload)
+	     VALUES (
+	       $1, $2,
+	       (SELECT COALESCE(MAX(sync_revision), 0) + 1
+	          FROM public.pg_sync_outbox
+	         WHERE aggregate_type = $1 AND aggregate_id = $2),
+	       $3, $4::jsonb
+	     )
+	     ON CONFLICT DO NOTHING
+	     RETURNING id, sync_revision
+2026-12-30 10:48:34.797 CST [51784] ERROR:  inconsistent types deduced for parameter $1 at character 130
+2026-12-30 10:48:34.797 CST [51784] DETAIL:  text versus character varying
+2026-12-30 10:48:34.797 CST [51784] STATEMENT:  INSERT INTO public.pg_sync_outbox
+	       (aggregate_type, aggregate_id, sync_revision, event_type, payload)
+	     VALUES (
+	       $1, $2,
+	       (SELECT COALESCE(MAX(sync_revision), 0) + 1
+	          FROM public.pg_sync_outbox
+	         WHERE aggregate_type = $1 AND aggregate_id = $2),
+	       $3, $4::jsonb
+	     )
+	     ON CONFLICT DO NOTHING
+	     RETURNING id, sync_revision
+2026-12-30 10:48:44.294 CST [37628] LOG:  could not receive data from client: An existing connection was forcibly closed by the remote host.
+	
+2026-12-30 10:48:44.294 CST [37984] LOG:  could not receive data from client: An existing connection was forcibly closed by the remote host.
+	
+2026-12-30 10:48:44.302 CST [51784] LOG:  could not receive data from client: An existing connection was forcibly closed by the remote host.
+	
+2026-12-30 10:48:46.926 CST [34692] LOG:  checkpoint starting: immediate force wait
+2026-12-30 10:48:47.108 CST [34692] LOG:  checkpoint complete: wrote 6 buffers (0.0%); 0 WAL file(s) added, 0 removed, 1 recycled; write=0.007 s, sync=0.001 s, total=0.182 s; sync files=0, longest=0.000 s, average=0.000 s; distance=9091 kB, estimate=9091 kB; lsn=0/467DE18, redo lsn=0/467DDC0
+2026-12-30 10:51:02.903 CST [41980] ERROR:  FIX03_FORCED_OUTBOX_FAILURE
+2026-12-30 10:51:02.903 CST [41980] CONTEXT:  PL/pgSQL function fix03_fail_outbox() line 2 at RAISE
+2026-12-30 10:51:02.903 CST [41980] STATEMENT:  INSERT INTO public.pg_sync_outbox
+	       (aggregate_type, aggregate_id, sync_revision, event_type, payload)
+	     VALUES (
+	       $1::varchar(32), $2::bigint,
+	       (SELECT COALESCE(MAX(sync_revision), 0) + 1
+	          FROM public.pg_sync_outbox
+	         WHERE aggregate_type = $1::varchar(32) AND aggregate_id = $2::bigint),
+	       $3::varchar(16), $4::jsonb
+	     )
+	     ON CONFLICT DO NOTHING
+	     RETURNING id, sync_revision
+2026-12-30 10:51:03.237 CST [8624] ERROR:  duplicate key value violates unique constraint "ux_external_record_map_feishu_rec"
+2026-12-30 10:51:03.237 CST [8624] DETAIL:  Key (biz_type, feishu_app_token, feishu_table_id, feishu_record_id)=(hazard, testAppToken01, tblTestDaily01, rec_1) already exists.
+2026-12-30 10:51:03.237 CST [8624] STATEMENT:  INSERT INTO public.external_record_map
+	   (biz_type, pg_table, pg_id, feishu_app_token, feishu_table_id,
+	    feishu_record_id, last_synced_sync_revision, sync_hash, sync_status, last_error, updated_at)
+	 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, now())
+	 ON CONFLICT (biz_type, pg_table, pg_id, feishu_app_token, feishu_table_id)
+	 DO UPDATE SET
+	   feishu_record_id = EXCLUDED.feishu_record_id,
+	   last_synced_sync_revision = EXCLUDED.last_synced_sync_revision,
+	   sync_hash = EXCLUDED.sync_hash,
+	   sync_status = EXCLUDED.sync_status,
+	   last_error = EXCLUDED.last_error,
+	   updated_at = now()
+2026-12-30 10:51:56.746 CST [34692] LOG:  checkpoint starting: immediate force wait
+2026-12-30 10:51:57.127 CST [34692] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.007 s, sync=0.001 s, total=0.382 s; sync files=0, longest=0.000 s, average=0.000 s; distance=9140 kB, estimate=9140 kB; lsn=0/4F6B128, redo lsn=0/4F6B0D0
+2026-12-30 10:52:42.168 CST [13148] ERROR:  FIX03_FORCED_OUTBOX_FAILURE
+2026-12-30 10:52:42.168 CST [13148] CONTEXT:  PL/pgSQL function fix03_fail_outbox() line 2 at RAISE
+2026-12-30 10:52:42.168 CST [13148] STATEMENT:  INSERT INTO public.pg_sync_outbox
+	       (aggregate_type, aggregate_id, sync_revision, event_type, payload)
+	     VALUES (
+	       $1::varchar(32), $2::bigint,
+	       (SELECT COALESCE(MAX(sync_revision), 0) + 1
+	          FROM public.pg_sync_outbox
+	         WHERE aggregate_type = $1::varchar(32) AND aggregate_id = $2::bigint),
+	       $3::varchar(16), $4::jsonb
+	     )
+	     ON CONFLICT DO NOTHING
+	     RETURNING id, sync_revision
+2026-12-30 10:52:42.574 CST [6240] ERROR:  duplicate key value violates unique constraint "ux_external_record_map_feishu_rec"
+2026-12-30 10:52:42.574 CST [6240] DETAIL:  Key (biz_type, feishu_app_token, feishu_table_id, feishu_record_id)=(hazard, testAppToken01, tblTestDaily01, rec_1) already exists.
+2026-12-30 10:52:42.574 CST [6240] STATEMENT:  INSERT INTO public.external_record_map
+	   (biz_type, pg_table, pg_id, feishu_app_token, feishu_table_id,
+	    feishu_record_id, last_synced_sync_revision, sync_hash, sync_status, last_error, updated_at)
+	 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, now())
+	 ON CONFLICT (biz_type, pg_table, pg_id, feishu_app_token, feishu_table_id)
+	 DO UPDATE SET
+	   feishu_record_id = EXCLUDED.feishu_record_id,
+	   last_synced_sync_revision = EXCLUDED.last_synced_sync_revision,
+	   sync_hash = EXCLUDED.sync_hash,
+	   sync_status = EXCLUDED.sync_status,
+	   last_error = EXCLUDED.last_error,
+	   updated_at = now()
+2026-12-30 10:54:00.583 CST [34692] LOG:  checkpoint starting: immediate force wait
+2026-12-30 10:54:00.892 CST [34692] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 1 recycled; write=0.005 s, sync=0.001 s, total=0.309 s; sync files=0, longest=0.000 s, average=0.000 s; distance=9141 kB, estimate=9141 kB; lsn=0/58585D0, redo lsn=0/5858578
+2026-12-30 10:56:03.100 CST [33940] ERROR:  FIX03_FORCED_OUTBOX_FAILURE
+2026-12-30 10:56:03.100 CST [33940] CONTEXT:  PL/pgSQL function fix03_fail_outbox() line 2 at RAISE
+2026-12-30 10:56:03.100 CST [33940] STATEMENT:  INSERT INTO public.pg_sync_outbox
+	       (aggregate_type, aggregate_id, sync_revision, event_type, payload)
+	     VALUES (
+	       $1::varchar(32), $2::bigint,
+	       (SELECT COALESCE(MAX(sync_revision), 0) + 1
+	          FROM public.pg_sync_outbox
+	         WHERE aggregate_type = $1::varchar(32) AND aggregate_id = $2::bigint),
+	       $3::varchar(16), $4::jsonb
+	     )
+	     ON CONFLICT DO NOTHING
+	     RETURNING id, sync_revision
+2026-12-30 10:56:03.121 CST [20876] ERROR:  duplicate key value violates unique constraint "ux_external_record_map_feishu_rec"
+2026-12-30 10:56:03.121 CST [20876] DETAIL:  Key (biz_type, feishu_app_token, feishu_table_id, feishu_record_id)=(hazard, testAppToken01, tblTestDaily01, rec_1) already exists.
+2026-12-30 10:56:03.121 CST [20876] STATEMENT:  INSERT INTO public.external_record_map
+	   (biz_type, pg_table, pg_id, feishu_app_token, feishu_table_id,
+	    feishu_record_id, last_synced_sync_revision, sync_hash, sync_status, last_error, updated_at)
+	 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, now())
+	 ON CONFLICT (biz_type, pg_table, pg_id, feishu_app_token, feishu_table_id)
+	 DO UPDATE SET
+	   feishu_record_id = EXCLUDED.feishu_record_id,
+	   last_synced_sync_revision = EXCLUDED.last_synced_sync_revision,
+	   sync_hash = EXCLUDED.sync_hash,
+	   sync_status = EXCLUDED.sync_status,
+	   last_error = EXCLUDED.last_error,
+	   updated_at = now()
+2026-12-30 10:56:49.013 CST [34692] LOG:  checkpoint starting: immediate force wait
+2026-12-30 10:56:49.109 CST [34692] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 1 recycled; write=0.052 s, sync=0.001 s, total=0.096 s; sync files=0, longest=0.000 s, average=0.000 s; distance=9141 kB, estimate=9141 kB; lsn=0/6145A60, redo lsn=0/6145A08
+2026-12-30 10:58:12.205 CST [47520] ERROR:  FIX03_FORCED_OUTBOX_FAILURE
+2026-12-30 10:58:12.205 CST [47520] CONTEXT:  PL/pgSQL function fix03_fail_outbox() line 2 at RAISE
+2026-12-30 10:58:12.205 CST [47520] STATEMENT:  INSERT INTO public.pg_sync_outbox
+	       (aggregate_type, aggregate_id, sync_revision, event_type, payload)
+	     VALUES (
+	       $1::varchar(32), $2::bigint,
+	       (SELECT COALESCE(MAX(sync_revision), 0) + 1
+	          FROM public.pg_sync_outbox
+	         WHERE aggregate_type = $1::varchar(32) AND aggregate_id = $2::bigint),
+	       $3::varchar(16), $4::jsonb
+	     )
+	     ON CONFLICT DO NOTHING
+	     RETURNING id, sync_revision
+2026-12-30 10:58:13.060 CST [50288] ERROR:  duplicate key value violates unique constraint "ux_external_record_map_feishu_rec"
+2026-12-30 10:58:13.060 CST [50288] DETAIL:  Key (biz_type, feishu_app_token, feishu_table_id, feishu_record_id)=(hazard, testAppToken01, tblTestDaily01, rec_1) already exists.
+2026-12-30 10:58:13.060 CST [50288] STATEMENT:  INSERT INTO public.external_record_map
+	   (biz_type, pg_table, pg_id, feishu_app_token, feishu_table_id,
+	    feishu_record_id, last_synced_sync_revision, sync_hash, sync_status, last_error, updated_at)
+	 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, now())
+	 ON CONFLICT (biz_type, pg_table, pg_id, feishu_app_token, feishu_table_id)
+	 DO UPDATE SET
+	   feishu_record_id = EXCLUDED.feishu_record_id,
+	   last_synced_sync_revision = EXCLUDED.last_synced_sync_revision,
+	   sync_hash = EXCLUDED.sync_hash,
+	   sync_status = EXCLUDED.sync_status,
+	   last_error = EXCLUDED.last_error,
+	   updated_at = now()
+2026-12-30 10:58:37.523 CST [50748] LOG:  could not receive data from client: An existing connection was forcibly closed by the remote host.
+	
+2026-12-30 10:58:37.523 CST [47520] LOG:  could not receive data from client: An existing connection was forcibly closed by the remote host.
+	
+2026-12-30 10:58:37.524 CST [52068] LOG:  could not receive data from client: An existing connection was forcibly closed by the remote host.
+	
+2026-12-30 10:58:37.524 CST [38264] LOG:  could not receive data from client: An existing connection was forcibly closed by the remote host.
+	
+2026-12-30 10:58:38.644 CST [34692] LOG:  checkpoint starting: immediate force wait
+2026-12-30 10:58:38.895 CST [34692] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.006 s, sync=0.001 s, total=0.251 s; sync files=0, longest=0.000 s, average=0.000 s; distance=9141 kB, estimate=9141 kB; lsn=0/6A32F38, redo lsn=0/6A32EE0
+2026-12-30 11:00:04.426 CST [25676] ERROR:  FIX03_FORCED_OUTBOX_FAILURE
+2026-12-30 11:00:04.426 CST [25676] CONTEXT:  PL/pgSQL function fix03_fail_outbox() line 2 at RAISE
+2026-12-30 11:00:04.426 CST [25676] STATEMENT:  INSERT INTO public.pg_sync_outbox
+	       (aggregate_type, aggregate_id, sync_revision, event_type, payload)
+	     VALUES (
+	       $1::varchar(32), $2::bigint,
+	       (SELECT COALESCE(MAX(sync_revision), 0) + 1
+	          FROM public.pg_sync_outbox
+	         WHERE aggregate_type = $1::varchar(32) AND aggregate_id = $2::bigint),
+	       $3::varchar(16), $4::jsonb
+	     )
+	     ON CONFLICT DO NOTHING
+	     RETURNING id, sync_revision
+2026-12-30 11:00:05.029 CST [40984] ERROR:  duplicate key value violates unique constraint "ux_external_record_map_feishu_rec"
+2026-12-30 11:00:05.029 CST [40984] DETAIL:  Key (biz_type, feishu_app_token, feishu_table_id, feishu_record_id)=(hazard, testAppToken01, tblTestDaily01, rec_1) already exists.
+2026-12-30 11:00:05.029 CST [40984] STATEMENT:  INSERT INTO public.external_record_map
+	   (biz_type, pg_table, pg_id, feishu_app_token, feishu_table_id,
+	    feishu_record_id, last_synced_sync_revision, sync_hash, sync_status, last_error, updated_at)
+	 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, now())
+	 ON CONFLICT (biz_type, pg_table, pg_id, feishu_app_token, feishu_table_id)
+	 DO UPDATE SET
+	   feishu_record_id = EXCLUDED.feishu_record_id,
+	   last_synced_sync_revision = EXCLUDED.last_synced_sync_revision,
+	   sync_hash = EXCLUDED.sync_hash,
+	   sync_status = EXCLUDED.sync_status,
+	   last_error = EXCLUDED.last_error,
+	   updated_at = now()
+2026-12-30 11:00:24.679 CST [37352] LOG:  could not receive data from client: An existing connection was forcibly closed by the remote host.
+	
+2026-12-30 11:00:24.689 CST [25676] LOG:  could not receive data from client: An existing connection was forcibly closed by the remote host.
+	
+2026-12-30 11:00:24.689 CST [47044] LOG:  could not receive data from client: An existing connection was forcibly closed by the remote host.
+	
+2026-12-30 11:00:24.689 CST [42732] LOG:  could not receive data from client: An existing connection was forcibly closed by the remote host.
+	
+2026-12-30 11:00:25.708 CST [34692] LOG:  checkpoint starting: immediate force wait
+2026-12-30 11:00:26.098 CST [34692] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 1 recycled; write=0.005 s, sync=0.001 s, total=0.391 s; sync files=0, longest=0.000 s, average=0.000 s; distance=9141 kB, estimate=9141 kB; lsn=0/73203E0, redo lsn=0/7320388
+2026-12-30 11:01:00.164 CST [5596] ERROR:  FIX03_FORCED_OUTBOX_FAILURE
+2026-12-30 11:01:00.164 CST [5596] CONTEXT:  PL/pgSQL function fix03_fail_outbox() line 2 at RAISE
+2026-12-30 11:01:00.164 CST [5596] STATEMENT:  INSERT INTO public.pg_sync_outbox
+	       (aggregate_type, aggregate_id, sync_revision, event_type, payload)
+	     VALUES (
+	       $1::varchar(32), $2::bigint,
+	       (SELECT COALESCE(MAX(sync_revision), 0) + 1
+	          FROM public.pg_sync_outbox
+	         WHERE aggregate_type = $1::varchar(32) AND aggregate_id = $2::bigint),
+	       $3::varchar(16), $4::jsonb
+	     )
+	     ON CONFLICT DO NOTHING
+	     RETURNING id, sync_revision
+2026-12-30 11:01:00.484 CST [45144] ERROR:  duplicate key value violates unique constraint "ux_external_record_map_feishu_rec"
+2026-12-30 11:01:00.484 CST [45144] DETAIL:  Key (biz_type, feishu_app_token, feishu_table_id, feishu_record_id)=(hazard, testAppToken01, tblTestDaily01, rec_1) already exists.
+2026-12-30 11:01:00.484 CST [45144] STATEMENT:  INSERT INTO public.external_record_map
+	   (biz_type, pg_table, pg_id, feishu_app_token, feishu_table_id,
+	    feishu_record_id, last_synced_sync_revision, sync_hash, sync_status, last_error, updated_at)
+	 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, now())
+	 ON CONFLICT (biz_type, pg_table, pg_id, feishu_app_token, feishu_table_id)
+	 DO UPDATE SET
+	   feishu_record_id = EXCLUDED.feishu_record_id,
+	   last_synced_sync_revision = EXCLUDED.last_synced_sync_revision,
+	   sync_hash = EXCLUDED.sync_hash,
+	   sync_status = EXCLUDED.sync_status,
+	   last_error = EXCLUDED.last_error,
+	   updated_at = now()
+2026-12-30 11:01:28.435 CST [5596] LOG:  could not receive data from client: An existing connection was forcibly closed by the remote host.
+	
+2026-12-30 11:01:28.445 CST [42528] LOG:  could not receive data from client: An existing connection was forcibly closed by the remote host.
+	
+2026-12-30 11:01:29.533 CST [34692] LOG:  checkpoint starting: immediate force wait
+2026-12-30 11:01:29.541 CST [34692] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.005 s, sync=0.001 s, total=0.008 s; sync files=0, longest=0.000 s, average=0.000 s; distance=9141 kB, estimate=9141 kB; lsn=0/7C0D820, redo lsn=0/7C0D7C8
+2026-12-30 11:03:22.249 CST [30596] ERROR:  FIX03_FORCED_OUTBOX_FAILURE
+2026-12-30 11:03:22.249 CST [30596] CONTEXT:  PL/pgSQL function fix03_fail_outbox() line 2 at RAISE
+2026-12-30 11:03:22.249 CST [30596] STATEMENT:  INSERT INTO public.pg_sync_outbox
+	       (aggregate_type, aggregate_id, sync_revision, event_type, payload)
+	     VALUES (
+	       $1::varchar(32), $2::bigint,
+	       (SELECT COALESCE(MAX(sync_revision), 0) + 1
+	          FROM public.pg_sync_outbox
+	         WHERE aggregate_type = $1::varchar(32) AND aggregate_id = $2::bigint),
+	       $3::varchar(16), $4::jsonb
+	     )
+	     ON CONFLICT DO NOTHING
+	     RETURNING id, sync_revision
+2026-12-30 11:03:22.638 CST [39904] ERROR:  duplicate key value violates unique constraint "ux_external_record_map_feishu_rec"
+2026-12-30 11:03:22.638 CST [39904] DETAIL:  Key (biz_type, feishu_app_token, feishu_table_id, feishu_record_id)=(hazard, testAppToken01, tblTestDaily01, rec_1) already exists.
+2026-12-30 11:03:22.638 CST [39904] STATEMENT:  INSERT INTO public.external_record_map
+	   (biz_type, pg_table, pg_id, feishu_app_token, feishu_table_id,
+	    feishu_record_id, last_synced_sync_revision, sync_hash, sync_status, last_error, updated_at)
+	 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, now())
+	 ON CONFLICT (biz_type, pg_table, pg_id, feishu_app_token, feishu_table_id)
+	 DO UPDATE SET
+	   feishu_record_id = EXCLUDED.feishu_record_id,
+	   last_synced_sync_revision = EXCLUDED.last_synced_sync_revision,
+	   sync_hash = EXCLUDED.sync_hash,
+	   sync_status = EXCLUDED.sync_status,
+	   last_error = EXCLUDED.last_error,
+	   updated_at = now()
+2026-12-30 11:03:36.538 CST [45692] LOG:  could not receive data from client: An existing connection was forcibly closed by the remote host.
+	
+2026-12-30 11:03:36.538 CST [38792] LOG:  could not receive data from client: An existing connection was forcibly closed by the remote host.
+	
+2026-12-30 11:03:36.539 CST [12612] LOG:  could not receive data from client: An existing connection was forcibly closed by the remote host.
+	
+2026-12-30 11:03:36.550 CST [30596] LOG:  could not receive data from client: An existing connection was forcibly closed by the remote host.
+	
+2026-12-30 11:03:37.635 CST [34692] LOG:  checkpoint starting: immediate force wait
+2026-12-30 11:03:37.652 CST [34692] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 1 recycled; write=0.005 s, sync=0.001 s, total=0.018 s; sync files=0, longest=0.000 s, average=0.000 s; distance=9141 kB, estimate=9141 kB; lsn=0/84FACD8, redo lsn=0/84FAC80
+2026-12-30 11:04:26.859 CST [26364] ERROR:  FIX03_FORCED_OUTBOX_FAILURE
+2026-12-30 11:04:26.859 CST [26364] CONTEXT:  PL/pgSQL function fix03_fail_outbox() line 2 at RAISE
+2026-12-30 11:04:26.859 CST [26364] STATEMENT:  INSERT INTO public.pg_sync_outbox
+	       (aggregate_type, aggregate_id, sync_revision, event_type, payload)
+	     VALUES (
+	       $1::varchar(32), $2::bigint,
+	       (SELECT COALESCE(MAX(sync_revision), 0) + 1
+	          FROM public.pg_sync_outbox
+	         WHERE aggregate_type = $1::varchar(32) AND aggregate_id = $2::bigint),
+	       $3::varchar(16), $4::jsonb
+	     )
+	     ON CONFLICT DO NOTHING
+	     RETURNING id, sync_revision
+2026-12-30 11:04:37.950 CST [26364] LOG:  could not receive data from client: An existing connection was forcibly closed by the remote host.
+	
+2026-12-30 11:04:37.950 CST [25992] LOG:  could not receive data from client: An existing connection was forcibly closed by the remote host.
+	
+2026-12-30 11:04:37.950 CST [25636] LOG:  could not receive data from client: An existing connection was forcibly closed by the remote host.
+	
+2026-12-30 11:04:37.950 CST [45352] LOG:  could not receive data from client: An existing connection was forcibly closed by the remote host.
+	
+2026-12-30 11:04:39.052 CST [34692] LOG:  checkpoint starting: immediate force wait
+2026-12-30 11:04:39.269 CST [34692] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.005 s, sync=0.001 s, total=0.218 s; sync files=0, longest=0.000 s, average=0.000 s; distance=9144 kB, estimate=9144 kB; lsn=0/8DE8DF8, redo lsn=0/8DE8DA0
+2026-12-30 11:05:12.121 CST [3332] ERROR:  FIX03_FORCED_OUTBOX_FAILURE
+2026-12-30 11:05:12.121 CST [3332] CONTEXT:  PL/pgSQL function fix03_fail_outbox() line 2 at RAISE
+2026-12-30 11:05:12.121 CST [3332] STATEMENT:  INSERT INTO public.pg_sync_outbox
+	       (aggregate_type, aggregate_id, sync_revision, event_type, payload)
+	     VALUES (
+	       $1::varchar(32), $2::bigint,
+	       (SELECT COALESCE(MAX(sync_revision), 0) + 1
+	          FROM public.pg_sync_outbox
+	         WHERE aggregate_type = $1::varchar(32) AND aggregate_id = $2::bigint),
+	       $3::varchar(16), $4::jsonb
+	     )
+	     ON CONFLICT DO NOTHING
+	     RETURNING id, sync_revision
+2026-12-30 11:05:23.674 CST [3560] LOG:  could not receive data from client: An existing connection was forcibly closed by the remote host.
+	
+2026-12-30 11:05:23.675 CST [3332] LOG:  could not receive data from client: An existing connection was forcibly closed by the remote host.
+	
+2026-12-30 11:05:23.675 CST [27828] LOG:  could not receive data from client: An existing connection was forcibly closed by the remote host.
+	
+2026-12-30 11:05:23.685 CST [1664] LOG:  could not receive data from client: An existing connection was forcibly closed by the remote host.
+	
+2026-12-30 11:05:24.775 CST [34692] LOG:  checkpoint starting: immediate force wait
+2026-12-30 11:05:25.367 CST [34692] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 1 recycled; write=0.008 s, sync=0.001 s, total=0.593 s; sync files=0, longest=0.000 s, average=0.000 s; distance=9146 kB, estimate=9146 kB; lsn=0/96D7618, redo lsn=0/96D75C0
+2026-12-30 11:06:07.928 CST [30712] ERROR:  FIX03_FORCED_OUTBOX_FAILURE
+2026-12-30 11:06:07.928 CST [30712] CONTEXT:  PL/pgSQL function fix03_fail_outbox() line 2 at RAISE
+2026-12-30 11:06:07.928 CST [30712] STATEMENT:  INSERT INTO public.pg_sync_outbox
+	       (aggregate_type, aggregate_id, sync_revision, event_type, payload)
+	     VALUES (
+	       $1::varchar(32), $2::bigint,
+	       (SELECT COALESCE(MAX(sync_revision), 0) + 1
+	          FROM public.pg_sync_outbox
+	         WHERE aggregate_type = $1::varchar(32) AND aggregate_id = $2::bigint),
+	       $3::varchar(16), $4::jsonb
+	     )
+	     ON CONFLICT DO NOTHING
+	     RETURNING id, sync_revision
+2026-12-30 11:06:21.971 CST [30712] LOG:  could not receive data from client: An existing connection was forcibly closed by the remote host.
+	
+2026-12-30 11:06:21.972 CST [42960] LOG:  could not receive data from client: An existing connection was forcibly closed by the remote host.
+	
+2026-12-30 11:06:21.972 CST [39908] LOG:  could not receive data from client: An existing connection was forcibly closed by the remote host.
+	
+2026-12-30 11:06:21.972 CST [41640] LOG:  could not receive data from client: An existing connection was forcibly closed by the remote host.
+	
+2026-12-30 11:06:22.981 CST [34692] LOG:  checkpoint starting: immediate force wait
+2026-12-30 11:06:23.401 CST [34692] LOG:  checkpoint complete: wrote 4 buffers (0.0%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.005 s, sync=0.001 s, total=0.421 s; sync files=0, longest=0.000 s, average=0.000 s; distance=9152 kB, estimate=9152 kB; lsn=0/9FC7760, redo lsn=0/9FC7708
+2026-12-30 11:08:52.747 CST [39728] ERROR:  FIX03_FORCED_OUTBOX_FAILURE
+2026-12-30 11:08:52.747 CST [39728] CONTEXT:  PL/pgSQL function fix03_fail_outbox() line 2 at RAISE
+2026-12-30 11:08:52.747 CST [39728] STATEMENT:  INSERT INTO public.pg_sync_outbox
+	       (aggregate_type, aggregate_id, sync_revision, event_type, payload)
+	     VALUES (
+	       $1::varchar(32), $2::bigint,
+	       (SELECT COALESCE(MAX(sync_revision), 0) + 1
+	          FROM public.pg_sync_outbox
+	         WHERE aggregate_type = $1::varchar(32) AND aggregate_id = $2::bigint),
+	       $3::varchar(16), $4::jsonb
+	     )
+	     ON CONFLICT DO NOTHING
+	     RETURNING id, sync_revision
+2026-12-30 11:36:22.421 CST [34692] LOG:  checkpoint starting: time
+2026-12-30 11:45:18.381 CST [34692] LOG:  checkpoint complete: wrote 4695 buffers (28.7%); 0 WAL file(s) added, 0 removed, 2 recycled; write=535.854 s, sync=0.001 s, total=535.961 s; sync files=0, longest=0.000 s, average=0.000 s; distance=21899 kB, estimate=21899 kB; lsn=0/B52A6A0, redo lsn=0/B52A610

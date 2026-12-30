@@ -1,0 +1,195 @@
+PASS __tests__/r03-outbox-worker.unit.test.js
+  syncOutboxService.enqueueOutbox（同事务写入 + 部分唯一索引去重）
+    √ 只在传入 client 内写入；同 active 版本去重，done 后可再次投递同 revision (6 ms)
+    √ 非法参数抛 ContractError(400, INVALID_OUTBOX_EVENT) 且不写库 (5 ms)
+  FeishuSyncClient：目标白名单 fail-closed 与错误脱敏
+    √ test 模式拒绝正式生产表（含周例会跨 base 正式表） (32 ms)
+    √ allowedTargets 为空或非显式包含目标时一律拒绝一切写飞书目标 (1 ms)
+    √ prod 模式拒绝测试黑名单表（如 tblxHeIFr2KJBhZT） (1 ms)
+    √ Worker 层面命中生产表保护时直接 dead 且零远端调用；sanitizeErrorMessage 脱敏截断 (6 ms)
+  Worker：Search-Before-Create fail-closed、幂等与崩溃恢复
+    √ 1. searchRecords 超时/报错时绝不 create，事件进入 retry_wait 且 next_retry_at 在未来 (3 ms)
+    √ 1b. search 返回无 items 数组的异常对象同样 fail-closed 不 create (1 ms)
+    √ 2. 首次 0 命中 create 成功 + map 写入 + outbox done；重复投递命中幂等短路 create 仍为 1 (3 ms)
+    √ 3. 远端 create 成功但本地持久化前崩溃 -> 重试先 Search 命中找回同一 record_id，create 总数仍 1 (3 ms)
+    √ 3b. Mock failNextAfterWrite 模拟响应丢失：重试通过 Search 恢复不重复建 (2 ms)
+    √ 3c. 非创建分支：Search 命中 1 条对齐并回填；命中多条标 manual_review 且 outbox done；已有 map 远端 404 不重建 (5 ms)
+  Worker：租约领取、回收、并发互斥与 locked_by 守卫
+    √ 4a. 超时 processing 租约可被回收且 reclaim_count + 1，attempts 每次领取 +1 (1 ms)
+    √ 4b. 不同 workerId 并发 claim / runOnce 不重复领取同一行（SKIP LOCKED + 状态守卫） (4 ms)
+    √ 4c. A 领取后假死被 B 租约过期接管完成；A 迟到成功/失败均因 locked_by 守卫返回 lease_lost 不覆盖 (3 ms)
+  Worker：指数退避、死信与重放
+    √ 5. 可重试错误按指数退避（固定 random 消除 jitter），达到 maxAttempts 进 dead；不可重试首次即 dead (4 ms)
+    √ 5b. HTTP 状态码默认可重试分类（4xx 非 429 dead、429 与 5xx retry_wait） (3 ms)
+    √ 6. replayOutbox 仅重放 dead 并完整重置；混入非 dead/不存在 id 整体回滚抛错 (4 ms)
+  activityService：同事务绑定附件与 Outbox + 幂等与权限校验
+    √ 正常提交：活动行 + 附件绑定 + Outbox 同事务成功，clientRequestId 重放不重复建行/入队 (7 ms)
+    √ 8. bindAttachments 抛错时整个事务 ROLLBACK，业务行与 Outbox 均为 0 (2 ms)
+    √ 权限矩阵与字段校验：不足权限 403 FORBIDDEN，非法字段 400 且不产生任何写入 (2 ms)
+  outboxAdmin 路由与 getOutboxStats
+    √ 路由强制 admin/system_admin 角色；/stats、/dead（id 字符串化）、/replay（错误码映射） (63 ms)
+
+PASS __tests__/r03-closure-outbox-sync.unit.test.js
+  WP-D 受控目标映射（defaultTargetResolver + Worker 默认解析）
+    √ 五类活动按 PG activity_kind 分别落到 5 个不同受控测试表，字段来自 PG 行 (15 ms)
+    √ 查找优先级：activity:<kind> 优先于通用 activity 回退；缺 kind 映射回退 activity；induction 别名与工号幂等键 (3 ms)
+    √ 支持自定义 searchField 与正式 schema 映射（忽略 targetMap.fieldMapping 与 payload 注入），defaultTargetResolver 不再返回裸 fields (2 ms)
+    √ 默认 targetMap 未传选项时可读取环境变量 FEISHU_OUTBOX_TARGET_MAP（JSON） (5 ms)
+  WP-D 恶意 payload 与目标表黑名单防护
+    √ payload 塞生产表/其它表 target、feishuTableId、searchValue、fields 全部被忽略，绝不写非受控目标 (1 ms)
+    √ 受控 targetMap 自身配置生产表时仍被 assertFeishuTargetAllowed 首次拦截 dead 且零远端调用 (2 ms)
+  WP-D 缺目标映射：非死信退避、告警审计与恢复
+    √ 缺映射进入 retry_wait（非 dead）、远端 create=0、告警与一次审计；超过 maxAttempts 多次重试仍不死；补映射后成功 done (9 ms)
+    √ hazard / patrol / induction_ledger 等其它聚合类型缺映射同样 retry_wait 不丢事件 (2 ms)
+  WP-D 按 PG 行与版本准确同步、DB 异常 fail-closed
+    √ PG 业务行不存在（默认受控解析）：retry_wait 且 last_error 记 AGGREGATE_ROW_NOT_FOUND，零远端调用 (1 ms)
+    √ loadAggregateRow 遇到 DB 运行异常不吞成 null：事件重试且绝不发远端写，恢复后正常同步 (2 ms)
+    √ 版本防倒退：滞后事件（rev=1）消费时 PG 已是 rev=3，以 PG 最新内容同步且 map.last_synced_sync_revision=3；后续旧事件短路不改写 (3 ms)
+  WP-D 可靠投递闭环：业务隔离、崩溃恢复、重复/并发、超时丢失、死信重放
+    √ PG 业务事务已提交成功但飞书 500/超时失败：业务行完全不变，飞书恢复后同步成功 (4 ms)
+    √ Worker 重启恢复：afterRemoteCreateBeforeCommit 崩溃后新建 Worker 实例重跑 Search 找回同 record_id，create 总数 1 (3 ms)
+    √ 同版本重复消费不重复 create/update（幂等短路 skipped_duplicate） (2 ms)
+    √ 并发消费：两个 worker 同时 runOnce（单条与批量）均不重复 create (4 ms)
+    √ 飞书 create 超时响应丢失（写入成功但响应未达）：重试通过 Search 找回，不重复 create (2 ms)
+    √ 死信重放成功与审计：非死信/普通用户拒绝重放，admin 重放后审计记录真实 username（非硬编码 admin），Worker 随后同步成功 (27 ms)
+  WP-D runCli 配置 fail-closed
+    √ runCli 对非法 JSON 的 FEISHU_OUTBOX_TARGET_MAP 与指向生产表的映射均退出码 1（脱敏报错，不连库） (298 ms)
+
+PASS __tests__/fix09-hazard-safe-closure.unit.test.js
+  A. 普通编辑边界
+    √ A-discovered 普通编辑放行=true (2 ms)
+    √ A-processing 普通编辑放行=true (1 ms)
+    √ A-pending_review 普通编辑放行=false
+    √ A-closed 普通编辑放行=false (1 ms)
+    √ A-5 普通编辑夹带状态/复查字段被显式拒绝（零 SQL）
+  B. 受权限控制的复查入口
+    √ B-1 合法复查 pass：pending_review 保持待关闭，写入完整复查记录+履历+审计 (2 ms)
+    √ B-2 合法复查 fail：pending_review → processing 回退整改（失败后业务处理明确） (1 ms)
+    √ B-3 非法 reviewResult 拒绝（零 SQL） (1 ms)
+    √ B-4 冒用他人 reviewerId 被拒绝（身份绑定登录态） (1 ms)
+    √ B-5 未识别登录用户拒绝复查
+    √ B-6 已复查合格待关闭时重复复查被拒绝 (1 ms)
+    √ B-7 历史异常 review_result 拒绝并待业务裁决 (1 ms)
+    √ B-8-discovered 非法状态复查被拒绝 (1 ms)
+    √ B-8-processing 非法状态复查被拒绝
+    √ B-8-closed 非法状态复查被拒绝 (1 ms)
+    √ B-9 数据库断连时复查 fail-closed（-1，零事务）
+    √ B-10 记录不存在时复查返回 -2 且回滚 (1 ms)
+  C. 受权限控制的正式关闭入口
+    √ C-1 合法关闭：pass + 完整复查记录 → closed，含正式关闭/状态变化/审计/风险联动 (1 ms)
+    √ C-2 无复查记录直接关闭被拒绝（零状态更新）
+    √ C-3 复查 fail 后关闭被拒绝 (1 ms)
+    √ C-4 缺复查人 时关闭被拒绝
+    √ C-4 缺复查日期 时关闭被拒绝
+    √ C-5-discovered 非法状态关闭被拒绝 (1 ms)
+    √ C-5-processing 非法状态关闭被拒绝
+    √ C-5-closed 非法状态关闭被拒绝 (1 ms)
+    √ C-6 重复关闭（已 closed）被拒绝，无状态回退
+    √ C-7 未识别关闭人身份拒绝
+    √ C-8 数据库断连时关闭 fail-closed（-1，零事务）
+  D. 事务、行锁、并发与异常 fail-closed
+    √ D-1 UPDATE 抛错 → ROLLBACK 且无 COMMIT（异常由 controller 归一 -1） (45 ms)
+    √ D-2 审计写入失败 → ROLLBACK（审计与状态同生共死） (1 ms)
+    √ D-3 风险点联动失败 → ROLLBACK（不允许部分提交）
+    √ D-4 行锁后重校验：锁内读到状态已变更 → 拒绝（无 UPDATE） (1 ms)
+    √ D-5 真并发独立 client：两个关闭请求仅一个成功，另一个重复关闭被拒 (1 ms)
+    √ D-6 锁失败（DB 异常）→ ROLLBACK 并抛出 (1 ms)
+    √ D-7 履历写入失败 → ROLLBACK
+    √ D-8 完整链路 submit-review 清空历史复查痕迹（旧数据兼容） (1 ms)
+    √ D-9 语义区分：待复查失败返工合法（pending_review→processing），终态 closed 不可回退 (1 ms)
+
+PASS __tests__/hazardTransitionAudit.unit.test.js
+  rectify 整改提交
+    √ 1. rectify 成功后状态为 processing，事务顺序为 BEGIN→FOR UPDATE→UPDATE→履历→审计→COMMIT (4 ms)
+    √ 2. rectify 成功后写入整改提交履历和状态变化履历（含操作人） (1 ms)
+    √ 3. rectify 成功后 sys_operation_log 记录 rectify 操作审计 (1 ms)
+  submitReview 提交复查
+    √ 4. submitReview 成功后状态为 pending_review，同事务清空上一轮复查痕迹 (1 ms)
+    √ 5. submitReview 成功后写入提交复查履历和状态变化履历
+    √ 6. submitReview 成功后 sys_operation_log 记录 submit_review 操作审计 (1 ms)
+  失败回滚（不允许部分成功）
+    √ 7. rectify 履历写入失败 → ROLLBACK，状态保持 discovered，零 UPDATE 生效 (36 ms)
+    √ 8. submitReview 履历写入失败 → ROLLBACK，状态保持 processing 且复查痕迹未被清空 (1 ms)
+    √ 9. 审计写入失败 → rectify / submitReview 均 ROLLBACK，无状态部分提交 (2 ms)
+  四动作完整状态链路
+    √ 10. discovered→processing→pending_review→review(pass)→closed 四动作履历与审计一一对应 (3 ms)
+  FIX-03 审计唯一性与兼容边界
+    √ 11. rectify / submitReview 各调用一次只产生一条权威审计，且不再触发事务外 auditLog (1 ms)
+    √ 12. 四动作完整链路每个动作恰好一条权威审计，事务内履历与审计顺序不变 (2 ms)
+    √ 13. 无登录态内部调用回退 unknown/0：流转成功、审计仍写入且不触发旁路 (1 ms)
+    √ 14. 非状态流转业务（删除隐患）的 auditLog 调用不受影响 (1 ms)
+
+PASS __tests__/hazard-state-guard.unit.test.js
+  A.1/A.2 状态流转（discovered → processing → pending_review）
+    √ 1. discovered 可以提交整改（事务 + FOR UPDATE + COMMIT） (2 ms)
+    √ 2. processing 可以提交复查（discovered 直接提交被锁后校验拒绝） (2 ms)
+    √ 4. closed 不能再次整改（锁后校验拒绝）
+    √ 4b. 记录不存在时事务回滚且不更新 (1 ms)
+  A.1 通用 update 不得绕过状态机（显式拒绝，零 SQL）
+    √ 5. 通用 update 不能修改 status (4 ms)
+    √ 6. 通用 update 不能修改 isResolved（isResolved=是 曾可直通 closed）
+    √ 7. 通用 update 不能修改 reviewerId/reviewResult/reviewDate (1 ms)
+    √ 5b. 普通隐患信息编辑仍按原契约放行（update SQL 不含受保护列） (1 ms)
+    √ 5c. 创建接口不得指定状态字段（一律 discovered 起步） (1 ms)
+  A.1-D/E 复查与关闭入口的安全前提（FIX-09 适配：受保护入口已恢复）
+    √ 8. 无复查通过记录时不得直接关闭（事务回滚，零状态更新） (1 ms)
+    √ 9. review 拒绝非法结果与冒用他人身份（零 SQL） (1 ms)
+  A.2-G 内存降级 fail-closed（状态流转不允许伪造成功）
+    √ 10. 数据库不可用时 rectify/submitReview 明确拒绝，不修改内存记录 (1 ms)
+  A.1-F 并发与事务保护
+    √ 11. 两个并发状态请求只有合法的一个能够成功（锁后重校验） (1 ms)
+    √ 12. 事务失败后状态不发生部分提交（UPDATE 抛错 → ROLLBACK → 状态不变） (32 ms)
+    √ 13. 风险点联动不得在状态更新失败时提前执行（成功流转 SQL 中亦无 risk_sources 写） (2 ms)
+
+PASS __tests__/hazard-edit-delete-boundary.unit.test.js
+  WP-04 普通编辑边界
+    √ 1. 普通更新不能修改 status（显式 -3，零 SQL） (1 ms)
+    √ 2. 普通更新不能修改复查字段（reviewerId / reviewResult / reviewDate / isResolved） (1 ms)
+    √ 2b. 整改结果字段不得夹带进普通编辑（rectification / rectifyDate / correctorId）
+    √ 3. discovered 普通编辑放行且 UPDATE 不含状态/复查列 (1 ms)
+    √ 4. processing 普通编辑仍放行
+    √ 5. pending_review 禁止敏感写入且无部分更新 (1 ms)
+    √ 6. closed 禁止敏感写入且无部分更新
+    √ 8. null / 空串 / 未知状态一律只读 (1 ms)
+  WP-04 状态流转与删除边界
+    √ 3b. discovered 可提交整改；其它状态拒绝（事务回滚） (1 ms)
+    √ 4b. processing 可提交复查；discovered 拒绝（事务回滚）
+    √ 7. 删除仅 discovered；pending_review / closed / 异常状态拒绝 (2 ms)
+    √ 9. review / close 为受控事务入口（FIX-09）：非法入参与越界状态均拒绝且零写入 (5 ms)
+
+PASS __tests__/hazard-ac-integration-contract.unit.test.js
+  C 页面真实 URL → A 服务端保护（经 express 路由与 controller 的真实 HTTP 调用）
+    √ 1. discovered：PUT /api/hazards/9/rectify 成功，hazard 真实推进到 processing (13 ms)
+    √ 2. processing：PUT /api/hazards/9/submit-review 成功，推进到 pending_review (5 ms)
+    √ 3. discovered 直接提交复查：业务 -3，零 UPDATE，ROLLBACK，零审计/通知 (4 ms)
+    √ 4. pending_review 再次整改：业务 -3，零 UPDATE（C 页面此时也无按钮） (5 ms)
+    √ 5. closed 整改与提交复查均拒绝：业务 -3，零 UPDATE (8 ms)
+    √ 6. 未知状态 fail-closed：既不能整改也不能提交复查 (8 ms)
+    √ 7. pending_review 调用 review 写入口：业务 -3，零连接、零 SQL、零审计 (5 ms)
+    √ 8. 任意状态调用 close 写入口：业务 -3，零连接、零 SQL (6 ms)
+    √ 9. 数据库不可用（内存降级）：状态写入 fail-closed，不伪造成功 (8 ms)
+    √ 10. 事务中途失败：HTTP 返回 -1，hazard 状态无部分提交，已 ROLLBACK (5 ms)
+    √ 11. 通用编辑接口夹带 status / 复查字段被拒绝（页面普通表单无法越权改状态） (4 ms)
+    √ 12. A+C 集成候选未引入标准整改域路由（B 未合入的运行时证明） (10 ms)
+    √ 13. C 页面所需四个旧域端点均真实存在（review/close 存在但恒 -3） (16 ms)
+
+PASS __tests__/r04-t0b-pkg1-outbox-tx.unit.test.js
+  PKG-1 assertTransactionClient：Pool 拒绝边界与合法 client 放行
+    √ 真实 pg.Pool 实例被 assertTransactionClient 与 enqueueOutbox 拒绝（OUTBOX_TX_CLIENT_REQUIRED），且不触发任何 query (12 ms)
+    √ 结构特征为 Pool 的对象（connect+end 无 release / _clients 数组 / constructor.name=Pool）被拒绝 (4 ms)
+    √ 缺少 query / null / undefined 一律抛 OUTBOX_TX_CLIENT_REQUIRED (2 ms)
+    √ 不误伤轻量 mock `{ query: jest.fn() }`、带 release 的 PoolClient（即使同时有 connect/end）、基线无 end 的 fake pool (1 ms)
+    √ replayOutbox 内部取出的 client 也强制要求事务 client：若 connect 返回 Pool 则拒绝 BEGIN 并安全结束 (84 ms)
+    √ enqueueOutbox 在合法 client 上正常写入与去重；参数非法仍报 INVALID_OUTBOX_EVENT (1 ms)
+  PKG-1 outboxPublishers：四域纯函数入队参数透传与固定枚举
+    √ enqueueActivityOutbox 固定 aggregateType=activity，在传入 client 上调用 enqueueOutbox 并透传参数 (1 ms)
+    √ enqueueInductionLedgerOutbox 固定 aggregateType=induction_ledger，在传入 client 上调用 enqueueOutbox 并透传参数
+    √ enqueuePatrolOutbox 固定 aggregateType=patrol，在传入 client 上调用 enqueueOutbox 并透传参数
+    √ enqueueHazardOutbox 固定 aggregateType=hazard，在传入 client 上调用 enqueueOutbox 并透传参数
+    √ 显式注入 enqueueFn 时原样透传 (client, event)，不做字段映射猜测 (1 ms)
+
+Test Suites: 8 passed, 8 total
+Tests:       142 passed, 142 total
+Snapshots:   0 total
+Time:        3.576 s
+Ran all test suites matching __tests__/hazard-state-guard.unit.test.js|__tests__/hazard-edit-delete-boundary.unit.test.js|__tests__/hazardTransitionAudit.unit.test.js|__tests__/fix09-hazard-safe-closure.unit.test.js|__tests__/hazard-ac-integration-contract.unit.test.js|__tests__/r03-outbox-worker.unit.test.js|__tests__/r04-t0b-pkg1-outbox-tx.unit.test.js|__tests__/r03-closure-outbox-sync.unit.test.js.

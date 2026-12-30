@@ -1,0 +1,129 @@
+PASS __tests__/fix03-hazard-outbox-tx.unit.test.js
+  FIX03 enqueueOutboxNextRevision（事务内原子分配 revision）
+    √ 拒绝 pg.Pool，且不触发 query (4 ms)
+    √ 在事务 client 上以单条 INSERT 原子计算 MAX+1 并返回 revision (2 ms)
+    √ 冲突去重返回 deduplicated，不伪造成功事件 id (1 ms)
+
+PASS __tests__/hazard-ac-integration-contract.unit.test.js
+  C 页面真实 URL → A 服务端保护（经 express 路由与 controller 的真实 HTTP 调用）
+    √ 1. discovered：PUT /api/hazards/9/rectify 成功，hazard 真实推进到 processing (32 ms)
+    √ 2. processing：PUT /api/hazards/9/submit-review 成功，推进到 pending_review (7 ms)
+    √ 3. discovered 直接提交复查：业务 -3，零 UPDATE，ROLLBACK，零审计/通知 (6 ms)
+    √ 4. pending_review 再次整改：业务 -3，零 UPDATE（C 页面此时也无按钮） (6 ms)
+    √ 5. closed 整改与提交复查均拒绝：业务 -3，零 UPDATE (9 ms)
+    √ 6. 未知状态 fail-closed：既不能整改也不能提交复查 (7 ms)
+    √ 7. pending_review 调用 review 写入口：业务 -3，零连接、零 SQL、零审计 (5 ms)
+    √ 8. 任意状态调用 close 写入口：业务 -3，零连接、零 SQL (4 ms)
+    √ 9. 数据库不可用（内存降级）：状态写入 fail-closed，不伪造成功 (7 ms)
+    √ 10. 事务中途失败：HTTP 返回 -1，hazard 状态无部分提交，已 ROLLBACK (4 ms)
+    √ 11. 通用编辑接口夹带 status / 复查字段被拒绝（页面普通表单无法越权改状态） (3 ms)
+    √ 12. A+C 集成候选未引入标准整改域路由（B 未合入的运行时证明） (4 ms)
+    √ 13. C 页面所需四个旧域端点均真实存在（review/close 存在但恒 -3） (10 ms)
+
+PASS __tests__/fix09-hazard-safe-closure.unit.test.js
+  A. 普通编辑边界
+    √ A-discovered 普通编辑放行=true (1 ms)
+    √ A-processing 普通编辑放行=true
+    √ A-pending_review 普通编辑放行=false (1 ms)
+    √ A-closed 普通编辑放行=false
+    √ A-5 普通编辑夹带状态/复查字段被显式拒绝（零 SQL） (1 ms)
+  B. 受权限控制的复查入口
+    √ B-1 合法复查 pass：pending_review 保持待关闭，写入完整复查记录+履历+审计 (3 ms)
+    √ B-2 合法复查 fail：pending_review → processing 回退整改（失败后业务处理明确）
+    √ B-3 非法 reviewResult 拒绝（零 SQL） (1 ms)
+    √ B-4 冒用他人 reviewerId 被拒绝（身份绑定登录态）
+    √ B-5 未识别登录用户拒绝复查
+    √ B-6 已复查合格待关闭时重复复查被拒绝
+    √ B-7 历史异常 review_result 拒绝并待业务裁决 (1 ms)
+    √ B-8-discovered 非法状态复查被拒绝
+    √ B-8-processing 非法状态复查被拒绝
+    √ B-8-closed 非法状态复查被拒绝
+    √ B-9 数据库断连时复查 fail-closed（-1，零事务） (1 ms)
+    √ B-10 记录不存在时复查返回 -2 且回滚
+  C. 受权限控制的正式关闭入口
+    √ C-1 合法关闭：pass + 完整复查记录 → closed，含正式关闭/状态变化/审计/风险联动 (1 ms)
+    √ C-2 无复查记录直接关闭被拒绝（零状态更新） (1 ms)
+    √ C-3 复查 fail 后关闭被拒绝
+    √ C-4 缺复查人 时关闭被拒绝
+    √ C-4 缺复查日期 时关闭被拒绝
+    √ C-5-discovered 非法状态关闭被拒绝
+    √ C-5-processing 非法状态关闭被拒绝 (1 ms)
+    √ C-5-closed 非法状态关闭被拒绝
+    √ C-6 重复关闭（已 closed）被拒绝，无状态回退
+    √ C-7 未识别关闭人身份拒绝
+    √ C-8 数据库断连时关闭 fail-closed（-1，零事务）
+  D. 事务、行锁、并发与异常 fail-closed
+    √ D-1 UPDATE 抛错 → ROLLBACK 且无 COMMIT（异常由 controller 归一 -1） (29 ms)
+    √ D-2 审计写入失败 → ROLLBACK（审计与状态同生共死） (1 ms)
+    √ D-3 风险点联动失败 → ROLLBACK（不允许部分提交） (1 ms)
+    √ D-4 行锁后重校验：锁内读到状态已变更 → 拒绝（无 UPDATE） (1 ms)
+    √ D-5 真并发独立 client：两个关闭请求仅一个成功，另一个重复关闭被拒
+    √ D-6 锁失败（DB 异常）→ ROLLBACK 并抛出 (1 ms)
+    √ D-7 履历写入失败 → ROLLBACK (4 ms)
+    √ D-8 完整链路 submit-review 清空历史复查痕迹（旧数据兼容）
+    √ D-9 语义区分：待复查失败返工合法（pending_review→processing），终态 closed 不可回退 (1 ms)
+
+PASS __tests__/hazardTransitionAudit.unit.test.js
+  rectify 整改提交
+    √ 1. rectify 成功后状态为 processing，事务顺序为 BEGIN→FOR UPDATE→UPDATE→履历→审计→COMMIT (2 ms)
+    √ 2. rectify 成功后写入整改提交履历和状态变化履历（含操作人） (1 ms)
+    √ 3. rectify 成功后 sys_operation_log 记录 rectify 操作审计 (1 ms)
+  submitReview 提交复查
+    √ 4. submitReview 成功后状态为 pending_review，同事务清空上一轮复查痕迹 (1 ms)
+    √ 5. submitReview 成功后写入提交复查履历和状态变化履历 (1 ms)
+    √ 6. submitReview 成功后 sys_operation_log 记录 submit_review 操作审计
+  失败回滚（不允许部分成功）
+    √ 7. rectify 履历写入失败 → ROLLBACK，状态保持 discovered，零 UPDATE 生效 (31 ms)
+    √ 8. submitReview 履历写入失败 → ROLLBACK，状态保持 processing 且复查痕迹未被清空 (1 ms)
+    √ 9. 审计写入失败 → rectify / submitReview 均 ROLLBACK，无状态部分提交 (1 ms)
+  四动作完整状态链路
+    √ 10. discovered→processing→pending_review→review(pass)→closed 四动作履历与审计一一对应 (2 ms)
+  FIX-03 审计唯一性与兼容边界
+    √ 11. rectify / submitReview 各调用一次只产生一条权威审计，且不再触发事务外 auditLog (1 ms)
+    √ 12. 四动作完整链路每个动作恰好一条权威审计，事务内履历与审计顺序不变 (1 ms)
+    √ 13. 无登录态内部调用回退 unknown/0：流转成功、审计仍写入且不触发旁路 (1 ms)
+    √ 14. 非状态流转业务（删除隐患）的 auditLog 调用不受影响 (2 ms)
+
+PASS __tests__/hazard-state-guard.unit.test.js
+  A.1/A.2 状态流转（discovered → processing → pending_review）
+    √ 1. discovered 可以提交整改（事务 + FOR UPDATE + COMMIT） (1 ms)
+    √ 2. processing 可以提交复查（discovered 直接提交被锁后校验拒绝）
+    √ 4. closed 不能再次整改（锁后校验拒绝）
+    √ 4b. 记录不存在时事务回滚且不更新
+  A.1 通用 update 不得绕过状态机（显式拒绝，零 SQL）
+    √ 5. 通用 update 不能修改 status
+    √ 6. 通用 update 不能修改 isResolved（isResolved=是 曾可直通 closed）
+    √ 7. 通用 update 不能修改 reviewerId/reviewResult/reviewDate (1 ms)
+    √ 5b. 普通隐患信息编辑仍按原契约放行（update SQL 不含受保护列）
+    √ 5c. 创建接口不得指定状态字段（一律 discovered 起步） (1 ms)
+  A.1-D/E 复查与关闭入口的安全前提（FIX-09 适配：受保护入口已恢复）
+    √ 8. 无复查通过记录时不得直接关闭（事务回滚，零状态更新） (1 ms)
+    √ 9. review 拒绝非法结果与冒用他人身份（零 SQL）
+  A.2-G 内存降级 fail-closed（状态流转不允许伪造成功）
+    √ 10. 数据库不可用时 rectify/submitReview 明确拒绝，不修改内存记录 (1 ms)
+  A.1-F 并发与事务保护
+    √ 11. 两个并发状态请求只有合法的一个能够成功（锁后重校验） (1 ms)
+    √ 12. 事务失败后状态不发生部分提交（UPDATE 抛错 → ROLLBACK → 状态不变） (23 ms)
+    √ 13. 风险点联动不得在状态更新失败时提前执行（成功流转 SQL 中亦无 risk_sources 写） (1 ms)
+
+PASS __tests__/hazard-edit-delete-boundary.unit.test.js
+  WP-04 普通编辑边界
+    √ 1. 普通更新不能修改 status（显式 -3，零 SQL）
+    √ 2. 普通更新不能修改复查字段（reviewerId / reviewResult / reviewDate / isResolved）
+    √ 2b. 整改结果字段不得夹带进普通编辑（rectification / rectifyDate / correctorId） (1 ms)
+    √ 3. discovered 普通编辑放行且 UPDATE 不含状态/复查列
+    √ 4. processing 普通编辑仍放行 (1 ms)
+    √ 5. pending_review 禁止敏感写入且无部分更新
+    √ 6. closed 禁止敏感写入且无部分更新 (1 ms)
+    √ 8. null / 空串 / 未知状态一律只读
+  WP-04 状态流转与删除边界
+    √ 3b. discovered 可提交整改；其它状态拒绝（事务回滚） (1 ms)
+    √ 4b. processing 可提交复查；discovered 拒绝（事务回滚） (1 ms)
+    √ 7. 删除仅 discovered；pending_review / closed / 异常状态拒绝 (1 ms)
+    √ 9. review / close 为受控事务入口（FIX-09）：非法入参与越界状态均拒绝且零写入 (1 ms)
+
+Test Suites: 6 passed, 6 total
+Tests:       94 passed, 94 total
+Snapshots:   0 total
+Time:        1.2 s, estimated 2 s
+Ran all test suites matching __tests__/fix03-hazard-outbox-tx.unit.test.js|__tests__/hazard-state-guard.unit.test.js|__tests__/hazard-edit-delete-boundary.unit.test.js|__tests__/hazardTransitionAudit.unit.test.js|__tests__/fix09-hazard-safe-closure.unit.test.js|__tests__/hazard-ac-integration-contract.unit.test.js.

@@ -1,0 +1,392 @@
+{
+  "startedAt": "2026-12-30T03:08:46.179Z",
+  "base": "http://127.0.0.1:15854",
+  "checks": [
+    {
+      "name": "health_anonymous_200",
+      "ok": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "protected_anonymous_401",
+      "ok": true,
+      "detail": {
+        "status": 401
+      }
+    },
+    {
+      "name": "login_200_token_issued",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "tokenIssued": true
+      }
+    },
+    {
+      "name": "admin_users_200",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "manager_users_forbidden",
+      "ok": true,
+      "detail": {
+        "status": 403
+      }
+    },
+    {
+      "name": "read__api_hazards",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "read__api_accidents",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "read__api_violations",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "read__api_core_users",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "hazard_create",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "id": "4"
+      }
+    },
+    {
+      "name": "hazard_outbox_after_create",
+      "ok": true,
+      "detail": [
+        {
+          "id": "1",
+          "aggregate_type": "hazard",
+          "aggregate_id": "4",
+          "sync_revision": "1",
+          "event_type": "upsert",
+          "status": "pending",
+          "payload": {
+            "action": "create",
+            "source": "hse_express"
+          }
+        }
+      ]
+    },
+    {
+      "name": "hazard_closed_in_db",
+      "ok": true,
+      "detail": [
+        {
+          "id": "4",
+          "status": "closed",
+          "description": "FIX03 隔离隐患闭环-1798600126179：线路裸露",
+          "rectify_date": "2026-12-29T16:00:00.000Z",
+          "review_date": "2026-12-29T16:00:00.000Z"
+        }
+      ]
+    },
+    {
+      "name": "hazard_outbox_state_chain",
+      "ok": true,
+      "detail": [
+        {
+          "id": "1",
+          "aggregate_type": "hazard",
+          "aggregate_id": "4",
+          "sync_revision": "1",
+          "event_type": "upsert",
+          "status": "pending",
+          "payload": {
+            "action": "create",
+            "source": "hse_express"
+          }
+        },
+        {
+          "id": "2",
+          "aggregate_type": "hazard",
+          "aggregate_id": "4",
+          "sync_revision": "2",
+          "event_type": "upsert",
+          "status": "pending",
+          "payload": {
+            "action": "state_change",
+            "source": "hse_express"
+          }
+        },
+        {
+          "id": "3",
+          "aggregate_type": "hazard",
+          "aggregate_id": "4",
+          "sync_revision": "3",
+          "event_type": "upsert",
+          "status": "pending",
+          "payload": {
+            "action": "state_change",
+            "source": "hse_express"
+          }
+        },
+        {
+          "id": "4",
+          "aggregate_type": "hazard",
+          "aggregate_id": "4",
+          "sync_revision": "4",
+          "event_type": "upsert",
+          "status": "pending",
+          "payload": {
+            "action": "state_change",
+            "source": "hse_express"
+          }
+        },
+        {
+          "id": "5",
+          "aggregate_type": "hazard",
+          "aggregate_id": "4",
+          "sync_revision": "5",
+          "event_type": "upsert",
+          "status": "pending",
+          "payload": {
+            "action": "state_change",
+            "source": "hse_express"
+          }
+        }
+      ]
+    },
+    {
+      "name": "accident_create",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "id": "4"
+      }
+    },
+    {
+      "name": "accident_investigation_persisted",
+      "ok": true,
+      "detail": [
+        {
+          "id": "5",
+          "investigator": "安环管理员",
+          "findings": "倒车观察不足",
+          "conclusion": "一般责任事故"
+        }
+      ]
+    },
+    {
+      "name": "accident_closed_in_db",
+      "ok": true,
+      "detail": [
+        {
+          "id": "4",
+          "status": "已结案",
+          "description": "隔离测试车辆轻微剐蹭，无受伤",
+          "close_date": "2026-12-29T16:00:00.000Z"
+        }
+      ]
+    },
+    {
+      "name": "violation_create",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "id": "3"
+      }
+    },
+    {
+      "name": "violation_persisted",
+      "ok": true,
+      "detail": [
+        {
+          "id": "3",
+          "status": "已关闭",
+          "violation_type": "违章作业",
+          "handler_id": "2"
+        }
+      ]
+    },
+    {
+      "name": "outbox_total_exactly_hazard_events",
+      "ok": true,
+      "detail": {
+        "totalCount": 5,
+        "hazard": [
+          {
+            "status": "pending",
+            "n": 5
+          }
+        ],
+        "accidentOutboxCount": 0
+      }
+    },
+    {
+      "name": "outbox_hazard_pending_5",
+      "ok": true,
+      "detail": [
+        {
+          "status": "pending",
+          "n": 5
+        }
+      ]
+    }
+  ],
+  "hazard": {
+    "id": "4",
+    "outboxAfterCreate": [
+      {
+        "id": "1",
+        "aggregate_type": "hazard",
+        "aggregate_id": "4",
+        "sync_revision": "1",
+        "event_type": "upsert",
+        "status": "pending",
+        "payload": {
+          "action": "create",
+          "source": "hse_express"
+        }
+      }
+    ],
+    "rectifyStatus": 200,
+    "submitReviewStatus": 200,
+    "reviewStatus": 200,
+    "closeStatus": 200,
+    "dbRow": [
+      {
+        "id": "4",
+        "status": "closed",
+        "description": "FIX03 隔离隐患闭环-1798600126179：线路裸露",
+        "rectify_date": "2026-12-29T16:00:00.000Z",
+        "review_date": "2026-12-29T16:00:00.000Z"
+      }
+    ],
+    "outbox": [
+      {
+        "id": "1",
+        "aggregate_type": "hazard",
+        "aggregate_id": "4",
+        "sync_revision": "1",
+        "event_type": "upsert",
+        "status": "pending",
+        "payload": {
+          "action": "create",
+          "source": "hse_express"
+        }
+      },
+      {
+        "id": "2",
+        "aggregate_type": "hazard",
+        "aggregate_id": "4",
+        "sync_revision": "2",
+        "event_type": "upsert",
+        "status": "pending",
+        "payload": {
+          "action": "state_change",
+          "source": "hse_express"
+        }
+      },
+      {
+        "id": "3",
+        "aggregate_type": "hazard",
+        "aggregate_id": "4",
+        "sync_revision": "3",
+        "event_type": "upsert",
+        "status": "pending",
+        "payload": {
+          "action": "state_change",
+          "source": "hse_express"
+        }
+      },
+      {
+        "id": "4",
+        "aggregate_type": "hazard",
+        "aggregate_id": "4",
+        "sync_revision": "4",
+        "event_type": "upsert",
+        "status": "pending",
+        "payload": {
+          "action": "state_change",
+          "source": "hse_express"
+        }
+      },
+      {
+        "id": "5",
+        "aggregate_type": "hazard",
+        "aggregate_id": "4",
+        "sync_revision": "5",
+        "event_type": "upsert",
+        "status": "pending",
+        "payload": {
+          "action": "state_change",
+          "source": "hse_express"
+        }
+      }
+    ]
+  },
+  "accident": {
+    "id": "4",
+    "investigationStatus": 200,
+    "rectificationStatus": 200,
+    "rectificationId": "3",
+    "submitRectStatus": 200,
+    "verifyRectStatus": 200,
+    "closeStatus": 200,
+    "dbRow": [
+      {
+        "id": "4",
+        "status": "已结案",
+        "description": "隔离测试车辆轻微剐蹭，无受伤",
+        "close_date": "2026-12-29T16:00:00.000Z"
+      }
+    ],
+    "dbInvestigations": [
+      {
+        "id": "5",
+        "investigator": "安环管理员",
+        "findings": "倒车观察不足",
+        "conclusion": "一般责任事故"
+      }
+    ],
+    "dbRectifications": [
+      {
+        "id": "3",
+        "status": "已通过"
+      }
+    ]
+  },
+  "violation": {
+    "id": "3",
+    "rectifyStatus": 200,
+    "reviewStatus": 200,
+    "dbRow": [
+      {
+        "id": "3",
+        "status": "已关闭",
+        "violation_type": "违章作业",
+        "handler_id": "2"
+      }
+    ]
+  },
+  "outbox": {
+    "totalCount": 5,
+    "hazard": [
+      {
+        "status": "pending",
+        "n": 5
+      }
+    ],
+    "accidentOutboxCount": 0
+  },
+  "audit": {
+    "operationLogCount": 60
+  },
+  "finishedAt": "2026-12-30T03:08:50.580Z",
+  "allPass": true
+}
