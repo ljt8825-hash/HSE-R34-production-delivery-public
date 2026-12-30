@@ -1,0 +1,32 @@
+diff --git a/server/__tests__/r03-pg/r04-t0b-pkg2-outbox-runtime.test.js b/server/__tests__/r03-pg/r04-t0b-pkg2-outbox-runtime.test.js
+index 7fd8a67..66ec376 100644
+--- a/server/__tests__/r03-pg/r04-t0b-pkg2-outbox-runtime.test.js
++++ b/server/__tests__/r03-pg/r04-t0b-pkg2-outbox-runtime.test.js
+@@ -997,7 +997,7 @@ module.exports = {
+       FEISHU_SYNC_ENABLED: 'true',
+       FEISHU_SYNC_ENV: 'test',
+       DB_HOST: '127.0.0.1',
+-      DB_PORT: '5432',
++      DB_PORT: String(process.env.DB_PORT || 5432),
+       DB_USER: 'postgres',
+       DB_NAME: EXPECTED_DB,
+       FEISHU_SYNC_ALLOWED_TARGETS: JSON.stringify(ALLOWED_TARGETS),
+diff --git a/server/scripts/run-outbox-worker.cjs b/server/scripts/run-outbox-worker.cjs
+index 3683fa0..88cc6d6 100644
+--- a/server/scripts/run-outbox-worker.cjs
++++ b/server/scripts/run-outbox-worker.cjs
+@@ -66,7 +66,13 @@ function createOwnPool(env) {
+   if (env.DB_PASSWORD && String(env.DB_PASSWORD).length > 0) {
+     cfg.password = env.DB_PASSWORD;
+   }
+-  return new Pool(cfg);
++  const pool = new Pool(cfg);
++  // pg Pool 在空闲连接被服务端/网络终止时会发出 'error' 事件；无监听器将导致进程未捕获异常退出。
++  // 仅记录脱敏摘要并交给轮询/健康检查判定，不在此重连或退出，保证数据库恢复后 Worker 可自动继续消费。
++  pool.on('error', (err) => {
++    console.error(`[run-outbox-worker] 数据库空闲连接异常（保留进程，等待数据库恢复后重试）: ${sanitizeErrorMessage(err && err.message)}`);
++  });
++  return pool;
+ }
+ 
+ /**
