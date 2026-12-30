@@ -151,4 +151,5 @@
 
 - 交付目录：`SPRINT10-FIX03-HISTORY-REMEDIATION`
 - 历史改写后提交：`53353213b4024a352f419fea69ef06281a40bc23`（Tree `6f1cf510fe75c3aa7270c4f8585a732851926f57`，Parent `f42b12116debe288af1514fadd638c4a99c447f0`）
-- 交付上传提交：见 `REFS-BEFORE-AFTER.json` / 最终远端清单与回执（上传后回填）。
+- 交付首次上传提交：`0d6cab15c764fc697e3185c56c916e2c641e2d37`（Tree `8e8411530cfebe6bc412478199bfd0c65d7e2103`，Parent `53353213b4024a352f419fea69ef06281a40bc23`，13 个文件）
+- 本报告回填记录后以同一目录再次提交更新；最终提交 SHA/Tree/Parent 以最终远端清单、核验记录和最终回执为准。
