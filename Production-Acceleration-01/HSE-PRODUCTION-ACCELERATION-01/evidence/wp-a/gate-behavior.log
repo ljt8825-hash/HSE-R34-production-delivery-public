@@ -1,0 +1,26 @@
+----- healthy (scenario=healthy expect=0 exec_fail=0)
+[INFO] 检查 Outbox Worker 健康门禁（fail-closed）: hse-outbox-worker
+[OK]   hse-outbox-worker 健康检查通过（Health.Status=healthy）
+  [PASS]
+----- stale-heartbeat (scenario=stale-heartbeat expect=1 exec_fail=0)
+[INFO] 检查 Outbox Worker 健康门禁（fail-closed）: hse-outbox-worker
+[ERROR] hse-outbox-worker 健康检查失败（Health.Status=unhealthy；请核对容器内心跳/DB/Outbox 统计）
+  [PASS]
+----- exited (scenario=exited expect=1 exec_fail=0)
+[INFO] 检查 Outbox Worker 健康门禁（fail-closed）: hse-outbox-worker
+[ERROR] hse-outbox-worker 容器状态异常: exited（请执行 docker logs hse-outbox-worker 核对；门禁不输出环境变量/密钥）
+  [PASS]
+----- db-failure (scenario=db-failure expect=1 exec_fail=0)
+[INFO] 检查 Outbox Worker 健康门禁（fail-closed）: hse-outbox-worker
+[ERROR] hse-outbox-worker 健康检查失败（Health.Status=unhealthy；请核对容器内心跳/DB/Outbox 统计）
+  [PASS]
+----- none-health-exec-ok (scenario=none-health expect=0 exec_fail=0)
+[INFO] 检查 Outbox Worker 健康门禁（fail-closed）: hse-outbox-worker
+[OK]   hse-outbox-worker CLI 健康检查通过（docker exec 判定）
+  [PASS]
+----- none-health-exec-fail (scenario=none-health expect=1 exec_fail=1)
+[INFO] 检查 Outbox Worker 健康门禁（fail-closed）: hse-outbox-worker
+[ERROR] hse-outbox-worker 在 2s 内未通过健康门禁（status=running health=none）
+  [PASS]
+============================================
+PASS=6 FAIL=0

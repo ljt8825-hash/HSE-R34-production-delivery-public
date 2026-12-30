@@ -1,0 +1,21 @@
+=== PG ISOLATED INTEGRATION (WP-E verification) ===
+time: 2026-12-30 18:30 +08:00
+binary: D:\PostgreSQL\17\bin (PostgreSQL 17.10)
+datadir: F:\hse-production-acceleration-01\isolated\pgdata (copied from FIX03 isolated cluster; source cluster was stopped before copy)
+listen: 127.0.0.1:55435 only; trust auth; existing 5432 / 55433 / 15854 left untouched
+databases present: test_hse_fix03_wpa, test_hse_fix03_wpb, test_sprint05_outbox_01, test_sprint05_restore_01
+smoke: SELECT 1 = 1; current_database(); pg_sync_outbox count = 0 in wpb; 177 tables in wpb (see 05-pg-smoke.log)
+
+[ATTEMPTED] sprint05-pg-outbox-chain.test.js (integration, DB test_sprint05_outbox_01)
+- command: jest --config jest.integration.config.js --runInBand --runTestsByPath sprint05-pg-outbox-chain.test.js
+  env: ALLOW_INTEGRATION_TESTS=true, NODE_ENV=test, DB_HOST=127.0.0.1, DB_PORT=55435, R03_TEST_PG_PORT=55435, DB_NAME/DB_DATABASE/R03_TEST_PG_DBNAME=test_sprint05_outbox_01
+- exit 1; 1 suite / 3 tests failed (evidence: 05-pg-outbox-chain.log)
+- failure cause: column "department" of relation "employee" does not exist. This older sprint test references a legacy employee column; the available isolated dump schema exposes roster_department, not department.
+- judgment: pre-existing test/schema drift in the available isolated dump; NOT introduced by WP-A. WP-A diff touches no employee schema and does not modify this test. Failure recorded as-is, not masked.
+
+[NOT_RUN] permission/cross-org and other PG integration suites
+- Require dedicated restored DBs (test_hse_integration_blocker_01, test_w2prep_b_*, test_hse_usa3_*, r03-pg group DBs) and/or a live Express HTTP probe; none are present in this isolated cluster, so they were NOT_RUN this round.
+- WP-B permission/cross-org unit suites were covered in step 4 (10 suites / 182 tests PASS, DB-free mocks).
+- Integration PG suites are outside the WP-A worker/health scope. No connection to production / 5432 / 55432 / 55433 / 55434 / 15854 was attempted.
+
+post-run: isolated PG stopped via pg_ctl -m fast (exit 0); 55435 no longer listening.

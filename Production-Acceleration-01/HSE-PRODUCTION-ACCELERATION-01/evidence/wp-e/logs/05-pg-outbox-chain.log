@@ -1,0 +1,57 @@
+[integration-gate] OK: 数据库门控通过
+FAIL __tests__/sprint05-pg-outbox-chain.test.js
+  Sprint-05 WP-B Express API → PG → Outbox → Worker → 飞书 Mock
+    × 正常链路与幂等：v1 training/submit 同事务写 PG 与 Outbox，Worker 同步 Mock 飞书且重复请求不产生重复远端副本 (1 ms)
+    × 失败→重试→恢复：Mock 飞书首次 503 不破坏 PG 正式记录，Outbox 进入 retry_wait 后重试成功
+    × 审核更新产生新 Outbox 版本并同步更新同一条 Mock 飞书记录，不新建副本
+
+  ● Sprint-05 WP-B Express API → PG → Outbox → Worker → 飞书 Mock › 正常链路与幂等：v1 training/submit 同事务写 PG 与 Outbox，Worker 同步 Mock 飞书且重复请求不产生重复远端副本
+
+    error: column "department" of relation "employee" does not exist
+
+      89 |   const db = (await pool.query('SELECT current_database() AS db')).rows[0].db;
+      90 |   if (!/^test_/.test(db)) throw new Error(`Refusing non-test DB ${db}`);
+    > 91 |   const e = (await pool.query(
+         |              ^
+      92 |     'INSERT INTO public.employee (employee_code, name, department, is_deleted) VALUES ($1,$2,$3,false) RETURNING id',
+      93 |     [`${MARKER}-EMP`, `${MARKER}员工`, '安环管理部']
+      94 |   )).rows[0];
+
+      at ../../../../hse-fix07-test/worktrees/fix07/server/node_modules/pg-pool/index.js:45:11
+      at Object.<anonymous> (__tests__/sprint05-pg-outbox-chain.test.js:91:14)
+
+  ● Sprint-05 WP-B Express API → PG → Outbox → Worker → 飞书 Mock › 失败→重试→恢复：Mock 飞书首次 503 不破坏 PG 正式记录，Outbox 进入 retry_wait 后重试成功
+
+    error: column "department" of relation "employee" does not exist
+
+      89 |   const db = (await pool.query('SELECT current_database() AS db')).rows[0].db;
+      90 |   if (!/^test_/.test(db)) throw new Error(`Refusing non-test DB ${db}`);
+    > 91 |   const e = (await pool.query(
+         |              ^
+      92 |     'INSERT INTO public.employee (employee_code, name, department, is_deleted) VALUES ($1,$2,$3,false) RETURNING id',
+      93 |     [`${MARKER}-EMP`, `${MARKER}员工`, '安环管理部']
+      94 |   )).rows[0];
+
+      at ../../../../hse-fix07-test/worktrees/fix07/server/node_modules/pg-pool/index.js:45:11
+      at Object.<anonymous> (__tests__/sprint05-pg-outbox-chain.test.js:91:14)
+
+  ● Sprint-05 WP-B Express API → PG → Outbox → Worker → 飞书 Mock › 审核更新产生新 Outbox 版本并同步更新同一条 Mock 飞书记录，不新建副本
+
+    error: column "department" of relation "employee" does not exist
+
+      89 |   const db = (await pool.query('SELECT current_database() AS db')).rows[0].db;
+      90 |   if (!/^test_/.test(db)) throw new Error(`Refusing non-test DB ${db}`);
+    > 91 |   const e = (await pool.query(
+         |              ^
+      92 |     'INSERT INTO public.employee (employee_code, name, department, is_deleted) VALUES ($1,$2,$3,false) RETURNING id',
+      93 |     [`${MARKER}-EMP`, `${MARKER}员工`, '安环管理部']
+      94 |   )).rows[0];
+
+      at ../../../../hse-fix07-test/worktrees/fix07/server/node_modules/pg-pool/index.js:45:11
+      at Object.<anonymous> (__tests__/sprint05-pg-outbox-chain.test.js:91:14)
+
+Test Suites: 1 failed, 1 total
+Tests:       3 failed, 3 total
+Snapshots:   0 total
+Time:        0.896 s
+Ran all test suites within paths "__tests__/sprint05-pg-outbox-chain.test.js".

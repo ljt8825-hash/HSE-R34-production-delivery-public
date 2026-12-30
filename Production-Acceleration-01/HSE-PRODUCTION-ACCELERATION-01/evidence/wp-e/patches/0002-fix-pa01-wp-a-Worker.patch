@@ -1,0 +1,149 @@
+From 009debc40219a0dce88f92b5e109da5181398b94 Mon Sep 17 00:00:00 2001
+From: Wave2 Local Agent <wave2-local@local.invalid>
+Date: Wed, 30 Dec 2026 17:52:30 +0800
+Subject: [PATCH 2/2] =?UTF-8?q?fix(pa01-wp-a):=20=E8=A1=A5=E5=BC=BA=20Work?=
+ =?UTF-8?q?er=20=E5=81=A5=E5=BA=B7=E9=97=A8=E7=A6=81=E6=B6=88=E8=B4=B9?=
+ =?UTF-8?q?=E5=BE=AA=E7=8E=AF=E8=AF=81=E6=98=8E=E5=88=A4=E5=AE=9A?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+evaluateOutboxWorkerHealth 在心跳新鲜/running/DB 可达/连续错误可控之外，新增：
+- loopProven：runsCompleted >= 1（至少完成一轮 runOnce，空事件场景一轮成功即算循环已证明）；
+- lastRunFresh：lastRunAt 存在且距 now 不超过 heartbeatMaxAgeMs。
+新增原因码 CONSUME_LOOP_NOT_PROVEN / LAST_RUN_STALE；lastSuccessAt 仅记录，无成功消费记录不单独判失败。
+同步 CLI 输出口径与 Jest 单测（runsCompleted=0 / lastRunAt 过期 / 空事件 healthy 三例）。未 push，未连生产。
+---
+ .../__tests__/wp-a-worker-health.unit.test.js | 38 +++++++++++++++++++
+ server/scripts/outbox-worker-healthcheck.cjs  |  3 +-
+ server/workers/outboxWorkerHealth.js          | 29 +++++++++++++-
+ 3 files changed, 67 insertions(+), 3 deletions(-)
+
+diff --git a/server/__tests__/wp-a-worker-health.unit.test.js b/server/__tests__/wp-a-worker-health.unit.test.js
+index 34aedd8..be316e2 100644
+--- a/server/__tests__/wp-a-worker-health.unit.test.js
++++ b/server/__tests__/wp-a-worker-health.unit.test.js
+@@ -94,6 +94,44 @@ describe('evaluateOutboxWorkerHealth 判定口径（fail-closed）', () => {
+     expect(r.healthy).toBe(false);
+     expect(r.reasons).toContain('WORKER_NOT_RUNNING');
+   });
++
++  test('从未完成一轮消费 → unhealthy CONSUME_LOOP_NOT_PROVEN', () => {
++    const r = evaluateOutboxWorkerHealth({
++      heartbeat: makeHeartbeat({ runsCompleted: 0 }),
++      dbOk: true,
++      outboxStats: healthyOutbox,
++      thresholds: { heartbeatMaxAgeMs: 90_000 },
++    });
++    expect(r.healthy).toBe(false);
++    expect(r.reasons).toContain('CONSUME_LOOP_NOT_PROVEN');
++    expect(r.checks.loopProven).toBe(false);
++  });
++
++  test('最近一次运行时间过期 → unhealthy LAST_RUN_STALE', () => {
++    const r = evaluateOutboxWorkerHealth({
++      heartbeat: makeHeartbeat({ lastRunAt: Date.now() - 120_000 }),
++      dbOk: true,
++      outboxStats: healthyOutbox,
++      thresholds: { heartbeatMaxAgeMs: 90_000 },
++    });
++    expect(r.healthy).toBe(false);
++    expect(r.reasons).toContain('LAST_RUN_STALE');
++    expect(r.checks.lastRunFresh).toBe(false);
++  });
++
++  test('无成功消费记录（空事件场景）：一轮 runOnce 成功即 healthy，lastSuccessAt=null 不判失败', () => {
++    const r = evaluateOutboxWorkerHealth({
++      heartbeat: makeHeartbeat({ runsCompleted: 1, lastSuccessAt: null, lastSummary: { done: 0, claimed: 0 } }),
++      dbOk: true,
++      outboxStats: { pending: 0, retryWait: 0, dead: 0, oldestPendingAgeSeconds: 0 },
++      thresholds: { heartbeatMaxAgeMs: 90_000 },
++    });
++    expect(r.healthy).toBe(true);
++    expect(r.reasons).toEqual([]);
++    expect(r.checks.loopProven).toBe(true);
++    expect(r.checks.lastRunFresh).toBe(true);
++    expect(r.worker.lastSuccessAt).toBeNull();
++  });
+ });
+ 
+ describe('buildHeartbeatPayload 只含非敏感字段', () => {
+diff --git a/server/scripts/outbox-worker-healthcheck.cjs b/server/scripts/outbox-worker-healthcheck.cjs
+index 9601659..b7bbd3d 100644
+--- a/server/scripts/outbox-worker-healthcheck.cjs
++++ b/server/scripts/outbox-worker-healthcheck.cjs
+@@ -9,7 +9,8 @@
+  *     最老未处理事件年龄、数据库连接状态。
+  *
+  * 判定口径（fail-closed，与 server/workers/outboxWorkerHealth.js 一致）：
+- *   心跳新鲜 + 状态 running + DB 可达 + 连续错误可控，才 exit 0；任一不满足 exit 1。
++ *   心跳新鲜 + 状态 running + DB 可达 + 连续错误可控 + 消费循环已证明(runsCompleted>=1)
++ *   + 最近运行时间新鲜(lastRunAt)，才 exit 0；任一不满足 exit 1。lastSuccessAt 仅记录，空事件场景不判失败。
+  *
+  * 安全边界：
+  *   - 只输出非敏感统计（计数、时间戳、脱敏错误摘要、workerId）；
+diff --git a/server/workers/outboxWorkerHealth.js b/server/workers/outboxWorkerHealth.js
+index 26e6bdc..0e48552 100644
+--- a/server/workers/outboxWorkerHealth.js
++++ b/server/workers/outboxWorkerHealth.js
+@@ -10,8 +10,11 @@
+  *   2. Worker 状态为 running（非 stopped/stopping/idle）；
+  *   3. 数据库可达（dbOk === true）；
+  *   4. 连续错误可控：consecutiveErrors ≤ maxConsecutiveErrors；
+- *   5. 心跳中不允许携带未脱敏的致命未恢复错误（lastError 由 runtime 写入时已脱敏；
++ *   5. 消费循环已证明：runsCompleted >= 1（至少完成过一轮 runOnce；无待处理事件一轮成功也算）；
++ *   6. 最近一次运行时间新鲜：lastRunAt 距 now 在 heartbeatMaxAgeMs 以内；
++ *   7. 心跳中不允许携带未脱敏的致命未恢复错误（lastError 由 runtime 写入时已脱敏；
+  *      这里仅记录 lastError 摘要，不把业务死信 dead 数量当作 Worker 致命错误）。
++ *   说明：lastSuccessAt 仅作记录；无成功消费记录（空事件场景）不单独判不健康，只要一轮 runOnce 成功即可。
+  *
+  * 安全边界：本模块输出与入参只包含非敏感统计字段（计数、时间戳、脱敏错误摘要、workerId），
+  * 绝不包含连接串、密码、Token、appToken/tableId、业务 payload。
+@@ -85,6 +88,8 @@ function evaluateOutboxWorkerHealth(args = {}) {
+     heartbeatRunning: false,
+     dbReachable: Boolean(dbOk),
+     consecutiveErrorsControlled: false,
++    loopProven: false,
++    lastRunFresh: false,
+   };
+ 
+   const worker = {
+@@ -118,6 +123,24 @@ function evaluateOutboxWorkerHealth(args = {}) {
+     } else {
+       checks.consecutiveErrorsControlled = true;
+     }
++
++    // 消费循环是否真正跑过：至少完成过一轮 runOnce（runsCompleted >= 1）。
++    // 注意：无待处理事件的场景下一轮成功也算循环已证明；lastSuccessAt 仅作记录，不作为失败条件。
++    const runsCompleted = toNumber(heartbeat.runsCompleted);
++    if (runsCompleted < 1) {
++      reasons.push('CONSUME_LOOP_NOT_PROVEN');
++    } else {
++      checks.loopProven = true;
++    }
++
++    // 最近一次运行时间在阈值内（与心跳新鲜度同口径；start_period 30s 内首轮完成后由 healthcheck 调度兜底）。
++    const lastRunAt = heartbeat.lastRunAt;
++    const lastRunAtMs = Number(lastRunAt);
++    if (lastRunAt == null || !Number.isFinite(lastRunAtMs) || now - lastRunAtMs > heartbeatMaxAgeMs) {
++      reasons.push('LAST_RUN_STALE');
++    } else {
++      checks.lastRunFresh = true;
++    }
+   }
+ 
+   if (!dbOk) {
+@@ -136,7 +159,9 @@ function evaluateOutboxWorkerHealth(args = {}) {
+     checks.heartbeatFresh &&
+     checks.heartbeatRunning &&
+     checks.dbReachable &&
+-    checks.consecutiveErrorsControlled;
++    checks.consecutiveErrorsControlled &&
++    checks.loopProven &&
++    checks.lastRunFresh;
+ 
+   return { healthy, reasons, checks, outbox, worker };
+ }
+-- 
+2.54.0.windows.1
+

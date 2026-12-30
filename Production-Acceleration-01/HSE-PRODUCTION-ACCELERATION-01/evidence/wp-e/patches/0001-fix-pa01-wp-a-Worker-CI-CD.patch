@@ -1,0 +1,1194 @@
+From 1f8a94c4a0db057461b9cdd76837a4b2b5ac7084 Mon Sep 17 00:00:00 2001
+From: Wave2 Local Agent <wave2-local@local.invalid>
+Date: Wed, 30 Dec 2026 17:43:19 +0800
+Subject: [PATCH 1/2] =?UTF-8?q?fix(pa01-wp-a):=20Worker=20=E5=8F=91?=
+ =?UTF-8?q?=E5=B8=83/=E5=9B=9E=E6=BB=9A=E7=A1=AC=E9=97=A8=E7=A6=81?=
+ =?UTF-8?q?=E3=80=81CI/CD=20=E7=BB=9F=E4=B8=80=E5=85=A5=E5=8F=A3=E4=B8=8E?=
+ =?UTF-8?q?=E5=8F=AA=E8=AF=BB=E7=9B=91=E6=8E=A7?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+A1 部署门禁：新增共享 fail-closed Worker 健康门禁（心跳新鲜/状态 running/DB 可达/连续错误可控），
+compose 启用容器内 CLI healthcheck；Worker 启动失败/不可用/健康无法证明即阻断部署，不输出"部署完成"。
+A2 回滚门禁：回滚后 Worker 健康未过整体判失败；后端镜像覆盖同时作用于 hse-backend 与 hse-outbox-worker。
+A3 CI/CD：ci-cd.yml deploy 为唯一发布入口（仅手动 workflow_dispatch + deploy_enabled），统一走 deploy/deploy.sh；
+deploy.yml 停用 SSH 自动部署，仅保留 lint/typecheck/test/build 构建验证。
+A4 监控：心跳文件 + outbox-worker-healthcheck.cjs CLI + /api/admin/outbox/worker-health 只读端点。
+
+仅必要代码修复与相关单测，未引入无关功能，未连接生产，未 push。
+---
+ .github/workflows/ci-cd.yml                   |  38 +--
+ .github/workflows/deploy.yml                  |  36 +--
+ deploy/Dockerfile.backend                     |   5 +-
+ deploy/deploy.sh                              |  42 +--
+ deploy/docker-compose.production.yml          |  21 +-
+ deploy/rollback.sh                            |  24 +-
+ deploy/scripts/worker-health-gate.sh          |  59 ++++
+ server/.env.example                           |   5 +
+ .../__tests__/wp-a-worker-health.unit.test.js | 259 ++++++++++++++++++
+ server/db/audit/t3-schema-compat-audit.json   |   2 +-
+ server/routes/outboxAdmin.js                  |  62 +++++
+ server/scripts/outbox-worker-healthcheck.cjs  | 174 ++++++++++++
+ server/scripts/run-outbox-worker.cjs          |   1 +
+ server/workers/outboxWorkerHealth.js          | 148 ++++++++++
+ server/workers/outboxWorkerRuntime.js         |  23 ++
+ 15 files changed, 798 insertions(+), 101 deletions(-)
+ create mode 100644 deploy/scripts/worker-health-gate.sh
+ create mode 100644 server/__tests__/wp-a-worker-health.unit.test.js
+ create mode 100644 server/scripts/outbox-worker-healthcheck.cjs
+ create mode 100644 server/workers/outboxWorkerHealth.js
+
+diff --git a/.github/workflows/ci-cd.yml b/.github/workflows/ci-cd.yml
+index a5d102a..1ef628c 100644
+--- a/.github/workflows/ci-cd.yml
++++ b/.github/workflows/ci-cd.yml
+@@ -322,12 +322,12 @@ jobs:
+   # Job 6: 部署到服务器 (SSH + Docker Compose)
+   # ============================================================
+   deploy:
+-    name: 部署到服务器
++    name: 部署到服务器（统一 deploy.sh + Worker 硬门禁）
+     runs-on: ubuntu-latest
+     needs: [docker-build]
+-    if: >-
+-      (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'))
+-      || (github.event_name == 'workflow_dispatch' && inputs.deploy_enabled)
++    # WP-A A3：唯一正式发布入口。push main 不再自动部署；仅手动 workflow_dispatch 且
++    # deploy_enabled=true 才进入部署，避免与其他工作流互相冲突。
++    if: github.event_name == 'workflow_dispatch' && inputs.deploy_enabled == true
+     environment:
+       name: ${{ inputs.environment || 'production' }}
+       url: ${{ secrets.APP_URL }}
+@@ -335,7 +335,7 @@ jobs:
+       - name: Checkout
+         uses: actions/checkout@v4
+ 
+-      - name: Deploy via SSH
++      - name: Deploy via SSH（统一走 deploy/deploy.sh）
+         uses: appleboy/ssh-action@v1.1.0
+         with:
+           host: ${{ secrets.SERVER_HOST }}
+@@ -349,30 +349,14 @@ jobs:
+             ENV=${{ inputs.environment || 'production' }}
+             echo "Deploying to $ENV environment in $APP_DIR"
+ 
+-            cd $APP_DIR
++            cd "$APP_DIR"
+ 
+-            # 拉取最新镜像（权威编排：deploy/docker-compose.production.yml；服务名 hse-*）
+-            docker compose -f deploy/docker-compose.production.yml --env-file .env.production pull hse-frontend hse-backend
++            # WP-A：统一部署入口 deploy/deploy.sh（含 DB/Backend/Frontend 健康检查与
++            # Outbox Worker 硬门禁：心跳新鲜 + DB 可达 + 连续错误可控，fail-closed）。
++            # 脚本失败（含 Worker 健康门禁未过）将使本 job 非 0 退出，不输出"部署完成"。
++            ./deploy/deploy.sh
+ 
+-            # 使用生产配置启动（含独立 Outbox Worker；nginx 反代内置于 hse-frontend 镜像）
+-            docker compose -f deploy/docker-compose.production.yml --env-file .env.production up -d hse-frontend hse-backend hse-outbox-worker
+-
+-            # 执行数据库迁移（如果有迁移脚本）
+-            if [ -d "sql" ] && [ "$ENV" != "development" ]; then
+-              echo "Running database migrations..."
+-              # docker compose exec -T backend npm run migrate
+-            fi
+-
+-            # 健康检查
+-            sleep 5
+-            if curl -sf http://localhost:80 > /dev/null 2>&1; then
+-              echo "Health check passed"
+-            else
+-              echo "WARNING: Health check failed, check container logs"
+-              docker compose ps
+-            fi
+-
+-            # 清理旧镜像
++            # 清理旧镜像（部署成功后）
+             docker image prune -af
+ 
+             echo "Deployment completed successfully"
+diff --git a/.github/workflows/deploy.yml b/.github/workflows/deploy.yml
+index 2d68b5d..7d7bc17 100644
+--- a/.github/workflows/deploy.yml
++++ b/.github/workflows/deploy.yml
+@@ -1,10 +1,12 @@
+ # ============================================================
+-# .github/workflows/deploy.yml — GitHub Actions CI/CD
+-# 触发: push 到 main/master 分支
+-# 流程: Lint → Type Check → Test → Build → Deploy
++# .github/workflows/deploy.yml — 前端构建验证（仅 Lint / Type Check / Test / Build）
++#
++# WP-A A3：本工作流已停用自动部署。正式发布的唯一入口是 ci-cd.yml 的 deploy job
++# （手动 workflow_dispatch + deploy_enabled=true，统一走 deploy/deploy.sh 与 Worker 硬门禁）。
++# 本文件保留前端静态检查与产物构建，避免与 ci-cd.yml 形成两套互相冲突的自动部署。
+ # ============================================================
+ 
+-name: HSE Deploy
++name: HSE Deploy (build verification only)
+ 
+ on:
+   push:
+@@ -83,8 +85,8 @@ jobs:
+           name: coverage-report
+           path: coverage/
+ 
+-  # ---- Job 3: 构建 + 部署 ----
+-  build-and-deploy:
++  # ---- Job 3: 构建验证（不部署；正式发布见 ci-cd.yml deploy job） ----
++  build-verify:
+     runs-on: ubuntu-latest
+     needs: test
+     steps:
+@@ -121,25 +123,13 @@ jobs:
+           path: 安全看板vben/apps/web-naive/dist/
+           retention-days: 7
+ 
+-      # ---- 部署到服务器（SSH） ----
+-      - name: Deploy to server
+-        uses: appleboy/ssh-action@v1
+-        with:
+-          host: ${{ secrets.SERVER_HOST }}
+-          username: ${{ secrets.SERVER_USER }}
+-          key: ${{ secrets.SERVER_SSH_KEY }}
+-          script: |
+-            cd /opt/hse-app
+-            # 权威编排：deploy/docker-compose.production.yml；服务名 hse-frontend（nginx 反代内置于前端镜像）
+-            docker compose -f deploy/docker-compose.production.yml --env-file .env.production pull hse-frontend
+-            docker compose -f deploy/docker-compose.production.yml --env-file .env.production up -d hse-frontend
+-            docker image prune -f
+-
+-      # ---- 部署通知（Slack / 飞书可选） ----
++      # ---- 通知（仅构建验证结果；本工作流不含 SSH 部署步骤） ----
+       - name: Notify success
+         if: success()
+-        run: echo "Deploy successful! Commit: ${{ github.sha }}"
++        run: |
++          echo "Build verification successful! Commit: ${{ github.sha }}"
+ 
+       - name: Notify failure
+         if: failure()
+-        run: echo "Deploy FAILED! Commit: ${{ github.sha }}"
++        run: |
++          echo "Build verification FAILED! Commit: ${{ github.sha }}"
+diff --git a/deploy/Dockerfile.backend b/deploy/Dockerfile.backend
+index 18536ea..5c21115 100644
+--- a/deploy/Dockerfile.backend
++++ b/deploy/Dockerfile.backend
+@@ -38,9 +38,8 @@ EXPOSE 3000
+ # Sprint-07 WP-B：node:24-slim 默认不包含 curl，改用镜像内必然存在的 Node.js 内置 fetch 探活，
+ # 避免 HEALTHCHECK 恒失败导致容器 unhealthy 并阻塞 hse-frontend 的 depends_on: service_healthy。
+ # Sprint-07-FIX01 WP-B：该 HEALTHCHECK 仅适用于 HTTP API（hse-backend，端口 3000）。
+-#   hse-outbox-worker 复用同一镜像但不提供 HTTP 服务，已在 deploy/docker-compose.production.yml
+-#   中通过 healthcheck.disable: true 显式禁用继承；Worker 的存活/异常退出/租约与积压监控
+-#   见 docs/HSE-SPRINT07-FIX01-WP-B-WORKER-HEALTHCHECK.md（不伪造固定 healthy 结果）。
++#   hse-outbox-worker 复用同一镜像但不提供 HTTP 服务；WP-A 起在 compose 中用
++#   `node scripts/outbox-worker-healthcheck.cjs` 覆盖本镜像健康检查（心跳+DB+Outbox 计数 fail-closed）。
+ HEALTHCHECK --interval=15s --timeout=5s --retries=3 --start-period=20s \
+     CMD ["node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+ 
+diff --git a/deploy/deploy.sh b/deploy/deploy.sh
+index f043b9d..0d75be7 100644
+--- a/deploy/deploy.sh
++++ b/deploy/deploy.sh
+@@ -37,6 +37,10 @@ COMPOSE_FILE="$DEPLOY_DIR/docker-compose.production.yml"
+ MONITORING_COMPOSE="$DEPLOY_DIR/../monitoring/docker-compose.monitoring.yml"
+ ENV_FILE="$PROJECT_ROOT/.env.production"
+ 
++# WP-A：共享 Worker 硬门禁函数（fail-closed）
++# shellcheck source=scripts/worker-health-gate.sh
++source "$DEPLOY_DIR/scripts/worker-health-gate.sh"
++
+ # ---- 打印带颜色的信息 ----
+ info()  { echo -e "${BLUE}[INFO]${NC}  $*"; }
+ ok()    { echo -e "${GREEN}[OK]${NC}    $*"; }
+@@ -187,35 +191,12 @@ wait_healthy() {
+   echo ""
+ }
+ 
+-# ---- 步骤5b: 核对独立 Outbox Worker 容器运行态 ----
+-# Worker 无 HTTP API，权威编排中 healthcheck.disable=true（不伪造 healthy），
+-# 因此这里只核对容器 State.Status == running，不读取 Health.Status。
+-# Worker 为下游独立进程：其 fail-closed 退出（飞书凭据缺失等）不作为前端/后端可用性的硬门禁，
+-# 异常时输出日志指引，由运维结合 docker logs 与 Outbox 积压核对。
+-wait_worker_running() {
+-  local worker="hse-outbox-worker"
+-  local max_wait=60
+-  local interval=5
+-  local elapsed=0
+-  local status
+-
+-  info "检查 Outbox Worker 容器运行态..."
+-  while [ $elapsed -lt $max_wait ]; do
+-    status=$(docker inspect --format='{{.State.Status}}' "$worker" 2>/dev/null || echo "not_found")
+-    if [ "$status" = "running" ]; then
+-      ok "$worker 容器运行中"
+-      return 0
+-    fi
+-    if [ "$status" = "exited" ] || [ "$status" = "dead" ]; then
+-      warn "$worker 容器状态: $status（Worker 可能 fail-closed 退出，请执行 docker logs $worker 核对）"
+-      return 1
+-    fi
+-    sleep $interval
+-    elapsed=$((elapsed + interval))
+-  done
+-
+-  warn "$worker 在 ${max_wait}s 内未进入 running（当前: ${status:-starting}）；请执行 docker logs $worker 核对"
+-  return 1
++# ---- 步骤5b: Outbox Worker 硬健康门禁（WP-A A1） ----
++# Worker 无 HTTP API，健康判定不能只看容器 running：必须证明心跳新鲜、状态 running、
++# DB 可达、连续错误可控（CLI: scripts/outbox-worker-healthcheck.cjs）。
++# Worker 启动失败/不可用/健康无法证明时，部署整体 exit 非 0，不输出"部署完成"。
++wait_worker_healthy() {
++  hse_worker_wait_healthy "hse-outbox-worker" 90 5
+ }
+ 
+ # ---- 步骤6: 显示部署结果 ----
+@@ -318,7 +299,8 @@ main() {
+   build_images "$@"
+   start_services
+   wait_healthy
+-  wait_worker_running || true
++  # WP-A：Worker 硬门禁失败必须阻断部署，不再 `|| true` 放行
++  wait_worker_healthy
+   show_result
+ 
+   # 如果带 --with-monitoring，额外启动监控服务
+diff --git a/deploy/docker-compose.production.yml b/deploy/docker-compose.production.yml
+index 605aa90..a420505 100644
+--- a/deploy/docker-compose.production.yml
++++ b/deploy/docker-compose.production.yml
+@@ -142,18 +142,25 @@ services:
+     # 优雅停机：SIGTERM 后 runtime.stop 归还当前已领取租约；超时 docker 才强杀
+     stop_grace_period: 60s
+     command: ["node", "scripts/run-outbox-worker.cjs"]
+-    # Sprint-07-FIX01 WP-B：Worker 无 HTTP API（不监听 3000），必须禁用从 Dockerfile.backend 继承的
+-    # API HTTP HEALTHCHECK（否则会被误判 unhealthy / 产生无意义 3000 端口探测）。
+-    # 禁用不等于伪造 healthy：Docker 不再声称 Worker health 状态；改用进程退出+容器重启状态/
+-    # 重启次数/日志/Outbox 积压与租约超时 SQL 监控，详见 docs/HSE-SPRINT07-FIX01-WP-B-WORKER-HEALTHCHECK.md。
+-    healthcheck:
+-      disable: true
++    # WP-A A1：Worker 无 HTTP API（不监听 3000），不能用后端 API 探活；改为容器内 Node CLI 健康检查：
++    # 校验心跳新鲜度 + 状态 running + DB SELECT 1 + Outbox 计数 + 连续错误可控（fail-closed）。
++    # CLI 脚本：server/scripts/outbox-worker-healthcheck.cjs；判定口径见 server/workers/outboxWorkerHealth.js。
+     depends_on:
+       hse-db:
+         condition: service_healthy
+     env_file:
+       - ../.env.production
+-    environment: *backend-env
++    environment:
++      <<: *backend-env
++      OUTBOX_HEARTBEAT_FILE: /tmp/outbox-worker-heartbeat.json
++      OUTBOX_HEARTBEAT_MAX_AGE_MS: ${OUTBOX_HEARTBEAT_MAX_AGE_MS:-90000}
++      OUTBOX_MAX_CONSECUTIVE_ERRORS: ${OUTBOX_MAX_CONSECUTIVE_ERRORS:-5}
++    healthcheck:
++      test: ["CMD", "node", "scripts/outbox-worker-healthcheck.cjs"]
++      interval: 15s
++      timeout: 10s
++      retries: 3
++      start_period: 30s
+     # Worker 不提供 HTTP、不写 uploads；只读根文件系统 + /tmp 临时目录
+     read_only: true
+     tmpfs:
+diff --git a/deploy/rollback.sh b/deploy/rollback.sh
+index cdd8117..06ebd8f 100644
+--- a/deploy/rollback.sh
++++ b/deploy/rollback.sh
+@@ -47,6 +47,10 @@ ENV_FILE="$PROJECT_ROOT/.env.production"
+ LOG_DIR="$PROJECT_ROOT/logs"
+ ROLLBACK_LOG="$LOG_DIR/rollback.log"
+ 
++# WP-A：共享 Worker 硬门禁函数（fail-closed）
++# shellcheck source=scripts/worker-health-gate.sh
++source "$DEPLOY_DIR/scripts/worker-health-gate.sh"
++
+ # 回滚备份配置目录
+ ROLLBACK_BACKUP_DIR="$PROJECT_ROOT/backups/rollback"
+ TIMESTAMP=$(date '+%Y%m%d_%H%M%S')
+@@ -497,7 +501,10 @@ start_target_version() {
+       sed -i "s|build:|image: ${frontend_image}  # 回滚覆盖|" "$target_compose" 2>/dev/null || true
+     fi
+     if [ -n "$backend_image" ]; then
+-      sed -i "/hse-backend:/,/container_name:/s|build:.*|image: ${backend_image}|" "$target_compose" 2>/dev/null || true
++      # WP-A A2：后端镜像覆盖必须同时作用于 hse-backend 与 hse-outbox-worker
++      # （Worker 复用后端镜像，不能只覆盖 backend 导致 Worker 仍跑旧镜像）
++      sed -i "/^[[:space:]]*hse-backend:/,/container_name:/s|image: .*|image: ${backend_image}|" "$target_compose" 2>/dev/null || true
++      sed -i "/^[[:space:]]*hse-outbox-worker:/,/container_name:/s|image: .*|image: ${backend_image}|" "$target_compose" 2>/dev/null || true
+     fi
+ 
+     $COMPOSE_CMD -f "$target_compose" --env-file "$ENV_FILE" up -d
+@@ -545,15 +552,12 @@ health_check() {
+ 
+   echo ""
+ 
+-  # Worker 无 HTTP 健康检查（权威编排 healthcheck.disable=true）：仅核对容器 running，
+-  # 不作为回滚成败的硬门禁；异常时输出日志指引，由运维结合 Outbox 积压核对。
+-  info "检查 hse-outbox-worker 容器运行态..."
+-  local worker_status
+-  worker_status=$(docker inspect --format='{{.State.Status}}' hse-outbox-worker 2>/dev/null || echo "not_found")
+-  if [ "$worker_status" = "running" ]; then
+-    ok "hse-outbox-worker 容器运行中"
+-  else
+-    warn "hse-outbox-worker 状态: ${worker_status}（非硬门禁；请执行 docker logs hse-outbox-worker 与 Outbox 积压核对）"
++  # WP-A A2：Worker 硬门禁（fail-closed）。回滚后必须证明 Worker 重新启动、重连 PG、消费循环恢复
++  # （心跳新鲜/成功消费/连续错误可控）；不能只把 API 健康当完整系统健康。
++  info "检查 hse-outbox-worker 健康门禁..."
++  if ! hse_worker_wait_healthy "hse-outbox-worker" 90 5; then
++    error "hse-outbox-worker 回滚后未通过健康门禁（Worker 无法恢复，回滚整体判失败）"
++    all_healthy=false
+   fi
+ 
+   if [ "$all_healthy" = false ]; then
+diff --git a/deploy/scripts/worker-health-gate.sh b/deploy/scripts/worker-health-gate.sh
+new file mode 100644
+index 0000000..7d4b6cb
+--- /dev/null
++++ b/deploy/scripts/worker-health-gate.sh
+@@ -0,0 +1,59 @@
++# ============================================================
++# worker-health-gate.sh — WP-A Outbox Worker 硬门禁共享函数
++#
++# 被 deploy.sh / rollback.sh 共同 source。口径与 server/scripts/outbox-worker-healthcheck.cjs、
++# server/workers/outboxWorkerHealth.js 一致：Worker 真正可用 = 容器存活 + 心跳新鲜 +
++# 状态 running + DB 可达 + 连续错误可控；任一无法证明即 fail-closed 返回非 0。
++#
++# 安全边界：本库只打印容器状态码与健康状态码，绝不打印环境变量、连接串、密码、Token、业务 payload。
++# 依赖全局日志函数 info/ok/error（由调用脚本定义）。
++# ============================================================
++
++# 等待 Worker 通过硬健康门禁。
++# 参数: $1=容器名  $2=最大等待秒数(默认90)  $3=检查间隔秒数(默认5)
++# 返回: 0=健康；1=未通过（fail-closed）
++hse_worker_wait_healthy() {
++  local worker="${1:?worker container name required}"
++  local max_wait="${2:-90}"
++  local interval="${3:-5}"
++  local elapsed=0
++  local status health_state
++
++  info "检查 Outbox Worker 健康门禁（fail-closed）: $worker"
++
++  while [ "$elapsed" -lt "$max_wait" ]; do
++    status=$(docker inspect --format='{{.State.Status}}' "$worker" 2>/dev/null || echo "not_found")
++    health_state=$(docker inspect --format='{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$worker" 2>/dev/null || echo "not_found")
++
++    case "$status" in
++      exited|dead|not_found)
++        error "$worker 容器状态异常: $status（请执行 docker logs $worker 核对；门禁不输出环境变量/密钥）"
++        return 1
++        ;;
++    esac
++
++    if [ "$health_state" = "healthy" ]; then
++      ok "$worker 健康检查通过（Health.Status=healthy）"
++      return 0
++    fi
++
++    if [ "$health_state" = "unhealthy" ]; then
++      error "$worker 健康检查失败（Health.Status=unhealthy；请核对容器内心跳/DB/Outbox 统计）"
++      return 1
++    fi
++
++    # 编排未提供 Health 状态（旧 compose 或 healthcheck 缺失）时，用容器内 CLI 做权威判定。
++    if [ "$health_state" = "none" ] || [ "$health_state" = "not_found" ]; then
++      if docker exec "$worker" node scripts/outbox-worker-healthcheck.cjs >/dev/null 2>&1; then
++        ok "$worker CLI 健康检查通过（docker exec 判定）"
++        return 0
++      fi
++    fi
++
++    sleep "$interval"
++    elapsed=$((elapsed + interval))
++  done
++
++  error "$worker 在 ${max_wait}s 内未通过健康门禁（status=${status:-unknown} health=${health_state:-unknown}）"
++  return 1
++}
+diff --git a/server/.env.example b/server/.env.example
+index 878bb11..89992c6 100644
+--- a/server/.env.example
++++ b/server/.env.example
+@@ -198,5 +198,10 @@ OUTBOX_BATCH_SIZE=5
+ OUTBOX_LEASE_MS=300000
+ # 远端慢请求心跳续租间隔（默认 min(30s, leaseMs/3)，设 '0' 可显式关闭）
+ # OUTBOX_HEARTBEAT_INTERVAL_MS=
++# WP-A：Worker 健康门禁心跳文件（容器 tmpfs，默认 /tmp/outbox-worker-heartbeat.json）。
++# 健康检查 CLI: scripts/outbox-worker-healthcheck.cjs；阈值：心跳新鲜度上限/连续错误上限。
++# OUTBOX_HEARTBEAT_FILE=/tmp/outbox-worker-heartbeat.json
++# OUTBOX_HEARTBEAT_MAX_AGE_MS=90000
++# OUTBOX_MAX_CONSECUTIVE_ERRORS=5
+ # 独立脚本专用独立 env 文件路径（可选，避免与后端主 .env 混用）
+ # DOTENV_CONFIG_PATH=
+diff --git a/server/__tests__/wp-a-worker-health.unit.test.js b/server/__tests__/wp-a-worker-health.unit.test.js
+new file mode 100644
+index 0000000..34aedd8
+--- /dev/null
++++ b/server/__tests__/wp-a-worker-health.unit.test.js
+@@ -0,0 +1,259 @@
++'use strict';
++
++/**
++ * WP-A 单元测试（纯内存/mock，不连真实 PG、不发飞书请求）：
++ * - outboxWorkerHealth 纯函数判定口径（健康/心跳过期/缺失/DB 断连/连续错误超限/非 running）；
++ * - runtime 心跳文件写入（非敏感字段、脱敏、不含业务 payload/密钥）；
++ * - healthcheck CLI 评估流程（fake pool + fake fs）。
++ */
++
++const fs = require('fs');
++const os = require('os');
++const path = require('path');
++
++const {
++  buildHeartbeatPayload,
++  evaluateOutboxWorkerHealth,
++} = require('../workers/outboxWorkerHealth');
++const { createOutboxWorkerRuntime } = require('../workers/outboxWorkerRuntime');
++const { evaluateWithPool } = require('../scripts/outbox-worker-healthcheck.cjs');
++
++function makeHeartbeat(overrides = {}) {
++  return {
++    schemaVersion: 1,
++    writtenAt: Date.now(),
++    workerId: 'w-test',
++    status: 'running',
++    running: true,
++    runsCompleted: 3,
++    consecutiveErrors: 0,
++    lastRunAt: Date.now(),
++    lastSuccessAt: Date.now(),
++    lastError: null,
++    lastSummary: { done: 2, claimed: 2, retry_wait: 0, dead: 0 },
++    ...overrides,
++  };
++}
++
++const healthyOutbox = { pending: 2, retryWait: 1, dead: 0, oldestPendingAgeSeconds: 12 };
++
++describe('evaluateOutboxWorkerHealth 判定口径（fail-closed）', () => {
++  test('心跳新鲜 + running + DB 可达 + 错误可控 → healthy', () => {
++    const r = evaluateOutboxWorkerHealth({
++      heartbeat: makeHeartbeat(),
++      dbOk: true,
++      outboxStats: healthyOutbox,
++      thresholds: { heartbeatMaxAgeMs: 90_000, maxConsecutiveErrors: 5 },
++    });
++    expect(r.healthy).toBe(true);
++    expect(r.reasons).toEqual([]);
++    expect(r.outbox).toEqual(healthyOutbox);
++    expect(r.worker.workerId).toBe('w-test');
++  });
++
++  test('心跳缺失 → unhealthy HEARTBEAT_MISSING', () => {
++    const r = evaluateOutboxWorkerHealth({ heartbeat: null, dbOk: true, outboxStats: healthyOutbox });
++    expect(r.healthy).toBe(false);
++    expect(r.reasons).toContain('HEARTBEAT_MISSING');
++  });
++
++  test('心跳过期 → unhealthy HEARTBEAT_STALE', () => {
++    const r = evaluateOutboxWorkerHealth({
++      heartbeat: makeHeartbeat({ writtenAt: Date.now() - 120_000 }),
++      dbOk: true,
++      outboxStats: healthyOutbox,
++      thresholds: { heartbeatMaxAgeMs: 90_000 },
++    });
++    expect(r.healthy).toBe(false);
++    expect(r.reasons).toContain('HEARTBEAT_STALE');
++  });
++
++  test('DB 不可达 → unhealthy DB_UNREACHABLE', () => {
++    const r = evaluateOutboxWorkerHealth({ heartbeat: makeHeartbeat(), dbOk: false, outboxStats: healthyOutbox });
++    expect(r.healthy).toBe(false);
++    expect(r.reasons).toContain('DB_UNREACHABLE');
++  });
++
++  test('连续错误超限 → unhealthy CONSECUTIVE_ERRORS_EXCEEDED', () => {
++    const r = evaluateOutboxWorkerHealth({
++      heartbeat: makeHeartbeat({ consecutiveErrors: 9 }),
++      dbOk: true,
++      outboxStats: healthyOutbox,
++      thresholds: { maxConsecutiveErrors: 5 },
++    });
++    expect(r.healthy).toBe(false);
++    expect(r.reasons).toContain('CONSECUTIVE_ERRORS_EXCEEDED');
++  });
++
++  test('状态非 running → unhealthy WORKER_NOT_RUNNING', () => {
++    const r = evaluateOutboxWorkerHealth({
++      heartbeat: makeHeartbeat({ status: 'stopped', running: false }),
++      dbOk: true,
++      outboxStats: healthyOutbox,
++    });
++    expect(r.healthy).toBe(false);
++    expect(r.reasons).toContain('WORKER_NOT_RUNNING');
++  });
++});
++
++describe('buildHeartbeatPayload 只含非敏感字段', () => {
++  test('保留计数/时间戳/脱敏摘要，丢弃 payload 与敏感字段', () => {
++    const state = {
++      status: 'running',
++      running: true,
++      runsCompleted: 4,
++      consecutiveErrors: 1,
++      lastRunAt: 1000,
++      lastSuccessAt: 2000,
++      lastError: 'timeout token=secretToken123',
++      lastSummary: { done: 3, claimed: 3, retry_wait: 1, dead: 0, randomField: 'x' },
++      workerId: 'w-1',
++    };
++    const payload = buildHeartbeatPayload(state, 5000);
++    expect(payload).toMatchObject({
++      writtenAt: 5000,
++      workerId: 'w-1',
++      status: 'running',
++      running: true,
++      runsCompleted: 4,
++      consecutiveErrors: 1,
++      lastRunAt: 1000,
++      lastSuccessAt: 2000,
++    });
++    expect(payload.lastError).toBe('timeout token=secretToken123');
++    expect(payload.lastSummary).toEqual({ done: 3, claimed: 3, retry_wait: 1, dead: 0 });
++    expect(JSON.stringify(payload)).not.toContain('randomField');
++    expect(payload).not.toHaveProperty('payload');
++  });
++});
++
++describe('runtime 心跳文件写入', () => {
++  const tick = () => new Promise((resolve) => setImmediate(resolve));
++
++  async function waitUntil(predicate, { timeoutMs = 1000, intervalMs = 5 } = {}) {
++    const deadline = Date.now() + timeoutMs;
++    while (!predicate()) {
++      if (Date.now() > deadline) throw new Error('waitUntil 超时');
++      await new Promise((r) => setTimeout(r, intervalMs));
++    }
++  }
++
++  test('start 与每轮完成后写入心跳；成功后 consecutiveErrors 归 0', async () => {
++    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wp-a-hb-'));
++    const heartbeatFile = path.join(dir, 'heartbeat.json');
++    const worker = {
++      workerId: 'w-runtime',
++      runOnce: jest.fn(async () => ({ done: 1, claimed: 1 })),
++      releaseUnprocessed: jest.fn().mockResolvedValue({ released: 0 }),
++    };
++    const runtime = createOutboxWorkerRuntime({
++      worker,
++      pollMs: 500,
++      heartbeatFile,
++      sleep: async (ms) => new Promise((resolve) => setTimeout(resolve, Math.min(ms, 20))),
++    });
++
++    runtime.start();
++    await waitUntil(() => runtime.getState().runsCompleted >= 1);
++    await tick();
++
++    const payload = JSON.parse(fs.readFileSync(heartbeatFile, 'utf8'));
++    expect(payload.workerId).toBe('w-runtime');
++    expect(payload.status).toBe('running');
++    expect(payload.runsCompleted).toBeGreaterThanOrEqual(1);
++    expect(payload.lastSuccessAt).toBeTruthy();
++    expect(payload.consecutiveErrors).toBe(0);
++
++    await runtime.stop({ timeoutMs: 1000 });
++    fs.rmSync(dir, { recursive: true, force: true });
++  });
++
++  test('runOnce 抛错后心跳记录连续错误且错误摘要脱敏', async () => {
++    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wp-a-hb-'));
++    const heartbeatFile = path.join(dir, 'heartbeat.json');
++    let attempt = 0;
++    const worker = {
++      workerId: 'w-err',
++      runOnce: jest.fn(async () => {
++        attempt += 1;
++        throw new Error(`db timeout token=abcSecret123 attempt=${attempt}`);
++      }),
++      releaseUnprocessed: jest.fn().mockResolvedValue({ released: 0 }),
++    };
++    const runtime = createOutboxWorkerRuntime({
++      worker,
++      pollMs: 100,
++      errorBackoffMs: 50,
++      maxPollIntervalMs: 100,
++      heartbeatFile,
++      sleep: async () => new Promise((resolve) => setTimeout(resolve, 10)),
++    });
++
++    runtime.start();
++    await waitUntil(() => runtime.getState().consecutiveErrors >= 2);
++    await tick();
++
++    const payload = JSON.parse(fs.readFileSync(heartbeatFile, 'utf8'));
++    expect(payload.consecutiveErrors).toBeGreaterThanOrEqual(2);
++    expect(payload.lastError).not.toContain('abcSecret123');
++
++    await runtime.stop({ timeoutMs: 1000 });
++    fs.rmSync(dir, { recursive: true, force: true });
++  });
++});
++
++describe('healthcheck CLI evaluateWithPool（fake pool + fake fs）', () => {
++  function makeFakePool() {
++    return {
++      async query(text) {
++        if (String(text).includes('SELECT 1')) return { rows: [{ ok: 1 }] };
++        if (String(text).includes('GROUP BY status')) {
++          return {
++            rows: [
++              { status: 'pending', count: 3 },
++              { status: 'retry_wait', count: 1 },
++              { status: 'dead', count: 2 },
++            ],
++          };
++        }
++        if (String(text).includes('oldest_pending_age_seconds')) {
++          return { rows: [{ oldest_pending_age_seconds: 45 }] };
++        }
++        throw new Error('unexpected query');
++      },
++    };
++  }
++
++  test('DB 可达 + 新鲜心跳 → healthy，outbox 计数正确', async () => {
++    const heartbeat = makeHeartbeat();
++    const fakeFs = {
++      readFileSync: () => JSON.stringify(heartbeat),
++    };
++    const r = await evaluateWithPool({
++      pool: makeFakePool(),
++      heartbeatFile: '/tmp/hb.json',
++      fs: fakeFs,
++      now: Date.now(),
++    });
++    expect(r.healthy).toBe(true);
++    expect(r.dbConnected).toBe(true);
++    expect(r.outbox).toMatchObject({ pending: 3, retryWait: 1, dead: 2, oldestPendingAgeSeconds: 45 });
++  });
++
++  test('DB 查询失败 → unhealthy 且 dbConnected=false，不抛异常', async () => {
++    const brokenPool = {
++      async query() {
++        throw new Error('connect ECONNREFUSED');
++      },
++    };
++    const r = await evaluateWithPool({
++      pool: brokenPool,
++      heartbeatFile: null,
++      fs: { readFileSync: () => { throw new Error('missing'); } },
++    });
++    expect(r.healthy).toBe(false);
++    expect(r.dbConnected).toBe(false);
++    expect(r.reasons).toContain('DB_UNREACHABLE');
++    expect(r.reasons).toContain('HEARTBEAT_MISSING');
++  });
++});
+diff --git a/server/db/audit/t3-schema-compat-audit.json b/server/db/audit/t3-schema-compat-audit.json
+index 9fd5a86..5aeb0c9 100644
+--- a/server/db/audit/t3-schema-compat-audit.json
++++ b/server/db/audit/t3-schema-compat-audit.json
+@@ -66,7 +66,7 @@
+     ]
+   },
+   "summary": {
+-    "scannedJsFiles": 1108,
++    "scannedJsFiles": 1111,
+     "scannedSqlSourceFiles": 203,
+     "totalOccurrences": 3416,
+     "distinctTargetTablesWithReferences": [
+diff --git a/server/routes/outboxAdmin.js b/server/routes/outboxAdmin.js
+index 7465e8c..79b3aab 100644
+--- a/server/routes/outboxAdmin.js
++++ b/server/routes/outboxAdmin.js
+@@ -1,5 +1,6 @@
+ 'use strict';
+ 
++const fs = require('fs');
+ const express = require('express');
+ const { pool } = require('../config/db');
+ const { success, error } = require('../middleware/response');
+@@ -64,6 +65,67 @@ function createOutboxAdminRouter({ dbPool = pool } = {}) {
+     }
+   });
+ 
++  // WP-A A4：管理员只读 Worker/Outbox 监控。返回 DB 连通性、Outbox pending/dead/retry 数量、
++  // 最老未处理事件年龄；若本进程可读到 Worker 心跳文件（内嵌模式或共享卷），一并返回心跳摘要。
++  // 注意：独立 Worker 容器的 tmpfs 心跳对后端容器不可见，Worker 存活/最后成功消费时间的权威
++  // 判定来源是部署/回滚门禁与 server/scripts/outbox-worker-healthcheck.cjs。
++  router.get('/worker-health', async (req, res) => {
++    try {
++      let dbConnected = false;
++      try {
++        await dbPool.query('SELECT 1 AS ok');
++        dbConnected = true;
++      } catch (_) {
++        dbConnected = false;
++      }
++
++      let stats = null;
++      try {
++        stats = await getOutboxStats({ dbPool });
++      } catch (_) {
++        stats = null;
++      }
++
++      let heartbeat = null;
++      let heartbeatPresent = false;
++      const heartbeatFile = process.env.OUTBOX_HEARTBEAT_FILE;
++      if (heartbeatFile) {
++        try {
++          heartbeat = JSON.parse(fs.readFileSync(heartbeatFile, 'utf8'));
++          heartbeatPresent = true;
++        } catch (_) {
++          heartbeat = null;
++        }
++      }
++
++      return res.json(
++        success({
++          dbConnected,
++          outbox: stats
++            ? {
++                pending: stats.outboxByStatus[OUTBOX_STATUS.PENDING] || 0,
++                processing: stats.outboxByStatus[OUTBOX_STATUS.PROCESSING] || 0,
++                retryWait: stats.outboxByStatus[OUTBOX_STATUS.RETRY_WAIT] || 0,
++                dead: stats.outboxByStatus[OUTBOX_STATUS.DEAD] || 0,
++                done: stats.outboxByStatus[OUTBOX_STATUS.DONE] || 0,
++                oldestPendingAgeSeconds: stats.oldestPendingAgeSeconds,
++              }
++            : null,
++          worker: {
++            heartbeatPresent,
++            heartbeat,
++          },
++        })
++      );
++    } catch (err) {
++      const status = err.httpStatus || 500;
++      return res.status(status).json({
++        ...error(status, status === 500 ? '服务器内部错误' : err.message),
++        errorCode: err.errorCode || 'OUTBOX_WORKER_HEALTH_FAILED',
++      });
++    }
++  });
++
+   router.get('/dead', async (req, res) => {
+     try {
+       // 未传分页参数时保持既有 LIMIT 100 查询契约；传 limit / beforeId 时走游标分页，避免老数据被截断
+diff --git a/server/scripts/outbox-worker-healthcheck.cjs b/server/scripts/outbox-worker-healthcheck.cjs
+new file mode 100644
+index 0000000..9601659
+--- /dev/null
++++ b/server/scripts/outbox-worker-healthcheck.cjs
+@@ -0,0 +1,174 @@
++'use strict';
++/**
++ * WP-A A1/A2/A4：Outbox Worker 容器内健康检查 CLI。
++ *
++ * 用途：
++ *   - docker-compose healthcheck（CMD node scripts/outbox-worker-healthcheck.cjs）；
++ *   - deploy.sh / rollback.sh 硬门禁在容器内执行同一脚本判定 Worker 是否真正可用；
++ *   - 运维只读查询：Worker 存活、最后成功消费时间、Outbox pending/dead/retry 数量、
++ *     最老未处理事件年龄、数据库连接状态。
++ *
++ * 判定口径（fail-closed，与 server/workers/outboxWorkerHealth.js 一致）：
++ *   心跳新鲜 + 状态 running + DB 可达 + 连续错误可控，才 exit 0；任一不满足 exit 1。
++ *
++ * 安全边界：
++ *   - 只输出非敏感统计（计数、时间戳、脱敏错误摘要、workerId）；
++ *   - 绝不输出连接串、密码、Token、appToken/tableId、业务 payload；
++ *   - 不加载 dotenv（与 run-outbox-worker.cjs 一致；生产由 compose env_file 注入）。
++ *
++ * 退出码：0 healthy；1 unhealthy；2 脚本自身配置/IO 错误。
++ */
++
++const fs = require('fs');
++const { Pool } = require('pg');
++const {
++  evaluateOutboxWorkerHealth,
++} = require('../workers/outboxWorkerHealth');
++
++const DEFAULTS = {
++  heartbeatFile: '/tmp/outbox-worker-heartbeat.json',
++  heartbeatMaxAgeMs: 90_000,
++  maxConsecutiveErrors: 5,
++};
++
++function readHeartbeat(heartbeatFile) {
++  if (!heartbeatFile) return null;
++  let raw;
++  try {
++    raw = fs.readFileSync(heartbeatFile, 'utf8');
++  } catch (_) {
++    return null;
++  }
++  try {
++    return JSON.parse(raw);
++  } catch (_) {
++    return { __malformed: true };
++  }
++}
++
++async function queryOutboxStats(pool) {
++  const countsResult = await pool.query(
++    `SELECT status, COUNT(*)::int AS count
++       FROM public.pg_sync_outbox
++      GROUP BY status`
++  );
++  const byStatus = {};
++  for (const row of countsResult.rows || []) {
++    byStatus[row.status] = Number(row.count) || 0;
++  }
++  const oldestResult = await pool.query(
++    `SELECT COALESCE(EXTRACT(EPOCH FROM (now() - MIN(created_at))), 0)::float8 AS oldest_pending_age_seconds
++       FROM public.pg_sync_outbox
++      WHERE status IN ('pending', 'retry_wait')`
++  );
++  const rawAge = Number(oldestResult.rows && oldestResult.rows[0] ? oldestResult.rows[0].oldest_pending_age_seconds : 0);
++  return {
++    pending: byStatus.pending || 0,
++    processing: byStatus.processing || 0,
++    retryWait: byStatus.retry_wait || 0,
++    dead: byStatus.dead || 0,
++    oldestPendingAgeSeconds: Number.isFinite(rawAge) ? Math.max(0, Math.floor(rawAge)) : 0,
++  };
++}
++
++/**
++ * 可注入核心流程（便于离线单测：传入 fake pool / 自定义 fs / now）。
++ * @param {Object} args
++ * @param {Object} args.pool pg Pool 或兼容 { query }
++ * @param {string} [args.heartbeatFile]
++ * @param {Object} [args.fs] 可注入文件系统（默认 fs）
++ * @param {number} [args.now]
++ * @param {Object} [args.thresholds]
++ * @returns {Promise<Object>} 评估结果（healthy/reasons/checks/outbox/worker/dbConnected）
++ */
++async function evaluateWithPool({ pool, heartbeatFile, fs: fsImpl = fs, now, thresholds = {} }) {
++  const heartbeat = (() => {
++    if (!heartbeatFile) return null;
++    let raw;
++    try {
++      raw = fsImpl.readFileSync(heartbeatFile, 'utf8');
++    } catch (_) {
++      return null;
++    }
++    try {
++      return JSON.parse(raw);
++    } catch (_) {
++      return { __malformed: true };
++    }
++  })();
++
++  let dbOk = false;
++  let outboxStats = {};
++  let dbError = null;
++  try {
++    await pool.query('SELECT 1 AS ok');
++    dbOk = true;
++    outboxStats = await queryOutboxStats(pool);
++  } catch (err) {
++    dbOk = false;
++    dbError = String((err && err.message) || err || '未知数据库错误').slice(0, 200);
++  }
++
++  const evaluation = evaluateOutboxWorkerHealth({
++    heartbeat,
++    dbOk,
++    outboxStats,
++    thresholds,
++    now,
++  });
++  evaluation.dbConnected = dbOk;
++  if (dbError) evaluation.dbError = dbError;
++  return evaluation;
++}
++
++function buildPoolFromEnv(env) {
++  const cfg = {
++    host: env.DB_HOST || '127.0.0.1',
++    port: Number(env.DB_PORT || 5432),
++    user: env.DB_USER || 'postgres',
++    database: env.DB_NAME,
++    max: 1,
++    connectionTimeoutMillis: 5000,
++    idleTimeoutMillis: 10_000,
++  };
++  if (env.DB_PASSWORD && String(env.DB_PASSWORD).length > 0) {
++    cfg.password = env.DB_PASSWORD;
++  }
++  return new Pool(cfg);
++}
++
++async function main() {
++  const env = process.env;
++  const heartbeatFile = env.OUTBOX_HEARTBEAT_FILE || DEFAULTS.heartbeatFile;
++  const thresholds = {
++    heartbeatMaxAgeMs: Number(env.OUTBOX_HEARTBEAT_MAX_AGE_MS) || DEFAULTS.heartbeatMaxAgeMs,
++    maxConsecutiveErrors: Number(env.OUTBOX_MAX_CONSECUTIVE_ERRORS) || DEFAULTS.maxConsecutiveErrors,
++  };
++
++  if (!env.DB_NAME) {
++    console.error(JSON.stringify({ healthy: false, reasons: ['DB_NAME_MISSING'] }));
++    process.exit(2);
++  }
++
++  const pool = buildPoolFromEnv(env);
++  let result;
++  try {
++    result = await evaluateWithPool({ pool, heartbeatFile, thresholds });
++  } finally {
++    await pool.end().catch(() => undefined);
++  }
++
++  console.log(JSON.stringify(result));
++  process.exit(result.healthy ? 0 : 1);
++}
++
++if (require.main === module) {
++  main().catch((err) => {
++    console.error(
++      JSON.stringify({ healthy: false, reasons: ['HEALTHCHECK_EXCEPTION'], error: String((err && err.message) || err).slice(0, 200) })
++    );
++    process.exit(2);
++  });
++}
++
++module.exports = { evaluateWithPool, queryOutboxStats, readHeartbeat, buildPoolFromEnv };
+diff --git a/server/scripts/run-outbox-worker.cjs b/server/scripts/run-outbox-worker.cjs
+index 4729c79..3683fa0 100644
+--- a/server/scripts/run-outbox-worker.cjs
++++ b/server/scripts/run-outbox-worker.cjs
+@@ -159,6 +159,7 @@ async function main(injected = {}) {
+       pollMs: built.config.pollMs,
+       stopTimeoutMs: timeoutMs,
+       ownsDbPool: false,
++      heartbeatFile: env.OUTBOX_HEARTBEAT_FILE || undefined,
+     });
+ 
+     let shuttingDown = false;
+diff --git a/server/workers/outboxWorkerHealth.js b/server/workers/outboxWorkerHealth.js
+new file mode 100644
+index 0000000..26e6bdc
+--- /dev/null
++++ b/server/workers/outboxWorkerHealth.js
+@@ -0,0 +1,148 @@
++'use strict';
++
++/**
++ * Outbox Worker 健康判定纯逻辑（fail-closed，不含 IO、不含密钥/业务 payload）。
++ *
++ * WP-A A1/A2/A4：部署门禁、回滚门禁与只读监控共用同一套判定口径，避免脚本/CLI 各自解释健康状态。
++ *
++ * 健康判定口径（全部满足才 healthy=true）：
++ *   1. 心跳存在且新鲜：heartbeat.writtenAt 距 now 在 heartbeatMaxAgeMs 以内；
++ *   2. Worker 状态为 running（非 stopped/stopping/idle）；
++ *   3. 数据库可达（dbOk === true）；
++ *   4. 连续错误可控：consecutiveErrors ≤ maxConsecutiveErrors；
++ *   5. 心跳中不允许携带未脱敏的致命未恢复错误（lastError 由 runtime 写入时已脱敏；
++ *      这里仅记录 lastError 摘要，不把业务死信 dead 数量当作 Worker 致命错误）。
++ *
++ * 安全边界：本模块输出与入参只包含非敏感统计字段（计数、时间戳、脱敏错误摘要、workerId），
++ * 绝不包含连接串、密码、Token、appToken/tableId、业务 payload。
++ */
++
++const SAFE_HEARTBEAT_SUMMARY_FIELDS = [
++  'claimed',
++  'done',
++  'retry_wait',
++  'dead',
++  'skipped_duplicate',
++  'manual_review',
++];
++
++function toNumber(value) {
++  const n = Number(value);
++  return Number.isFinite(n) ? n : 0;
++}
++
++/**
++ * 从 runtime.getState() 构造非敏感心跳载荷。
++ * @param {Object} state runtime.getState() 返回值
++ * @param {number} now 毫秒时间戳（可注入便于离线测试）
++ * @returns {Object} 可写入心跳文件的纯统计对象
++ */
++function buildHeartbeatPayload(state = {}, now = Date.now()) {
++  const summary = state.lastSummary && typeof state.lastSummary === 'object' ? state.lastSummary : null;
++  const safeSummary = {};
++  if (summary) {
++    for (const field of SAFE_HEARTBEAT_SUMMARY_FIELDS) {
++      if (summary[field] !== undefined) safeSummary[field] = toNumber(summary[field]);
++    }
++  }
++  return {
++    schemaVersion: 1,
++    writtenAt: now,
++    workerId: state.workerId != null ? String(state.workerId) : null,
++    status: state.status || null,
++    running: state.running === true,
++    runsCompleted: toNumber(state.runsCompleted),
++    consecutiveErrors: toNumber(state.consecutiveErrors),
++    lastRunAt: state.lastRunAt || null,
++    lastSuccessAt: state.lastSuccessAt || null,
++    lastError: state.lastError != null ? String(state.lastError).slice(0, 300) : null,
++    lastSummary: safeSummary,
++  };
++}
++
++/**
++ * 纯函数健康判定。
++ *
++ * @param {Object} args
++ * @param {Object|null} args.heartbeat 心跳文件解析后的 JSON（缺失为 null）
++ * @param {boolean} args.dbOk 数据库 SELECT 1 是否成功
++ * @param {Object} [args.outboxStats] { pending, retryWait, dead, oldestPendingAgeSeconds }
++ * @param {Object} [args.thresholds] { heartbeatMaxAgeMs, maxConsecutiveErrors }
++ * @param {number} [args.now] 当前毫秒时间戳（可注入便于离线测试）
++ * @returns {{ healthy: boolean, reasons: string[], checks: Object, outbox: Object, worker: Object }}
++ */
++function evaluateOutboxWorkerHealth(args = {}) {
++  const { heartbeat, dbOk = false, outboxStats = {} } = args;
++  const thresholds = args.thresholds || {};
++  const now = Number(args.now) || Date.now();
++  const heartbeatMaxAgeMs = toNumber(thresholds.heartbeatMaxAgeMs) || 90_000;
++  const maxConsecutiveErrors = toNumber(thresholds.maxConsecutiveErrors) || 5;
++
++  const reasons = [];
++  const checks = {
++    heartbeatPresent: false,
++    heartbeatFresh: false,
++    heartbeatRunning: false,
++    dbReachable: Boolean(dbOk),
++    consecutiveErrorsControlled: false,
++  };
++
++  const worker = {
++    workerId: heartbeat && heartbeat.workerId != null ? String(heartbeat.workerId) : null,
++    status: heartbeat ? heartbeat.status : null,
++    runsCompleted: heartbeat ? toNumber(heartbeat.runsCompleted) : 0,
++    consecutiveErrors: heartbeat ? toNumber(heartbeat.consecutiveErrors) : 0,
++    lastRunAt: heartbeat ? heartbeat.lastRunAt : null,
++    lastSuccessAt: heartbeat ? heartbeat.lastSuccessAt : null,
++    lastError: heartbeat ? heartbeat.lastError : null,
++  };
++
++  if (!heartbeat) {
++    reasons.push('HEARTBEAT_MISSING');
++  } else {
++    checks.heartbeatPresent = true;
++    const writtenAt = Number(heartbeat.writtenAt);
++    if (!Number.isFinite(writtenAt) || now - writtenAt > heartbeatMaxAgeMs) {
++      reasons.push('HEARTBEAT_STALE');
++    } else {
++      checks.heartbeatFresh = true;
++    }
++    if (heartbeat.running !== true || heartbeat.status !== 'running') {
++      reasons.push('WORKER_NOT_RUNNING');
++    } else {
++      checks.heartbeatRunning = true;
++    }
++    const consecutiveErrors = toNumber(heartbeat.consecutiveErrors);
++    if (consecutiveErrors > maxConsecutiveErrors) {
++      reasons.push('CONSECUTIVE_ERRORS_EXCEEDED');
++    } else {
++      checks.consecutiveErrorsControlled = true;
++    }
++  }
++
++  if (!dbOk) {
++    reasons.push('DB_UNREACHABLE');
++  }
++
++  const outbox = {
++    pending: toNumber(outboxStats.pending),
++    retryWait: toNumber(outboxStats.retryWait),
++    dead: toNumber(outboxStats.dead),
++    oldestPendingAgeSeconds: toNumber(outboxStats.oldestPendingAgeSeconds),
++  };
++
++  const healthy =
++    checks.heartbeatPresent &&
++    checks.heartbeatFresh &&
++    checks.heartbeatRunning &&
++    checks.dbReachable &&
++    checks.consecutiveErrorsControlled;
++
++  return { healthy, reasons, checks, outbox, worker };
++}
++
++module.exports = {
++  buildHeartbeatPayload,
++  evaluateOutboxWorkerHealth,
++  SAFE_HEARTBEAT_SUMMARY_FIELDS,
++};
+diff --git a/server/workers/outboxWorkerRuntime.js b/server/workers/outboxWorkerRuntime.js
+index 20f1e07..e5cff0f 100644
+--- a/server/workers/outboxWorkerRuntime.js
++++ b/server/workers/outboxWorkerRuntime.js
+@@ -11,12 +11,14 @@
+  * - 不关闭不属于运行时自有的外部 pg Pool（仅 ownsDbPool === true 时关闭 options.dbPool）。
+  */
+ 
++const fs = require('fs');
+ const {
+   sanitizeErrorMessage,
+   assertFeishuTargetAllowed,
+ } = require('../services/feishuSyncClient');
+ const { createFeishuOutboxWorker } = require('./feishuOutboxWorker');
+ const { buildOutboxMappingResolver } = require('../services/outboxMappingAssembly');
++const { buildHeartbeatPayload } = require('./outboxWorkerHealth');
+ 
+ const MIN_POLL_MS = 500;
+ const DEFAULT_POLL_MS = 3000;
+@@ -275,6 +277,12 @@ function createOutboxWorkerRuntime(options = {}) {
+   const ownsDbPool = options.ownsDbPool === true;
+   const dbPool = options.dbPool || null;
+   const externalSignal = options.signal || null;
++  // WP-A A1/A4：心跳文件路径（容器 tmpfs，如 /tmp/outbox-worker-heartbeat.json）。
++  // 仅在显式提供路径时写入；测试/内嵌未配置时不产生任何文件 IO。
++  const heartbeatFile =
++    typeof options.heartbeatFile === 'string' && options.heartbeatFile.trim() !== ''
++      ? options.heartbeatFile.trim()
++      : null;
+ 
+   let status = 'idle';
+   let stopping = false;
+@@ -370,6 +378,19 @@ function createOutboxWorkerRuntime(options = {}) {
+     });
+   }
+ 
++  // WP-A：把非敏感运行统计写入心跳文件；写入失败绝不影响消费循环，仅记录脱敏摘要。
++  function writeHeartbeat() {
++    if (!heartbeatFile) return;
++    try {
++      const payload = buildHeartbeatPayload(getState(), clock());
++      fs.writeFileSync(heartbeatFile, JSON.stringify(payload), { encoding: 'utf8', mode: 0o600 });
++    } catch (err) {
++      console.error(
++        `[OutboxWorkerRuntime] 心跳写入失败: ${sanitizeErrorMessage(err && err.message)}`
++      );
++    }
++  }
++
+   async function resolveWorker() {
+     if (activeWorker) return activeWorker;
+     if (!workerInitPromise) {
+@@ -438,6 +459,7 @@ function createOutboxWorkerRuntime(options = {}) {
+         );
+       } finally {
+         inFlight = false;
++        writeHeartbeat();
+       }
+ 
+       if (stopping) break;
+@@ -472,6 +494,7 @@ function createOutboxWorkerRuntime(options = {}) {
+     internalAbort = new AbortController();
+     status = 'running';
+     started = true;
++    writeHeartbeat();
+ 
+     if (externalSignal && typeof externalSignal.addEventListener === 'function') {
+       externalAbortHandler = () => {
+-- 
+2.54.0.windows.1
+

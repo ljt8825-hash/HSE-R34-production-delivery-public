@@ -1,0 +1,16 @@
+ .github/workflows/ci-cd.yml                      |  38 +--
+ .github/workflows/deploy.yml                     |  36 +--
+ deploy/Dockerfile.backend                        |   5 +-
+ deploy/deploy.sh                                 |  42 +---
+ deploy/docker-compose.production.yml             |  21 +-
+ deploy/rollback.sh                               |  24 +-
+ deploy/scripts/worker-health-gate.sh             |  59 +++++
+ server/.env.example                              |   5 +
+ server/__tests__/wp-a-worker-health.unit.test.js | 297 +++++++++++++++++++++++
+ server/db/audit/t3-schema-compat-audit.json      |   2 +-
+ server/routes/outboxAdmin.js                     |  62 +++++
+ server/scripts/outbox-worker-healthcheck.cjs     | 175 +++++++++++++
+ server/scripts/run-outbox-worker.cjs             |   1 +
+ server/workers/outboxWorkerHealth.js             | 173 +++++++++++++
+ server/workers/outboxWorkerRuntime.js            |  23 ++
+ 15 files changed, 862 insertions(+), 101 deletions(-)
