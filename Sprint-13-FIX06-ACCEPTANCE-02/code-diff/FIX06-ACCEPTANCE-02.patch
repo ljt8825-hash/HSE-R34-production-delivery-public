@@ -1,0 +1,1833 @@
+diff --git a/server/__tests__/fix09-hazard-safe-closure.unit.test.js b/server/__tests__/fix09-hazard-safe-closure.unit.test.js
+index b9c3317..f9ac495 100644
+--- a/server/__tests__/fix09-hazard-safe-closure.unit.test.js
++++ b/server/__tests__/fix09-hazard-safe-closure.unit.test.js
+@@ -175,19 +175,29 @@ describe('A. 普通编辑边界', () => {
+     ['closed', false],
+   ])('A-%s 普通编辑放行=%s', async (status, allowed) => {
+     const state = makeState({ status });
+-    if (allowed) {
+-      pool.query.mockResolvedValueOnce({ rows: [{ ...state.row, description: '改后描述' }], rowCount: 1 });
+-    } else {
+-      // 真实 DB：UPDATE ... WHERE status IN ('discovered','processing') 影响 0 行，
+-      // service 随后单独查询当前状态用于区分「不存在 / 状态不允许」。
+-      pool.query
+-        .mockResolvedValueOnce({ rows: [], rowCount: 0 })
+-        .mockResolvedValueOnce({ rows: [{ status }], rowCount: 1 });
+-    }
++    const sqlLog = [];
++    const client = {
++      query: jest.fn(async (sql) => {
++        const s = String(sql);
++        sqlLog.push(s);
++        if (s === 'BEGIN' || s === 'COMMIT' || s === 'ROLLBACK') return { rows: [], rowCount: 0 };
++        if (/^WITH updated AS/.test(s)) {
++          // 真实 DB：UPDATE ... WHERE status IN ('discovered','processing') 影响 0 行时进入状态区分分支。
++          if (allowed) return { rows: [{ ...state.row, description: '改后描述' }], rowCount: 1 };
++          return { rows: [], rowCount: 0 };
++        }
++        if (/^SELECT status FROM hazards/.test(s)) return { rows: [{ status }], rowCount: 1 };
++        if (/SELECT version FROM public\.hazard_versions/.test(s)) return { rows: [], rowCount: 0 };
++        if (/INSERT INTO hazard_versions/.test(s)) return { rows: [], rowCount: 1 };
++        return { rows: [], rowCount: 0 };
++      }),
++      release: jest.fn(),
++    };
++    pool.connect.mockResolvedValue(client);
+     const r = await service.update({ id: '9' }, { description: '改后描述' }, REQ);
+     expect(Boolean(r.error)).toBe(!allowed);
+     record(`A-ordinary-edit-${status}`, { status, body: { description: '改后描述' } }, summary(r), [
+-      String(pool.query.mock.calls[0]?.[0] || ''),
++      String(sqlLog.find((s) => /^WITH updated AS/.test(s)) || ''),
+     ]);
+   });
+ 
+diff --git a/server/__tests__/hazard-state-guard.unit.test.js b/server/__tests__/hazard-state-guard.unit.test.js
+index 817fba3..f722960 100644
+--- a/server/__tests__/hazard-state-guard.unit.test.js
++++ b/server/__tests__/hazard-state-guard.unit.test.js
+@@ -176,17 +176,19 @@ describe('A.1 通用 update 不得绕过状态机（显式拒绝，零 SQL）',
+     expect(pool.query).not.toHaveBeenCalled();
+   });
+ 
+-  test('5b. 普通隐患信息编辑仍按原契约放行（update SQL 不含受保护列）', async () => {
+-    pool.query.mockResolvedValueOnce({
+-      rows: [{ id: 9, status: 'discovered', hazard_date: null, deadline_days: 30, description: '新描述' }],
+-      rowCount: 1,
+-    });
++  test('5b. 普通隐患信息编辑仍按原契约放行（事务内 UPDATE 不含受保护列 + 版本记录）', async () => {
++    const { client, state } = makeMockClient({ currentStatus: 'discovered' });
++    pool.connect.mockResolvedValue(client);
+     const r = await service.update({ id: '9' }, { description: '新描述' }, REQ);
+     expect(r.error).toBeUndefined();
+-    const sql = pool.query.mock.calls[0][0];
+-    expect(sql).toMatch(/UPDATE hazards SET/);
+-    expect(sql).not.toMatch(/status\s*=/);
+-    expect(sql).not.toMatch(/reviewer_id|review_result|review_date/);
++    const sqls = steps(client);
++    const updateSql = sqls.find((x) => /UPDATE hazards SET/.test(x));
++    expect(updateSql).toMatch(/UPDATE hazards SET/);
++    expect(updateSql).not.toMatch(/status\s*=/);
++    expect(updateSql).not.toMatch(/reviewer_id|review_result|review_date/);
++    expect(sqls).toContain('COMMIT');
++    expect(state.updated).toBe(true);
++    expect(sqls.some((x) => /INSERT INTO hazard_versions/.test(x))).toBe(true);
+   });
+ 
+   test('5c. 创建接口不得指定状态字段（一律 discovered 起步）', async () => {
+diff --git a/server/__tests__/hazardTransitionAudit.unit.test.js b/server/__tests__/hazardTransitionAudit.unit.test.js
+index 23eb4ac..da4b237 100644
+--- a/server/__tests__/hazardTransitionAudit.unit.test.js
++++ b/server/__tests__/hazardTransitionAudit.unit.test.js
+@@ -121,6 +121,11 @@ function makeFakeDb(over = {}, opts = {}) {
+       if (/SELECT[\s\S]*FROM hazards[\s\S]*FOR UPDATE/i.test(s)) {
+         return { rows: [{ ...state.row }], rowCount: 1 };
+       }
++      if (/WITH updated AS[\s\S]*UPDATE hazards SET is_deleted = true/i.test(s)) {
++        state.row.is_deleted = true;
++        state.writes.push({ sql: s, params: [...params] });
++        return { rows: [{ id: state.row.id }], rowCount: 1 };
++      }
+       if (/^\s*UPDATE hazards\b/i.test(s)) {
+         const m = s.match(/status\s*=\s*'([^']+)'/i);
+         if (m) state.row.status = m[1];
+@@ -452,24 +457,28 @@ describe('FIX-03 审计唯一性与兼容边界', () => {
+     expect(auditLog).not.toHaveBeenCalled();
+   });
+ 
+-  test('13. 无登录态内部调用回退 unknown/0：流转成功、审计仍写入且不触发旁路', async () => {
++  test('13. 无登录态调用被拒绝（FIX06-ACCEPTANCE-02：不再回退 unknown/0，零写入）', async () => {
+     const db = makeFakeDb({ status: 'discovered' });
+     useFake(db);
+     const r = await service.rectify({ id: String(HAZARD_ID) }, { rectification: '系统内部调用' }, { ip: '127.0.0.1' });
+-    expect(r.error).toBeUndefined();
+-    expect(db.state.row.status).toBe('processing');
+-    expect(db.state.audits).toHaveLength(1);
+-    expect(db.state.audits[0]).toMatchObject({ userId: 0, username: 'unknown' });
+-    expect(db.state.audits[0].detail).toMatchObject({ operatorId: 0, hazardId: String(HAZARD_ID) });
+-    expect(db.state.versions[0].changedBy).toBe('unknown');
++    expect(r.error?.code).toBe(-3);
++    expect(r.error?.message).toContain('操作人');
++    expect(db.state.row.status).toBe('discovered');
++    expect(db.state.audits).toHaveLength(0);
++    expect(db.state.versions).toHaveLength(0);
++    expect(db.state.commitCount).toBe(0);
+     expect(auditLog).not.toHaveBeenCalled();
+   });
+ 
+-  test('14. 非状态流转业务（删除隐患）的 auditLog 调用不受影响', async () => {
+-    pool.query.mockReset();
+-    pool.query.mockResolvedValueOnce({ rows: [{ id: HAZARD_ID }], rowCount: 1 });
++  test('14. 软删除：事务内写删除版本 + Outbox，提交后 auditLog 仍被调用', async () => {
++    const db = makeFakeDb({ status: 'discovered' });
++    useFake(db);
+     const r = await service.remove({ id: String(HAZARD_ID) }, reqOf('rectify'));
+     expect(r.error).toBeUndefined();
++    expect(db.state.row.is_deleted).toBe(true);
++    expect(changeTypes(db)).toEqual(['delete']);
++    expect(db.state.versions[0].changedBy).toBe(ACTORS.rectify.username);
++    expect(db.state.commitCount).toBe(1);
+     expect(auditLog).toHaveBeenCalledWith(expect.objectContaining({
+       action: 'delete',
+       module: 'hazards',
+diff --git a/server/__tests__/w4-inspection-hazard-bridge.unit.test.js b/server/__tests__/w4-inspection-hazard-bridge.unit.test.js
+index bca1af2..9c748de 100644
+--- a/server/__tests__/w4-inspection-hazard-bridge.unit.test.js
++++ b/server/__tests__/w4-inspection-hazard-bridge.unit.test.js
+@@ -147,16 +147,18 @@ describe('W4 检查隐患统一管理桥接', () => {
+     expect(hazardCreate).not.toHaveBeenCalled();
+   });
+ 
+-  test('迁移列存在时写入关联列，且绝不写 hazards.status', async () => {
++  test('迁移列存在时通过 create options 在同一事务写关联列，且绝不写 hazards.status', async () => {
+     const svc = loadService({ columns: true, hazardRecord: HR });
+     hazardCreate.mockResolvedValue({ __t: 'json', payload: { id: 556, no: 902, status: 'discovered' } });
+ 
+     const res = await svc.linkFormalHazard(9, req);
+ 
+     expect(res.ok).toBe(true);
+-    const linkUpdate = calls.find((c) => /UPDATE hazards\s+SET hazard_record_id/i.test(c.sql));
+-    expect(linkUpdate).toBeTruthy();
+-    expect(linkUpdate.sql).not.toMatch(/\bstatus\s*=/i);
++    expect(hazardCreate).toHaveBeenCalledTimes(1);
++    expect(hazardCreate.mock.calls[0][2]).toEqual({ hazardRecordId: HR.id, inspectionRecordId: HR.record_id });
++    // FIX06-ACCEPTANCE-02：关联列由 hazardService.create 事务内写入，不再做 create 后事务外 UPDATE hazards
++    const updates = calls.filter((c) => /UPDATE hazards/i.test(c.sql));
++    expect(updates).toHaveLength(0);
+   });
+ 
+   test('缺归属单位的检查隐患拒绝同步（fail-closed）', async () => {
+diff --git a/server/db/audit/t3-schema-compat-audit.json b/server/db/audit/t3-schema-compat-audit.json
+index 3aab981..d10fbf5 100644
+--- a/server/db/audit/t3-schema-compat-audit.json
++++ b/server/db/audit/t3-schema-compat-audit.json
+@@ -66,7 +66,7 @@
+     ]
+   },
+   "summary": {
+-    "scannedJsFiles": 1104,
++    "scannedJsFiles": 1105,
+     "scannedSqlSourceFiles": 205,
+     "totalOccurrences": 3408,
+     "distinctTargetTablesWithReferences": [
+@@ -11319,7 +11319,7 @@
+       "table": "employee_assignment",
+       "column": null,
+       "file": "server/services/hazardService.js",
+-      "line": 640,
++      "line": 654,
+       "refType": "table",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -11332,7 +11332,7 @@
+       "table": "employee_assignment",
+       "column": null,
+       "file": "server/services/hazardService.js",
+-      "line": 652,
++      "line": 666,
+       "refType": "join",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -11345,7 +11345,7 @@
+       "table": "employee_assignment",
+       "column": null,
+       "file": "server/services/hazardService.js",
+-      "line": 654,
++      "line": 668,
+       "refType": "column",
+       "codeCategory": "runtime-dynamic",
+       "attribution": "single-table-unqualified",
+@@ -14290,7 +14290,7 @@
+       "table": "employee_assignment",
+       "column": "employee_id",
+       "file": "server/services/hazardService.js",
+-      "line": 652,
++      "line": 666,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -17384,7 +17384,7 @@
+       "table": "employee_assignment",
+       "column": "is_current",
+       "file": "server/services/hazardService.js",
+-      "line": 652,
++      "line": 666,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -23117,7 +23117,7 @@
+       "table": "employee_assignment",
+       "column": "position_id",
+       "file": "server/services/hazardService.js",
+-      "line": 653,
++      "line": 667,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -27802,7 +27802,7 @@
+       "table": "hse_org_unit",
+       "column": null,
+       "file": "server/services/hazardService.js",
+-      "line": 292,
++      "line": 306,
+       "refType": "table",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -27815,7 +27815,7 @@
+       "table": "hse_org_unit",
+       "column": null,
+       "file": "server/services/hazardService.js",
+-      "line": 293,
++      "line": 307,
+       "refType": "join",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -27828,7 +27828,7 @@
+       "table": "hse_org_unit",
+       "column": null,
+       "file": "server/services/hazardService.js",
+-      "line": 329,
++      "line": 343,
+       "refType": "table",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -27841,7 +27841,7 @@
+       "table": "hse_org_unit",
+       "column": null,
+       "file": "server/services/hazardService.js",
+-      "line": 639,
++      "line": 653,
+       "refType": "join",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -31247,7 +31247,7 @@
+       "table": "hse_org_unit",
+       "column": "id",
+       "file": "server/services/hazardService.js",
+-      "line": 293,
++      "line": 307,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -31260,7 +31260,7 @@
+       "table": "hse_org_unit",
+       "column": "id",
+       "file": "server/services/hazardService.js",
+-      "line": 329,
++      "line": 343,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "single-table-unqualified",
+@@ -31273,7 +31273,7 @@
+       "table": "hse_org_unit",
+       "column": "id",
+       "file": "server/services/hazardService.js",
+-      "line": 329,
++      "line": 343,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "single-table-unqualified",
+@@ -36057,7 +36057,7 @@
+       "table": "hse_org_unit",
+       "column": "org_name",
+       "file": "server/services/hazardService.js",
+-      "line": 291,
++      "line": 305,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -36070,7 +36070,7 @@
+       "table": "hse_org_unit",
+       "column": "org_name",
+       "file": "server/services/hazardService.js",
+-      "line": 294,
++      "line": 308,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -36083,7 +36083,7 @@
+       "table": "hse_org_unit",
+       "column": "org_name",
+       "file": "server/services/hazardService.js",
+-      "line": 329,
++      "line": 343,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "single-table-unqualified",
+@@ -36096,7 +36096,7 @@
+       "table": "hse_org_unit",
+       "column": "org_name",
+       "file": "server/services/hazardService.js",
+-      "line": 637,
++      "line": 651,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -36109,7 +36109,7 @@
+       "table": "hse_org_unit",
+       "column": "org_name",
+       "file": "server/services/hazardService.js",
+-      "line": 644,
++      "line": 658,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -38436,7 +38436,7 @@
+       "table": "hse_org_unit",
+       "column": "org_type",
+       "file": "server/services/hazardService.js",
+-      "line": 294,
++      "line": 308,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -39177,7 +39177,7 @@
+       "table": "hse_org_unit",
+       "column": "parent_id",
+       "file": "server/services/hazardService.js",
+-      "line": 293,
++      "line": 307,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -40310,7 +40310,7 @@
+       "table": "training_activity_records",
+       "column": null,
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 971,
++      "line": 988,
+       "refType": "column",
+       "codeCategory": "runtime-dynamic",
+       "attribution": "single-table-unqualified",
+@@ -40324,7 +40324,7 @@
+       "table": "training_activity_records",
+       "column": null,
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 1038,
++      "line": 1055,
+       "refType": "column",
+       "codeCategory": "runtime-dynamic",
+       "attribution": "single-table-unqualified",
+@@ -40338,7 +40338,7 @@
+       "table": "training_activity_records",
+       "column": null,
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 1061,
++      "line": 1078,
+       "refType": "column",
+       "codeCategory": "runtime-dynamic",
+       "attribution": "single-table-unqualified",
+@@ -45419,7 +45419,7 @@
+       "objectName": "e",
+       "property": "department",
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 682,
++      "line": 696,
+       "kind": "js-property-access",
+       "codeCategory": "runtime-static",
+       "note": "JS 属性读取（非直接 SQL 列名）；可能来自 SQL 输出别名、SELECT 子查询别名或内存对象，需结合对应 SQL 判定物理列。",
+@@ -45429,7 +45429,7 @@
+       "objectName": "emp",
+       "property": "department",
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 858,
++      "line": 875,
+       "kind": "js-property-access",
+       "codeCategory": "runtime-static",
+       "note": "JS 属性读取（非直接 SQL 列名）；可能来自 SQL 输出别名、SELECT 子查询别名或内存对象，需结合对应 SQL 判定物理列。",
+@@ -45439,7 +45439,7 @@
+       "objectName": "emp",
+       "property": "department",
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 923,
++      "line": 940,
+       "kind": "js-property-access",
+       "codeCategory": "runtime-static",
+       "note": "JS 属性读取（非直接 SQL 列名）；可能来自 SQL 输出别名、SELECT 子查询别名或内存对象，需结合对应 SQL 判定物理列。",
+@@ -45449,7 +45449,7 @@
+       "objectName": "e",
+       "property": "department",
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 1077,
++      "line": 1094,
+       "kind": "js-property-access",
+       "codeCategory": "runtime-static",
+       "note": "JS 属性读取（非直接 SQL 列名）；可能来自 SQL 输出别名、SELECT 子查询别名或内存对象，需结合对应 SQL 判定物理列。",
+@@ -45459,7 +45459,7 @@
+       "objectName": "e",
+       "property": "department",
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 1092,
++      "line": 1109,
+       "kind": "js-property-access",
+       "codeCategory": "runtime-static",
+       "note": "JS 属性读取（非直接 SQL 列名）；可能来自 SQL 输出别名、SELECT 子查询别名或内存对象，需结合对应 SQL 判定物理列。",
+diff --git a/server/scripts/fix06-acceptance01-pg-verify.cjs b/server/scripts/fix06-acceptance01-pg-verify.cjs
+index 9ce40d4..95301f0 100644
+--- a/server/scripts/fix06-acceptance01-pg-verify.cjs
++++ b/server/scripts/fix06-acceptance01-pg-verify.cjs
+@@ -74,7 +74,7 @@ async function functionalSuite(pool) {
+   const hazardId = Number(submitRes.data.hazardId || submitRes.data.record_id);
+   const v1 = await versionsOf(pool, hazardId);
+   const log1 = await pool.query("SELECT count(*)::int AS n FROM public.sys_operation_log WHERE action='mobile_hazard_submit' AND target_id::text=$1", [String(hazardId)]);
+-  check('submit_creates_audit_version_1_0', v1.length === 1 && v1[0].version === '1.0' && v1[0].change_type === 'mobile_hazard_submit' && String(v1[0].changed_by) === String(ACTOR.userId) && log1.rows[0].n === 1, { versions: versionsList(v1), sysLog: log1.rows[0].n });
++  check('submit_creates_audit_version_1_0', v1.length === 1 && v1[0].version === '1.0' && v1[0].change_type === 'mobile_hazard_submit' && String(v1[0].changed_by) === String(ACTOR.employeeName) && log1.rows[0].n === 1, { versions: versionsList(v1), sysLog: log1.rows[0].n });
+ 
+   // 2) 指派产生新版本 1.1
+   const assignRes = await ops.assignHazard(pool, ACTOR, { record_id: String(hazardId), assignee_id: String(ACTOR.employeeId) });
+@@ -143,7 +143,7 @@ async function functionalSuite(pool) {
+     try {
+       await client.query('BEGIN');
+       await client.query('SELECT id FROM public.hazards WHERE id=$1 FOR UPDATE', [h4]);
+-      const version = await insertHazardVersion(client, h4, 'concurrency_probe', `并发测试 ${idx}`, String(ACTOR.userId), { lockParent: false });
++      const version = await insertHazardVersion(client, h4, 'concurrency_probe', `并发测试 ${idx}`, String(ACTOR.employeeName), { lockParent: false });
+       await client.query('COMMIT');
+       return { ok: true, version };
+     } catch (e) {
+diff --git a/server/scripts/fix06-acceptance02-pg-verify.cjs b/server/scripts/fix06-acceptance02-pg-verify.cjs
+new file mode 100644
+index 0000000..8937837
+--- /dev/null
++++ b/server/scripts/fix06-acceptance02-pg-verify.cjs
+@@ -0,0 +1,499 @@
++'use strict';
++
++/**
++ * FIX06-ACCEPTANCE-02：真实隔离 PostgreSQL 专项验证（不退化为 mock）。
++ *
++ * 覆盖：
++ *   - PC 创建/连续编辑/软删除 + 版本记录 + Outbox 同事务
++ *   - 附件上传/删除原子提交、真实操作人、版本递增
++ *   - 整改→提交复查→复查通过/退回→正式关闭 版本连续递增
++ *   - 移动端 submit/assign/rectify/review 统一分配器 + 真实姓名
++ *   - 风险点生成隐患版本记录 + 真实操作人
++ *   - 版本写入失败回滚业务/审计/Outbox（创建/编辑/删除/附件上传/附件删除/移动端指派）
++ *   - 无事务连接与缺少 actor 全部 fail-closed
++ *   - 多路径并发写入同一隐患版本不重复、不倒退
++ *
++ * 用法（环境变量必须显式指向 test_* 隔离库与非默认端口）：
++ *   DB_HOST=127.0.0.1 DB_PORT=55433 DB_USER=postgres DB_NAME=test_hse_fix06_acc02_func \
++ *   NODE_ENV=test ACC_OUT=...json node server/scripts/fix06-acceptance02-pg-verify.cjs
++ */
++
++const fs = require('fs');
++const path = require('path');
++const crypto = require('crypto');
++
++const DB_HOST = process.env.DB_HOST || '127.0.0.1';
++const DB_PORT = Number(process.env.DB_PORT || 55433);
++const DB_USER = process.env.DB_USER || 'postgres';
++const DB_NAME = process.env.DB_NAME || 'test_hse_fix06_acc02_func';
++const OUT = process.env.ACC_OUT || '';
++const PREFIX = `FIX06-ACC02:${Date.now()}`;
++const RUN = crypto.randomBytes(4).toString('hex');
++
++function assertSafeEnv() {
++  if (!/^(test_[A-Za-z0-9_]+|[A-Za-z0-9_]+_test)$/.test(DB_NAME || '')) {
++    throw new Error(`[fix06-acc02] 拒绝在非隔离测试库执行: ${DB_NAME || '(empty)'}`);
++  }
++  if (!/^test_hse_fix06_acc02/.test(DB_NAME)) {
++    throw new Error(`[fix06-acc02] 仅允许 test_hse_fix06_acc02* 隔离库，当前: ${DB_NAME}`);
++  }
++  if (!Number.isInteger(DB_PORT) || DB_PORT === 5432 || DB_PORT < 1024) {
++    throw new Error(`[fix06-acc02] 端口必须是显式隔离端口，当前: ${DB_PORT}`);
++  }
++  if (!/^(127\.0\.0\.1|localhost)$/.test(DB_HOST)) {
++    throw new Error(`[fix06-acc02] 仅允许本机隔离地址，当前: ${DB_HOST}`);
++  }
++}
++assertSafeEnv();
++
++const { pool, isConnected, testConnection } = require('../config/db');
++const hazardService = require('../services/hazardService');
++const riskControlService = require('../services/riskControlService');
++const ops = require('../services/mobileV1OpsService');
++
++const checks = [];
++function check(name, ok, detail) {
++  checks.push({ name, ok: Boolean(ok), detail });
++  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail !== undefined ? ' :: ' + JSON.stringify(detail) : ''}`);
++}
++const pcReq = (id, realName) => ({
++  user: { id, username: `pc_user_${id}`, realName, role: 'admin' },
++  ip: '127.0.0.1',
++});
++const PC_CREATE = pcReq(9001, '张安环');
++const PC_EDIT = pcReq(9002, '李整改');
++const PC_ATTACH = pcReq(9011, '王安全');
++const PC_DEL_ATTACH = pcReq(9012, '李复核');
++const PC_REVIEW = pcReq(9003, '王复核');
++const PC_CLOSE = pcReq(9004, '赵关闭');
++const MOBILE_ACTOR = { userId: 301, employeeId: 1, role: 'admin', username: 'mobile_admin', employeeName: '移动端管理员' };
++const RISK_USER = { id: 9020, username: 'risk_admin', realName: '风险管理员', role: 'admin' };
++
++async function versionsOf(id) {
++  const r = await pool.query(
++    'SELECT id, hazard_id, version, change_type, change_summary, changed_by FROM public.hazard_versions WHERE hazard_id=$1 ORDER BY id',
++    [id]
++  );
++  return r.rows;
++}
++const vList = (rows) => rows.map((r) => r.version);
++const vTypes = (rows) => rows.map((r) => r.change_type);
++const vActors = (rows) => rows.map((r) => r.changed_by);
++async function outboxRows(id) {
++  const r = await pool.query(
++    "SELECT id, aggregate_id, sync_revision, event_type, payload FROM public.pg_sync_outbox WHERE aggregate_type='hazard' AND aggregate_id=$1 ORDER BY id",
++    [id]
++  );
++  return r.rows;
++}
++async function countLogs(id, action) {
++  const r = await pool.query(
++    'SELECT count(*)::int AS n FROM public.sys_operation_log WHERE target_type=\'hazard\' AND target_id::text=$1 AND ($2::text IS NULL OR action=$2)',
++    [String(id), action || null]
++  );
++  return r.rows[0].n;
++}
++function expectSeq(rows, n) {
++  const expected = Array.from({ length: n }, (_, i) => `1.${i}`);
++  return JSON.stringify(vList(rows)) === JSON.stringify(expected) && new Set(vList(rows)).size === rows.length;
++}
++
++async function failTrigger({ hazardId, changeType, summaryLike, allSummary = false }) {
++  await pool.query(`CREATE OR REPLACE FUNCTION public.acc02_fail_hv() RETURNS trigger LANGUAGE plpgsql AS $$
++    BEGIN
++      IF (${allSummary ? 'TRUE' : `NEW.hazard_id = ${Number(hazardId)}`})
++         AND NEW.change_type = '${String(changeType).replace(/'/g, "''")}'
++         ${summaryLike ? `AND NEW.change_summary LIKE '${String(summaryLike).replace(/'/g, "''")}'` : ''} THEN
++        RAISE EXCEPTION 'acc02 simulated hazard_versions failure' USING ERRCODE = 'P0001';
++      END IF;
++      RETURN NEW;
++    END $$`);
++  await pool.query('DROP TRIGGER IF EXISTS trg_acc02_fail_hv ON public.hazard_versions');
++  await pool.query('CREATE TRIGGER trg_acc02_fail_hv BEFORE INSERT ON public.hazard_versions FOR EACH ROW EXECUTE FUNCTION public.acc02_fail_hv()');
++}
++async function clearFailTrigger() {
++  await pool.query('DROP TRIGGER IF EXISTS trg_acc02_fail_hv ON public.hazard_versions').catch(() => {});
++  await pool.query('DROP FUNCTION IF EXISTS public.acc02_fail_hv()').catch(() => {});
++}
++
++const uploadsDir = path.resolve(__dirname, '..', 'uploads', 'documents');
++fs.mkdirSync(uploadsDir, { recursive: true });
++const tempFiles = [];
++function makeUploadReq(user, body = {}) {
++  const filename = `acc02_${RUN}_${crypto.randomBytes(4).toString('hex')}.txt`;
++  const full = path.join(uploadsDir, filename);
++  fs.writeFileSync(full, `FIX06-ACC02 attachment test ${RUN}\n`, 'utf8');
++  tempFiles.push(full);
++  return {
++    req: {
++      user,
++      body,
++      file: { filename, path: full, originalname: '测试附件.txt', size: fs.statSync(full).size },
++    },
++    full,
++  };
++}
++
++async function createHazard(label, req = PC_CREATE, extra = {}) {
++  const res = await hazardService.create({
++    description: `${PREFIX} ${label}`,
++    location: '隔离测试地点',
++    checker: '测试检查人',
++    deadlineDays: 30,
++    changedBy: '伪造客户端操作人',
++    changed_by: '伪造操作人',
++    ...extra,
++  }, req);
++  if (!res || !res.payload || res.payload.id == null) throw new Error(`createHazard failed: ${JSON.stringify(res)}`);
++  return Number(res.payload.id);
++}
++
++// ============ 1. PC 创建 + 连续编辑 + 软删除 ============
++async function suitePcCrud() {
++  const beforeOutbox = (await pool.query("SELECT count(*)::int AS n FROM public.pg_sync_outbox WHERE aggregate_type='hazard'")).rows[0].n;
++  const h = await createHazard('PC主流程');
++  const hazardRow = (await pool.query('SELECT id, status, is_deleted, description FROM public.hazards WHERE id=$1', [h])).rows[0];
++  const v0 = await versionsOf(h);
++  const ob0 = await outboxRows(h);
++  check('pc_create_business_record', Boolean(hazardRow) && hazardRow.status === 'discovered' && hazardRow.is_deleted === false, hazardRow);
++  check('pc_create_version_1_0_and_real_actor', v0.length === 1 && v0[0].version === '1.0' && v0[0].change_type === 'create' && v0[0].changed_by === '张安环', { versions: vList(v0), types: vTypes(v0), actors: vActors(v0) });
++  check('pc_create_outbox_same_tx', ob0.length === 1 && Number(ob0[0].sync_revision) === 1 && ob0[0].event_type === 'upsert' && ob0[0].payload && ob0[0].payload.action === 'create', { outbox: ob0, beforeOutbox });
++
++  const u1 = await hazardService.update({ id: String(h) }, { description: `${PREFIX} PC主流程 edit 1` }, PC_EDIT);
++  const u2 = await hazardService.update({ id: String(h) }, { remark: '第二次编辑' }, PC_EDIT);
++  const v2 = await versionsOf(h);
++  const ob2 = await outboxRows(h);
++  check('pc_continuous_edit_versions_increment', !u1.error && !u2.error && JSON.stringify(vList(v2)) === JSON.stringify(['1.0', '1.1', '1.2']) && vTypes(v2).slice(1).every((t) => t === 'update') && vActors(v2).slice(1).every((a) => a === '李整改'), { versions: vList(v2), types: vTypes(v2), actors: vActors(v2) });
++  check('pc_continuous_edit_outbox_revisions', ob2.length === 3 && JSON.stringify(ob2.map((o) => Number(o.sync_revision))) === JSON.stringify([1, 2, 3]), { revisions: ob2.map((o) => Number(o.sync_revision)) });
++
++  const del = await hazardService.remove({ id: String(h) }, PC_EDIT);
++  const afterDel = (await pool.query('SELECT is_deleted, status FROM public.hazards WHERE id=$1', [h])).rows[0];
++  const v3 = await versionsOf(h);
++  const ob3 = await outboxRows(h);
++  check('pc_soft_delete_version_and_outbox', !del.error && afterDel.is_deleted === true && JSON.stringify(vList(v3)) === JSON.stringify(['1.0', '1.1', '1.2', '1.3']) && v3[3].change_type === 'delete' && v3[3].changed_by === '李整改' && ob3.length === 4 && ob3[3].event_type === 'void', { versions: vList(v3), types: vTypes(v3), actors: vActors(v3), outbox: ob3.map((o) => ({ rev: o.sync_revision, event: o.event_type, action: o.payload && o.payload.action })) });
++
++  return h;
++}
++
++// ============ 2. 附件上传/删除事务 ============
++async function suiteAttachments() {
++  const h = await createHazard('附件事务');
++  const { req: upReq, full: upFull } = makeUploadReq(PC_ATTACH.user, { uploaded_by: 'client_forged_admin', version: '3.0', changed_by: '伪造人' });
++  const up = await hazardService.uploadAttachment(upReq, { id: String(h) });
++  const v1 = await versionsOf(h);
++  const att = (await pool.query('SELECT id, uploaded_by, version, is_latest, is_deleted FROM public.hazard_attachments WHERE hazard_id=$1', [h])).rows[0];
++  check('attachment_upload_atomic_and_actor', !up.error && Boolean(att) && att.uploaded_by === '王安全' && att.is_latest === true && att.is_deleted === false && JSON.stringify(vList(v1)) === JSON.stringify(['1.0', '1.1']) && v1[1].change_type === 'create' && v1[1].changed_by === '王安全', { upload: up && up.message, attachment: att, versions: vList(v1), actors: vActors(v1) });
++
++  const { req: delReq } = makeUploadReq({ id: 9012, username: 'li', realName: '李复核', role: 'admin' }, { changed_by: '伪造人' });
++  // deleteAttachment 不使用文件，删除临时上传文件即可
++  try { fs.unlinkSync(delReq.file.path); } catch (_e) { /* ignore */ }
++  const del = await hazardService.deleteAttachment({ id: String(h), aid: String(att.id) }, delReq);
++  const v2 = await versionsOf(h);
++  const att2 = (await pool.query('SELECT is_deleted FROM public.hazard_attachments WHERE id=$1', [att.id])).rows[0];
++  check('attachment_delete_atomic_and_actor_not_admin', !del.error && att2.is_deleted === true && JSON.stringify(vList(v2)) === JSON.stringify(['1.0', '1.1', '1.2']) && v2[2].change_type === 'delete' && v2[2].changed_by === '李复核' && v2[2].changed_by !== 'admin', { versions: vList(v2), types: vTypes(v2), actors: vActors(v2), attachment: att2 });
++
++  try { fs.unlinkSync(upFull); } catch (_e) { /* ignore */ }
++  return h;
++}
++
++// ============ 3. 整改→提交复查→复查通过/退回→正式关闭 ============
++async function suiteStateFlow() {
++  const h = await createHazard('状态流转主流程');
++  const r1 = await hazardService.rectify({ id: String(h) }, { rectification: '已整改' }, PC_EDIT);
++  const r2 = await hazardService.submitReview({ id: String(h) }, PC_EDIT);
++  const r3 = await hazardService.review({ id: String(h) }, { reviewResult: 'pass', reviewNote: '合格' }, PC_REVIEW);
++  const r4 = await hazardService.close({ id: String(h) }, { closeNote: '同意关闭' }, PC_CLOSE);
++  const v = await versionsOf(h);
++  check('state_flow_pass_close_versions_increment',
++    !r1.error && !r2.error && !r3.error && !r4.error
++      && expectSeq(v, 9)
++      && JSON.stringify(vTypes(v)) === JSON.stringify(['create', 'rectify', 'status_change', 'submit_review', 'status_change', 'review', 'status_change', 'close', 'status_change'])
++      && v[1].changed_by === '李整改' && v[3].changed_by === '李整改' && v[5].changed_by === '王复核' && v[7].changed_by === '赵关闭',
++    { versions: vList(v), types: vTypes(v), actors: vActors(v) });
++
++  const h2 = await createHazard('状态流转退回流程');
++  await hazardService.rectify({ id: String(h2) }, { rectification: '首次整改' }, PC_EDIT);
++  await hazardService.submitReview({ id: String(h2) }, PC_EDIT);
++  const reject = await hazardService.review({ id: String(h2) }, { reviewResult: 'fail', reviewNote: '退回重新整改' }, PC_REVIEW);
++  const afterRejectStatus = (await pool.query('SELECT status, review_result FROM public.hazards WHERE id=$1', [h2])).rows[0];
++  await hazardService.rectify({ id: String(h2) }, { rectification: '二次整改' }, PC_EDIT);
++  await hazardService.submitReview({ id: String(h2) }, PC_EDIT);
++  await hazardService.review({ id: String(h2) }, { reviewResult: 'pass', reviewNote: '二次合格' }, PC_REVIEW);
++  const close2 = await hazardService.close({ id: String(h2) }, {}, PC_CLOSE);
++  const v2 = await versionsOf(h2);
++  const final2 = (await pool.query('SELECT status FROM public.hazards WHERE id=$1', [h2])).rows[0];
++  check('state_flow_reject_then_pass_close_versions_increment',
++    !reject.error && afterRejectStatus.status === 'processing' && afterRejectStatus.review_result === 'fail' && !close2.error && final2.status === 'closed' && expectSeq(v2, 13),
++    { versions: vList(v2), types: vTypes(v2), afterRejectStatus, finalStatus: final2.status });
++}
++
++// ============ 4. 移动端流程 ============
++async function suiteMobile() {
++  const submit = await ops.submitHazard(pool, MOBILE_ACTOR, { client_request_id: `${PREFIX}:m:submit`, description: `${PREFIX} 移动端流程`, township: '测试镇', source: 'acc02' });
++  const h = Number(submit.data && (submit.data.hazardId || submit.data.record_id));
++  const a = await ops.assignHazard(pool, MOBILE_ACTOR, { record_id: String(h), assignee_id: String(MOBILE_ACTOR.employeeId) });
++  const r = await ops.rectifyHazard(pool, MOBILE_ACTOR, { record_id: String(h), note: '已整改', photo_tokens: ['acc02-photo'] });
++  const p = await ops.reviewHazard(pool, MOBILE_ACTOR, { record_id: String(h), action: 'pass', comment: '通过' });
++  const v = await versionsOf(h);
++  const log = (await pool.query("SELECT count(*)::int AS n FROM public.sys_operation_log WHERE target_type='hazard' AND target_id::text=$1 AND action IN ('mobile_hazard_submit','mobile_hazard_assign','mobile_hazard_rectify','mobile_hazard_review_pass')", [String(h)])).rows[0].n;
++  check('mobile_all_paths_versions_real_actor', submit.ok && a.ok && r.ok && p.ok && expectSeq(v, 4) && vActors(v).every((x) => x === '移动端管理员') && log === 4, { versions: vList(v), types: vTypes(v), actors: vActors(v), sysLogs: log });
++
++  const submit2 = await ops.submitHazard(pool, MOBILE_ACTOR, { client_request_id: `${PREFIX}:m:submit2`, description: `${PREFIX} 移动端退回`, township: '测试镇', source: 'acc02' });
++  const h2 = Number(submit2.data.hazardId || submit2.data.record_id);
++  await ops.assignHazard(pool, MOBILE_ACTOR, { record_id: String(h2), assignee_id: String(MOBILE_ACTOR.employeeId) });
++  await ops.rectifyHazard(pool, MOBILE_ACTOR, { record_id: String(h2), note: '首次整改', photo_tokens: ['acc02-photo2'] });
++  await ops.reviewHazard(pool, MOBILE_ACTOR, { record_id: String(h2), action: 'reject', comment: '退回' });
++  await ops.rectifyHazard(pool, MOBILE_ACTOR, { record_id: String(h2), note: '二次整改', photo_tokens: ['acc02-photo3'] });
++  await ops.reviewHazard(pool, MOBILE_ACTOR, { record_id: String(h2), action: 'pass', comment: '通过' });
++  const v2 = await versionsOf(h2);
++  check('mobile_reject_then_pass_versions_increment', expectSeq(v2, 6), { versions: vList(v2), types: vTypes(v2) });
++}
++
++// ============ 5. 风险点生成隐患 ============
++async function suiteRiskGenerate() {
++  const riskIns = await pool.query(
++    "INSERT INTO public.risk_sources (name, level, measures, is_deleted) VALUES ($1, '三级', '测试管控措施', false) RETURNING id",
++    [`${PREFIX} 风险点`]
++  );
++  const riskId = riskIns.rows[0].id;
++  const res = await riskControlService.generateHazard({ id: String(riskId) }, { description: `${PREFIX} 风险生成隐患`, changedBy: '伪造客户端' }, RISK_USER);
++  const hid = res && res.__t === 'json' && res.payload ? Number(res.payload.id) : null;
++  const v = hid ? await versionsOf(hid) : [];
++  const hvRow = hid ? (await pool.query('SELECT id, description, related_risk_id FROM public.hazards WHERE id=$1', [hid])).rows[0] : null;
++  check('risk_generate_hazard_version_real_actor', !res.error && Boolean(hid) && Boolean(hvRow) && v.length === 1 && v[0].version === '1.0' && v[0].change_type === 'create' && v[0].changed_by === '风险管理员', { response: res && res.message, hazard: hvRow, versions: vList(v), actors: vActors(v) });
++}
++
++// ============ 6. 版本写入失败回滚 ============
++async function suiteRollbacks() {
++  // 6.1 create failure：隐患 + Outbox 全部回滚
++  const outboxBeforeCreate = (await pool.query('SELECT count(*)::int AS n FROM public.pg_sync_outbox')).rows[0].n;
++  const hvBeforeCreate = (await pool.query('SELECT count(*)::int AS n FROM public.hazard_versions')).rows[0].n;
++  const createDesc = `${PREFIX} 创建失败回滚-${RUN}`;
++  await failTrigger({ changeType: 'create', summaryLike: '创建隐患%', allSummary: true });
++  let createErr = null;
++  try {
++    await hazardService.create({ description: createDesc, location: '测试', checker: '测试' }, PC_CREATE);
++  } catch (e) { createErr = e; } finally { await clearFailTrigger(); }
++  const hRows = (await pool.query('SELECT count(*)::int AS n FROM public.hazards WHERE description=$1', [createDesc])).rows[0].n;
++  const outboxAfterCreate = (await pool.query('SELECT count(*)::int AS n FROM public.pg_sync_outbox')).rows[0].n;
++  const hvAfterCreate = (await pool.query('SELECT count(*)::int AS n FROM public.hazard_versions')).rows[0].n;
++  check('version_failure_create_rolls_back_hazard_and_outbox', Boolean(createErr) && createErr.code === 'P0001' && hRows === 0 && outboxAfterCreate === outboxBeforeCreate && hvAfterCreate === hvBeforeCreate, { error: createErr && createErr.message, hazardRows: hRows, outboxBeforeCreate, outboxAfterCreate, hvBeforeCreate, hvAfterCreate });
++
++  // 6.2 update failure：描述/Outbox/版本/log 全部回滚
++  const hu = await createHazard('编辑失败回滚');
++  const beforeU = (await pool.query('SELECT description FROM public.hazards WHERE id=$1', [hu])).rows[0];
++  const outBeforeU = (await outboxRows(hu)).length;
++  const vBeforeU = (await versionsOf(hu)).length;
++  await failTrigger({ hazardId: hu, changeType: 'update', summaryLike: '编辑隐患%' });
++  let updErr = null;
++  try { await hazardService.update({ id: String(hu) }, { description: `${PREFIX} 不应提交的编辑` }, PC_EDIT); } catch (e) { updErr = e; } finally { await clearFailTrigger(); }
++  const afterU = (await pool.query('SELECT description FROM public.hazards WHERE id=$1', [hu])).rows[0];
++  const outAfterU = (await outboxRows(hu)).length;
++  const vAfterU = (await versionsOf(hu));
++  check('version_failure_update_rolls_back_business_outbox_and_versions', Boolean(updErr) && updErr.code === 'P0001' && afterU.description === beforeU.description && outAfterU === outBeforeU && vAfterU.length === vBeforeU && expectSeq(vAfterU, 1), { error: updErr && updErr.message, before: beforeU, after: afterU, outbox: [outBeforeU, outAfterU], versions: vList(vAfterU) });
++
++  // 6.3 soft delete failure：is_deleted/Outbox 回滚
++  const hd = await createHazard('删除失败回滚');
++  const outBeforeD = (await outboxRows(hd)).length;
++  await failTrigger({ hazardId: hd, changeType: 'delete', summaryLike: '软删除隐患%' });
++  let delErr = null;
++  try { await hazardService.remove({ id: String(hd) }, PC_EDIT); } catch (e) { delErr = e; } finally { await clearFailTrigger(); }
++  const rowD = (await pool.query('SELECT is_deleted FROM public.hazards WHERE id=$1', [hd])).rows[0];
++  const outAfterD = (await outboxRows(hd)).length;
++  const vD = await versionsOf(hd);
++  check('version_failure_delete_rolls_back_soft_delete_and_outbox', Boolean(delErr) && delErr.code === 'P0001' && rowD.is_deleted === false && outAfterD === outBeforeD && expectSeq(vD, 1), { error: delErr && delErr.message, isDeleted: rowD.is_deleted, outbox: [outBeforeD, outAfterD], versions: vList(vD) });
++
++  // 6.4 attachment upload failure：附件行与文件清理
++  const ha = await createHazard('附件上传失败回滚');
++  const { req: failUpReq, full: failUpFull } = makeUploadReq(PC_ATTACH.user, {});
++  await failTrigger({ hazardId: ha, changeType: 'create', summaryLike: '上传附件%' });
++  let upErr = null;
++  try { await hazardService.uploadAttachment(failUpReq, { id: String(ha) }); } catch (e) { upErr = e; } finally { await clearFailTrigger(); }
++  const attCount = (await pool.query('SELECT count(*)::int AS n FROM public.hazard_attachments WHERE hazard_id=$1', [ha])).rows[0].n;
++  const vA = await versionsOf(ha);
++  const fileCleaned = !fs.existsSync(failUpFull);
++  if (!fileCleaned) { try { fs.unlinkSync(failUpFull); } catch (_e) { /* ignore */ } }
++  check('version_failure_attachment_upload_rolls_back_and_cleans_file', Boolean(upErr) && upErr.code === 'P0001' && attCount === 0 && expectSeq(vA, 1) && fileCleaned, { error: upErr && upErr.message, attachmentRows: attCount, versions: vList(vA), fileCleaned });
++
++  // 6.5 attachment delete failure：附件状态保持未删除
++  const ha2 = await createHazard('附件删除失败回滚');
++  const { req: okUpReq, full: okUpFull } = makeUploadReq(PC_ATTACH.user, {});
++  const okUp = await hazardService.uploadAttachment(okUpReq, { id: String(ha2) });
++  const aid = okUp && okUp.payload ? okUp.payload.id : null;
++  await failTrigger({ hazardId: ha2, changeType: 'delete', summaryLike: '删除附件%' });
++  let delAttErr = null;
++  try { await hazardService.deleteAttachment({ id: String(ha2), aid: String(aid) }, PC_DEL_ATTACH); } catch (e) { delAttErr = e; } finally { await clearFailTrigger(); }
++  const attRow = aid ? (await pool.query('SELECT is_deleted FROM public.hazard_attachments WHERE id=$1', [aid])).rows[0] : null;
++  const vA2 = await versionsOf(ha2);
++  try { fs.unlinkSync(okUpFull); } catch (_e) { /* ignore */ }
++  check('version_failure_attachment_delete_rolls_back_status', Boolean(delAttErr) && delAttErr.code === 'P0001' && Boolean(attRow) && attRow.is_deleted === false && JSON.stringify(vList(vA2)) === JSON.stringify(['1.0', '1.1']), { error: delAttErr && delAttErr.message, attachment: attRow, versions: vList(vA2) });
++
++  // 6.6 mobile assign failure：状态/Outbox/审计日志全部回滚
++  const submit = await ops.submitHazard(pool, MOBILE_ACTOR, { client_request_id: `${PREFIX}:m:fail`, description: `${PREFIX} 移动端失败回滚`, township: '测试镇', source: 'acc02' });
++  const hm = Number(submit.data.hazardId || submit.data.record_id);
++  const beforeM = (await pool.query('SELECT status, assigned_to_employee_id FROM public.hazards WHERE id=$1', [hm])).rows[0];
++  const outBeforeM = (await outboxRows(hm)).length;
++  const logBeforeM = await countLogs(hm, 'mobile_hazard_assign');
++  await failTrigger({ hazardId: hm, changeType: 'mobile_hazard_assign' });
++  let mobileErr = null;
++  try { await ops.assignHazard(pool, MOBILE_ACTOR, { record_id: String(hm), assignee_id: String(MOBILE_ACTOR.employeeId) }); } catch (e) { mobileErr = e; } finally { await clearFailTrigger(); }
++  const afterM = (await pool.query('SELECT status, assigned_to_employee_id FROM public.hazards WHERE id=$1', [hm])).rows[0];
++  const outAfterM = (await outboxRows(hm)).length;
++  const vM = await versionsOf(hm);
++  const logAfterM = await countLogs(hm, 'mobile_hazard_assign');
++  check('version_failure_mobile_assign_rolls_back_business_outbox_and_log', Boolean(mobileErr) && mobileErr.code === 'P0001' && afterM.status === beforeM.status && afterM.assigned_to_employee_id == null && outAfterM === outBeforeM && vM.length === 1 && logAfterM === logBeforeM, { error: mobileErr && mobileErr.message, before: beforeM, after: afterM, outbox: [outBeforeM, outAfterM], versions: vList(vM), logs: [logBeforeM, logAfterM] });
++}
++
++// ============ 7. 缺少 actor / 无事务连接 ============
++async function suiteFailClosed() {
++  const h = await createHazard('身份与事务校验');
++  const vBefore = (await versionsOf(h)).length;
++  const hazardsBefore = (await pool.query('SELECT count(*)::int AS n FROM public.hazards')).rows[0].n;
++  const missingActorResults = {};
++  for (const [name, fn] of [
++    ['create', () => hazardService.create({ description: `${PREFIX} 无操作人` }, { user: null })],
++    ['update', () => hazardService.update({ id: String(h) }, { description: '无操作人修改' }, { user: null })],
++    ['remove', () => hazardService.remove({ id: String(h) }, { user: null })],
++    ['rectify', () => hazardService.rectify({ id: String(h) }, { rectification: 'x' }, { user: null })],
++    ['submitReview', () => hazardService.submitReview({ id: String(h) }, { user: null })],
++    ['review', () => hazardService.review({ id: String(h) }, { reviewResult: 'pass' }, { user: null })],
++    ['close', () => hazardService.close({ id: String(h) }, {}, { user: null })],
++  ]) {
++    missingActorResults[name] = await fn();
++  }
++  const { req: noActorUp, full: noActorFile } = makeUploadReq({ id: 1, username: '', realName: '', role: 'admin' }, {});
++  missingActorResults.uploadZeroName = await hazardService.uploadAttachment(noActorUp, { id: String(h) });
++  const uploadFileCleaned = !fs.existsSync(noActorFile);
++  if (!uploadFileCleaned) { try { fs.unlinkSync(noActorFile); } catch (_e) { /* ignore */ } }
++  const delActorRes = await hazardService.deleteAttachment({ id: String(h), aid: '1' }, { user: { id: 1, username: '', realName: '', role: 'admin' } });
++  missingActorResults.deleteAttachment = delActorRes;
++  const allRejected = Object.values(missingActorResults).every((r) => r && r.error && r.error.code !== undefined);
++  const descAfter = (await pool.query('SELECT description FROM public.hazards WHERE id=$1', [h])).rows[0].description;
++  const vAfter = (await versionsOf(h)).length;
++  const hazardsAfter = (await pool.query('SELECT count(*)::int AS n FROM public.hazards')).rows[0].n;
++  check('missing_actor_rejects_all_formal_writes', allRejected && descAfter === `${PREFIX} 身份与事务校验` && vAfter === vBefore && hazardsAfter === hazardsBefore && uploadFileCleaned, { codes: Object.fromEntries(Object.entries(missingActorResults).map(([k, r]) => [k, r && r.error && r.error.code])), uploadFileCleaned, versions: [vBefore, vAfter], hazards: [hazardsBefore, hazardsAfter] });
++
++  const mobileResults = {};
++  for (const [name, fn] of [
++    ['submitHazard', () => ops.submitHazard(pool, { userId: null }, { client_request_id: `${PREFIX}:noactor`, description: 'x' })],
++    ['assignHazard', () => ops.assignHazard(pool, { userId: 301, employeeName: '' }, { record_id: String(h), assignee_id: '1' })],
++    ['rectifyHazard', () => ops.rectifyHazard(pool, { userId: 0, employeeName: '无' }, { record_id: String(h), photo_tokens: ['x'] })],
++    ['reviewHazard', () => ops.reviewHazard(pool, { userId: 301, employeeName: 'unknown' }, { record_id: String(h), action: 'pass' })],
++  ]) {
++    try { await fn(); mobileResults[name] = 'NO_ERROR'; } catch (e) { mobileResults[name] = e.code || e.message; }
++  }
++  check('missing_actor_rejects_mobile_writes', Object.values(mobileResults).every((x) => x === 'HAZARD_AUDIT_ACTOR_REQUIRED'), mobileResults);
++
++  const riskNoActor = await riskControlService.generateHazard({ id: '1' }, { description: '无操作人风险生成', changedBy: '伪造' }, null);
++  check('missing_actor_rejects_risk_generate', Boolean(riskNoActor && riskNoActor.error && riskNoActor.error.code === -3), riskNoActor && riskNoActor.error);
++
++  // 无事务连接：hazardService 全部正式写入拒绝且无部分写入
++  const stateBefore = {
++    hazards: (await pool.query('SELECT count(*)::int AS n FROM public.hazards')).rows[0].n,
++    attachments: (await pool.query('SELECT count(*)::int AS n FROM public.hazard_attachments')).rows[0].n,
++    versions: (await pool.query('SELECT count(*)::int AS n FROM public.hazard_versions')).rows[0].n,
++  };
++  const origConnect = pool.connect;
++  const noTx = {};
++  const { req: noTxUp, full: noTxFile } = makeUploadReq(PC_ATTACH.user, {});
++  try {
++    pool.connect = undefined;
++    for (const [name, fn] of [
++      ['create', () => hazardService.create({ description: `${PREFIX} 无事务连接` }, PC_CREATE)],
++      ['update', () => hazardService.update({ id: String(h) }, { description: '无事务修改' }, PC_EDIT)],
++      ['remove', () => hazardService.remove({ id: String(h) }, PC_EDIT)],
++      ['uploadAttachment', () => hazardService.uploadAttachment(noTxUp, { id: String(h) })],
++      ['deleteAttachment', () => hazardService.deleteAttachment({ id: String(h), aid: '1' }, PC_DEL_ATTACH)],
++      ['riskGenerate', () => riskControlService.generateHazard({ id: '1' }, { description: `${PREFIX} 无事务风险生成` }, RISK_USER)],
++    ]) {
++      try { await fn(); noTx[name] = 'NO_ERROR'; } catch (e) { noTx[name] = e.code || e.message; }
++    }
++  } finally {
++    pool.connect = origConnect;
++  }
++  const fileCleanedNoTx = !fs.existsSync(noTxFile);
++  if (!fileCleanedNoTx) { try { fs.unlinkSync(noTxFile); } catch (_e) { /* ignore */ } }
++  const stateAfter = {
++    hazards: (await pool.query('SELECT count(*)::int AS n FROM public.hazards')).rows[0].n,
++    attachments: (await pool.query('SELECT count(*)::int AS n FROM public.hazard_attachments')).rows[0].n,
++    versions: (await pool.query('SELECT count(*)::int AS n FROM public.hazard_versions')).rows[0].n,
++  };
++  check('missing_transaction_connection_rejects_all_hazard_writes', Object.values(noTx).every((x) => x === 'DB_TRANSACTION_REQUIRED') && stateBefore.hazards === stateAfter.hazards && stateBefore.attachments === stateAfter.attachments && stateBefore.versions === stateAfter.versions && fileCleanedNoTx, { results: noTx, before: stateBefore, after: stateAfter, fileCleanedNoTx });
++
++  let mobileQueries = 0;
++  const dbNoTx = { query: async () => { mobileQueries += 1; throw new Error('不应查询'); } };
++  const mobileNoTx = {};
++  for (const [name, fn] of [
++    ['submitHazard', () => ops.submitHazard(dbNoTx, MOBILE_ACTOR, { client_request_id: `${PREFIX}:notx`, description: 'x' })],
++    ['assignHazard', () => ops.assignHazard(dbNoTx, MOBILE_ACTOR, { record_id: String(h), assignee_id: '1' })],
++    ['rectifyHazard', () => ops.rectifyHazard(dbNoTx, MOBILE_ACTOR, { record_id: String(h), photo_tokens: ['x'] })],
++    ['reviewHazard', () => ops.reviewHazard(dbNoTx, MOBILE_ACTOR, { record_id: String(h), action: 'pass' })],
++  ]) {
++    try { await fn(); mobileNoTx[name] = 'NO_ERROR'; } catch (e) { mobileNoTx[name] = e.code || e.message; }
++  }
++  check('missing_transaction_connection_rejects_mobile_writes', Object.values(mobileNoTx).every((x) => x === 'DB_TRANSACTION_REQUIRED') && mobileQueries === 0, { results: mobileNoTx, queries: mobileQueries });
++}
++
++// ============ 8. 多路径并发写入同一隐患 ============
++async function suiteConcurrency() {
++  const h = await createHazard('多路径并发');
++  // 3 个 PC 编辑 + 1 个移动端指派 同时写入同一隐患；全部成功且版本 1.1..1.4 不重复
++  const results = await Promise.allSettled([
++    hazardService.update({ id: String(h) }, { description: `${PREFIX} 并发编辑 1` }, PC_EDIT),
++    hazardService.update({ id: String(h) }, { remark: '并发编辑 2' }, PC_EDIT),
++    hazardService.update({ id: String(h) }, { location: '并发编辑 3地点' }, PC_EDIT),
++    ops.assignHazard(pool, MOBILE_ACTOR, { record_id: String(h), assignee_id: String(MOBILE_ACTOR.employeeId) }),
++  ]);
++  const okCount = results.filter((x) => x.status === 'fulfilled' && !(x.value && x.value.error) && !(x.value && x.value.ok === false)).length;
++  const v = await versionsOf(h);
++  const seqOk = v.length === 5 && new Set(vList(v)).size === 5 && JSON.stringify(vList(v)) === JSON.stringify(['1.0', '1.1', '1.2', '1.3', '1.4']);
++  check('multi_path_concurrency_same_hazard_no_duplicate_or_regression', okCount === 4 && seqOk, { outcomes: results.map((r) => r.status === 'fulfilled' ? (r.value && r.value.error ? { error: r.value.error } : (r.value && r.value.ok === false ? { ok: false, status: r.value.status, code: r.value.code } : { ok: true })) : { rejected: r.reason && r.reason.message }), versions: vList(v), types: vTypes(v), actors: vActors(v) });
++}
++
++// ============ 9. 新代码不得生成 admin 虚假操作人 ============
++async function suiteNoAdminFabrication() {
++  const r = await pool.query(
++    `SELECT count(*)::int AS n FROM public.hazard_versions hv
++      JOIN public.hazards h ON h.id = hv.hazard_id
++     WHERE h.description LIKE $1 AND (hv.changed_by IS NULL OR hv.changed_by IN ('admin','unknown','system'))`,
++    [`${PREFIX}%`]
++  );
++  check('no_fabricated_admin_or_unknown_changed_by', r.rows[0].n === 0, r.rows[0]);
++}
++
++async function main() {
++  const out = { startedAt: new Date().toISOString(), host: DB_HOST, port: DB_PORT, database: DB_NAME, checks: [] };
++  await testConnection();
++  const conn = await pool.query('SELECT current_database() AS db, inet_server_port() AS port, current_user AS usr');
++  if (conn.rows[0].db !== DB_NAME || Number(conn.rows[0].port) !== DB_PORT) {
++    throw new Error(`连接目标不符: ${JSON.stringify(conn.rows[0])}`);
++  }
++  if (!isConnected()) throw new Error('isConnected() 在隔离库连接后仍为 false');
++  try {
++    await suitePcCrud();
++    await suiteAttachments();
++    await suiteStateFlow();
++    await suiteMobile();
++    await suiteRiskGenerate();
++    await suiteRollbacks();
++    await suiteFailClosed();
++    await suiteConcurrency();
++    await suiteNoAdminFabrication();
++  } finally {
++    for (const f of tempFiles) { try { fs.unlinkSync(f); } catch (_e) { /* ignore */ } }
++  }
++  out.finishedAt = new Date().toISOString();
++  out.connection = conn.rows[0];
++  out.checks = checks;
++  out.allPass = checks.length > 0 && checks.every((c) => c.ok);
++  if (OUT) {
++    fs.mkdirSync(path.dirname(path.resolve(OUT)), { recursive: true });
++    fs.writeFileSync(path.resolve(OUT), JSON.stringify(out, null, 2) + '\n', 'utf8');
++  }
++  console.log(`SUMMARY allPass=${out.allPass} checks=${checks.length}`);
++  if (!out.allPass) process.exitCode = 1;
++}
++
++main().catch((e) => { console.error('FATAL', e && (e.stack || e.message)); process.exit(1); }).finally(async () => {
++  try { await pool.end(); } catch (_e) { /* ignore */ }
++});
+diff --git a/server/services/hazardService.js b/server/services/hazardService.js
+index 6a6252e..35af0d6 100644
+--- a/server/services/hazardService.js
++++ b/server/services/hazardService.js
+@@ -43,6 +43,30 @@ const ok = (payload, message) => ({ __t: 'json', payload, message });
+ const err = (code, message) => ({ __t: 'json', error: { code, message } });
+ const notFound = (msg) => err(-2, msg);
+ 
++/** FIX06-ACCEPTANCE-02：正式隐患写入必须取得真实事务连接；缺失/获取失败一律 fail-closed。 */
++function transactionRequiredError(cause) {
++  const detail = cause && cause.message ? `：${cause.message}` : '';
++  const e = new Error(`DB_TRANSACTION_REQUIRED: 正式隐患写入必须使用数据库事务连接，已拒绝写入${detail}`);
++  e.code = 'DB_TRANSACTION_REQUIRED';
++  if (cause) e.cause = cause;
++  return e;
++}
++
++async function requireTransactionClient() {
++  if (!pool || typeof pool.connect !== 'function') throw transactionRequiredError();
++  let client;
++  try {
++    client = await pool.connect();
++  } catch (e) {
++    throw transactionRequiredError(e);
++  }
++  if (!client || typeof client.query !== 'function' || typeof client.release !== 'function') {
++    try { if (client && typeof client.release === 'function') client.release(); } catch (_e) { /* ignore */ }
++    throw transactionRequiredError();
++  }
++  return client;
++}
++
+ // WP-03：production 越权/无法确认组织归属时，返回明确可追踪的 403（而非 200 假成功）
+ const forbidden = (message) => ({ __t: 'json', error: { code: 403, message }, httpStatus: 403 });
+ 
+@@ -100,19 +124,9 @@ async function ensureTables() {
+     `);
+     await pool.query('CREATE INDEX IF NOT EXISTS idx_hazard_attachments_hazard ON hazard_attachments(hazard_id)');
+ 
+-    // 2. 隐患版本履历表
+-    await pool.query(`
+-      CREATE TABLE IF NOT EXISTS hazard_versions (
+-        id             BIGSERIAL PRIMARY KEY,
+-        hazard_id      BIGINT NOT NULL,
+-        version        VARCHAR(32) NOT NULL,
+-        change_type    VARCHAR(32) NOT NULL DEFAULT 'update',
+-        change_summary TEXT,
+-        changed_by     VARCHAR(64),
+-        created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
+-      )
+-    `);
+-    await pool.query('CREATE INDEX IF NOT EXISTS idx_hazard_versions_hazard ON hazard_versions(hazard_id)');
++    // 2. hazard_versions 的运行期建表已移除（FIX06-ACCEPTANCE-02）：
++    //    该表唯一结构/约束来源为正式迁移 server/db/migrations/011_r04_hazard_versions_audit.sql。
++    //    禁止在此静默创建缺少外键、唯一索引的简化表。
+ 
+     // 3. 隐患联动字段（Phase 14：与风险管控模块联动）
+     try {
+@@ -146,7 +160,7 @@ async function ensureTables() {
+     await pool.query(`CREATE INDEX IF NOT EXISTS idx_hazards_risk_level ON hazards(risk_level)`);
+ 
+     tablesInitialized = true;
+-    console.log('[Hazards] 数据库表 attachments/versions/related_risk/finder/responsible/corrector/hazard_type/location/grid/rectification/reviewer 已就绪');
++    console.log('[Hazards] 数据库表 attachments/related_risk/finder/responsible/corrector/hazard_type/location/grid/rectification/reviewer 已就绪（hazard_versions 由正式迁移 011 管理）');
+   } catch (err) {
+     console.warn('[Hazards] 数据库表初始化失败:', err.message);
+   }
+@@ -812,7 +826,7 @@ async function detail(params, req) {
+ }
+ 
+ // ========== POST / — 创建 ==========
+-async function create(body, req) {
++async function create(body, req, options = {}) {
+   const { scope, deny } = await resolveScopeOrDeny(req);
+   if (deny) return deny;
+ 
+@@ -846,6 +860,10 @@ async function create(body, req) {
+ 
+   const status = HAZARD_STATUS.DISCOVERED;
+ 
++  // FIX06-ACCEPTANCE-02：缺少真实登录操作人时拒绝正式写入，不生成 admin/unknown 等虚假操作人。
++  const actor = resolveHazardActor(req);
++  if (!actor) return err(-3, '未识别操作人身份，拒绝创建隐患（fail-closed）');
++
+   // WP-03：production 创建时由服务端落定归属单位（不接受请求体指定部门），
+   // 无归属或多个在职组织无法唯一确定归属 → fail-closed，避免产生不可归属记录。
+   let owningDeptId = null;
+@@ -895,31 +913,67 @@ async function create(body, req) {
+ 
+   await ensureTables();
+ 
+-  const result = await pool.query(`
+-    WITH inserted AS (
+-      INSERT INTO hazards (no, hazard_date, description, measure, checker, fixer, fix_date, status, remark, related_risk_id, risk_level, finder_id, responsible_id, corrector_id, checker_id, fixer_id, hazard_type, location, grid_id, deadline_days, responsible_dept_id, hazard_source)
+-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)
+-      RETURNING *
+-    ), outbox_event AS (
+-      INSERT INTO public.pg_sync_outbox
+-        (aggregate_type, aggregate_id, sync_revision, event_type, payload)
+-      SELECT 'hazard', id, 1, 'upsert',
+-             jsonb_build_object('source', 'hse_express', 'action', 'create')
+-        FROM inserted
+-      ON CONFLICT DO NOTHING
+-      RETURNING id
+-    )
+-    SELECT * FROM inserted
+-  `, [
+-    b.no || null, hazardDate, description, measure,
+-    checker, fixer, fixDate, status, b.remark || '',
+-    relatedRiskId, riskLevel, finderId, responsibleId, correctorId,
+-    checkerId, fixerId,
+-    hazardType, location, gridId, deadlineDays,
+-    owningDeptId, hazardSource
+-  ]);
++  // FIX06-ACCEPTANCE-02：业务记录、初始版本 1.0、Outbox 必须同一事务；任一失败整体回滚。
++  const client = await requireTransactionClient();
++  let inTx = false;
++  let newHazard;
++  try {
++    await client.query('BEGIN');
++    inTx = true;
++    const result = await client.query(`
++      WITH inserted AS (
++        INSERT INTO hazards (no, hazard_date, description, measure, checker, fixer, fix_date, status, remark, related_risk_id, risk_level, finder_id, responsible_id, corrector_id, checker_id, fixer_id, hazard_type, location, grid_id, deadline_days, responsible_dept_id, hazard_source)
++        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)
++        RETURNING *
++      ), outbox_event AS (
++        INSERT INTO public.pg_sync_outbox
++          (aggregate_type, aggregate_id, sync_revision, event_type, payload)
++        SELECT 'hazard', id, 1, 'upsert',
++               jsonb_build_object('source', 'hse_express', 'action', 'create')
++          FROM inserted
++        ON CONFLICT DO NOTHING
++        RETURNING id
++      )
++      SELECT * FROM inserted
++    `, [
++      b.no || null, hazardDate, description, measure,
++      checker, fixer, fixDate, status, b.remark || '',
++      relatedRiskId, riskLevel, finderId, responsibleId, correctorId,
++      checkerId, fixerId,
++      hazardType, location, gridId, deadlineDays,
++      owningDeptId, hazardSource
++    ]);
++
++    newHazard = result.rows[0];
++    if (!newHazard || newHazard.id == null) throw new Error('创建隐患未返回有效记录');
++
++    if (options && (options.hazardRecordId != null || options.inspectionRecordId != null)) {
++      await client.query(
++        `UPDATE hazards
++            SET hazard_record_id = $1, inspection_record_id = $2, updated_at = CURRENT_TIMESTAMP
++          WHERE id = $3 AND is_deleted = false`,
++        [options.hazardRecordId ?? null, options.inspectionRecordId ?? null, newHazard.id]
++      );
++    }
+ 
+-  const newHazard = result.rows[0];
++    await insertHazardVersion(
++      client,
++      newHazard.id,
++      'create',
++      options && options.hazardRecordId != null
++        ? `创建隐患（来源检查隐患 #${options.hazardRecordId}）：操作人ID=${actor.id}`
++        : `创建隐患：操作人ID=${actor.id}`,
++      actor.username,
++      { lockParent: false }
++    );
++    await client.query('COMMIT');
++    inTx = false;
++  } catch (e) {
++    if (inTx) { try { await client.query('ROLLBACK'); } catch (_e) { /* ignore */ } }
++    throw e;
++  } finally {
++    client.release();
++  }
+ 
+   hseEventSync.syncHazard(newHazard.id, newHazard).catch(err => {
+     console.error('Failed to sync hazard to hse_events:', err.message);
+@@ -995,6 +1049,10 @@ async function update(params, body, req) {
+ 
+   setClauses.push('updated_at = CURRENT_TIMESTAMP');
+ 
++  // FIX06-ACCEPTANCE-02：普通编辑同样必须有真实操作人；缺失 actor 时拒绝写入，不回退 admin/unknown。
++  const actor = resolveHazardActor(req);
++  if (!actor) return err(-3, '未识别操作人身份，拒绝编辑隐患（fail-closed）');
++
+   if (!isConnected()) {
+     if (scope.restricted) return forbidden(SCOPE_MESSAGES.DEGRADED);
+     initMemoryData();
+@@ -1041,38 +1099,63 @@ async function update(params, body, req) {
+     scopeSql = ` AND responsible_dept_id = ANY($${ps.length}::bigint[])`;
+   }
+ 
+-  const result = await pool.query(
+-    `WITH updated AS (
+-       UPDATE hazards SET ${setClauses.join(', ')}
+-        WHERE id = $${i + 2} AND is_deleted = false AND status IN ($${i}, $${i + 1})${scopeSql}
+-        RETURNING *
+-     ), outbox_event AS (
+-       INSERT INTO public.pg_sync_outbox
+-         (aggregate_type, aggregate_id, sync_revision, event_type, payload)
+-       SELECT 'hazard', u.id,
+-              (SELECT COALESCE(MAX(sync_revision), 0) + 1
+-                 FROM public.pg_sync_outbox
+-                WHERE aggregate_type = 'hazard' AND aggregate_id = u.id),
+-              'upsert', jsonb_build_object('source', 'hse_express', 'action', 'update')
+-         FROM updated u
+-       ON CONFLICT DO NOTHING
+-       RETURNING id
+-     )
+-     SELECT * FROM updated`,
+-    ps
+-  );
++  // FIX06-ACCEPTANCE-02：UPDATE + Outbox + 新版本记录同一事务；版本记录失败整体回滚。
++  const client = await requireTransactionClient();
++  let inTx = false;
++  let updated;
++  try {
++    await client.query('BEGIN');
++    inTx = true;
++    const result = await client.query(
++      `WITH updated AS (
++         UPDATE hazards SET ${setClauses.join(', ')}
++          WHERE id = $${i + 2} AND is_deleted = false AND status IN ($${i}, $${i + 1})${scopeSql}
++          RETURNING *
++       ), outbox_event AS (
++         INSERT INTO public.pg_sync_outbox
++           (aggregate_type, aggregate_id, sync_revision, event_type, payload)
++         SELECT 'hazard', u.id,
++                (SELECT COALESCE(MAX(sync_revision), 0) + 1
++                   FROM public.pg_sync_outbox
++                  WHERE aggregate_type = 'hazard' AND aggregate_id = u.id),
++                'upsert', jsonb_build_object('source', 'hse_express', 'action', 'update')
++           FROM updated u
++         ON CONFLICT DO NOTHING
++         RETURNING id
++       )
++       SELECT * FROM updated`,
++      ps
++    );
+ 
+-  if (result.rows.length === 0) {
+-    const current = await pool.query(
+-      'SELECT status FROM hazards WHERE id = $1 AND is_deleted = false',
+-      [params.id]
++    if (result.rows.length === 0) {
++      const current = await client.query(
++        'SELECT status FROM hazards WHERE id = $1 AND is_deleted = false',
++        [params.id]
++      );
++      await client.query('ROLLBACK');
++      inTx = false;
++      if (current.rows.length === 0) return err(-2, '记录不存在');
++      return err(-3, `当前状态（${current.rows[0].status || '异常状态'}）不允许普通编辑；仅 discovered / processing 可编辑，待复查 / 已关闭只读`);
++    }
++
++    updated = result.rows[0];
++    await insertHazardVersion(
++      client,
++      updated.id,
++      'update',
++      `编辑隐患：操作人ID=${actor.id}`,
++      actor.username,
++      { lockParent: false }
+     );
+-    if (current.rows.length === 0) return err(-2, '记录不存在');
+-    return err(-3, `当前状态（${current.rows[0].status || '异常状态'}）不允许普通编辑；仅 discovered / processing 可编辑，待复查 / 已关闭只读`);
++    await client.query('COMMIT');
++    inTx = false;
++  } catch (e) {
++    if (inTx) { try { await client.query('ROLLBACK'); } catch (_e) { /* ignore */ } }
++    throw e;
++  } finally {
++    client.release();
+   }
+ 
+-  const updated = result.rows[0];
+-
+   try {
+     const isResolvedNow = statusToIsResolved(updated.status);
+     const newExpiry = calcExpiryStatus(updated.hazard_date, isResolvedNow, updated.deadline_days);
+@@ -1095,6 +1178,10 @@ async function remove(params, req) {
+   const ownershipDenied = await guardHazardOwnership(params, scope);
+   if (ownershipDenied) return ownershipDenied;
+ 
++  // FIX06-ACCEPTANCE-02：软删除必须有真实操作人并记录删除版本。
++  const actor = resolveHazardActor(req);
++  if (!actor) return err(-3, '未识别操作人身份，拒绝删除隐患（fail-closed）');
++
+   if (!isConnected()) {
+     if (scope.restricted) return forbidden(SCOPE_MESSAGES.DEGRADED);
+     initMemoryData();
+@@ -1109,33 +1196,51 @@ async function remove(params, req) {
+   }
+ 
+   const scoped = scopeClause(scope, 3);
+-  const result = await pool.query(
+-    `WITH updated AS (
+-       UPDATE hazards SET is_deleted = true, updated_at = CURRENT_TIMESTAMP
+-        WHERE id = $1 AND is_deleted = false AND status = $2${scoped.sql ? ` AND ${scoped.sql}` : ''}
+-        RETURNING id
+-     ), outbox_event AS (
+-       INSERT INTO public.pg_sync_outbox
+-         (aggregate_type, aggregate_id, sync_revision, event_type, payload)
+-       SELECT 'hazard', u.id,
+-              (SELECT COALESCE(MAX(sync_revision), 0) + 1
+-                 FROM public.pg_sync_outbox
+-                WHERE aggregate_type = 'hazard' AND aggregate_id = u.id),
+-              'void', jsonb_build_object('source', 'hse_express', 'action', 'delete')
+-         FROM updated u
+-       ON CONFLICT DO NOTHING
+-       RETURNING id
+-     )
+-     SELECT id FROM updated`,
+-    [params.id, HAZARD_STATUS.DISCOVERED, ...scoped.params]
+-  );
+-  if (result.rows.length === 0) {
+-    const current = await pool.query(
+-      'SELECT status FROM hazards WHERE id = $1 AND is_deleted = false',
+-      [params.id]
++  // FIX06-ACCEPTANCE-02：软删除业务更新 + Outbox + 删除版本记录同一事务；失败整体回滚。
++  const client = await requireTransactionClient();
++  let inTx = false;
++  try {
++    await client.query('BEGIN');
++    inTx = true;
++    const result = await client.query(
++      `WITH updated AS (
++         UPDATE hazards SET is_deleted = true, updated_at = CURRENT_TIMESTAMP
++          WHERE id = $1 AND is_deleted = false AND status = $2${scoped.sql ? ` AND ${scoped.sql}` : ''}
++          RETURNING id
++       ), outbox_event AS (
++         INSERT INTO public.pg_sync_outbox
++           (aggregate_type, aggregate_id, sync_revision, event_type, payload)
++         SELECT 'hazard', u.id,
++                (SELECT COALESCE(MAX(sync_revision), 0) + 1
++                   FROM public.pg_sync_outbox
++                  WHERE aggregate_type = 'hazard' AND aggregate_id = u.id),
++                'void', jsonb_build_object('source', 'hse_express', 'action', 'delete')
++           FROM updated u
++         ON CONFLICT DO NOTHING
++         RETURNING id
++       )
++       SELECT id FROM updated`,
++      [params.id, HAZARD_STATUS.DISCOVERED, ...scoped.params]
+     );
+-    if (current.rows.length === 0) return err(-2, '记录不存在');
+-    return err(-3, `当前状态（${current.rows[0].status || '异常状态'}）不允许删除；仅 discovered 可删除，其余状态待业务裁决`);
++    if (result.rows.length === 0) {
++      const current = await client.query(
++        'SELECT status FROM hazards WHERE id = $1 AND is_deleted = false',
++        [params.id]
++      );
++      await client.query('ROLLBACK');
++      inTx = false;
++      if (current.rows.length === 0) return err(-2, '记录不存在');
++      return err(-3, `当前状态（${current.rows[0].status || '异常状态'}）不允许删除；仅 discovered 可删除，其余状态待业务裁决`);
++    }
++
++    await insertHazardVersion(client, params.id, 'delete', `软删除隐患：操作人ID=${actor.id}`, actor.username, { lockParent: false });
++    await client.query('COMMIT');
++    inTx = false;
++  } catch (e) {
++    if (inTx) { try { await client.query('ROLLBACK'); } catch (_e) { /* ignore */ } }
++    throw e;
++  } finally {
++    client.release();
+   }
+   auditLog({ userId: req?.user?.id, username: req?.user?.username, action: 'delete', module: 'hazards', description: `删除隐患 ID=${params.id}`, ip: req?.ip }).catch(() => {});
+   return ok(null, '删除成功');
+@@ -1161,13 +1266,15 @@ async function rectify(params, body, req) {
+   if (!isConnected()) {
+     return err(-1, '数据库未连接：整改提交为正式状态流转操作，内存降级模式不支持，已拒绝（fail-closed）');
+   }
+-  // FIX-02：优先使用登录态操作人；无登录态的内部/历史调用回退为 unknown+0，
+-  // 不改变既有状态流转的准入条件（不新增权限边界），但仍在同一事务中留下审计。
+-  const actor = resolveHazardActor(req) || { id: 0, username: 'unknown', ip: req?.ip || null };
++  // FIX06-ACCEPTANCE-02：状态流转必须有真实登录操作人；缺失时拒绝写入，禁止 unknown/0 占位。
++  const actor = resolveHazardActor(req);
++  if (!actor) {
++    return err(-3, '未识别整改操作人身份，拒绝整改提交（fail-closed）');
++  }
+ 
+   const { correctorId, rectification, rectifyDate } = body;
+ 
+-  const client = await pool.connect();
++  const client = await requireTransactionClient();
+   try {
+     await client.query('BEGIN');
+ 
+@@ -1251,10 +1358,13 @@ async function submitReview(params, req) {
+   if (!isConnected()) {
+     return err(-1, '数据库未连接：提交复查为正式状态流转操作，内存降级模式不支持，已拒绝（fail-closed）');
+   }
+-  // FIX-02：同 rectify，缺失登录态只用 unknown 占位，不改变既有准入条件。
+-  const actor = resolveHazardActor(req) || { id: 0, username: 'unknown', ip: req?.ip || null };
++  // FIX06-ACCEPTANCE-02：状态流转必须有真实登录操作人；缺失时拒绝写入，禁止 unknown/0 占位。
++  const actor = resolveHazardActor(req);
++  if (!actor) {
++    return err(-3, '未识别提交复查操作人身份，拒绝提交复查（fail-closed）');
++  }
+ 
+-  const client = await pool.connect();
++  const client = await requireTransactionClient();
+   try {
+     await client.query('BEGIN');
+ 
+@@ -1357,11 +1467,13 @@ async function writeAuditInTx(client, { userId, username, action, description, i
+   );
+ }
+ 
+-/** 从登录态解析操作人；复查/关闭人身份一律取自 req.user，拒绝请求体冒用。 */
++/** 从后端认证后的 req.user 解析操作人；changed_by 取真实姓名（缺失时回退登录名），拒绝请求体冒用。 */
+ function resolveHazardActor(req) {
+-  const user = req?.user;
++  const user = req && req.user;
+   if (!user || user.id === undefined || user.id === null || user.id === '') return null;
+-  return { id: user.id, username: user.username || 'unknown', ip: req?.ip || null };
++  const name = String(user.realName || user.username || '').trim();
++  if (!name) return null;
++  return { id: user.id, username: name.slice(0, 64), ip: req?.ip || null };
+ }
+ 
+ // ========== PUT /:id/review — 受权限控制的复查写入口（FIX-09 恢复） ==========
+@@ -1397,7 +1509,7 @@ async function review(params, body, req) {
+     return err(-3, '复查人身份与当前登录用户不一致，拒绝冒用（fail-closed）');
+   }
+ 
+-  const client = await pool.connect();
++  const client = await requireTransactionClient();
+   try {
+     await client.query('BEGIN');
+ 
+@@ -1508,7 +1620,7 @@ async function close(params, body, req) {
+     return err(-3, '未识别关闭操作人身份，拒绝关闭（fail-closed）');
+   }
+ 
+-  const client = await pool.connect();
++  const client = await requireTransactionClient();
+   try {
+     await client.query('BEGIN');
+ 
+@@ -1774,7 +1886,11 @@ async function uploadAttachment(req, params) {
+     return forbidden('未认证或登录身份无效，无法上传附件');
+   }
+   const rawUploaderName = authUser.realName || authUser.username || '';
+-  const uploadedBy = String(rawUploaderName).trim().slice(0, 64) || `user_${authUser.id}`;
++  const uploadedBy = String(rawUploaderName).trim().slice(0, 64);
++  if (!uploadedBy) {
++    await cleanupUploadedFile();
++    return forbidden('登录用户缺少有效业务身份（真实姓名/账号），无法上传附件');
++  }
+   const rawVersion = req.body && req.body.version != null ? String(req.body.version).trim() : '';
+   const version = (rawVersion || '1.0').slice(0, 32);
+   const fileUrl = (req && typeof req.get === 'function')
+@@ -1822,42 +1938,34 @@ async function uploadAttachment(req, params) {
+   ];
+   const versionSummary = `上传附件 ${originalName}`;
+ 
+-  // 旧版本置非最新 + 新附件行 + 版本履历放入同一事务，避免部分成功；失败清理已落盘临时文件
+-  if (typeof pool.connect === 'function') {
+-    const client = await pool.connect();
+-    let inTx = false;
+-    try {
+-      await client.query('BEGIN');
+-      inTx = true;
+-      await client.query(
+-        'UPDATE hazard_attachments SET is_latest = FALSE WHERE hazard_id = $1 AND is_latest = TRUE',
+-        [id]
+-      );
+-      const result = await client.query(insertAttachmentSql, insertAttachmentParams);
+-      await insertHazardVersion(client, id, 'create', versionSummary, uploadedBy);
+-      await client.query('COMMIT');
+-      inTx = false;
+-      return ok(camelKeys(result.rows[0]), '上传成功');
+-    } catch (txErr) {
+-      if (inTx) await client.query('ROLLBACK').catch(() => {});
+-      await cleanupUploadedFile();
+-      throw txErr;
+-    } finally {
+-      client.release();
+-    }
++  // FIX06-ACCEPTANCE-02：彻底取消 pool.query 非事务降级；旧版本置非最新 + 新附件行 + 版本履历
++  // 必须使用同一个事务连接并原子提交；无法取得事务连接时抛出 DB_TRANSACTION_REQUIRED 并清理临时文件。
++  let client;
++  try {
++    client = await requireTransactionClient();
++  } catch (connErr) {
++    await cleanupUploadedFile();
++    throw connErr;
+   }
+-
++  let inTx = false;
+   try {
+-    await pool.query(
++    await client.query('BEGIN');
++    inTx = true;
++    await client.query(
+       'UPDATE hazard_attachments SET is_latest = FALSE WHERE hazard_id = $1 AND is_latest = TRUE',
+       [id]
+     );
+-    const result = await pool.query(insertAttachmentSql, insertAttachmentParams);
+-    await insertHazardVersion(pool, id, 'create', versionSummary, uploadedBy);
++    const result = await client.query(insertAttachmentSql, insertAttachmentParams);
++    await insertHazardVersion(client, id, 'create', versionSummary, uploadedBy);
++    await client.query('COMMIT');
++    inTx = false;
+     return ok(camelKeys(result.rows[0]), '上传成功');
+-  } catch (dbErr) {
++  } catch (txErr) {
++    if (inTx) await client.query('ROLLBACK').catch(() => {});
+     await cleanupUploadedFile();
+-    throw dbErr;
++    throw txErr;
++  } finally {
++    client.release();
+   }
+ }
+ 
+@@ -1870,18 +1978,22 @@ async function deleteAttachment(params, req) {
+ 
+   const { id, aid } = params;
+ 
++  // FIX06-ACCEPTANCE-02：附件删除必须有真实登录操作人（禁止固定 admin），身份只取后端认证后的 req.user。
++  const actor = resolveHazardActor(req);
++  if (!actor) return err(-3, '未识别操作人身份，拒绝删除附件（fail-closed）');
++
+   if (!isConnected()) {
+     initMemoryData();
+     const att = memoryHazardAttachments.find(a => a.id === parseInt(aid) && a.hazard_id === parseInt(id) && !a.is_deleted);
+     if (!att) return notFound('附件不存在');
+     att.is_deleted = true;
+-    // 记录删除履历
++    // 记录删除履历（真实操作人）
+     memoryHazardVersions.push(buildMemoryRecord(memoryVersionIdCounter++, {
+       hazard_id: parseInt(id),
+       version: att.version,
+       change_type: 'delete',
+       change_summary: `删除附件 ${att.original_name}`,
+-      changed_by: 'admin',
++      changed_by: actor.username,
+     }));
+     return ok(null, '删除成功(内存模式)');
+   }
+@@ -1889,60 +2001,40 @@ async function deleteAttachment(params, req) {
+   await ensureTables();
+ 
+   const deleteVersionSummary = (originalName) => `删除附件 ${originalName}`;
+-  // FIX06-ACCEPTANCE-01：附件删除与版本履历写入放入同一事务，版本号统一递增。
+-  if (typeof pool.connect === 'function') {
+-    const client = await pool.connect();
+-    let inTx = false;
+-    try {
+-      await client.query('BEGIN');
+-      inTx = true;
+-      const attResult = await client.query(
+-        'SELECT * FROM hazard_attachments WHERE id = $1 AND hazard_id = $2 FOR UPDATE',
+-        [aid, id]
+-      );
+-      if (attResult.rows.length === 0) {
+-        await client.query('ROLLBACK');
+-        inTx = false;
+-        return notFound('附件不存在');
+-      }
+-      const result = await client.query(
+-        'UPDATE hazard_attachments SET is_deleted = TRUE WHERE id = $1 AND hazard_id = $2 RETURNING id',
+-        [aid, id]
+-      );
+-      if (result.rows.length === 0) {
+-        await client.query('ROLLBACK');
+-        inTx = false;
+-        return notFound('附件不存在');
+-      }
+-      await insertHazardVersion(client, id, 'delete', deleteVersionSummary(attResult.rows[0].original_name), 'admin');
+-      await client.query('COMMIT');
++  // FIX06-ACCEPTANCE-02：彻底取消 pool.query 非事务降级；附件状态更新、版本分配与版本记录使用同一事务连接。
++  const client = await requireTransactionClient();
++  let inTx = false;
++  try {
++    await client.query('BEGIN');
++    inTx = true;
++    const attResult = await client.query(
++      'SELECT * FROM hazard_attachments WHERE id = $1 AND hazard_id = $2 FOR UPDATE',
++      [aid, id]
++    );
++    if (attResult.rows.length === 0) {
++      await client.query('ROLLBACK');
+       inTx = false;
+-      return ok(null, '删除成功');
+-    } catch (txErr) {
+-      if (inTx) await client.query('ROLLBACK').catch(() => {});
+-      throw txErr;
+-    } finally {
+-      client.release();
++      return notFound('附件不存在');
+     }
++    const result = await client.query(
++      'UPDATE hazard_attachments SET is_deleted = TRUE WHERE id = $1 AND hazard_id = $2 RETURNING id',
++      [aid, id]
++    );
++    if (result.rows.length === 0) {
++      await client.query('ROLLBACK');
++      inTx = false;
++      return notFound('附件不存在');
++    }
++    await insertHazardVersion(client, id, 'delete', deleteVersionSummary(attResult.rows[0].original_name), actor.username);
++    await client.query('COMMIT');
++    inTx = false;
++    return ok(null, '删除成功');
++  } catch (txErr) {
++    if (inTx) await client.query('ROLLBACK').catch(() => {});
++    throw txErr;
++  } finally {
++    client.release();
+   }
+-
+-  // 无事务连接时的兼容回退（仅用于极简连接池测试替身；正式 PG 连接池总是走上面的原子事务）。
+-  const attResult = await pool.query(
+-    'SELECT * FROM hazard_attachments WHERE id = $1 AND hazard_id = $2',
+-    [aid, id]
+-  );
+-  if (attResult.rows.length === 0) return notFound('附件不存在');
+-
+-  const result = await pool.query(
+-    'UPDATE hazard_attachments SET is_deleted = TRUE WHERE id = $1 AND hazard_id = $2 RETURNING id',
+-    [aid, id]
+-  );
+-  if (result.rows.length === 0) return notFound('附件不存在');
+-
+-  // 同步记录版本履历
+-  await insertHazardVersion(pool, id, 'delete', deleteVersionSummary(attResult.rows[0].original_name), 'admin');
+-
+-  return ok(null, '删除成功');
+ }
+ 
+ // ========== GET /:id/versions — 历史版本履历 ==========
+diff --git a/server/services/hazardVersionStore.js b/server/services/hazardVersionStore.js
+index c92e3f3..bce4860 100644
+--- a/server/services/hazardVersionStore.js
++++ b/server/services/hazardVersionStore.js
+@@ -65,14 +65,25 @@ async function allocateHazardVersion(client, hazardId, options = {}) {
+   return pickNextHazardVersion(res && res.rows);
+ }
+ 
++function requireVersionActor(changedBy) {
++  const actor = String(changedBy == null ? '' : changedBy).trim();
++  if (!actor || ['unknown', 'system'].includes(actor.toLowerCase())) {
++    const err = new Error('HAZARD_VERSION_ACTOR_REQUIRED: 缺少真实操作人，拒绝写入隐患版本记录');
++    err.code = 'HAZARD_VERSION_ACTOR_REQUIRED';
++    throw err;
++  }
++  return actor.slice(0, 64);
++}
++
+ async function insertHazardVersion(client, hazardId, changeType, summary, changedBy, options = {}) {
++  const actor = requireVersionActor(changedBy);
+   const version = await allocateHazardVersion(client, hazardId, options);
+   // 保持既有参数兼容顺序：[hazardId, changeType, summary, changedBy, version]
+   // 既有单元测试 mock 读取 params[1] 作为 change_type、params[3] 作为 changed_by。
+   await client.query(
+     `INSERT INTO hazard_versions (hazard_id, version, change_type, change_summary, changed_by)
+      VALUES ($1, $5, $2, $3, $4)`,
+-    [hazardId, changeType, summary || null, changedBy || null, version]
++    [hazardId, changeType, summary || null, actor, version]
+   );
+   return version;
+ }
+@@ -82,4 +93,5 @@ module.exports = {
+   pickNextHazardVersion,
+   allocateHazardVersion,
+   insertHazardVersion,
++  requireVersionActor,
+ };
+diff --git a/server/services/inspectionHazardBridgeService.js b/server/services/inspectionHazardBridgeService.js
+index b82f46b..3d6d814 100644
+--- a/server/services/inspectionHazardBridgeService.js
++++ b/server/services/inspectionHazardBridgeService.js
+@@ -312,7 +312,13 @@ async function linkFormalHazard(hazardRecordId, req) {
+       remark: `来源：现场检查记录 #${hr.record_id}（检查隐患 ${hr.hazard_code}）`,
+     };
+ 
+-    const created = await hazardService.create(payload, req);
++    // FIX06-ACCEPTANCE-02：来源关联列与正式隐患创建放入同一事务（create 的 options 内处理），
++    // 不再在 create 提交后做事务外 UPDATE hazards。
++    const linkColumnsAvailable = await hasLinkColumns();
++    const createOptions = linkColumnsAvailable
++      ? { hazardRecordId: hr.id, inspectionRecordId: hr.record_id }
++      : {};
++    const created = await hazardService.create(payload, req, createOptions);
+     if (created && created.__t === 'json' && created.error) {
+       // 状态机/组织范围的拒绝原样透出，不伪造成功
+       const code = created.error.code;
+@@ -325,15 +331,6 @@ async function linkFormalHazard(hazardRecordId, req) {
+       return httpFail(500, -1, '正式隐患创建未返回有效记录');
+     }
+ 
+-    if (await hasLinkColumns()) {
+-      await pool.query(
+-        `UPDATE hazards
+-            SET hazard_record_id = $1, inspection_record_id = $2, updated_at = CURRENT_TIMESTAMP
+-          WHERE id = $3 AND is_deleted = false`,
+-        [hr.id, hr.record_id, hazard.id]
+-      );
+-    }
+-
+     auditLog({
+       userId: req?.user?.id,
+       username: req?.user?.username,
+diff --git a/server/services/mobileV1OpsService.js b/server/services/mobileV1OpsService.js
+index b33f8d3..b3a0fe5 100644
+--- a/server/services/mobileV1OpsService.js
++++ b/server/services/mobileV1OpsService.js
+@@ -559,21 +559,34 @@ async function lockHazardForUpdate(client, rid) {
+   return r.rows[0] || null;
+ }
+ 
+-async function recordHazardAudit(client, actor, hazardId, action, description, detail) {
++function requireHazardAuditActor(actor) {
+   if (!actor || actor.userId === undefined || actor.userId === null || actor.userId === '') {
+     const err = new Error('HAZARD_AUDIT_ACTOR_REQUIRED: 缺少操作人，拒绝进行无审计的隐患状态变更');
+     err.code = 'HAZARD_AUDIT_ACTOR_REQUIRED';
+     throw err;
+   }
++  const uid = Number(actor.userId);
++  const name = String(actor.employeeName || actor.username || '').trim();
++  if (!Number.isInteger(uid) || uid <= 0 || !name || ['unknown', 'system'].includes(name.toLowerCase())) {
++    const err = new Error('HAZARD_AUDIT_ACTOR_REQUIRED: 缺少有效业务身份（认证用户/员工姓名），拒绝隐患状态变更');
++    err.code = 'HAZARD_AUDIT_ACTOR_REQUIRED';
++    throw err;
++  }
++  return name.slice(0, 64);
++}
++
++async function recordHazardAudit(client, actor, hazardId, action, description, detail) {
++  const auditActorName = requireHazardAuditActor(actor);
+   await client.query(
+     `INSERT INTO public.sys_operation_log
+        (user_id, username, action, module, description, target_type, target_id, status_code, detail, created_at)
+      VALUES ($1, $2, $3, 'hazards', $4, 'hazard', $5, 200, $6, NOW())`,
+-    [actor.userId, actor.employeeName || actor.username || 'unknown', action, description || '', hazardId, detail ? JSON.stringify(detail) : null]
++    [actor.userId, auditActorName, action, description || '', hazardId, detail ? JSON.stringify(detail) : null]
+   );
+-  // FIX06-ACCEPTANCE-01：版本号在同一事务内按隐患递增；缺表/结构不兼容/唯一冲突直接抛错回滚业务与 Outbox。
++  // FIX06-ACCEPTANCE-01/02：版本号在同一事务内按隐患递增；changed_by 取后端认证后的真实业务姓名，
++  // 缺表/结构不兼容/唯一冲突直接抛错回滚业务与 Outbox。
+   // submit/assign/rectify/review 调用前均已在同一事务内锁定或新建 hazards 行，不再重复 FOR UPDATE。
+-  await insertHazardVersion(client, hazardId, action, description || null, String(actor.userId), { lockParent: false });
++  await insertHazardVersion(client, hazardId, action, description || null, auditActorName, { lockParent: false });
+ }
+ 
+ async function submitHazard(db, actor, payload = {}) {
+@@ -581,6 +594,7 @@ async function submitHazard(db, actor, payload = {}) {
+   if (!clientRequestId || clientRequestId.length > 64) return { ok: false, status: 400, code: 'CLIENT_REQUEST_ID_REQUIRED', message: '缺少 client_request_id' };
+   const description = String(payload.description || '').trim();
+   if (!description) return { ok: false, status: 400, code: 'DESCRIPTION_REQUIRED', message: '请填写隐患描述' };
++  requireHazardAuditActor(actor);
+   const tokens = Array.isArray(payload.photo_tokens) ? payload.photo_tokens.map(String) : [];
+   const ai = {
+     basis: String(payload.rectify_basis || '').slice(0, 1000),
+@@ -686,6 +700,7 @@ async function listHazardAssignable(db, actor, query = {}) {
+ async function assignHazard(db, actor, payload = {}) {
+   const rid = toId(payload.record_id || payload.id);
+   if (!rid) return { ok: false, status: 400, code: 'INVALID_RECORD_ID', message: '缺少隐患 ID' };
++  requireHazardAuditActor(actor);
+   return withPgTransaction(db, async (client) => {
+     const ctx = await getHazardActorCtx(client, actor);
+     if (!ctx.hse && !ctx.privileged) return { ok: false, status: 403, code: 'HAZARD_ASSIGN_FORBIDDEN', message: '仅\u5b89\u73af管理部可指派隐患整改' };
+@@ -714,6 +729,7 @@ async function assignHazard(db, actor, payload = {}) {
+ async function rectifyHazard(db, actor, payload = {}) {
+   const rid = toId(payload.record_id || payload.id);
+   if (!rid) return { ok: false, status: 400, code: 'INVALID_RECORD_ID', message: '缺少隐患 ID' };
++  requireHazardAuditActor(actor);
+   return withPgTransaction(db, async (client) => {
+     const h = await lockHazardForUpdate(client, rid);
+     if (!h) return { ok: false, status: 404, code: 'HAZARD_NOT_FOUND', message: '隐患不存在' };
+@@ -748,6 +764,7 @@ async function reviewHazard(db, actor, payload = {}) {
+   if (!passed && !rejected) return { ok: false, status: 400, code: 'INVALID_REVIEW_RESULT', message: '请选择通过或不通过' };
+   const note = String(payload.comment || payload.note || '').slice(0, 500);
+   if (rejected && !note) return { ok: false, status: 400, code: 'REJECT_REASON_REQUIRED', message: '退回时必须填写原因' };
++  requireHazardAuditActor(actor);
+   return withPgTransaction(db, async (client) => {
+     const ctx = await getHazardActorCtx(client, actor);
+     if (!ctx.hse && !ctx.privileged) return { ok: false, status: 403, code: 'HAZARD_REVIEW_FORBIDDEN', message: '仅\u5b89\u73af管理部可复核隐患' };
+diff --git a/server/services/riskControlService.js b/server/services/riskControlService.js
+index 1608ce5..9a4b2bb 100644
+--- a/server/services/riskControlService.js
++++ b/server/services/riskControlService.js
+@@ -25,6 +25,7 @@ const { pool, isConnected } = require('../config/db');
+ const { sendNotFound, sendValidationError, buildMemoryRecord, camelKeys, pickField } = require('../utils/commonResponse');
+ const { getFileUrl, fixFilenameEncoding } = require('../middleware/upload');
+ const { createNotification } = require('./notificationService');
++const { insertHazardVersion } = require('./hazardVersionStore');
+ const hseRules = require('../config/hseRules');
+ 
+ // ============================================================
+@@ -1275,15 +1276,50 @@ const relatedHazards = async (params) => {
+ const generateHazard = async (params, body, user) => {
+   const { id } = params;
+   body = body || {};
+-  const createdBy = body.changedBy || body.createdBy || user?.username || 'system';
++  // FIX06-ACCEPTANCE-02：操作人只取后端认证后的 req.user，不采信 body.changedBy/createdBy，不回落 system。
++  const actorName = String(user?.realName || user?.username || '').trim();
++  if (!user || user.id === undefined || user.id === null || user.id === '' || !actorName) {
++    return err(-3, '未识别操作人身份，拒绝生成隐患（fail-closed）');
++  }
++  const createdBy = actorName.slice(0, 64);
+   const linkType = body.linkType || 'manual';
+ 
+   let riskRow = null;
++  let client = null;
++  let inTx = false;
+   if (isConnected()) {
++    if (!pool || typeof pool.connect !== 'function') {
++      const e = new Error('DB_TRANSACTION_REQUIRED: 生成隐患必须使用数据库事务连接，已拒绝写入');
++      e.code = 'DB_TRANSACTION_REQUIRED';
++      throw e;
++    }
+     await ensureTables();
+-    const riskResult = await pool.query('SELECT * FROM risk_sources WHERE id = $1 AND is_deleted = false', [id]);
+-    if (riskResult.rows.length === 0) return err(-2, '风险点不存在');
+-    riskRow = riskResult.rows[0];
++    try {
++      client = await pool.connect();
++    } catch (e) {
++      const txErr = new Error('DB_TRANSACTION_REQUIRED: 无法取得数据库事务连接，已拒绝生成隐患');
++      txErr.code = 'DB_TRANSACTION_REQUIRED';
++      txErr.cause = e;
++      throw txErr;
++    }
++    try {
++      // 风险点存在性检查、关联写入、风险版本、隐患版本全部在同一个事务内完成。
++      await client.query('BEGIN');
++      inTx = true;
++      const riskResult = await client.query('SELECT * FROM risk_sources WHERE id = $1 AND is_deleted = false', [id]);
++      if (riskResult.rows.length === 0) {
++        await client.query('ROLLBACK');
++        inTx = false;
++        client.release();
++        client = null;
++        return err(-2, '风险点不存在');
++      }
++      riskRow = riskResult.rows[0];
++    } catch (e) {
++      if (inTx) { try { await client.query('ROLLBACK'); } catch (_e) { /* ignore */ } }
++      if (client) { try { client.release(); } catch (_e) { /* ignore */ } client = null; }
++      throw e;
++    }
+   } else {
+     initMemoryData();
+     riskRow = memoryRecords.find((r) => String(r.id) === String(id) && !r.is_deleted);
+@@ -1301,9 +1337,7 @@ const generateHazard = async (params, body, user) => {
+   let newHazard = null;
+ 
+   if (isConnected()) {
+-    const client = await pool.connect();
+     try {
+-      await client.query('BEGIN');
+       const insertHazardSql = `
+         INSERT INTO hazards (no, hazard_date, description, measure, checker, fixer, fix_date, status, remark, related_risk_id, risk_level)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING *
+@@ -1313,13 +1347,17 @@ const generateHazard = async (params, body, user) => {
+         body.fixDate || null, status, body.remark || `由风险点「${riskRow.name}」生成`, parseInt(id), riskLevel,
+       ]);
+       newHazard = hazardResult.rows[0];
++      if (!newHazard || newHazard.id == null) throw new Error('生成隐患未返回有效记录');
+       await linkRiskHazard(parseInt(id), newHazard.id, linkType, createdBy, client);
+       await client.query('UPDATE risk_sources SET hazard_count = hazard_count + 1, updated_at = CURRENT_TIMESTAMP WHERE id = $1', [id]);
+       await recordVersion(parseInt(id), body.version || '1.0', 'link', `生成关联隐患 #${newHazard.id}`, createdBy, { riskId: id, hazardId: newHazard.id }, client);
++      // 隐患初始版本与风险联动同事务；版本写入失败则隐患、风险联动、风险版本全部回滚。
++      await insertHazardVersion(client, newHazard.id, 'create', `由风险点「${riskRow.name}」生成隐患：操作人ID=${user.id}`, createdBy, { lockParent: false });
+       await client.query('COMMIT');
+-    } catch (err) {
+-      await client.query('ROLLBACK');
+-      throw err;
++      inTx = false;
++    } catch (e) {
++      if (inTx) { try { await client.query('ROLLBACK'); } catch (_e) { /* ignore */ } }
++      throw e;
+     } finally {
+       client.release();
+     }
