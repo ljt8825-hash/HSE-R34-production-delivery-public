@@ -1,0 +1,895 @@
+{
+  "startedAt": "2026-12-30T09:43:09.961Z",
+  "database": "test_hse_fix05_worker",
+  "workerMode": "in-memory MockFeishuClient (no real Feishu network)",
+  "checks": [
+    {
+      "name": "login_for_outbox_flow",
+      "ok": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "A_pre_existing_five_pending",
+      "ok": true,
+      "detail": [
+        {
+          "id": "14",
+          "aggregate_type": "hazard",
+          "aggregate_id": "4",
+          "sync_revision": "1",
+          "event_type": "upsert",
+          "status": "pending",
+          "attempts": 0
+        },
+        {
+          "id": "15",
+          "aggregate_type": "hazard",
+          "aggregate_id": "4",
+          "sync_revision": "2",
+          "event_type": "upsert",
+          "status": "pending",
+          "attempts": 0
+        },
+        {
+          "id": "16",
+          "aggregate_type": "hazard",
+          "aggregate_id": "4",
+          "sync_revision": "3",
+          "event_type": "upsert",
+          "status": "pending",
+          "attempts": 0
+        },
+        {
+          "id": "17",
+          "aggregate_type": "hazard",
+          "aggregate_id": "4",
+          "sync_revision": "4",
+          "event_type": "upsert",
+          "status": "pending",
+          "attempts": 0
+        },
+        {
+          "id": "18",
+          "aggregate_type": "hazard",
+          "aggregate_id": "4",
+          "sync_revision": "5",
+          "event_type": "upsert",
+          "status": "pending",
+          "attempts": 0
+        }
+      ]
+    },
+    {
+      "name": "A_five_events_done",
+      "ok": true,
+      "detail": {
+        "runSummary": {
+          "claimed": 5,
+          "done": 5,
+          "retry_wait": 0,
+          "dead": 0,
+          "skipped_duplicate": 0,
+          "lease_lost": 0,
+          "manual_review": 0,
+          "released": 0,
+          "results": [
+            {
+              "id": "14",
+              "result": "done",
+              "status": "done"
+            },
+            {
+              "id": "15",
+              "result": "done",
+              "status": "done"
+            },
+            {
+              "id": "16",
+              "result": "done",
+              "status": "done"
+            },
+            {
+              "id": "17",
+              "result": "done",
+              "status": "done"
+            },
+            {
+              "id": "18",
+              "result": "done",
+              "status": "done"
+            }
+          ]
+        },
+        "rows": [
+          {
+            "id": "14",
+            "sync_revision": "1",
+            "status": "done",
+            "attempts": 1
+          },
+          {
+            "id": "15",
+            "sync_revision": "2",
+            "status": "done",
+            "attempts": 1
+          },
+          {
+            "id": "16",
+            "sync_revision": "3",
+            "status": "done",
+            "attempts": 1
+          },
+          {
+            "id": "17",
+            "sync_revision": "4",
+            "status": "done",
+            "attempts": 1
+          },
+          {
+            "id": "18",
+            "sync_revision": "5",
+            "status": "done",
+            "attempts": 1
+          }
+        ]
+      }
+    },
+    {
+      "name": "A_external_map_synced_rev5",
+      "ok": true,
+      "detail": [
+        {
+          "biz_type": "hazard",
+          "pg_table": "hazards",
+          "pg_id": "4",
+          "feishu_record_id": "rec_1",
+          "last_synced_sync_revision": "5",
+          "sync_status": "synced"
+        }
+      ]
+    },
+    {
+      "name": "A_feishu_remote_single_record",
+      "ok": true,
+      "detail": {
+        "remoteRecordCount": 1
+      }
+    },
+    {
+      "name": "B_outbox_failure_returns_failure",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "bodySuccess": false
+      }
+    },
+    {
+      "name": "B_business_state_rolled_back",
+      "ok": true,
+      "detail": {
+        "before": "discovered",
+        "after": "discovered"
+      }
+    },
+    {
+      "name": "B_no_second_outbox_event_after_rollback",
+      "ok": true,
+      "detail": [
+        {
+          "id": "19",
+          "sync_revision": "1",
+          "status": "pending"
+        }
+      ]
+    },
+    {
+      "name": "C_first_rectify_success",
+      "ok": true,
+      "detail": {
+        "success": true,
+        "status": "processing"
+      }
+    },
+    {
+      "name": "C_duplicate_rectify_rejected_no_extra_event",
+      "ok": true,
+      "detail": {
+        "duplicateSuccess": false,
+        "outboxRows": [
+          {
+            "id": "19",
+            "sync_revision": "1",
+            "status": "pending"
+          },
+          {
+            "id": "21",
+            "sync_revision": "2",
+            "status": "pending"
+          }
+        ]
+      }
+    },
+    {
+      "name": "C2_same_aggregate_batch_completed_once",
+      "ok": true,
+      "detail": {
+        "runSummary": {
+          "claimed": 2,
+          "done": 2,
+          "retry_wait": 0,
+          "dead": 0,
+          "skipped_duplicate": 0,
+          "lease_lost": 0,
+          "manual_review": 0,
+          "released": 0,
+          "results": [
+            {
+              "id": "19",
+              "result": "done",
+              "status": "done"
+            },
+            {
+              "id": "21",
+              "result": "done",
+              "status": "done"
+            }
+          ]
+        },
+        "map": [
+          {
+            "pg_id": "10",
+            "feishu_record_id": "rec_2",
+            "last_synced_sync_revision": "2",
+            "sync_status": "synced"
+          }
+        ],
+        "remoteRecordCount": 2
+      }
+    },
+    {
+      "name": "D_submit_review_creates_rev3_event",
+      "ok": true,
+      "detail": {
+        "success": true
+      }
+    },
+    {
+      "name": "D_feishu_failure_retry_wait",
+      "ok": true,
+      "detail": {
+        "summary": {
+          "claimed": 1,
+          "done": 0,
+          "retry_wait": 1,
+          "dead": 0,
+          "skipped_duplicate": 0,
+          "lease_lost": 0,
+          "manual_review": 0,
+          "released": 0,
+          "results": [
+            {
+              "id": "22",
+              "result": "retry_wait",
+              "status": "retry_wait"
+            }
+          ]
+        },
+        "row": [
+          {
+            "id": "22",
+            "status": "retry_wait",
+            "attempts": 1,
+            "last_error": "ETIMEDOUT FIX03 simulated Feishu outage"
+          }
+        ]
+      }
+    },
+    {
+      "name": "D_pg_business_data_unaffected",
+      "ok": true,
+      "detail": [
+        {
+          "id": "10",
+          "status": "pending_review"
+        }
+      ]
+    },
+    {
+      "name": "D_retry_succeeds_done",
+      "ok": true,
+      "detail": {
+        "summary": {
+          "claimed": 1,
+          "done": 1,
+          "retry_wait": 0,
+          "dead": 0,
+          "skipped_duplicate": 0,
+          "lease_lost": 0,
+          "manual_review": 0,
+          "released": 0,
+          "results": [
+            {
+              "id": "22",
+              "result": "done",
+              "status": "done"
+            }
+          ]
+        },
+        "row": [
+          {
+            "id": "22",
+            "status": "done",
+            "attempts": 2
+          }
+        ]
+      }
+    },
+    {
+      "name": "E_dead_after_max_attempts",
+      "ok": true,
+      "detail": {
+        "summary": {
+          "claimed": 1,
+          "done": 0,
+          "retry_wait": 0,
+          "dead": 1,
+          "skipped_duplicate": 0,
+          "lease_lost": 0,
+          "manual_review": 0,
+          "released": 0,
+          "results": [
+            {
+              "id": "23",
+              "result": "dead",
+              "status": "dead"
+            }
+          ]
+        },
+        "row": [
+          {
+            "id": "23",
+            "status": "dead",
+            "attempts": 1,
+            "last_error": "超过最大自动尝试次数(1)：ETIMEDOUT FIX03 dead letter probe"
+          }
+        ]
+      }
+    },
+    {
+      "name": "E_pg_data_kept_after_dead",
+      "ok": true,
+      "detail": [
+        {
+          "id": "11",
+          "status": "discovered"
+        }
+      ]
+    },
+    {
+      "name": "E_replay_then_done_with_audit",
+      "ok": true,
+      "detail": {
+        "replay": {
+          "replayed": 1
+        },
+        "replayAudit": [
+          {
+            "id": "80",
+            "action": "outbox_replay",
+            "module": "outbox"
+          }
+        ],
+        "summary": {
+          "claimed": 1,
+          "done": 1,
+          "retry_wait": 0,
+          "dead": 0,
+          "skipped_duplicate": 0,
+          "lease_lost": 0,
+          "manual_review": 0,
+          "released": 0,
+          "results": [
+            {
+              "id": "23",
+              "result": "done",
+              "status": "done"
+            }
+          ]
+        },
+        "doneRow": [
+          {
+            "id": "23",
+            "status": "done"
+          }
+        ]
+      }
+    },
+    {
+      "name": "F_two_workers_claim_all_without_duplicates",
+      "ok": true,
+      "detail": {
+        "f1": {
+          "claimed": 2,
+          "done": 2,
+          "retry_wait": 0,
+          "dead": 0,
+          "skipped_duplicate": 0,
+          "lease_lost": 0,
+          "manual_review": 0,
+          "released": 0,
+          "results": [
+            {
+              "id": "24",
+              "result": "done",
+              "status": "done"
+            },
+            {
+              "id": "25",
+              "result": "done",
+              "status": "done"
+            }
+          ]
+        },
+        "f2": {
+          "claimed": 0,
+          "done": 0,
+          "retry_wait": 0,
+          "dead": 0,
+          "skipped_duplicate": 0,
+          "lease_lost": 0,
+          "manual_review": 0,
+          "released": 0,
+          "results": []
+        },
+        "rows78": [
+          {
+            "id": "24",
+            "aggregate_id": "12",
+            "status": "done",
+            "attempts": 1
+          },
+          {
+            "id": "25",
+            "aggregate_id": "13",
+            "status": "done",
+            "attempts": 1
+          }
+        ],
+        "map78": [
+          {
+            "pg_id": "12",
+            "feishu_record_id": "rec_4",
+            "sync_status": "synced",
+            "last_synced_sync_revision": "1"
+          },
+          {
+            "pg_id": "13",
+            "feishu_record_id": "rec_5",
+            "sync_status": "synced",
+            "last_synced_sync_revision": "1"
+          }
+        ],
+        "remoteRecordCount": 5
+      }
+    },
+    {
+      "name": "G_stale_lease_reclaimed_and_done",
+      "ok": true,
+      "detail": {
+        "summary": {
+          "claimed": 1,
+          "done": 1,
+          "retry_wait": 0,
+          "dead": 0,
+          "skipped_duplicate": 0,
+          "lease_lost": 0,
+          "manual_review": 0,
+          "released": 0,
+          "results": [
+            {
+              "id": "26",
+              "result": "done",
+              "status": "done"
+            }
+          ]
+        },
+        "row": [
+          {
+            "id": "26",
+            "status": "done",
+            "reclaim_count": 1,
+            "locked_by": null
+          }
+        ],
+        "map": [
+          {
+            "pg_id": "14",
+            "sync_status": "synced"
+          }
+        ]
+      }
+    }
+  ],
+  "scenarios": {
+    "A_consume_main_flow": {
+      "runSummary": {
+        "claimed": 5,
+        "done": 5,
+        "retry_wait": 0,
+        "dead": 0,
+        "skipped_duplicate": 0,
+        "lease_lost": 0,
+        "manual_review": 0,
+        "released": 0,
+        "results": [
+          {
+            "id": "14",
+            "result": "done",
+            "status": "done"
+          },
+          {
+            "id": "15",
+            "result": "done",
+            "status": "done"
+          },
+          {
+            "id": "16",
+            "result": "done",
+            "status": "done"
+          },
+          {
+            "id": "17",
+            "result": "done",
+            "status": "done"
+          },
+          {
+            "id": "18",
+            "result": "done",
+            "status": "done"
+          }
+        ]
+      },
+      "outboxRows": [
+        {
+          "id": "14",
+          "sync_revision": "1",
+          "status": "done",
+          "attempts": 1
+        },
+        {
+          "id": "15",
+          "sync_revision": "2",
+          "status": "done",
+          "attempts": 1
+        },
+        {
+          "id": "16",
+          "sync_revision": "3",
+          "status": "done",
+          "attempts": 1
+        },
+        {
+          "id": "17",
+          "sync_revision": "4",
+          "status": "done",
+          "attempts": 1
+        },
+        {
+          "id": "18",
+          "sync_revision": "5",
+          "status": "done",
+          "attempts": 1
+        }
+      ],
+      "map": [
+        {
+          "biz_type": "hazard",
+          "pg_table": "hazards",
+          "pg_id": "4",
+          "feishu_record_id": "rec_1",
+          "last_synced_sync_revision": "5",
+          "sync_status": "synced"
+        }
+      ],
+      "remoteRecordCount": 1
+    },
+    "B_outbox_failure_rollback": {
+      "responseStatus": 200,
+      "responseSuccess": false,
+      "beforeStatus": "discovered",
+      "afterStatus": "discovered",
+      "outboxRows": [
+        {
+          "id": "19",
+          "sync_revision": "1",
+          "status": "pending"
+        }
+      ]
+    },
+    "C_idempotency": {
+      "firstSuccess": true,
+      "duplicateSuccess": false,
+      "outboxRows": [
+        {
+          "id": "19",
+          "sync_revision": "1",
+          "status": "pending"
+        },
+        {
+          "id": "21",
+          "sync_revision": "2",
+          "status": "pending"
+        }
+      ]
+    },
+    "C2_same_aggregate_batch": {
+      "runSummary": {
+        "claimed": 2,
+        "done": 2,
+        "retry_wait": 0,
+        "dead": 0,
+        "skipped_duplicate": 0,
+        "lease_lost": 0,
+        "manual_review": 0,
+        "released": 0,
+        "results": [
+          {
+            "id": "19",
+            "result": "done",
+            "status": "done"
+          },
+          {
+            "id": "21",
+            "result": "done",
+            "status": "done"
+          }
+        ]
+      },
+      "map": [
+        {
+          "pg_id": "10",
+          "feishu_record_id": "rec_2",
+          "last_synced_sync_revision": "2",
+          "sync_status": "synced"
+        }
+      ],
+      "remoteRecordCount": 2
+    },
+    "D_feishu_failure_retry": {
+      "failRunSummary": {
+        "claimed": 1,
+        "done": 0,
+        "retry_wait": 1,
+        "dead": 0,
+        "skipped_duplicate": 0,
+        "lease_lost": 0,
+        "manual_review": 0,
+        "released": 0,
+        "results": [
+          {
+            "id": "22",
+            "result": "retry_wait",
+            "status": "retry_wait"
+          }
+        ]
+      },
+      "retryRow": [
+        {
+          "id": "22",
+          "status": "retry_wait",
+          "attempts": 1,
+          "last_error": "ETIMEDOUT FIX03 simulated Feishu outage"
+        }
+      ],
+      "hazardDuringOutage": [
+        {
+          "id": "10",
+          "status": "pending_review"
+        }
+      ],
+      "retryRunSummary": {
+        "claimed": 1,
+        "done": 1,
+        "retry_wait": 0,
+        "dead": 0,
+        "skipped_duplicate": 0,
+        "lease_lost": 0,
+        "manual_review": 0,
+        "released": 0,
+        "results": [
+          {
+            "id": "22",
+            "result": "done",
+            "status": "done"
+          }
+        ]
+      },
+      "finalRow": [
+        {
+          "id": "22",
+          "status": "done",
+          "attempts": 2
+        }
+      ]
+    },
+    "E_dead_letter_replay": {
+      "deadRunSummary": {
+        "claimed": 1,
+        "done": 0,
+        "retry_wait": 0,
+        "dead": 1,
+        "skipped_duplicate": 0,
+        "lease_lost": 0,
+        "manual_review": 0,
+        "released": 0,
+        "results": [
+          {
+            "id": "23",
+            "result": "dead",
+            "status": "dead"
+          }
+        ]
+      },
+      "deadRow": [
+        {
+          "id": "23",
+          "status": "dead",
+          "attempts": 1,
+          "last_error": "超过最大自动尝试次数(1)：ETIMEDOUT FIX03 dead letter probe"
+        }
+      ],
+      "replay": {
+        "replayed": 1
+      },
+      "replayAudit": [
+        {
+          "id": "80",
+          "action": "outbox_replay",
+          "module": "outbox"
+        }
+      ],
+      "finalRunSummary": {
+        "claimed": 1,
+        "done": 1,
+        "retry_wait": 0,
+        "dead": 0,
+        "skipped_duplicate": 0,
+        "lease_lost": 0,
+        "manual_review": 0,
+        "released": 0,
+        "results": [
+          {
+            "id": "23",
+            "result": "done",
+            "status": "done"
+          }
+        ]
+      },
+      "finalRow": [
+        {
+          "id": "23",
+          "status": "done"
+        }
+      ]
+    },
+    "F_concurrent_claim": {
+      "f1": {
+        "claimed": 2,
+        "done": 2,
+        "retry_wait": 0,
+        "dead": 0,
+        "skipped_duplicate": 0,
+        "lease_lost": 0,
+        "manual_review": 0,
+        "released": 0,
+        "results": [
+          {
+            "id": "24",
+            "result": "done",
+            "status": "done"
+          },
+          {
+            "id": "25",
+            "result": "done",
+            "status": "done"
+          }
+        ]
+      },
+      "f2": {
+        "claimed": 0,
+        "done": 0,
+        "retry_wait": 0,
+        "dead": 0,
+        "skipped_duplicate": 0,
+        "lease_lost": 0,
+        "manual_review": 0,
+        "released": 0,
+        "results": []
+      },
+      "outboxRows": [
+        {
+          "id": "24",
+          "aggregate_id": "12",
+          "status": "done",
+          "attempts": 1
+        },
+        {
+          "id": "25",
+          "aggregate_id": "13",
+          "status": "done",
+          "attempts": 1
+        }
+      ],
+      "mapRows": [
+        {
+          "pg_id": "12",
+          "feishu_record_id": "rec_4",
+          "sync_status": "synced",
+          "last_synced_sync_revision": "1"
+        },
+        {
+          "pg_id": "13",
+          "feishu_record_id": "rec_5",
+          "sync_status": "synced",
+          "last_synced_sync_revision": "1"
+        }
+      ],
+      "remoteRecordCount": 5
+    },
+    "G_restart_recovery": {
+      "runSummary": {
+        "claimed": 1,
+        "done": 1,
+        "retry_wait": 0,
+        "dead": 0,
+        "skipped_duplicate": 0,
+        "lease_lost": 0,
+        "manual_review": 0,
+        "released": 0,
+        "results": [
+          {
+            "id": "26",
+            "result": "done",
+            "status": "done"
+          }
+        ]
+      },
+      "row": [
+        {
+          "id": "26",
+          "status": "done",
+          "reclaim_count": 1,
+          "locked_by": null
+        }
+      ],
+      "map": [
+        {
+          "pg_id": "14",
+          "sync_status": "synced"
+        }
+      ],
+      "remoteRecordCount": 6
+    }
+  },
+  "finalDbSnapshot": {
+    "outboxByStatus": [
+      {
+        "status": "done",
+        "n": 19
+      }
+    ],
+    "externalMapByStatus": [
+      {
+        "sync_status": "synced",
+        "n": 6
+      }
+    ],
+    "hazardCount": 14,
+    "accidentCount": 4,
+    "violationCount": 3
+  },
+  "finishedAt": "2026-12-30T09:43:10.458Z",
+  "allPass": true
+}

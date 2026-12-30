@@ -1,0 +1,149 @@
+Pager usage is off.
+SET
+BEGIN
+=== SECTION 00: IDENTITY ===
+    database_name    | db_user  |                              server_version                              | default_read_only 
+---------------------+----------+--------------------------------------------------------------------------+-------------------
+ test_hse_fix05_base | postgres | PostgreSQL 17.10 on x86_64-windows, compiled by msvc-19.44.35227, 64-bit | on
+
+=== SECTION 01: TABLES (public) ===
+table_name,table_type
+employee,BASE TABLE
+employee_assignment,BASE TABLE
+hse_org_unit,BASE TABLE
+users,BASE TABLE
+=== SECTION 02: COLUMNS (public) ===
+table_name,column_name,ordinal_position,data_type,udt_name,is_nullable,column_default,character_maximum_length,numeric_precision,numeric_scale,is_identity,is_generated,generation_expression
+employee,id,1,integer,int4,NO,,,32,0,NO,NEVER,
+employee,name,2,text,text,YES,,,,,NO,NEVER,
+employee_assignment,id,1,integer,int4,NO,,,32,0,NO,NEVER,
+hse_org_unit,id,1,integer,int4,NO,,,32,0,NO,NEVER,
+users,id,1,integer,int4,NO,,,32,0,NO,NEVER,
+users,phone,2,text,text,YES,,,,,NO,NEVER,
+=== SECTION 03: CONSTRAINTS (public) ===
+conname,contype,table_name,definition
+employee_pkey,p,employee,PRIMARY KEY (id)
+employee_assignment_pkey,p,employee_assignment,PRIMARY KEY (id)
+hse_org_unit_pkey,p,hse_org_unit,PRIMARY KEY (id)
+users_pkey,p,users,PRIMARY KEY (id)
+=== SECTION 04: INDEXES (public) ===
+tablename,indexname,indexdef
+employee,employee_pkey,CREATE UNIQUE INDEX employee_pkey ON public.employee USING btree (id)
+employee_assignment,employee_assignment_pkey,CREATE UNIQUE INDEX employee_assignment_pkey ON public.employee_assignment USING btree (id)
+hse_org_unit,hse_org_unit_pkey,CREATE UNIQUE INDEX hse_org_unit_pkey ON public.hse_org_unit USING btree (id)
+users,users_pkey,CREATE UNIQUE INDEX users_pkey ON public.users USING btree (id)
+=== SECTION 05A: SEQUENCES ===
+object_name,detail
+=== SECTION 05B: VIEWS ===
+object_name
+=== SECTION 05C: ROUTINES ===
+object_name,detail
+=== SECTION 05D: TRIGGERS ===
+object_name,detail
+=== SECTION 06: ROLE TABLE PRIVILEGES (public) ===
+grantee,table_name,privilege_type
+postgres,employee,DELETE
+postgres,employee,INSERT
+postgres,employee,REFERENCES
+postgres,employee,SELECT
+postgres,employee,TRIGGER
+postgres,employee,TRUNCATE
+postgres,employee,UPDATE
+postgres,employee_assignment,DELETE
+postgres,employee_assignment,INSERT
+postgres,employee_assignment,REFERENCES
+postgres,employee_assignment,SELECT
+postgres,employee_assignment,TRIGGER
+postgres,employee_assignment,TRUNCATE
+postgres,employee_assignment,UPDATE
+postgres,hse_org_unit,DELETE
+postgres,hse_org_unit,INSERT
+postgres,hse_org_unit,REFERENCES
+postgres,hse_org_unit,SELECT
+postgres,hse_org_unit,TRIGGER
+postgres,hse_org_unit,TRUNCATE
+postgres,hse_org_unit,UPDATE
+postgres,users,DELETE
+postgres,users,INSERT
+postgres,users,REFERENCES
+postgres,users,SELECT
+postgres,users,TRIGGER
+postgres,users,TRUNCATE
+postgres,users,UPDATE
+=== SECTION 07: ROLE MEMBERSHIPS (sanitized, no password hashes) ===
+role_name,member_name,rolsuper,rolcreaterole,rolcreatedb,rolcanlogin
+fix05_ro,,f,f,f,t
+pg_checkpoint,,f,f,f,f
+pg_create_subscription,,f,f,f,f
+pg_database_owner,,f,f,f,f
+pg_execute_server_program,,f,f,f,f
+pg_maintain,,f,f,f,f
+pg_monitor,,f,f,f,f
+pg_read_all_data,,f,f,f,f
+pg_read_all_settings,pg_monitor,f,f,f,f
+pg_read_all_stats,pg_monitor,f,f,f,f
+pg_read_server_files,,f,f,f,f
+pg_signal_backend,,f,f,f,f
+pg_stat_scan_tables,pg_monitor,f,f,f,f
+pg_use_reserved_connections,,f,f,f,f
+pg_write_all_data,,f,f,f,f
+pg_write_server_files,,f,f,f,f
+postgres,,t,t,t,t
+=== SECTION 08: MIGRATION LEDGER TABLES (optional, per-table status) ===
+psql:F:/hse-sprint13-fix05/worktrees/candidate/deploy/fix04/dba-readonly-extract.sql:82: NOTICE:  LEDGER|schema_migrations|MISSING
+psql:F:/hse-sprint13-fix05/worktrees/candidate/deploy/fix04/dba-readonly-extract.sql:82: NOTICE:  LEDGER|migration_ledger|MISSING
+psql:F:/hse-sprint13-fix05/worktrees/candidate/deploy/fix04/dba-readonly-extract.sql:82: NOTICE:  LEDGER|r04_legacy_migration_ledger|MISSING
+DO
+=== SECTION 09: BASELINE / RISK OBJECT EXISTENCE ===
+psql:F:/hse-sprint13-fix05/worktrees/candidate/deploy/fix04/dba-readonly-extract.sql:82: NOTICE:  LEDGER|dual_deploy_audit|MISSING
+         obj         | exists 
+---------------------+--------
+ accidents           | f
+ biz_attachments     | f
+ employee            | t
+ employee_assignment | t
+ external_record_map | f
+ hazards             | f
+ hse_org_unit        | t
+ pg_sync_outbox      | f
+ schema_migrations   | f
+ sys_operation_log   | f
+ users               | t
+ violation_records   | f
+
+=== SECTION 09B: TABLE STATUS (optional tables: MISSING / EXISTS_EMPTY / EXISTS_NONEMPTY / QUERY_FAILED) ===
+psql:F:/hse-sprint13-fix05/worktrees/candidate/deploy/fix04/dba-readonly-extract.sql:113: NOTICE:  TABLE_STATUS|users|EXISTS_EMPTY|0
+psql:F:/hse-sprint13-fix05/worktrees/candidate/deploy/fix04/dba-readonly-extract.sql:113: NOTICE:  TABLE_STATUS|employee|EXISTS_EMPTY|0
+psql:F:/hse-sprint13-fix05/worktrees/candidate/deploy/fix04/dba-readonly-extract.sql:113: NOTICE:  TABLE_STATUS|employee_assignment|EXISTS_EMPTY|0
+psql:F:/hse-sprint13-fix05/worktrees/candidate/deploy/fix04/dba-readonly-extract.sql:113: NOTICE:  TABLE_STATUS|hse_org_unit|EXISTS_EMPTY|0
+psql:F:/hse-sprint13-fix05/worktrees/candidate/deploy/fix04/dba-readonly-extract.sql:113: NOTICE:  TABLE_STATUS|hse_org_unit_member|MISSING
+psql:F:/hse-sprint13-fix05/worktrees/candidate/deploy/fix04/dba-readonly-extract.sql:113: NOTICE:  TABLE_STATUS|hazards|MISSING
+psql:F:/hse-sprint13-fix05/worktrees/candidate/deploy/fix04/dba-readonly-extract.sql:113: NOTICE:  TABLE_STATUS|accidents|MISSING
+psql:F:/hse-sprint13-fix05/worktrees/candidate/deploy/fix04/dba-readonly-extract.sql:113: NOTICE:  TABLE_STATUS|accident_investigations|MISSING
+psql:F:/hse-sprint13-fix05/worktrees/candidate/deploy/fix04/dba-readonly-extract.sql:113: NOTICE:  TABLE_STATUS|accident_rectifications|MISSING
+psql:F:/hse-sprint13-fix05/worktrees/candidate/deploy/fix04/dba-readonly-extract.sql:113: NOTICE:  TABLE_STATUS|violation_records|MISSING
+psql:F:/hse-sprint13-fix05/worktrees/candidate/deploy/fix04/dba-readonly-extract.sql:113: NOTICE:  TABLE_STATUS|pg_sync_outbox|MISSING
+psql:F:/hse-sprint13-fix05/worktrees/candidate/deploy/fix04/dba-readonly-extract.sql:113: NOTICE:  TABLE_STATUS|external_record_map|MISSING
+psql:F:/hse-sprint13-fix05/worktrees/candidate/deploy/fix04/dba-readonly-extract.sql:113: NOTICE:  TABLE_STATUS|biz_attachments|MISSING
+psql:F:/hse-sprint13-fix05/worktrees/candidate/deploy/fix04/dba-readonly-extract.sql:113: NOTICE:  TABLE_STATUS|sys_operation_log|MISSING
+psql:F:/hse-sprint13-fix05/worktrees/candidate/deploy/fix04/dba-readonly-extract.sql:113: NOTICE:  TABLE_STATUS|schema_migrations|MISSING
+psql:F:/hse-sprint13-fix05/worktrees/candidate/deploy/fix04/dba-readonly-extract.sql:113: NOTICE:  TABLE_STATUS|migration_ledger|MISSING
+psql:F:/hse-sprint13-fix05/worktrees/candidate/deploy/fix04/dba-readonly-extract.sql:113: NOTICE:  TABLE_STATUS|r04_legacy_migration_ledger|MISSING
+DO
+psql:F:/hse-sprint13-fix05/worktrees/candidate/deploy/fix04/dba-readonly-extract.sql:113: NOTICE:  TABLE_STATUS|dual_deploy_audit|MISSING
+=== SECTION 10: DUPLICATE / NULL PRECHECK (read-only aggregates, optional) ===
+psql:F:/hse-sprint13-fix05/worktrees/candidate/deploy/fix04/dba-readonly-extract.sql:176: NOTICE:  PRECHECK|hazards(client_request_id)|MISSING
+psql:F:/hse-sprint13-fix05/worktrees/candidate/deploy/fix04/dba-readonly-extract.sql:176: NOTICE:  PRECHECK|pg_sync_outbox(aggregate_type,aggregate_id,sync_revision)|MISSING
+DO
+psql:F:/hse-sprint13-fix05/worktrees/candidate/deploy/fix04/dba-readonly-extract.sql:176: NOTICE:  PRECHECK|users(phone non-null duplicates)|EXISTS_EMPTY|total=0
+=== SECTION 11: ROW COUNTS (selected core tables, optional, per-table status) ===
+psql:F:/hse-sprint13-fix05/worktrees/candidate/deploy/fix04/dba-readonly-extract.sql:201: NOTICE:  ROW_COUNT|users|EXISTS_EMPTY|0
+psql:F:/hse-sprint13-fix05/worktrees/candidate/deploy/fix04/dba-readonly-extract.sql:201: NOTICE:  ROW_COUNT|employee|EXISTS_EMPTY|0
+psql:F:/hse-sprint13-fix05/worktrees/candidate/deploy/fix04/dba-readonly-extract.sql:201: NOTICE:  ROW_COUNT|hazards|MISSING
+psql:F:/hse-sprint13-fix05/worktrees/candidate/deploy/fix04/dba-readonly-extract.sql:201: NOTICE:  ROW_COUNT|accidents|MISSING
+psql:F:/hse-sprint13-fix05/worktrees/candidate/deploy/fix04/dba-readonly-extract.sql:201: NOTICE:  ROW_COUNT|violation_records|MISSING
+psql:F:/hse-sprint13-fix05/worktrees/candidate/deploy/fix04/dba-readonly-extract.sql:201: NOTICE:  ROW_COUNT|pg_sync_outbox|MISSING
+psql:F:/hse-sprint13-fix05/worktrees/candidate/deploy/fix04/dba-readonly-extract.sql:201: NOTICE:  ROW_COUNT|external_record_map|MISSING
+DO
+COMMIT
+=== DONE (READ-ONLY) ===

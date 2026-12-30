@@ -1,0 +1,204 @@
+-- HSE-Sprint-13-FIX05 WP-B / WP-D 正式数据库一次性只读核验 SQL
+-- 使用：psql -h <host> -p <port> -U <readonly_user> -d <db> -X -v ON_ERROR_STOP=1 -f dba-readonly-extract.sql > dba-readonly-extract.txt
+-- 说明：
+--   1) 本文件只执行只读目录查询、SELECT 与只读匿名块，不包含任何生产 DDL/DML/写操作；
+--   2) 连接后强制 default_transaction_read_only=on 并开启只读事务；
+--   3) 输出仅含 Schema 元数据、迁移账本内容、行数与聚合预检，不含业务行明细；
+--   4) 可选业务表不假定存在；每张表逐表输出状态：
+--        TABLE_STATUS|<table>|MISSING                              （表不存在）
+--        TABLE_STATUS|<table>|EXISTS_EMPTY|<0>                     （表存在但为空）
+--        TABLE_STATUS|<table>|EXISTS_NONEMPTY|<count>              （表存在且非空）
+--        TABLE_STATUS|<table>|QUERY_FAILED|<SQLSTATE>|<message>    （表存在但查询失败，如权限/列不兼容）
+--      单表缺失/失败不会中断整个盘点；
+--   5) 不在脚本中硬编码或打印任何口令/角色口令哈希。
+
+\set ON_ERROR_STOP on
+\pset pager off
+\pset footer off
+SET default_transaction_read_only = on;
+BEGIN READ ONLY;
+
+\echo '=== SECTION 00: IDENTITY ==='
+SELECT current_database() AS database_name, current_user AS db_user, version() AS server_version,
+       current_setting('default_transaction_read_only') AS default_read_only;
+
+\echo '=== SECTION 01: TABLES (public) ==='
+\copy (SELECT table_name, table_type FROM information_schema.tables WHERE table_schema='public' ORDER BY table_name) TO STDOUT WITH CSV HEADER
+
+\echo '=== SECTION 02: COLUMNS (public) ==='
+\copy (SELECT table_name, column_name, ordinal_position, data_type, udt_name, is_nullable, column_default, character_maximum_length, numeric_precision, numeric_scale, is_identity, is_generated, generation_expression FROM information_schema.columns WHERE table_schema='public' ORDER BY table_name, ordinal_position) TO STDOUT WITH CSV HEADER
+
+\echo '=== SECTION 03: CONSTRAINTS (public) ==='
+\copy (SELECT conname, contype, conrelid::regclass::text AS table_name, pg_get_constraintdef(oid) AS definition FROM pg_constraint WHERE connamespace='public'::regnamespace ORDER BY table_name, conname) TO STDOUT WITH CSV HEADER
+
+\echo '=== SECTION 04: INDEXES (public) ==='
+\copy (SELECT tablename, indexname, indexdef FROM pg_indexes WHERE schemaname='public' ORDER BY tablename, indexname) TO STDOUT WITH CSV HEADER
+
+\echo '=== SECTION 05A: SEQUENCES ==='
+\copy (SELECT sequencename AS object_name, data_type AS detail FROM pg_sequences WHERE schemaname='public' ORDER BY sequencename) TO STDOUT WITH CSV HEADER
+
+\echo '=== SECTION 05B: VIEWS ==='
+\copy (SELECT table_name AS object_name FROM information_schema.views WHERE table_schema='public' ORDER BY table_name) TO STDOUT WITH CSV HEADER
+
+\echo '=== SECTION 05C: ROUTINES ==='
+\copy (SELECT p.proname AS object_name, pg_get_function_identity_arguments(p.oid) AS detail FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' ORDER BY p.proname, detail) TO STDOUT WITH CSV HEADER
+
+\echo '=== SECTION 05D: TRIGGERS ==='
+\copy (SELECT c.relname || '.' || t.tgname AS object_name, pg_get_triggerdef(t.oid) AS detail FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND NOT t.tgisinternal ORDER BY c.relname, t.tgname) TO STDOUT WITH CSV HEADER
+
+\echo '=== SECTION 06: ROLE TABLE PRIVILEGES (public) ==='
+\copy (SELECT grantee, table_name, privilege_type FROM information_schema.role_table_grants WHERE table_schema='public' ORDER BY table_name, grantee, privilege_type) TO STDOUT WITH CSV HEADER
+
+\echo '=== SECTION 07: ROLE MEMBERSHIPS (sanitized, no password hashes) ==='
+\copy (SELECT r.rolname AS role_name, m.rolname AS member_name, r.rolsuper, r.rolcreaterole, r.rolcreatedb, r.rolcanlogin FROM pg_roles r LEFT JOIN pg_auth_members am ON am.roleid=r.oid LEFT JOIN pg_roles m ON m.oid=am.member ORDER BY r.rolname, m.rolname) TO STDOUT WITH CSV HEADER
+
+\echo '=== SECTION 08: MIGRATION LEDGER TABLES (optional, per-table status) ==='
+DO $fix05_ledger$
+DECLARE
+  t text;
+  c bigint;
+  r record;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['schema_migrations','migration_ledger','r04_legacy_migration_ledger','dual_deploy_audit'] LOOP
+    BEGIN
+      IF to_regclass(format('public.%I', t)) IS NULL THEN
+        RAISE NOTICE 'LEDGER|%|MISSING', t;
+        CONTINUE;
+      END IF;
+      EXECUTE format('SELECT count(*) FROM public.%I', t) INTO c;
+      IF c = 0 THEN
+        RAISE NOTICE 'LEDGER|%|EXISTS_EMPTY|0', t;
+      ELSE
+        RAISE NOTICE 'LEDGER|%|EXISTS_NONEMPTY|%', t, c;
+        FOR r IN EXECUTE format('SELECT row_to_json(x)::text AS j FROM public.%I x', t) LOOP
+          RAISE NOTICE 'LEDGER_ROW|%|%', t, r.j;
+        END LOOP;
+      END IF;
+    EXCEPTION WHEN OTHERS THEN
+      RAISE NOTICE 'LEDGER|%|QUERY_FAILED|%|%', t, SQLSTATE, SQLERRM;
+    END;
+  END LOOP;
+END
+$fix05_ledger$;
+
+\echo '=== SECTION 09: BASELINE / RISK OBJECT EXISTENCE ==='
+SELECT t.obj, to_regclass('public.' || t.obj) IS NOT NULL AS exists
+FROM (VALUES ('users'),('employee'),('employee_assignment'),('hse_org_unit'),('hazards'),('accidents'),('violation_records'),
+             ('pg_sync_outbox'),('external_record_map'),('biz_attachments'),('sys_operation_log'),('schema_migrations')) AS t(obj)
+ORDER BY t.obj;
+
+\echo '=== SECTION 09B: TABLE STATUS (optional tables: MISSING / EXISTS_EMPTY / EXISTS_NONEMPTY / QUERY_FAILED) ==='
+DO $fix05_tables$
+DECLARE
+  t text;
+  c bigint;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['users','employee','employee_assignment','hse_org_unit','hse_org_unit_member','hazards','accidents','accident_investigations','accident_rectifications','violation_records','pg_sync_outbox','external_record_map','biz_attachments','sys_operation_log','schema_migrations','migration_ledger','r04_legacy_migration_ledger','dual_deploy_audit'] LOOP
+    BEGIN
+      IF to_regclass(format('public.%I', t)) IS NULL THEN
+        RAISE NOTICE 'TABLE_STATUS|%|MISSING', t;
+        CONTINUE;
+      END IF;
+      EXECUTE format('SELECT count(*) FROM public.%I', t) INTO c;
+      IF c = 0 THEN
+        RAISE NOTICE 'TABLE_STATUS|%|EXISTS_EMPTY|0', t;
+      ELSE
+        RAISE NOTICE 'TABLE_STATUS|%|EXISTS_NONEMPTY|%', t, c;
+      END IF;
+    EXCEPTION WHEN OTHERS THEN
+      RAISE NOTICE 'TABLE_STATUS|%|QUERY_FAILED|%|%', t, SQLSTATE, SQLERRM;
+    END;
+  END LOOP;
+END
+$fix05_tables$;
+
+\echo '=== SECTION 10: DUPLICATE / NULL PRECHECK (read-only aggregates, optional) ==='
+DO $fix05_precheck$
+DECLARE
+  tbl text;
+  total_count bigint;
+  non_null_count bigint;
+  distinct_count bigint;
+  label text;
+  status text;
+BEGIN
+  -- hazards(client_request_id)
+  BEGIN
+    IF to_regclass('public.hazards') IS NULL THEN
+      RAISE NOTICE 'PRECHECK|hazards(client_request_id)|MISSING';
+    ELSE
+      EXECUTE 'SELECT count(*) FROM public.hazards' INTO total_count;
+      IF total_count = 0 THEN
+        RAISE NOTICE 'PRECHECK|hazards(client_request_id)|EXISTS_EMPTY|total=0';
+      ELSE
+        EXECUTE 'SELECT count(client_request_id), count(DISTINCT client_request_id) FROM public.hazards' INTO non_null_count, distinct_count;
+        RAISE NOTICE 'PRECHECK|hazards(client_request_id)|OK|total=%|non_null=%|duplicate_non_null=%', total_count, non_null_count, non_null_count - distinct_count;
+      END IF;
+    END IF;
+  EXCEPTION WHEN OTHERS THEN
+    RAISE NOTICE 'PRECHECK|hazards(client_request_id)|QUERY_FAILED|%|%', SQLSTATE, SQLERRM;
+  END;
+
+  -- pg_sync_outbox(aggregate_type, aggregate_id, sync_revision)
+  BEGIN
+    IF to_regclass('public.pg_sync_outbox') IS NULL THEN
+      RAISE NOTICE 'PRECHECK|pg_sync_outbox(aggregate_type,aggregate_id,sync_revision)|MISSING';
+    ELSE
+      EXECUTE 'SELECT count(*) FROM public.pg_sync_outbox' INTO total_count;
+      IF total_count = 0 THEN
+        RAISE NOTICE 'PRECHECK|pg_sync_outbox(aggregate_type,aggregate_id,sync_revision)|EXISTS_EMPTY|total=0';
+      ELSE
+        EXECUTE 'SELECT count(*), count(DISTINCT (aggregate_type, aggregate_id, sync_revision)) FROM public.pg_sync_outbox' INTO non_null_count, distinct_count;
+        RAISE NOTICE 'PRECHECK|pg_sync_outbox(aggregate_type,aggregate_id,sync_revision)|OK|total=%|distinct=%|duplicate=%', total_count, distinct_count, total_count - distinct_count;
+      END IF;
+    END IF;
+  EXCEPTION WHEN OTHERS THEN
+    RAISE NOTICE 'PRECHECK|pg_sync_outbox(aggregate_type,aggregate_id,sync_revision)|QUERY_FAILED|%|%', SQLSTATE, SQLERRM;
+  END;
+
+  -- users(phone non-null duplicates)
+  BEGIN
+    IF to_regclass('public.users') IS NULL THEN
+      RAISE NOTICE 'PRECHECK|users(phone non-null duplicates)|MISSING';
+    ELSE
+      EXECUTE 'SELECT count(*) FROM public.users' INTO total_count;
+      IF total_count = 0 THEN
+        RAISE NOTICE 'PRECHECK|users(phone non-null duplicates)|EXISTS_EMPTY|total=0';
+      ELSE
+        EXECUTE 'SELECT count(phone), count(DISTINCT phone) FROM public.users' INTO non_null_count, distinct_count;
+        RAISE NOTICE 'PRECHECK|users(phone non-null duplicates)|OK|total=%|non_null=%|duplicate_non_null=%', total_count, non_null_count, non_null_count - distinct_count;
+      END IF;
+    END IF;
+  EXCEPTION WHEN OTHERS THEN
+    RAISE NOTICE 'PRECHECK|users(phone non-null duplicates)|QUERY_FAILED|%|%', SQLSTATE, SQLERRM;
+  END;
+END
+$fix05_precheck$;
+
+\echo '=== SECTION 11: ROW COUNTS (selected core tables, optional, per-table status) ==='
+DO $fix05_counts$
+DECLARE
+  t text;
+  c bigint;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['users','employee','hazards','accidents','violation_records','pg_sync_outbox','external_record_map'] LOOP
+    BEGIN
+      IF to_regclass(format('public.%I', t)) IS NULL THEN
+        RAISE NOTICE 'ROW_COUNT|%|MISSING', t;
+        CONTINUE;
+      END IF;
+      EXECUTE format('SELECT count(*) FROM public.%I', t) INTO c;
+      IF c = 0 THEN
+        RAISE NOTICE 'ROW_COUNT|%|EXISTS_EMPTY|0', t;
+      ELSE
+        RAISE NOTICE 'ROW_COUNT|%|EXISTS_NONEMPTY|%', t, c;
+      END IF;
+    EXCEPTION WHEN OTHERS THEN
+      RAISE NOTICE 'ROW_COUNT|%|QUERY_FAILED|%|%', t, SQLSTATE, SQLERRM;
+    END;
+  END LOOP;
+END
+$fix05_counts$;
+
+COMMIT;
+\echo '=== DONE (READ-ONLY) ==='

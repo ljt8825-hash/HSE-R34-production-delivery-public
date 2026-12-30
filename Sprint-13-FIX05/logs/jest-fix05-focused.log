@@ -1,0 +1,35 @@
+PASS __tests__/fix05-mobile-outbox-fail-closed.unit.test.js
+  FIX05 WP-B 移动端隐患写入 fail-closed
+    √ submitHazard：db 无 connect() → DB_TRANSACTION_REQUIRED，且不执行 INSERT/LIST (4 ms)
+    √ assignHazard：db 无 connect() → DB_TRANSACTION_REQUIRED，不执行 UPDATE (1 ms)
+    √ rectifyHazard：db 无 connect() → DB_TRANSACTION_REQUIRED，不执行 UPDATE (1 ms)
+    √ reviewHazard：db 无 connect() → DB_TRANSACTION_REQUIRED，不执行 UPDATE (1 ms)
+    √ Outbox 写入失败：assignHazard 在真实 connect 事务路径内 ROLLBACK、不 COMMIT、释放连接 (29 ms)
+    √ 并发重复提交：INSERT 唯一冲突 23505 后回滚，并返回已存在记录的幂等结果 (2 ms)
+
+PASS __tests__/sprint07-fix05-miniprogram-contract-audit.unit.test.js
+  FIX05 WP-B 接口契约：动态路径/参数消费/业务语义/门禁
+    √ 动态路径：模板字符串 + encodeURIComponent + 函数参数 → 精确映射到 Express :id 与 Service (22 ms)
+    √ 动态路径：多段路径参数 + 对象属性来源 → 多段分别映射且全部消费 (29 ms)
+    √ 动态路径：路径参数名不一致（客户端 attachmentId / Express :id）→ path_param_name_mismatch 且阻断 (18 ms)
+    √ 路径参数未进入 Service（handler 不读取 req.params）→ path_param_not_consumed 且阻断 (7 ms)
+    √ handler 丢弃业务参数（对象字面量未转发 id）→ handler_parameter_dropped 且阻断 (12 ms)
+    √ 参数进入 Service 但未被实际业务消费（只读不用）→ service_parameter_not_consumed 且阻断 (6 ms)
+    √ handler 覆盖业务参数 → handler_parameter_overwritten 且阻断 (5 ms)
+    √ 客户端 action / 服务端 result 不一致 → action 未被消费，阻断 cutover_ready (6 ms)
+    √ 动态路径无法静态解析（函数调用表达式）→ DYNAMIC_UNRESOLVED，不默认 PASS (5 ms)
+    √ 真实仓库：56 个 v1 调用全部方法+路径+动态参数+业务参数消费匹配，cutover_ready=true 且无未解决业务问题 (231 ms)
+  FIX05 WP-B B3：hazard/review 业务语义与权限状态守卫（真实 Service）
+    √ action=pass 真实触发“通过”闭环更新（且优先于旧 result 字段） (1 ms)
+    √ action=reject 无原因 → 400 REJECT_REASON_REQUIRED，零 UPDATE (1 ms)
+    √ action=reject 带原因 → 退回待整改；action 优先于旧 result=通过
+    √ 旧 result 字段保持向后兼容（result=通过） (1 ms)
+    √ 非待验收状态 → 409 INVALID_STATE，不能借 action 绕过状态守卫
+    √ 无审核权限（非安环/非特权角色）→ 403 HAZARD_REVIEW_FORBIDDEN，不能借 action 绕过权限 (1 ms)
+
+Test Suites: 2 passed, 2 total
+Tests:       22 passed, 22 total
+Snapshots:   0 total
+Time:        1.489 s, estimated 24 s
+Ran all test suites matching __tests__/fix05-mobile-outbox-fail-closed.unit.test.js|__tests__/sprint07-fix05-miniprogram-contract-audit.unit.test.js.
+Force exiting Jest: Have you considered using `--detectOpenHandles` to detect async operations that kept running after all tests finished?
