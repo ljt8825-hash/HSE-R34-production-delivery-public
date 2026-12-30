@@ -1,0 +1,15 @@
+FIX02 WP-A 隔离库恢复记录（非 verbose 重定向，故无逐行输出；退出码 0）
+
+实例：127.0.0.1:55434（PG17.10，trust，postgres）
+库：test_hse_fix02_wpa
+模板：F:\hse-sprint10\evidence\test_hse_sprint10_e2e.dump（pg_restore --no-owner --no-privileges，exit 0）
+
+恢复后依次应用既有 SQL（均为仓库既有文件，本轮未改写）：
+  20261229_sprint12_schema_drift.sql
+  20261229_sprint12_schema_drift_02_assessment_tables.sql
+  20261229_sprint13_assessment_deduction_dedup.sql
+  20261230_fix01_assessment_event_compensation.sql
+  _131_hse_assessment_standard.sql
+（各 psql -v ON_ERROR_STOP=1 退出码均为 0；仅 NOTICE 级触发器/列已存在提示。）
+
+终态表数量：177（public schema），见 db-fingerprint.txt。

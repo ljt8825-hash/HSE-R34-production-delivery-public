@@ -1,0 +1,44 @@
+=== HSE-Sprint13-FIX02 WP-B: cloud VM (env=vm) environment detection ===
+timestamp: 2026-12-30T10:02:49+08:00
+host: vefaas-iif9gqck-md9hv019ec-dcq6ce01tg29h68n1cn0-sandbox
+kernel: Linux 6.6.95.bck.4-rc6-amd64 #rc6 SMP Debian 6.6.95 ... x86_64
+cpu: AMD EPYC 9Y24 96-Core Processor
+mem total: 3.9Gi
+
+--- command presence (command -v) ---
+docker => NOT FOUND
+docker-compose => NOT FOUND
+podman => NOT FOUND
+nerdctl => NOT FOUND
+ctr => NOT FOUND
+containerd => NOT FOUND
+gh => /usr/bin/gh
+git => /usr/bin/git
+curl => /usr/bin/curl
+
+DOCKER_HOST=<unset>
+
+--- direct probes ---
+[docker --version]
+/bin/bash: line 16: docker: command not found
+exit=127
+[podman --version]
+/bin/bash: line 16: podman: command not found
+exit=127
+
+--- container markers ---
+/.dockerenv absent
+cgroup root: 0::/
+
+=== gh (vm) read-only: not authenticated ===
+gh auth status => You are not logged into any GitHub hosts.
+gh run list => Welcome to GitHub CLI! To authenticate, please run `gh auth login`.
+gh api runners => (same, auth required)
+
+=== anonymous GitHub API GET (repo ljt8825-hash/HSE) ===
+GET /repos/ljt8825-hash/HSE                       => HTTP 404 Not Found
+GET /repos/.../actions/workflows                   => HTTP 404 Not Found
+GET /repos/.../actions/runs?per_page=10           => HTTP 404 Not Found
+GET /repos/.../actions/runners                    => HTTP 401 Requires authentication
+
+说明：404 表示匿名不可见（私有库或未授权）；401 表示 runners 端点必须鉴权。未触发任何 workflow、未 push。

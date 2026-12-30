@@ -1,0 +1,489 @@
+{
+  "tool": "compose-static-review.mjs",
+  "generatedAt": "2026-12-30T02:13:47.424Z",
+  "worktree": "F:\\hse-sprint13-fix02-gate\\worktrees\\candidate",
+  "compose": "deploy\\docker-compose.production.yml",
+  "parseOk": true,
+  "requiredEnv": [
+    "POSTGRES_PASSWORD"
+  ],
+  "optionalEnv": [
+    "DB_NAME",
+    "DB_USER"
+  ],
+  "volumes": [
+    "postgres_data",
+    "uploads_data"
+  ],
+  "networks": [
+    "hse-network"
+  ],
+  "services": {
+    "hse-frontend": {
+      "restart": "unless-stopped",
+      "image": null,
+      "build": {
+        "context": "..",
+        "dockerfile": "deploy/Dockerfile.frontend"
+      },
+      "ports": [
+        "80:80"
+      ],
+      "networks": [
+        "hse-network"
+      ],
+      "depends_on": {
+        "hse-backend": {
+          "condition": "service_healthy"
+        },
+        "hse-db": {
+          "condition": "service_healthy"
+        }
+      },
+      "healthcheck": {
+        "test": [
+          "CMD-SHELL",
+          "wget -q -O /dev/null http://127.0.0.1/ || exit 1"
+        ],
+        "interval": "30s",
+        "timeout": "5s",
+        "retries": 3,
+        "start_period": "10s"
+      },
+      "volumes": [],
+      "deploy": {
+        "resources": {
+          "limits": {
+            "cpus": "0.5",
+            "memory": "256M"
+          },
+          "reservations": {
+            "memory": "64M"
+          }
+        }
+      },
+      "security": {
+        "security_opt": [
+          "no-new-privileges:true"
+        ],
+        "cap_drop": [
+          "ALL"
+        ],
+        "read_only": null
+      },
+      "logging": {
+        "driver": "json-file",
+        "options": {
+          "max-size": "50m",
+          "max-file": "5"
+        }
+      },
+      "invariants": [
+        {
+          "code": "RESTART_UNLESS_STOPPED",
+          "ok": true,
+          "detail": "restart 策略应为 unless-stopped"
+        },
+        {
+          "code": "NETWORK_HSE",
+          "ok": true,
+          "detail": "应接入 hse-network"
+        },
+        {
+          "code": "FE_HEALTHCHECK",
+          "ok": true,
+          "detail": "前端健康检查使用 busybox wget"
+        }
+      ]
+    },
+    "hse-backend": {
+      "restart": "unless-stopped",
+      "image": "hse-backend:prod",
+      "build": {
+        "context": "..",
+        "dockerfile": "deploy/Dockerfile.backend"
+      },
+      "ports": [
+        "127.0.0.1:3000:3000"
+      ],
+      "networks": [
+        "hse-network"
+      ],
+      "depends_on": {
+        "hse-db": {
+          "condition": "service_healthy"
+        }
+      },
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+        ],
+        "interval": "15s",
+        "timeout": "5s",
+        "retries": 3,
+        "start_period": "20s"
+      },
+      "volumes": [
+        "uploads_data:/app/uploads"
+      ],
+      "deploy": {
+        "resources": {
+          "limits": {
+            "cpus": "1.0",
+            "memory": "512M"
+          },
+          "reservations": {
+            "memory": "128M"
+          }
+        }
+      },
+      "security": {
+        "security_opt": [
+          "no-new-privileges:true"
+        ],
+        "cap_drop": [
+          "ALL"
+        ],
+        "read_only": null
+      },
+      "logging": {
+        "driver": "json-file",
+        "options": {
+          "max-size": "50m",
+          "max-file": "5"
+        }
+      },
+      "invariants": [
+        {
+          "code": "RESTART_UNLESS_STOPPED",
+          "ok": true,
+          "detail": "restart 策略应为 unless-stopped"
+        },
+        {
+          "code": "NETWORK_HSE",
+          "ok": true,
+          "detail": "应接入 hse-network"
+        },
+        {
+          "code": "BE_HEALTHCHECK_FETCH",
+          "ok": true,
+          "detail": "健康检查应探活 /api/health"
+        },
+        {
+          "code": "BE_PORT_LOCALONLY",
+          "ok": true,
+          "detail": "后端端口应仅绑定 127.0.0.1"
+        },
+        {
+          "code": "BE_UPLOADS_VOLUME",
+          "ok": true,
+          "detail": "上传目录应挂持久化卷"
+        }
+      ]
+    },
+    "hse-outbox-worker": {
+      "restart": "unless-stopped",
+      "image": "hse-backend:prod",
+      "build": {
+        "context": "..",
+        "dockerfile": "deploy/Dockerfile.backend"
+      },
+      "ports": [],
+      "networks": [
+        "hse-network"
+      ],
+      "depends_on": {
+        "hse-db": {
+          "condition": "service_healthy"
+        }
+      },
+      "healthcheck": {
+        "disable": true
+      },
+      "volumes": [],
+      "deploy": {
+        "replicas": 1,
+        "resources": {
+          "limits": {
+            "cpus": "0.5",
+            "memory": "256M"
+          },
+          "reservations": {
+            "memory": "64M"
+          }
+        }
+      },
+      "security": {
+        "security_opt": [
+          "no-new-privileges:true"
+        ],
+        "cap_drop": [
+          "ALL"
+        ],
+        "read_only": true
+      },
+      "logging": {
+        "driver": "json-file",
+        "options": {
+          "max-size": "50m",
+          "max-file": "5"
+        }
+      },
+      "invariants": [
+        {
+          "code": "RESTART_UNLESS_STOPPED",
+          "ok": true,
+          "detail": "restart 策略应为 unless-stopped"
+        },
+        {
+          "code": "NETWORK_HSE",
+          "ok": true,
+          "detail": "应接入 hse-network"
+        },
+        {
+          "code": "WORKER_HEALTHCHECK_DISABLED",
+          "ok": true,
+          "detail": "Worker 无 HTTP，应禁用继承的 API 健康检查（不伪造 healthy）"
+        },
+        {
+          "code": "WORKER_READONLY",
+          "ok": true,
+          "detail": "Worker 根文件系统应只读"
+        },
+        {
+          "code": "WORKER_REPLICA_ONE",
+          "ok": true,
+          "detail": "Worker 应为单副本"
+        },
+        {
+          "code": "WORKER_COMMAND",
+          "ok": true,
+          "detail": "Worker 命令应为 outbox worker 脚本"
+        }
+      ]
+    },
+    "hse-db": {
+      "restart": "unless-stopped",
+      "image": "postgres:17-alpine",
+      "build": null,
+      "ports": [
+        "127.0.0.1:5432:5432"
+      ],
+      "networks": [
+        "hse-network"
+      ],
+      "depends_on": null,
+      "healthcheck": {
+        "test": [
+          "CMD-SHELL",
+          "pg_isready -U ${DB_USER:-hse_app} -d ${DB_NAME:-safety_dashboard}"
+        ],
+        "interval": "10s",
+        "timeout": "5s",
+        "retries": 5,
+        "start_period": "10s"
+      },
+      "volumes": [
+        "postgres_data:/var/lib/postgresql/data",
+        "../scripts/import_schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro"
+      ],
+      "deploy": {
+        "resources": {
+          "limits": {
+            "cpus": "1.0",
+            "memory": "1G"
+          },
+          "reservations": {
+            "memory": "512M"
+          }
+        }
+      },
+      "security": {
+        "security_opt": null,
+        "cap_drop": null,
+        "read_only": null
+      },
+      "logging": {
+        "driver": "json-file",
+        "options": {
+          "max-size": "50m",
+          "max-file": "5"
+        }
+      },
+      "invariants": [
+        {
+          "code": "RESTART_UNLESS_STOPPED",
+          "ok": true,
+          "detail": "restart 策略应为 unless-stopped"
+        },
+        {
+          "code": "NETWORK_HSE",
+          "ok": true,
+          "detail": "应接入 hse-network"
+        },
+        {
+          "code": "DB_IMAGE",
+          "ok": true,
+          "detail": "数据库镜像 postgres:17-alpine"
+        },
+        {
+          "code": "DB_HEALTHCHECK",
+          "ok": true,
+          "detail": "应配置 pg_isready 健康检查"
+        },
+        {
+          "code": "DB_PORT_LOCALONLY",
+          "ok": true,
+          "detail": "数据库端口应仅绑定 127.0.0.1"
+        },
+        {
+          "code": "DB_PERSIST_VOLUME",
+          "ok": true,
+          "detail": "数据目录应挂持久化卷 postgres_data"
+        }
+      ]
+    },
+    "backup": {
+      "restart": null,
+      "image": "postgres:17-alpine",
+      "build": null,
+      "ports": [],
+      "networks": [
+        "hse-network"
+      ],
+      "depends_on": {
+        "hse-db": {
+          "condition": "service_healthy"
+        }
+      },
+      "healthcheck": null,
+      "volumes": [
+        "../backups:/backups",
+        "../server/scripts:/scripts:ro"
+      ],
+      "deploy": {
+        "resources": {
+          "limits": {
+            "cpus": "0.5",
+            "memory": "256M"
+          }
+        }
+      },
+      "security": {
+        "security_opt": null,
+        "cap_drop": null,
+        "read_only": null
+      },
+      "logging": {
+        "driver": "json-file",
+        "options": {
+          "max-size": "50m",
+          "max-file": "5"
+        }
+      },
+      "invariants": [
+        {
+          "code": "RESTART_POLICY_NA",
+          "ok": true,
+          "detail": "一次性备份服务，不设 restart 策略（符合预期）"
+        },
+        {
+          "code": "NETWORK_HSE",
+          "ok": true,
+          "detail": "应接入 hse-network"
+        },
+        {
+          "code": "BACKUP_PROFILE",
+          "ok": true,
+          "detail": "备份服务应挂 backup profile（一次性执行）"
+        }
+      ]
+    }
+  },
+  "findings": [
+    {
+      "severity": "observation",
+      "code": "CI_COMPOSE_LEGACY_REF",
+      "service": null,
+      "detail": "CI 工作流 ci-cd.yml/deploy.yml 仍使用 `docker-compose.yml -f docker-compose.production.yml` 与旧服务名 frontend/backend/nginx；权威编排服务名为 hse-frontend/hse-backend/hse-outbox-worker/hse-db。需在具备 Docker 的环境核对 CI 部署目标是否已切换。",
+      "file": ".github/workflows/ci-cd.yml",
+      "refs": [
+        ".github/workflows/ci-cd.yml:355",
+        ".github/workflows/ci-cd.yml:358",
+        ".github/workflows/deploy.yml:133",
+        ".github/workflows/deploy.yml:134"
+      ]
+    },
+    {
+      "severity": "observation",
+      "code": "SCRIPT_WORKER_NOT_RESTARTED",
+      "service": "hse-outbox-worker",
+      "detail": "deploy.sh/rollback.sh 的重启/回滚服务列表为 hse-db/hse-backend/hse-frontend，未显式包含 hse-outbox-worker；需运行态确认 Worker 随栈恢复或由 restart:unless-stopped 自动拉起。",
+      "file": "deploy/deploy.sh",
+      "refs": [
+        "deploy/deploy.sh:154",
+        "deploy/rollback.sh:339",
+        "deploy/rollback.sh:498"
+      ]
+    },
+    {
+      "severity": "observation",
+      "code": "BACKUP_SCRIPT_PASSWORD_SOURCE",
+      "service": "backup",
+      "detail": "deploy/backup-db.sh 与 deploy/cron-backup.sh 从 .env.production 读取 DB_PASSWORD；权威模型已统一为 POSTGRES_PASSWORD 单一来源（compose 注入 DB_PASSWORD/PGPASSWORD）。若 .env.production 仅写 POSTGRES_PASSWORD，Shell 备份路径可能取不到密码，需运行态核对。",
+      "file": "deploy/backup-db.sh",
+      "refs": [
+        "deploy/backup-db.sh:52",
+        "deploy/cron-backup.sh:87",
+        "deploy/cron-backup.sh:89"
+      ]
+    },
+    {
+      "severity": "observation",
+      "code": "ENV_SURFACE_RECONCILE",
+      "service": null,
+      "detail": "PRODUCTION_READINESS_RUNBOOK.md 列有 DATA_ENCRYPTION_KEY、TRUST_PROXY、PYTHON_PATH、OUTBOX_IN_PROCESS_WORKER_ENABLED、ALLOW_INTEGRATION_TESTS 等生产变量；deploy/.env.production.example 未全部列出，需在外部环境核对最终 env 面。",
+      "file": "deploy/PRODUCTION_READINESS_RUNBOOK.md",
+      "refs": [
+        "deploy/PRODUCTION_READINESS_RUNBOOK.md:21-29",
+        "deploy/.env.production.example:13-41"
+      ]
+    },
+    {
+      "severity": "observation",
+      "code": "FRONTEND_DOCKERFILE_DUAL",
+      "service": "hse-frontend",
+      "detail": "deploy/Dockerfile.frontend 复制 deploy/nginx.conf；deploy/frontend/Dockerfile 未复制 nginx 配置。权威编排 hse-frontend.build.dockerfile = deploy/Dockerfile.frontend，需运行态确认另一副本未被误用。",
+      "file": "deploy/Dockerfile.frontend",
+      "refs": [
+        "deploy/Dockerfile.frontend:44",
+        "deploy/frontend/Dockerfile:16-22"
+      ]
+    },
+    {
+      "severity": "observation",
+      "code": "MONITORING_COMPOSE_ABSENT",
+      "service": null,
+      "detail": "deploy.sh 引用 monitoring/docker-compose.monitoring.yml，但该文件不在候选工作树；脚本按 ! -f 守卫跳过监控起停。生产若启用可观测性，需先补齐该编排。",
+      "file": "deploy/deploy.sh",
+      "refs": [
+        "deploy/deploy.sh:37",
+        "deploy/deploy.sh:220-224",
+        "deploy/deploy.sh:247-250"
+      ]
+    },
+    {
+      "severity": "observation",
+      "code": "MONITORING_DEFAULT_CRED_HINT",
+      "service": null,
+      "detail": "deploy.sh:235 文案提示 Grafana 默认 admin/admin；该提示仅在可选监控启用时出现。生产环境若启用监控，必须更换默认口令并核对编排无硬编码弱口令。",
+      "file": "deploy/deploy.sh",
+      "refs": [
+        "deploy/deploy.sh:235"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,1020 @@
+diff --git a/server/.env.example b/server/.env.example
+index 0a35980..b0219f6 100644
+--- a/server/.env.example
++++ b/server/.env.example
+@@ -153,6 +153,16 @@ WPS_SYNC_CRON=*/15 * * * *
+ #        —— 身份由后端从当前登录用户解析，禁止前端伪造巡查人员身份
+ WPS_GRID_DATA_SOURCE=false
+ 
++# ============================================================
++# 月度自动考核隔离开关（FIX02 WP-A，fail-closed 默认关闭）
++# 仅隔离自动通路：定时扫描 / 事件驱动扣分·撤销·传导 / 规则引擎自动扣分门面 /
++# 台账导入后自动缺巡同步 / 责任传导自动生成。人工业务（三违登记·整改·复核·关闭、
++# 人工考核登记·审核·调整·人工评分、人工历史补录）不受本开关影响。
++# 取值口径：仅严格 'true'（trim+小写）才启用；缺失 / 空值 / 1 / yes / on 等异常写法
++# 一律按关闭处理。解锁前置条件见 FIX01 B4 恢复方案，未满足前必须保持 false/不配置。
++# ============================================================
++HSE_AUTO_ASSESSMENT_ENABLED=false
++
+ # ============================================================
+ # Outbox 飞书同步 Worker（PG -> 飞书单向同步；生产运行方式与开启节奏属 GBD-04 BUSINESS_DECISION_REQUIRED）
+ # 安全默认：以下全部保持关闭/注释。业务入队不受 FEISHU_SYNC_ENABLED 影响（PG Outbox 持久保存）。
+diff --git a/server/config/__tests__/autoAssessmentGate.unit.test.js b/server/config/__tests__/autoAssessmentGate.unit.test.js
+new file mode 100644
+index 0000000..cc68cfc
+--- /dev/null
++++ b/server/config/__tests__/autoAssessmentGate.unit.test.js
+@@ -0,0 +1,71 @@
++'use strict';
++
++/**
++ * FIX02 WP-A · 自动考核隔离开关（fail-closed）纯函数单测
++ *
++ * 覆盖：
++ *   - 启用态：仅严格 'true'（trim + 小写归一化后）判定 enabled；
++ *   - 缺失态：undefined / null / 空串 / 纯空白 → reason='missing'，关闭；
++ *   - 异常态：'1' / 'yes' / 'on' / 'truex' 等非 true 取值 → reason='invalid'，关闭；
++ *   - 可注入 env 对象，不触碰真实 process.env 之外的副作用。
++ */
++
++const gate = require('../../config/autoAssessmentGate');
++
++const KEY = gate.ENV_KEY;
++
++function envOf(value) {
++  const env = {};
++  if (value !== undefined) env[KEY] = value;
++  return env;
++}
++
++describe('resolveAutoAssessmentGate · fail-closed 三态', () => {
++  test('严格 true 启用（含大小写/空白归一化）', () => {
++    expect(gate.resolveAutoAssessmentGate(envOf('true')).enabled).toBe(true);
++    expect(gate.resolveAutoAssessmentGate(envOf('TRUE')).enabled).toBe(true);
++    expect(gate.resolveAutoAssessmentGate(envOf(' True ')).enabled).toBe(true);
++  });
++
++  test('缺失（undefined / null / 空串 / 纯空白）→ missing，关闭', () => {
++    for (const v of [undefined, null, '', '   ']) {
++      const r = gate.resolveAutoAssessmentGate(envOf(v));
++      expect(r.enabled).toBe(false);
++      expect(r.reason).toBe('missing');
++    }
++  });
++
++  test('异常取值（1 / yes / on / truex / 0）→ invalid，关闭', () => {
++    for (const v of ['1', 'yes', 'on', 'truex', '0', 'false', 'Y', ' True, ']) {
++      const r = gate.resolveAutoAssessmentGate(envOf(v));
++      expect(r.enabled).toBe(false);
++      expect(r.reason).toBe('invalid');
++    }
++  });
++
++  test('isAutoAssessmentEnabled 与 resolve 一致', () => {
++    expect(gate.isAutoAssessmentEnabled(envOf('true'))).toBe(true);
++    expect(gate.isAutoAssessmentEnabled(envOf(undefined))).toBe(false);
++    expect(gate.isAutoAssessmentEnabled(envOf('yes'))).toBe(false);
++  });
++});
++
++describe('isAutoAssessmentEnabled · 默认读取 process.env 且 fail-closed', () => {
++  beforeEach(() => {
++    delete process.env[KEY];
++  });
++
++  test('未配置（默认）→ 关闭', () => {
++    expect(gate.isAutoAssessmentEnabled()).toBe(false);
++  });
++
++  test('进程环境显式 true → 启用', () => {
++    process.env[KEY] = 'true';
++    expect(gate.isAutoAssessmentEnabled()).toBe(true);
++  });
++
++  test('进程环境异常值 → 关闭', () => {
++    process.env[KEY] = 'yes';
++    expect(gate.isAutoAssessmentEnabled()).toBe(false);
++  });
++});
+diff --git a/server/config/autoAssessmentGate.js b/server/config/autoAssessmentGate.js
+new file mode 100644
+index 0000000..766ede8
+--- /dev/null
++++ b/server/config/autoAssessmentGate.js
+@@ -0,0 +1,73 @@
++'use strict';
++
++/**
++ * 自动考核隔离开关（HSE-Sprint-13-FIX02 WP-A）
++ * ============================================================================
++ * 背景：首批上线范围内，三违「自动扣分 / 自动撤销 / 自动传导 / 自动快照重算」属于
++ * 尚未完成可靠性验证的后置能力（FIX01 B4），不得作为已完成能力对外开放。本模块
++ * 在生产代码层提供一个 **fail-closed（默认关闭）** 的统一开关，供所有自动考核
++ * 生产通路在写库前统一判定。
++ *
++ * 判定口径（fail-closed）：
++ *   - 环境变量 `HSE_AUTO_ASSESSMENT_ENABLED` 缺失、空值、或非严格 `true` 取值
++ *     （`1` / `yes` / `on` / `TRUE` 以外的异常写法）一律按 **关闭** 处理；
++ *   - 仅当取值经过 trim + 小写化后严格等于 `'true'` 才判定启用；
++ *   - 本模块为纯函数，不读库、不发日志副作用，便于离线单测三态（关闭/缺失/异常）。
++ *
++ * 隔离边界（重要）：
++ *   - 被本开关隔离的是 **自动通路**：定时扫描、事件驱动扣分/撤销/传导、规则引擎
++ *     自动扣分门面、台账导入后的自动缺巡同步、责任传导自动生成。
++ *   - **人工业务完全不受本开关影响**：三违人工登记/整改/复核/关闭、人工考核登记、
++ *     人工审核通过/驳回/调整/解锁、人工历史补录（executionMode='backfill'）、
++ *     人工评分快照汇总，均不经过本开关判定。
++ *
++ * 解锁条件（不在本模块内实现）：WP-B 可靠性隔离实测 PASS + 经理岗权威台账到位或
++ * 书面豁免 + 候选迁移入账本 + 独立验收签字后，由运维在生产配置显式置
++ * `HSE_AUTO_ASSESSMENT_ENABLED=true`，按「功能开关 + 角色授权 + 公告」三步灰度开放。
++ * ============================================================================
++ */
++
++const ENV_KEY = 'HSE_AUTO_ASSESSMENT_ENABLED';
++
++/**
++ * 归一化环境取值：trim + 小写化；空输入返回空串。
++ * @param {unknown} value
++ * @returns {string}
++ */
++function normalizeEnvValue(value) {
++  if (value == null) return '';
++  return String(value).trim().toLowerCase();
++}
++
++/**
++ * 解析开关状态（含判定原因，供日志/排障/单测使用）。
++ * @param {NodeJS.ProcessEnv} [env] 可注入环境变量（默认 process.env）
++ * @returns {{ enabled: boolean, reason: 'enabled'|'missing'|'invalid', envKey: string, raw: unknown }}
++ */
++function resolveAutoAssessmentGate(env) {
++  const source = env || process.env;
++  const raw = source ? source[ENV_KEY] : undefined;
++
++  if (raw == null || String(raw).trim() === '') {
++    return { enabled: false, reason: 'missing', envKey: ENV_KEY, raw: raw == null ? null : String(raw) };
++  }
++  if (normalizeEnvValue(raw) !== 'true') {
++    return { enabled: false, reason: 'invalid', envKey: ENV_KEY, raw: String(raw).slice(0, 100) };
++  }
++  return { enabled: true, reason: 'enabled', envKey: ENV_KEY, raw: 'true' };
++}
++
++/**
++ * 是否启用自动考核通路（fail-closed）。
++ * @param {NodeJS.ProcessEnv} [env]
++ * @returns {boolean}
++ */
++function isAutoAssessmentEnabled(env) {
++  return resolveAutoAssessmentGate(env).enabled;
++}
++
++module.exports = {
++  ENV_KEY,
++  resolveAutoAssessmentGate,
++  isAutoAssessmentEnabled,
++};
+diff --git a/server/db/audit/t3-schema-compat-audit.json b/server/db/audit/t3-schema-compat-audit.json
+index 710d8ba..8cbaf5a 100644
+--- a/server/db/audit/t3-schema-compat-audit.json
++++ b/server/db/audit/t3-schema-compat-audit.json
+@@ -66,7 +66,7 @@
+     ]
+   },
+   "summary": {
+-    "scannedJsFiles": 1099,
++    "scannedJsFiles": 1103,
+     "scannedSqlSourceFiles": 203,
+     "totalOccurrences": 3408,
+     "distinctTargetTablesWithReferences": [
+@@ -27161,7 +27161,7 @@
+       "table": "hse_org_unit",
+       "column": null,
+       "file": "server/services/assessmentScheduler.js",
+-      "line": 152,
++      "line": 153,
+       "refType": "table",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -27174,7 +27174,7 @@
+       "table": "hse_org_unit",
+       "column": null,
+       "file": "server/services/assessmentScheduler.js",
+-      "line": 159,
++      "line": 160,
+       "refType": "column",
+       "codeCategory": "runtime-dynamic",
+       "attribution": "single-table-unqualified",
+@@ -27188,7 +27188,7 @@
+       "table": "hse_org_unit",
+       "column": null,
+       "file": "server/services/assessmentScheduler.js",
+-      "line": 164,
++      "line": 165,
+       "refType": "column",
+       "codeCategory": "runtime-dynamic",
+       "attribution": "single-table-unqualified",
+@@ -45249,7 +45249,7 @@
+       "objectName": "row",
+       "property": "department",
+       "file": "server/services/importExcelService.js",
+-      "line": 721,
++      "line": 722,
+       "kind": "js-property-access",
+       "codeCategory": "runtime-static",
+       "note": "JS 属性读取（非直接 SQL 列名）；可能来自 SQL 输出别名、SELECT 子查询别名或内存对象，需结合对应 SQL 判定物理列。",
+diff --git a/server/middleware/pendingApprovalGuard.js b/server/middleware/pendingApprovalGuard.js
+new file mode 100644
+index 0000000..93eb0b0
+--- /dev/null
++++ b/server/middleware/pendingApprovalGuard.js
+@@ -0,0 +1,112 @@
++/**
++ * WP-C FIX02：未决权限项「保守关闭」闸门（fail-closed）
++ *
++ * 背景（FIX01 收口后遗留）：
++ *   G-1（inspector / township_manager / 特权角色跨组织可见范围口径）、G-2（特权角色跨组织
++ *   行级收敛、三违被检查人跨组织可见）、G-6（员工域/事故域写路径字段级跨组织归属）等
++ *   权限项尚未取得业务负责人书面确认。在书面决策落地前，对其中「敏感跨组织读取」端点采取
++ *   后端代码层保守拒绝：除既有授权的监督角色外，其余角色一律 403 PERMISSION_PENDING_APPROVAL。
++ *
++ * 红线（本模块严格遵守）：
++ *   1. 不新增角色、不扩大 admin / system_admin / hse_manager 既有权限；不改 JWT / login /
++ *      auth 主体认证，不重构全局认证系统。
++ *   2. 闸门只做「角色 + 已登记特征码」判定；身份解析复用既有 authMiddleware 注入的 req.user。
++ *   3. 闸门关闭不删除端点、代码或表；恢复只需业务书面批准后，在决策表登记并把对应特征码
++ *      approved 置为 true（见 deliverables 决策表），不改判定逻辑、不改路由。
++ *   4. 判定过程出现未登记特征码 / 配置异常时按 fail-closed 拒绝，绝不匿名放行。
++ *
++ * 与既有 requireRole / requirePermission / orgScope 的关系：
++ *   - 本闸门是叠加在既有认证之上的「未决功能关闭入口」，不替代既有角色/权限/组织行级守卫。
++ *   - 既有已闭环契约（隐患/三违/事故/网格）的路由守卫不在本闸门覆盖范围。
++ */
++
++// 既有授权的监督角色（复用既有体系，不新增、不放宽）。
++// 这些角色在 FIX01 及更早验收中已被授予监督/管理视角；本闸门不改变其既有权限。
++const SUPERVISION_ROLES = ['admin', 'system_admin', 'hse_manager'];
++
++/**
++ * 未决特征码注册表。
++ * approved 默认全部 false（未获业务书面批准）；只有决策表登记书面批准后才可置 true。
++ * basis 仅记录待决问题与对应 FIX01 未决项，供审计追溯，不作为放行依据。
++ */
++const PENDING_APPROVAL_REGISTRY = {
++  // G-1/G-6：员工选择器——全量选人清单，无组织行级收敛
++  'WPC02-EMP-SELECTOR': { approved: false, basis: 'G-1/G-6 员工选择器跨组织可见范围待业务裁定' },
++  // G-1/G-6：员工档案/花名册详情与驾驶信息
++  'WPC02-EMP-PROFILE': { approved: false, basis: 'G-1/G-6 员工档案跨组织可见范围待业务裁定' },
++  // G-1：部门下员工清单（组织结构 + 人员挂接）
++  'WPC02-EMP-DEPT-EMPLOYEES': { approved: false, basis: 'G-1 部门-人员挂接跨组织可见范围待业务裁定' },
++  // G-1/G-6：员工证件台账宽读
++  'WPC02-EMP-CERTIFICATE': { approved: false, basis: 'G-1/G-6 证件台账跨组织可见范围待业务裁定' },
++  // G-1/G-6：员工/岗位安全画像宽读
++  'WPC02-EMP-SAFETY-PROFILE': { approved: false, basis: 'G-1/G-6 安全画像跨组织可见范围待业务裁定' },
++  // G-1：岗位清单宽读
++  'WPC02-POSITION-LIST': { approved: false, basis: 'G-1 岗位清单跨组织可见范围待业务裁定' },
++  // G-1/G-6：岗位培训要求宽读
++  'WPC02-TRAINING-REQ': { approved: false, basis: 'G-1/G-6 岗位培训要求跨组织可见范围待业务裁定' },
++};
++
++/**
++ * 校验注册表完整性（启动期可复用；非法登记 → fail-closed 标记）。
++ */
++function isRegistered(featureCode) {
++  return Object.prototype.hasOwnProperty.call(PENDING_APPROVAL_REGISTRY, featureCode);
++}
++
++/**
++ * 生成闸门中间件。
++ * @param {string} featureCode 注册表中的未决特征码
++ * @returns {import('express').RequestHandler}
++ */
++function pendingApprovalGuard(featureCode) {
++  return (req, res, next) => {
++    // 1) 身份由上游 authMiddleware 解析；无身份 → 401（fail-closed，不匿名放行）
++    if (!req.user) {
++      return res.status(401).json({
++        success: false,
++        code: 401,
++        message: '请先登录',
++      });
++    }
++
++    // 2) 未登记特征码属于配置错误：fail-closed 503，避免误放行
++    if (!isRegistered(featureCode)) {
++      return res.status(503).json({
++        success: false,
++        code: 'PENDING_APPROVAL_GATE_MISCONFIGURED',
++        message: '权限闸门未正确登记（fail-closed）',
++        data: { feature: featureCode },
++      });
++    }
++
++    const entry = PENDING_APPROVAL_REGISTRY[featureCode];
++
++    // 3) 已在决策表书面批准 → 放行（批准以注册表 approved=true 为准）
++    if (entry.approved === true) {
++      return next();
++    }
++
++    // 4) 既有监督角色放行（不扩大其权限，仅不被本闸门拦截）
++    if (SUPERVISION_ROLES.includes(req.user.role)) {
++      return next();
++    }
++
++    // 5) 其余角色：未决敏感跨组织读取，保守拒绝
++    return res.status(403).json({
++      success: false,
++      code: 'PERMISSION_PENDING_APPROVAL',
++      message: '该功能权限口径待业务负责人书面确认，已保守关闭（fail-closed）',
++      data: {
++        feature: featureCode,
++        basis: entry.basis,
++      },
++    });
++  };
++}
++
++module.exports = {
++  SUPERVISION_ROLES,
++  PENDING_APPROVAL_REGISTRY,
++  isRegistered,
++  pendingApprovalGuard,
++};
+diff --git a/server/routes/hse-employee/certificates.js b/server/routes/hse-employee/certificates.js
+index f2a304f..35989f9 100644
+--- a/server/routes/hse-employee/certificates.js
++++ b/server/routes/hse-employee/certificates.js
+@@ -8,6 +8,7 @@ const express = require('express');
+ const router = express.Router();
+ 
+ const { requireRole, requirePermission } = require('../../middleware/auth');
++const { pendingApprovalGuard } = require('../../middleware/pendingApprovalGuard');
+ const {
+   listCertificates,
+   getCertificateStats,
+@@ -21,17 +22,20 @@ const {
+   batchImportCertificates,
+ } = require('../../controllers/hse-certificates');
+ 
++// WPC02 闸门：证件台账跨组织可见口径未获业务书面确认，非监督角色保守关闭（fail-closed）
++const certGate = pendingApprovalGuard('WPC02-EMP-CERTIFICATE');
++
+ // GET /certificates — 分页查询证件
+-router.get('/certificates', listCertificates);
++router.get('/certificates', certGate, listCertificates);
+ 
+ // GET /certificates/stats — 证件统计
+-router.get('/certificates/stats', getCertificateStats);
++router.get('/certificates/stats', certGate, getCertificateStats);
+ 
+ // GET /certificates/:id — 证件详情
+-router.get('/certificates/:id', getCertificate);
++router.get('/certificates/:id', certGate, getCertificate);
+ 
+ // GET /certificates/employee/:employeeId — 查询某员工的所有证件
+-router.get('/certificates/employee/:employeeId', listCertificatesByEmployee);
++router.get('/certificates/employee/:employeeId', certGate, listCertificatesByEmployee);
+ 
+ // POST /certificates — 新增证件
+ router.post('/certificates', requireRole('admin', 'hse_manager'), requirePermission('hse:personnel:create'), createCertificate);
+@@ -43,10 +47,10 @@ router.put('/certificates/:id', requireRole('admin', 'hse_manager'), requirePerm
+ router.delete('/certificates/:id', requireRole('admin', 'hse_manager'), requirePermission('hse:personnel:delete'), deleteCertificate);
+ 
+ // GET /certificates/expiring/:days — 临期证件列表
+-router.get('/certificates/expiring/:days', listExpiringCertificates);
++router.get('/certificates/expiring/:days', certGate, listExpiringCertificates);
+ 
+ // GET /certificates/expired/list — 已过期证件列表
+-router.get('/certificates/expired/list', listExpiredCertificates);
++router.get('/certificates/expired/list', certGate, listExpiredCertificates);
+ 
+ // POST /certificates/batch-import — 批量导入证件（JSON）
+ router.post('/certificates/batch-import', requireRole('admin', 'hse_manager'), requirePermission('hse:personnel:import'), batchImportCertificates);
+diff --git a/server/routes/hse-employee/org-tree.js b/server/routes/hse-employee/org-tree.js
+index fede061..63f03c3 100644
+--- a/server/routes/hse-employee/org-tree.js
++++ b/server/routes/hse-employee/org-tree.js
+@@ -9,6 +9,7 @@ const router = express.Router();
+ 
+ const { decryptMiddleware } = require('../../middleware/encryption');
+ const { requireRole, requirePermission } = require('../../middleware/auth');
++const { pendingApprovalGuard } = require('../../middleware/pendingApprovalGuard');
+ const { ENCRYPT_FIELDS } = require('./_shared');
+ const {
+   getOrgTree,
+@@ -26,7 +27,8 @@ router.get('/departments/tree', getOrgTree);
+ router.get('/departments', listDepartments);
+ 
+ // GET /departments/:id/employees — 查询部门下的员工列表
+-router.get('/departments/:id/employees', decryptMiddleware(...ENCRYPT_FIELDS), listDepartmentEmployees);
++// WPC02 闸门：部门-人员挂接跨组织可见口径未获业务书面确认，非监督角色保守关闭（fail-closed）
++router.get('/departments/:id/employees', pendingApprovalGuard('WPC02-EMP-DEPT-EMPLOYEES'), decryptMiddleware(...ENCRYPT_FIELDS), listDepartmentEmployees);
+ 
+ // POST /departments — 新增部门
+ router.post('/departments', requireRole('admin', 'hse_manager'), requirePermission('hse:personnel:create'), createDepartment);
+diff --git a/server/routes/hse-employee/position.js b/server/routes/hse-employee/position.js
+index 2a725d8..d08aef5 100644
+--- a/server/routes/hse-employee/position.js
++++ b/server/routes/hse-employee/position.js
+@@ -8,6 +8,7 @@ const express = require('express');
+ const router = express.Router();
+ 
+ const { requireRole, requirePermission } = require('../../middleware/auth');
++const { pendingApprovalGuard } = require('../../middleware/pendingApprovalGuard');
+ const {
+   listPositions,
+   createPosition,
+@@ -16,7 +17,7 @@ const {
+ } = require('../../controllers/hse-position');
+ 
+ // GET /positions — 岗位列表
+-router.get('/positions', listPositions);
++router.get('/positions', pendingApprovalGuard('WPC02-POSITION-LIST'), listPositions);
+ 
+ // POST /positions — 新增岗位
+ router.post('/positions', requireRole('admin', 'hse_manager'), requirePermission('hse:personnel:create'), createPosition);
+diff --git a/server/routes/hse-employee/profile-center.js b/server/routes/hse-employee/profile-center.js
+index cecef01..c392c01 100644
+--- a/server/routes/hse-employee/profile-center.js
++++ b/server/routes/hse-employee/profile-center.js
+@@ -16,20 +16,24 @@ const {
+   getProfileAssignments,
+   getDriverInfo,
+ } = require('../../controllers/hse-profile-center');
++const { pendingApprovalGuard } = require('../../middleware/pendingApprovalGuard');
++
++// WPC02 闸门：员工档案/花名册跨组织可见口径未获业务书面确认，非监督角色保守关闭（fail-closed）
++const profileGate = pendingApprovalGuard('WPC02-EMP-PROFILE');
+ 
+ // GET /employees/profile/list — 员工档案列表（分页 + 搜索 + 筛选）
+-router.get('/employees/profile/list', decryptMiddleware(...ENCRYPT_FIELDS), getProfileList);
++router.get('/employees/profile/list', profileGate, decryptMiddleware(...ENCRYPT_FIELDS), getProfileList);
+ 
+ // GET /employees/profile/roster-version — 花名册名单版本号
+-router.get('/employees/profile/roster-version', getRosterVersion);
++router.get('/employees/profile/roster-version', profileGate, getRosterVersion);
+ 
+ // GET /employees/profile/:id — 员工档案详情
+-router.get('/employees/profile/:id', decryptMiddleware(...ENCRYPT_FIELDS), getProfileDetail);
++router.get('/employees/profile/:id', profileGate, decryptMiddleware(...ENCRYPT_FIELDS), getProfileDetail);
+ 
+ // GET /employees/profile/:id/assignments — 员工任职历史列表
+-router.get('/employees/profile/:id/assignments', getProfileAssignments);
++router.get('/employees/profile/:id/assignments', profileGate, getProfileAssignments);
+ 
+ // GET /employees/profile/:id/driver-info — 员工驾驶员信息（从 employee_assignment.remark 解析）
+-router.get('/employees/profile/:id/driver-info', getDriverInfo);
++router.get('/employees/profile/:id/driver-info', profileGate, getDriverInfo);
+ 
+ module.exports = router;
+\ No newline at end of file
+diff --git a/server/routes/hse-employee/safety-profiles.js b/server/routes/hse-employee/safety-profiles.js
+index b46f960..e9b72f3 100644
+--- a/server/routes/hse-employee/safety-profiles.js
++++ b/server/routes/hse-employee/safety-profiles.js
+@@ -8,6 +8,7 @@ const express = require('express');
+ const router = express.Router();
+ 
+ const { requireRole, requirePermission } = require('../../middleware/auth');
++const { pendingApprovalGuard } = require('../../middleware/pendingApprovalGuard');
+ const {
+   listSafetyProfiles,
+   getSafetyProfileStats,
+@@ -25,14 +26,17 @@ const {
+   batchAssessPositionSafetyProfiles,
+ } = require('../../controllers/hse-safety-profiles');
+ 
++// WPC02 闸门：员工/岗位安全画像跨组织可见口径未获业务书面确认，非监督角色保守关闭（fail-closed）
++const safetyGate = pendingApprovalGuard('WPC02-EMP-SAFETY-PROFILE');
++
+ // GET /safety-profiles — 分页查询一人一档
+-router.get('/safety-profiles', listSafetyProfiles);
++router.get('/safety-profiles', safetyGate, listSafetyProfiles);
+ 
+ // GET /safety-profiles/stats — 一人一档统计
+-router.get('/safety-profiles/stats', getSafetyProfileStats);
++router.get('/safety-profiles/stats', safetyGate, getSafetyProfileStats);
+ 
+ // GET /safety-profiles/employee/:employeeId — 查询某员工一人一档
+-router.get('/safety-profiles/employee/:employeeId', getEmployeeSafetyProfile);
++router.get('/safety-profiles/employee/:employeeId', safetyGate, getEmployeeSafetyProfile);
+ 
+ // POST /safety-profiles/employee/:employeeId/assess — 手动触发风险评估
+ router.post('/safety-profiles/employee/:employeeId/assess', requireRole('admin', 'hse_manager'), requirePermission('hse:personnel:create'), assessEmployeeRisk);
+@@ -44,16 +48,16 @@ router.put('/safety-profiles/:id', requireRole('admin', 'hse_manager'), requireP
+ router.post('/safety-profiles/batch-assess', requireRole('admin', 'hse_manager'), requirePermission('hse:personnel:create'), batchAssessSafetyProfiles);
+ 
+ // GET /position-safety-profiles — 分页查询岗位安全画像
+-router.get('/position-safety-profiles', listPositionSafetyProfiles);
++router.get('/position-safety-profiles', safetyGate, listPositionSafetyProfiles);
+ 
+ // GET /position-safety-profiles/stats — 岗位安全画像统计
+-router.get('/position-safety-profiles/stats', getPositionSafetyProfileStats);
++router.get('/position-safety-profiles/stats', safetyGate, getPositionSafetyProfileStats);
+ 
+ // GET /position-safety-profiles/:id — 岗位安全画像详情
+-router.get('/position-safety-profiles/:id', getPositionSafetyProfile);
++router.get('/position-safety-profiles/:id', safetyGate, getPositionSafetyProfile);
+ 
+ // GET /position-safety-profiles/position/:positionId — 查询某岗位的安全画像
+-router.get('/position-safety-profiles/position/:positionId', getPositionSafetyProfileByPosition);
++router.get('/position-safety-profiles/position/:positionId', safetyGate, getPositionSafetyProfileByPosition);
+ 
+ // POST /position-safety-profiles — 新增/更新岗位安全画像
+ router.post('/position-safety-profiles', requireRole('admin', 'hse_manager'), requirePermission('hse:personnel:create'), upsertPositionSafetyProfile);
+diff --git a/server/routes/hse-employee/selector.js b/server/routes/hse-employee/selector.js
+index 6be5b1c..73038eb 100644
+--- a/server/routes/hse-employee/selector.js
++++ b/server/routes/hse-employee/selector.js
+@@ -12,14 +12,18 @@ const {
+   getSelectorById,
+   batchSelector,
+ } = require('../../controllers/hse-selector');
++const { pendingApprovalGuard } = require('../../middleware/pendingApprovalGuard');
++
++// WPC02 闸门：员工选择器跨组织可见口径未获业务书面确认，非监督角色保守关闭（fail-closed）
++const selectorGate = pendingApprovalGuard('WPC02-EMP-SELECTOR');
+ 
+ // GET /employees/selector — 员工选择列表（精简字段，支持关键词搜索 + 组织/岗位/驾驶员筛选）
+-router.get('/employees/selector', listSelector);
++router.get('/employees/selector', selectorGate, listSelector);
+ 
+ // GET /employees/selector/:id — 员工选择单条查询（用于已选择员工的回显）
+-router.get('/employees/selector/:id', getSelectorById);
++router.get('/employees/selector/:id', selectorGate, getSelectorById);
+ 
+ // POST /employees/selector/batch — 员工选择批量查询（用于批量回显，如培训人员列表）
+-router.post('/employees/selector/batch', batchSelector);
++router.post('/employees/selector/batch', selectorGate, batchSelector);
+ 
+ module.exports = router;
+diff --git a/server/routes/hse-employee/trainings.js b/server/routes/hse-employee/trainings.js
+index 5c9db1f..8098072 100644
+--- a/server/routes/hse-employee/trainings.js
++++ b/server/routes/hse-employee/trainings.js
+@@ -7,6 +7,7 @@ const express = require('express');
+ const router = express.Router();
+ 
+ const { requireRole, requirePermission } = require('../../middleware/auth');
++const { pendingApprovalGuard } = require('../../middleware/pendingApprovalGuard');
+ const {
+   listPositionTrainingRequirements,
+   getPositionTrainingRequirementsStats,
+@@ -42,17 +43,20 @@ const {
+   batchAnalyzeTrainingCompliance,
+ } = require('../../controllers/hse-trainings');
+ 
++// WPC02 闸门：岗位培训要求跨组织可见口径未获业务书面确认，非监督角色保守关闭（fail-closed）
++const trainingReqGate = pendingApprovalGuard('WPC02-TRAINING-REQ');
++
+ // GET /position-training-requirements — 分页查询岗位培训要求
+-router.get('/position-training-requirements', listPositionTrainingRequirements);
++router.get('/position-training-requirements', trainingReqGate, listPositionTrainingRequirements);
+ 
+ // GET /position-training-requirements/stats — 岗位培训要求统计
+-router.get('/position-training-requirements/stats', getPositionTrainingRequirementsStats);
++router.get('/position-training-requirements/stats', trainingReqGate, getPositionTrainingRequirementsStats);
+ 
+ // GET /position-training-requirements/:id — 岗位培训要求详情
+-router.get('/position-training-requirements/:id', getPositionTrainingRequirement);
++router.get('/position-training-requirements/:id', trainingReqGate, getPositionTrainingRequirement);
+ 
+ // GET /position-training-requirements/position/:positionId — 查询某岗位的培训要求
+-router.get('/position-training-requirements/position/:positionId', listPositionTrainingRequirementsByPosition);
++router.get('/position-training-requirements/position/:positionId', trainingReqGate, listPositionTrainingRequirementsByPosition);
+ 
+ // POST /position-training-requirements — 新增岗位培训要求
+ router.post('/position-training-requirements', requireRole('admin', 'hse_manager'), requirePermission('hse:personnel:create'), createPositionTrainingRequirement);
+diff --git a/server/services/__tests__/assessmentEventService.unit.test.js b/server/services/__tests__/assessmentEventService.unit.test.js
+index d93c5aa..d288645 100644
+--- a/server/services/__tests__/assessmentEventService.unit.test.js
++++ b/server/services/__tests__/assessmentEventService.unit.test.js
+@@ -39,6 +39,12 @@ const { pool } = require('../../config/db');
+ const ruleEngine = require('../ruleEngine/engine');
+ const eventService = require('../assessmentEventService');
+ 
++// FIX02 WP-A：本文件覆盖 LIVE 事件分发/补偿重放链路，显式开启 fail-closed 开关；
++// 关闭态（不入队/不分发/不领取）由 autoAssessmentGate 专项单测覆盖。
++beforeAll(() => {
++  process.env.HSE_AUTO_ASSESSMENT_ENABLED = 'true';
++});
++
+ const VIOLATION_CREATED = 'VIOLATION_CREATED';
+ 
+ function makeClient() {
+diff --git a/server/services/__tests__/assessmentScheduler.unit.test.js b/server/services/__tests__/assessmentScheduler.unit.test.js
+index 3860bb1..eca9c6a 100644
+--- a/server/services/__tests__/assessmentScheduler.unit.test.js
++++ b/server/services/__tests__/assessmentScheduler.unit.test.js
+@@ -36,6 +36,12 @@ const { pool, isConnected } = require('../../config/db');
+ const gridUnchecked = require('../gridUncheckedDeductionService');
+ const scheduler = require('../assessmentScheduler');
+ 
++// FIX02 WP-A：本文件覆盖 LIVE 定时扫描链路，显式开启 fail-closed 开关；
++// 关闭态（不注册 cron / 扫描早退）由 autoAssessmentGate 专项单测覆盖。
++beforeAll(() => {
++  process.env.HSE_AUTO_ASSESSMENT_ENABLED = 'true';
++});
++
+ // 通用 helper：按 SQL 关键字分发 pool.query 实现
+ function mockQueryBySql(handlers) {
+   pool.query.mockImplementation(async (sql, params) => {
+diff --git a/server/services/__tests__/autoAssessmentDisabled.unit.test.js b/server/services/__tests__/autoAssessmentDisabled.unit.test.js
+new file mode 100644
+index 0000000..6a7e82d
+--- /dev/null
++++ b/server/services/__tests__/autoAssessmentDisabled.unit.test.js
+@@ -0,0 +1,126 @@
++'use strict';
++
++/**
++ * FIX02 WP-A · 自动考核通路 fail-closed 隔离行为单测（不连真实库）
++ *
++ * 开关关闭（默认/缺失/异常，本文件统一不配置 env）时断言：
++ *   - 事件服务：publish 不入队；consume 不登记日志、不分发；retryPendingEvents 不领取重放；
++ *   - 网格缺巡服务：不转调规则引擎；
++ *   - 考核调度器：不注册 cron；每日校验 / 网格校验 / 超期扫描早退；
++ *   - 责任传导服务：返回 409 停用描述符，不写传导扣分。
++ *
++ * mock 策略：config/db 空实现；下游评分引擎 / 规则引擎 / 调度依赖全部 jest.mock。
++ */
++
++jest.mock('../../config/db', () => ({
++  pool: { query: jest.fn(), connect: jest.fn() },
++  isConnected: jest.fn(() => true),
++}));
++
++jest.mock('../assessmentScoringEngine', () => ({
++  recalculateTarget: jest.fn(),
++  logAudit: jest.fn(),
++  findAssessmentTarget: jest.fn(async () => null),
++  findCycleForDate: jest.fn(async () => ({ id: 1 })),
++  getEmployeeWithManager: jest.fn(async () => null),
++  addAutoDeduction: jest.fn(async () => null),
++  removeAutoDeduction: jest.fn(async () => null),
++  TRANSMISSION_RATIO: 1,
++  CHAIN_LEVEL: 1,
++}));
++
++jest.mock('../ruleEngine/engine', () => ({
++  runCycleAdapters: jest.fn(),
++  runCycleAutoDeductions: jest.fn(),
++}));
++
++const { pool, isConnected } = require('../../config/db');
++
++beforeEach(() => {
++  delete process.env.HSE_AUTO_ASSESSMENT_ENABLED;
++  jest.clearAllMocks();
++  isConnected.mockReturnValue(true);
++});
++
++describe('事件服务（assessmentEventService）· 关闭态', () => {
++  const eventService = require('../assessmentEventService');
++
++  test('publish 不入队、不调度消费', () => {
++    const published = eventService.publish('VIOLATION_CREATED', { violationId: 1 });
++    expect(published).toBe(false);
++    expect(pool.query).not.toHaveBeenCalled();
++  });
++
++  test('consume 不登记事件日志、不分发自动扣分', async () => {
++    const res = await eventService.consume('VIOLATION_CREATED', { violationId: 1 });
++    expect(res.ok).toBe(false);
++    expect(res.reason).toBe('auto-assessment-disabled');
++    expect(pool.query).not.toHaveBeenCalled();
++  });
++
++  test('retryPendingEvents 不领取、不重放', async () => {
++    const res = await eventService.retryPendingEvents({ limit: 100 });
++    expect(res.replayed).toBe(0);
++    expect(res.failures).toBe(0);
++    expect(res.skipped).toBe('auto-assessment-disabled');
++    expect(pool.connect).not.toHaveBeenCalled();
++  });
++});
++
++describe('网格缺巡服务（gridUncheckedDeductionService）· 关闭态', () => {
++  const grid = require('../gridUncheckedDeductionService');
++  const engine = require('../ruleEngine/engine');
++
++  test('syncGridUncheckedDeductions 不转调规则引擎', async () => {
++    const res = await grid.syncGridUncheckedDeductions(24);
++    expect(res.ok).toBe(false);
++    expect(res.skipped).toBe('auto-assessment-disabled');
++    expect(engine.runCycleAutoDeductions).not.toHaveBeenCalled();
++  });
++
++  test('人工历史补录（backfill）不经过本开关（可转调）', async () => {
++    engine.runCycleAutoDeductions.mockResolvedValueOnce({ ok: true, affected: 0 });
++    await grid.syncGridUncheckedDeductions(24, { executionMode: 'backfill' });
++    expect(engine.runCycleAutoDeductions).toHaveBeenCalledWith(24, { dryRun: false, executionMode: 'backfill' });
++  });
++});
++
++describe('考核调度器（assessmentScheduler）· 关闭态', () => {
++  jest.mock('node-cron', () => ({ schedule: jest.fn(() => ({ stop: jest.fn() })) }));
++  const cron = require('node-cron');
++  const scheduler = require('../assessmentScheduler');
++
++  test('initAssessmentScheduler 不注册任何定时任务', () => {
++    scheduler.initAssessmentScheduler();
++    expect(cron.schedule).not.toHaveBeenCalled();
++  });
++
++  test('runDailyCheck 早退，不重算/不重放/不扫描', async () => {
++    const r = await scheduler.runDailyCheck();
++    expect(r.skipped).toBe('auto-assessment-disabled');
++    expect(pool.query).not.toHaveBeenCalled();
++  });
++
++  test('runGridCheck 早退，不同步缺巡扣分', async () => {
++    const r = await scheduler.runGridCheck();
++    expect(r.skipped).toBe('auto-assessment-disabled');
++    expect(pool.query).not.toHaveBeenCalled();
++  });
++
++  test('scanOverdueDeductions 早退，不触发超期扣分', async () => {
++    const r = await scheduler.scanOverdueDeductions();
++    expect(r.skipped).toBe('auto-assessment-disabled');
++    expect(pool.query).not.toHaveBeenCalled();
++  });
++});
++
++describe('责任传导服务（assessmentMonthlyChainService）· 关闭态', () => {
++  const chain = require('../assessmentMonthlyChainService');
++
++  test('generateChain 返回 409 停用描述符，不写传导扣分', async () => {
++    const res = await chain.generateChain({ id: 1, role: 'admin' }, { cycle_id: 24 });
++    expect(res.__t).toBe('error');
++    expect(res.code).toBe(409);
++    expect(pool.query).not.toHaveBeenCalled();
++  });
++});
+diff --git a/server/services/assessmentEventService.js b/server/services/assessmentEventService.js
+index 2f1b4f3..cc97a13 100644
+--- a/server/services/assessmentEventService.js
++++ b/server/services/assessmentEventService.js
+@@ -23,6 +23,7 @@
+ const { pool } = require('../config/db');
+ const engine = require('./assessmentScoringEngine');
+ const ruleEngine = require('./ruleEngine/engine');
++const { isAutoAssessmentEnabled } = require('../config/autoAssessmentGate');
+ 
+ // 事件状态机（hse_assessment_event_log.status）
+ //   pending    已登记、待领取（或首次登记尚未进入分发）
+@@ -78,6 +79,11 @@ const EVENT_TYPES = {
+  * @param {Object} opts - { silent: true } 表示静默（供测试/导入触发，不记日志）
+  */
+ function publish(type, payload = {}, opts = {}) {
++  // FIX02 WP-A：自动考核 fail-closed 开关关闭时，事件不入队、不调度消费，
++  // 不产生任何自动扣分/撤销/传导/快照更新。人工业务主流程不受影响（仅副作用被隔离）。
++  if (!isAutoAssessmentEnabled()) {
++    return false;
++  }
+   // 一般场景：setImmediate 异步处理，不阻塞业务请求
+   setImmediate(() => {
+     consume(type, payload).catch((err) => {
+@@ -98,6 +104,10 @@ function publish(type, payload = {}, opts = {}) {
+  *     静默放行处理，直接抛出，由上层/补偿重放兜底；不产生不可观测的半套扣分。
+  */
+ async function consume(type, payload = {}) {
++  // FIX02 WP-A：自动考核 fail-closed 关闭时，不登记事件日志、不分发、不写扣分/快照。
++  if (!isAutoAssessmentEnabled()) {
++    return { ok: false, reason: 'auto-assessment-disabled' };
++  }
+   const eventKey = buildEventKey(type, payload);
+   if (!eventKey) return { ok: false, reason: 'missing-key' };
+ 
+@@ -258,6 +268,10 @@ async function retryPendingEvents({
+   maxRetries = DEFAULT_MAX_RETRIES,
+   processingStaleMs = DEFAULT_PROCESSING_STALE_MS,
+ } = {}) {
++  // FIX02 WP-A：自动考核 fail-closed 关闭时，不领取/重放任何自动考核事件。
++  if (!isAutoAssessmentEnabled()) {
++    return { replayed: 0, failures: 0, items: [], skipped: 'auto-assessment-disabled' };
++  }
+   const claimed = await claimEligibleEvents({ limit, maxRetries, processingStaleMs });
+ 
+   const replayed = [];
+diff --git a/server/services/assessmentMonthlyChainService.js b/server/services/assessmentMonthlyChainService.js
+index 3abee99..b4635c0 100644
+--- a/server/services/assessmentMonthlyChainService.js
++++ b/server/services/assessmentMonthlyChainService.js
+@@ -20,10 +20,16 @@ const {
+   getSort,
+   recordAudit,
+ } = require('./assessmentMonthlyShared');
++const { isAutoAssessmentEnabled } = require('../config/autoAssessmentGate');
+ 
+ // 8.1 生成三违责任传导扣分
+ async function generateChain(user, body) {
+   try {
++    // FIX02 WP-A：自动责任传导属于未验证后置能力，fail-closed 关闭时拒绝生成传导扣分；
++    // 人工考核闭环（人工登记/审核/调整/人工评分）不受影响。
++    if (!isAutoAssessmentEnabled()) {
++      return { __t: 'error', code: 409, message: '自动责任传导已停用（fail-closed）；人工考核闭环不受影响' };
++    }
+     const { cycle_id } = body;
+ 
+     if (!cycle_id) {
+diff --git a/server/services/assessmentScheduler.js b/server/services/assessmentScheduler.js
+index 76be379..793f5b4 100644
+--- a/server/services/assessmentScheduler.js
++++ b/server/services/assessmentScheduler.js
+@@ -16,6 +16,7 @@ const engine = require('./assessmentScoringEngine');
+ const eventService = require('./assessmentEventService');
+ const gridUncheckedDeduction = require('./gridUncheckedDeductionService');
+ const { CONFIRMED_TARGET_ELIGIBILITY_SQL, FORMAL_EMPLOYEE_ELIGIBILITY_SQL } = require('./assessmentTargetEligibility');
++const { isAutoAssessmentEnabled } = require('../config/autoAssessmentGate');
+ 
+ // ============================================================
+ // 配置
+@@ -187,6 +188,8 @@ async function syncAssessmentTargets(cycleId) {
+ 
+ async function runDailyCheck() {
+   if (!isConnected()) return { skipped: 'memory-mode' };
++  // FIX02 WP-A：自动考核 fail-closed 关闭时，不做全量重算/事件补偿重放/超期扫描。
++  if (!isAutoAssessmentEnabled()) return { skipped: 'auto-assessment-disabled' };
+ 
+   const cycles = await pool.query(
+     `SELECT id, cycle_code, status FROM hse_assessment_cycle
+@@ -251,6 +254,8 @@ async function runDailyCheck() {
+  */
+ async function scanOverdueDeductions() {
+   if (!isConnected()) return { rectOverdue: 0, violationUnclosed: 0, taskOverdue: 0, meetingAbsent: 0 };
++  // FIX02 WP-A：fail-closed 关闭时不扫描超期/未关闭/逾期/缺席并触发自动扣分。
++  if (!isAutoAssessmentEnabled()) return { rectOverdue: 0, violationUnclosed: 0, taskOverdue: 0, meetingAbsent: 0, skipped: 'auto-assessment-disabled' };
+   const stats = { rectOverdue: 0, violationUnclosed: 0, taskOverdue: 0, meetingAbsent: 0 };
+ 
+   // 1) 隐患整改超期
+@@ -378,6 +383,8 @@ async function scanOverdueDeductions() {
+  */
+ async function runGridCheck() {
+   if (!isConnected()) return { skipped: 'memory-mode' };
++  // FIX02 WP-A：fail-closed 关闭时不做网格缺巡自动扣分同步。
++  if (!isAutoAssessmentEnabled()) return { skipped: 'auto-assessment-disabled' };
+ 
+   let cycles;
+   try {
+@@ -421,6 +428,12 @@ async function runGridCheck() {
+ let tasks = { create: null, daily: null, grid: null };
+ 
+ function initAssessmentScheduler() {
++  // FIX02 WP-A：自动考核 fail-closed 开关优先于既有 SCHEDULER_ENABLED；开关关闭时
++  // 不注册任何定时任务（周期创建/每日校验/网格校验/超期扫描均不触发）。
++  if (!isAutoAssessmentEnabled()) {
++    console.log('[assessment-scheduler] 自动考核已停用（HSE_AUTO_ASSESSMENT_ENABLED 未显式置 true，fail-closed）；定时调度未注册');
++    return;
++  }
+   if (!SCHEDULER_ENABLED) {
+     console.log('[assessment-scheduler] 定时调度已配置但未启用 (SCHEDULER_ENABLED=false)');
+     return;
+diff --git a/server/services/gridUncheckedDeductionService.js b/server/services/gridUncheckedDeductionService.js
+index 08ed022..b6aac15 100644
+--- a/server/services/gridUncheckedDeductionService.js
++++ b/server/services/gridUncheckedDeductionService.js
+@@ -26,6 +26,7 @@ const { runCycleAutoDeductions } = require('./ruleEngine/engine');
+ const { getRuleByAdapterKey, getRuleByCode } = require('./ruleEngine/ruleLoader');
+ const { getCategoryCap } = require('./ruleEngine/categoryCap');
+ const gridUncheckedAdapter = require('./ruleEngine/adapters/gridUncheckedAdapter');
++const { isAutoAssessmentEnabled } = require('../config/autoAssessmentGate');
+ 
+ const ADAPTER_KEY = 'grid_unchecked';
+ const RULE_CATEGORY = '三违管理';
+@@ -46,6 +47,10 @@ const RULE_CATEGORY = '三违管理';
+  */
+ async function syncGridUncheckedDeductions(cycleId, { dryRun = false, executionMode } = {}) {
+   if (!isConnected()) return { ok: false, reason: 'memory-mode', adapters: [] };
++  // FIX02 WP-A：fail-closed 开关（LIVE 自动通路）；人工历史补录 backfill 不经过本开关。
++  if (executionMode !== 'backfill' && !isAutoAssessmentEnabled()) {
++    return { ok: false, skipped: 'auto-assessment-disabled', cycleId, scanned: 0, affected: 0, adapters: [] };
++  }
+   return runCycleAutoDeductions(cycleId, { dryRun: !!dryRun, executionMode });
+ }
+ 
+diff --git a/server/services/importExcelService.js b/server/services/importExcelService.js
+index bc8f59e..2ac1170 100644
+--- a/server/services/importExcelService.js
++++ b/server/services/importExcelService.js
+@@ -22,6 +22,7 @@ const {
+   buildConflictKey,
+ } = shared;
+ const { confirmImportMemory } = require('./importMemoryService');
++const { isAutoAssessmentEnabled } = require('../config/autoAssessmentGate');
+ 
+ // ============================================================
+ // POST /api/import/parse — 解析文件
+@@ -1330,34 +1331,37 @@ async function confirmImportNative(fileRecordId, moduleType, operator, insurance
+     // 网格长月度缺巡扣分：台账刚导入，立即对「本次台账对应月份」的在评/待审核周期做幂等扫描
+     // （补传台账可让缺次归零回退扣分；该月无台账由服务内 no-ledger-data 守卫跳过，不写扣分）
+     // 仅扫 in_progress/pending_review，绝不自动改动 reviewed/frozen 周期
+-    try {
+-      const months = new Set(
+-        (data || [])
+-          .map((row) => (row.inspection_date ? String(row.inspection_date).slice(0, 7) : null))
+-          .filter(Boolean)
+-      );
+-      for (const month of months) {
+-        const [year, m] = String(month).split('-').map(Number);
+-        if (!year || !m) continue;
+-        const cycles = (
+-          await pool.query(
+-            `SELECT id FROM hse_assessment_cycle
+-             WHERE is_deleted=FALSE
+-               AND assessment_year=$1 AND assessment_month=$2
+-               AND status IN ('in_progress','pending_review')
+-             ORDER BY id DESC`,
+-            [year, m]
+-          )
+-        ).rows;
+-        for (const c of cycles) {
+-          const r = await gridUncheckedDeduction.syncGridUncheckedDeductions(c.id);
+-          if (r && r.ok && r.affected > 0) {
+-            console.log(`[NativeImport] 周期#${c.id}（${month}）网格缺巡扣分同步完成，受影响 ${r.affected} 个对象`);
++    // FIX02 WP-A：fail-closed 开关关闭时，导入后不再触发自动缺巡扣分同步。
++    if (isAutoAssessmentEnabled()) {
++      try {
++        const months = new Set(
++          (data || [])
++            .map((row) => (row.inspection_date ? String(row.inspection_date).slice(0, 7) : null))
++            .filter(Boolean)
++        );
++        for (const month of months) {
++          const [year, m] = String(month).split('-').map(Number);
++          if (!year || !m) continue;
++          const cycles = (
++            await pool.query(
++              `SELECT id FROM hse_assessment_cycle
++               WHERE is_deleted=FALSE
++                 AND assessment_year=$1 AND assessment_month=$2
++                 AND status IN ('in_progress','pending_review')
++               ORDER BY id DESC`,
++              [year, m]
++            )
++          ).rows;
++          for (const c of cycles) {
++            const r = await gridUncheckedDeduction.syncGridUncheckedDeductions(c.id);
++            if (r && r.ok && r.affected > 0) {
++              console.log(`[NativeImport] 周期#${c.id}（${month}）网格缺巡扣分同步完成，受影响 ${r.affected} 个对象`);
++            }
+           }
+         }
++      } catch (e) {
++        console.warn('[NativeImport] 网格缺巡扣分同步失败（不影响导入结果）:', e.message);
+       }
+-    } catch (e) {
+-      console.warn('[NativeImport] 网格缺巡扣分同步失败（不影响导入结果）:', e.message);
+     }
+   }
+ 
+diff --git a/server/services/ruleEngine/__tests__/engine.unit.test.js b/server/services/ruleEngine/__tests__/engine.unit.test.js
+index 0786b16..62560e8 100644
+--- a/server/services/ruleEngine/__tests__/engine.unit.test.js
++++ b/server/services/ruleEngine/__tests__/engine.unit.test.js
+@@ -56,6 +56,12 @@ const { applyCap } = require('../categoryCap');
+ const { recordRuleRun } = require('../runLogger');
+ const { runCycleAdapters, runCycleAutoDeductions, shouldWriteObservability } = require('../engine');
+ 
++// FIX02 WP-A：本文件覆盖 LIVE 自动扣分链路，显式开启 fail-closed 开关；
++// 关闭态三态（默认/缺失/异常）由 autoAssessmentGate 专项单测覆盖。
++beforeAll(() => {
++  process.env.HSE_AUTO_ASSESSMENT_ENABLED = 'true';
++});
++
+ const GRID = 'grid_unchecked';
+ const VIOLATION = 'violation_record';
+ 
+diff --git a/server/services/ruleEngine/engine.js b/server/services/ruleEngine/engine.js
+index 1b34d46..e0cf68d 100644
+--- a/server/services/ruleEngine/engine.js
++++ b/server/services/ruleEngine/engine.js
+@@ -21,6 +21,7 @@ const { getAdapter, listActiveAdapterKeys, registerAdapter } = require('./adapte
+ const { createDeductionWriter } = require('./deductionWriter');
+ const { applyCap, roleFromPosition } = require('./categoryCap');
+ const { recordRuleRun } = require('./runLogger');
++const { isAutoAssessmentEnabled } = require('../../config/autoAssessmentGate');
+ 
+ // 参与 affected 统计的写入动作（locked / noop 不计入变更）
+ const CHANGED_ACTIONS = new Set(['inserted', 'revived', 'updated']);
+@@ -131,6 +132,18 @@ async function resolveTasks(adapterKeys) {
+ async function runCycleAdapters(cycleId, { adapterKeys, dryRun = false, executionMode = 'live' } = {}) {
+   if (!isConnected()) return { ok: false, reason: 'memory-mode', adapters: [] };
+   const mode = executionMode === 'backfill' ? 'backfill' : 'live';
++
++  // FIX02 WP-A：自动考核 fail-closed 开关。
++  // LIVE 自动通路（scheduler / 事件重扫 / 导入联动 / 当期评分门面）在开关关闭时
++  // 一律不扫描、不落库、不撤销、不重算快照。
++  // HISTORICAL_BACKFILL（executionMode='backfill'）是人工显式历史补录入口，不经过本开关。
++  if (mode !== 'backfill' && !isAutoAssessmentEnabled()) {
++    return {
++      ok: false, reason: 'auto-assessment-disabled', cycleId, dryRun,
++      scanned: 0, assessed: 0, affected: 0, details: [], skipped: [], adapters: [],
++    };
++  }
++
+   if (mode === 'backfill') {
+     console.warn(`[rule-engine] HISTORICAL_BACKFILL：周期 ${cycleId} 以历史补录模式执行（规则配置有效期不阻断，须人工入口触发）`);
+   }
