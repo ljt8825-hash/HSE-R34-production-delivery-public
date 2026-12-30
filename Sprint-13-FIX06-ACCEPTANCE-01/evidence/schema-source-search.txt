@@ -1,0 +1,36 @@
+# main migration SQL search: CREATE TABLE hazard_versions
+# original FIX06 candidate fd516a5 migration SQL search
+# original candidate ensureTables + active writers
+fd516a5022561a4b0ae44e742bb1ec54ffa06d5b:server/services/hazardService.js:104:      CREATE TABLE IF NOT EXISTS hazard_versions (
+fd516a5022561a4b0ae44e742bb1ec54ffa06d5b:server/services/hazardService.js:114:    await pool.query('CREATE INDEX IF NOT EXISTS idx_hazard_versions_hazard ON hazard_versions(hazard_id)');
+fd516a5022561a4b0ae44e742bb1ec54ffa06d5b:server/services/hazardService.js:1324:// 复用既有 hazard_versions（version 列非空，统一 '1.0'，change_type 区分事件语义）
+fd516a5022561a4b0ae44e742bb1ec54ffa06d5b:server/services/hazardService.js:1329:    `INSERT INTO hazard_versions (hazard_id, version, change_type, change_summary, changed_by)
+fd516a5022561a4b0ae44e742bb1ec54ffa06d5b:server/services/hazardService.js:1438:    // 否则复查会用意见覆盖已提交的整改说明。复查意见仅落 hazard_versions 与审计。
+fd516a5022561a4b0ae44e742bb1ec54ffa06d5b:server/services/hazardService.js:1544:    // 否则正式关闭会用关闭意见覆盖已提交的整改说明。关闭意见仅落 hazard_versions 与审计。
+fd516a5022561a4b0ae44e742bb1ec54ffa06d5b:server/services/hazardService.js:1826:    INSERT INTO hazard_versions (hazard_id, version, change_type, change_summary, changed_by)
+fd516a5022561a4b0ae44e742bb1ec54ffa06d5b:server/services/hazardService.js:1912:    INSERT INTO hazard_versions (hazard_id, version, change_type, change_summary, changed_by)
+fd516a5022561a4b0ae44e742bb1ec54ffa06d5b:server/services/hazardService.js:1937:    'SELECT * FROM hazard_versions WHERE hazard_id = $1 ORDER BY created_at DESC',
+fd516a5022561a4b0ae44e742bb1ec54ffa06d5b:server/services/mobileV1OpsService.js:570:    `INSERT INTO public.hazard_versions (hazard_id, version, change_type, change_summary, changed_by)
+# test fixture hazard_versions references
+fd516a5022561a4b0ae44e742bb1ec54ffa06d5b:server/__tests__/alertsStateMachine.unit.test.js:93:    if (/INSERT INTO hazard_versions/i.test(s)) {
+fd516a5022561a4b0ae44e742bb1ec54ffa06d5b:server/__tests__/fix09-hazard-safe-closure.unit.test.js:121:      if (/INSERT INTO hazard_versions/.test(s)) {
+fd516a5022561a4b0ae44e742bb1ec54ffa06d5b:server/__tests__/fix09-hazard-safe-closure.unit.test.js:485:    record('D-version-failure', { failure: 'hazard_versions INSERT' }, { thrown: true, rolledBack: true }, steps);
+fd516a5022561a4b0ae44e742bb1ec54ffa06d5b:server/__tests__/hazardProductionScope.integration.test.js:57:  await pool.query('DELETE FROM hazard_versions WHERE hazard_id IN (SELECT id FROM hazards WHERE description LIKE $1)', [`${PREFIX}%`]);
+fd516a5022561a4b0ae44e742bb1ec54ffa06d5b:server/__tests__/hazardTransitionAudit.unit.test.js:76: * 内存假库：真实记录 SQL 顺序与参数，维护 hazards 行、hazard_versions、sys_operation_log。
+fd516a5022561a4b0ae44e742bb1ec54ffa06d5b:server/__tests__/hazardTransitionAudit.unit.test.js:140:      if (/INSERT INTO hazard_versions/i.test(s)) {
+fd516a5022561a4b0ae44e742bb1ec54ffa06d5b:server/__tests__/hazardTransitionAudit.unit.test.js:211:    expect(idx(/INSERT INTO hazard_versions/)).toBeGreaterThan(idx(/UPDATE hazards/));
+fd516a5022561a4b0ae44e742bb1ec54ffa06d5b:server/__tests__/hazardTransitionAudit.unit.test.js:212:    expect(idx(/INSERT INTO sys_operation_log/)).toBeGreaterThan(idx(/INSERT INTO hazard_versions/));
+fd516a5022561a4b0ae44e742bb1ec54ffa06d5b:server/__tests__/hazardTransitionAudit.unit.test.js:448:    const firstVersion = db.state.steps.findIndex((x) => /INSERT INTO hazard_versions/.test(x));
+fd516a5022561a4b0ae44e742bb1ec54ffa06d5b:server/__tests__/legacy-hazard-read-permission-closure.test.js:82:  await pool.query('DELETE FROM hazard_versions WHERE hazard_id IN (SELECT id FROM hazards WHERE description LIKE $1)', [`${PREFIX}%`]);
+fd516a5022561a4b0ae44e742bb1ec54ffa06d5b:server/__tests__/r03-pg/r04-t0b-pkg4-attachment-gc.test.js:112:      `SELECT to_regclass('public.hazard_attachments') AS a, to_regclass('public.hazard_versions') AS v`
+fd516a5022561a4b0ae44e742bb1ec54ffa06d5b:server/__tests__/r03-pg/r04-t0b-pkg4-attachment-gc.test.js:141:      await pool.query('DROP TABLE IF EXISTS public.hazard_versions');
+fd516a5022561a4b0ae44e742bb1ec54ffa06d5b:server/__tests__/r03-pg/r04-t0b-pkg4-attachment-gc.test.js:143:      await pool.query('DELETE FROM public.hazard_versions WHERE change_summary LIKE $1', [`%${RUN}%`]);
+fd516a5022561a4b0ae44e742bb1ec54ffa06d5b:server/__tests__/r03-pg/r04-t0b-pkg4-attachment-gc.test.js:554:    const vq = await pool.query('SELECT changed_by FROM public.hazard_versions WHERE hazard_id=$1', [hazardId]);
+fd516a5022561a4b0ae44e742bb1ec54ffa06d5b:server/__tests__/r04-t0b-pkg4-authz-and-routes.unit.test.js:312:    const insVer = client.calls.find((c) => /INSERT INTO hazard_versions/i.test(c.sql));
+fd516a5022561a4b0ae44e742bb1ec54ffa06d5b:server/__tests__/r04-t0b-pkg4-authz-and-routes.unit.test.js:362:      expect(client.calls.some((c) => /INSERT INTO hazard_versions/i.test(c.sql))).toBe(false);
+fd516a5022561a4b0ae44e742bb1ec54ffa06d5b:server/scripts/fix09-hazard-closure-e2e.cjs:143:    `SELECT change_type, change_summary FROM hazard_versions WHERE hazard_id = $1 ORDER BY id`,
+fd516a5022561a4b0ae44e742bb1ec54ffa06d5b:server/scripts/fix09-hazard-closure-e2e.cjs:163:  await pool.query(`DELETE FROM hazard_versions WHERE hazard_id = ANY($1::bigint[])`, [ids]);
+fd516a5022561a4b0ae44e742bb1ec54ffa06d5b:server/scripts/fix09-hazard-closure-e2e.cjs:168:  const residueVersion = await pool.query(`SELECT COUNT(*)::int AS n FROM hazard_versions WHERE change_summary LIKE $1`, [`%${MARK}%`]);
+fd516a5022561a4b0ae44e742bb1ec54ffa06d5b:server/scripts/fix09-hazard-closure-e2e.cjs:220:      await pool.query(`DELETE FROM hazard_versions WHERE hazard_id = ANY($1::bigint[])`, [insertedIds]);
+fd516a5022561a4b0ae44e742bb1ec54ffa06d5b:server/scripts/verify-inspection-hazard-concurrency.js:194:        await pool.query('DELETE FROM hazard_versions WHERE hazard_id = $1', [hazardId]);
+fd516a5022561a4b0ae44e742bb1ec54ffa06d5b:server/scripts/verify-inspection-hazard-persistence.js:172:        await pool.query('DELETE FROM hazard_versions WHERE hazard_id = $1', [hazardId]);

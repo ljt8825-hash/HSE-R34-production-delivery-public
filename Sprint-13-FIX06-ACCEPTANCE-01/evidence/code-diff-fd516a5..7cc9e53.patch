@@ -1,0 +1,787 @@
+diff --git a/server/__tests__/fix06-acceptance01-hazard-version-store.unit.test.js b/server/__tests__/fix06-acceptance01-hazard-version-store.unit.test.js
+new file mode 100644
+index 0000000..20a861e
+--- /dev/null
++++ b/server/__tests__/fix06-acceptance01-hazard-version-store.unit.test.js
+@@ -0,0 +1,26 @@
++'use strict';
++
++const { pickNextHazardVersion } = require('../services/hazardVersionStore');
++
++describe('FIX06-ACCEPTANCE-01 hazardVersionStore 版本号规则', () => {
++  test('无历史版本时从 1.0 开始', () => {
++    expect(pickNextHazardVersion([])).toBe('1.0');
++    expect(pickNextHazardVersion(null)).toBe('1.0');
++  });
++
++  test('连续变更按最大版本递增 minor', () => {
++    expect(pickNextHazardVersion([{ version: '1.0' }])).toBe('1.1');
++    expect(pickNextHazardVersion([{ version: '1.0' }, { version: '1.1' }, { version: '1.2' }])).toBe('1.3');
++    expect(pickNextHazardVersion([{ version: '2.0' }])).toBe('2.1');
++  });
++
++  test('历史非法/非数字版本不影响数字版本递增，且跳过已占用候选', () => {
++    expect(pickNextHazardVersion([{ version: 'legacy-v1' }])).toBe('1.0');
++    expect(pickNextHazardVersion([{ version: '1.0' }, { version: '1.2' }])).toBe('1.3');
++  });
++
++  test('版本字符串超过 32 字符时明确失败', () => {
++    const huge = `1.${'9'.repeat(31)}`;
++    expect(() => pickNextHazardVersion([{ version: huge }])).toThrow(/HAZARD_VERSION_OVERFLOW/);
++  });
++});
+diff --git a/server/db/migrations/011_r04_hazard_versions_audit.sql b/server/db/migrations/011_r04_hazard_versions_audit.sql
+new file mode 100644
+index 0000000..095c06d
+--- /dev/null
++++ b/server/db/migrations/011_r04_hazard_versions_audit.sql
+@@ -0,0 +1,239 @@
++-- 011_r04_hazard_versions_audit.sql
++-- FIX06-ACCEPTANCE-01：将隐患版本审计表 public.hazard_versions 纳入正式迁移链。
++--
++-- 背景：
++--   - 001/005/006/007/008/009/010 均未创建 hazard_versions；该表此前仅由
++--     hazardService.ensureTables() 运行期 CREATE TABLE IF NOT EXISTS 创建（无外键/无唯一约束）。
++--   - 010/011 之前的运行期表可能存在多个 (hazard_id, version='1.0') 重复行，因此不能直接
++--     加唯一约束；本迁移保留全部历史行，仅对重复版本按 (created_at, id) 稳定重编号，并把
++--     旧/新版本映射写入 public.migration_011_hazard_version_remap 供审计追溯。
++--   - 本迁移幂等：可重复执行；不创建新版本体系，不删除任何历史审计记录。
++--
++-- 约束：
++--   - hazard_id 关联 public.hazards(id)，迁移前检测孤儿行；存在孤儿行时 fail-closed 中止，
++--     不自动删除历史记录。
++--   - UNIQUE (hazard_id, version) 配合服务层事务内 hazards 行锁分配版本号，保证并发安全。
++
++CREATE TABLE IF NOT EXISTS public.hazard_versions (
++  id             BIGSERIAL PRIMARY KEY,
++  hazard_id      BIGINT NOT NULL,
++  version        VARCHAR(32) NOT NULL,
++  change_type    VARCHAR(32) NOT NULL DEFAULT 'update',
++  change_summary TEXT,
++  changed_by     VARCHAR(64),
++  created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
++);
++
++-- 与运行期 ensureTables() 对齐的按隐患查询索引（正式迁移显式创建，不依赖运行期 DDL）。
++CREATE INDEX IF NOT EXISTS idx_hazard_versions_hazard ON public.hazard_versions(hazard_id);
++
++-- 1) 既有表结构兼容性检查：缺列或类型不兼容直接失败，不做破坏性修改。
++DO $$
++DECLARE
++  missing text;
++BEGIN
++  SELECT string_agg(e.col || ':' || e.typ, ', ' ORDER BY e.col) INTO missing
++  FROM (VALUES
++    ('id', 'bigint'),
++    ('hazard_id', 'bigint'),
++    ('version', 'character varying'),
++    ('change_type', 'character varying'),
++    ('change_summary', 'text'),
++    ('changed_by', 'character varying'),
++    ('created_at', 'timestamp with time zone')
++  ) AS e(col, typ)
++  WHERE NOT EXISTS (
++    SELECT 1
++    FROM information_schema.columns c
++    WHERE c.table_schema = 'public'
++      AND c.table_name = 'hazard_versions'
++      AND c.column_name = e.col
++      AND c.data_type = e.typ
++  );
++  IF missing IS NOT NULL THEN
++    RAISE EXCEPTION '[011][HAZARD_VERSIONS_SCHEMA_INCOMPATIBLE] columns missing or incompatible: %', missing
++      USING ERRCODE = 'P0001';
++  END IF;
++
++  IF NOT EXISTS (
++    SELECT 1
++    FROM pg_constraint c
++    JOIN pg_class t ON t.oid = c.conrelid
++    JOIN pg_namespace n ON n.oid = t.relnamespace
++    WHERE n.nspname = 'public'
++      AND t.relname = 'hazard_versions'
++      AND c.contype = 'p'
++      AND c.conkey = ARRAY[(SELECT attnum FROM pg_attribute WHERE attrelid = t.oid AND attname = 'id')]::smallint[]
++  ) THEN
++    RAISE EXCEPTION '[011][HAZARD_VERSIONS_SCHEMA_INCOMPATIBLE] primary key on hazard_versions(id) is missing'
++      USING ERRCODE = 'P0001';
++  END IF;
++END $$;
++
++-- 2) 孤儿行前置检查：hazard_id 必须能关联 hazards 主表。
++DO $$
++DECLARE
++  orphan_count bigint;
++BEGIN
++  SELECT count(*) INTO orphan_count
++  FROM public.hazard_versions v
++  LEFT JOIN public.hazards h ON h.id = v.hazard_id
++  WHERE h.id IS NULL;
++  IF orphan_count > 0 THEN
++    RAISE EXCEPTION '[011][HAZARD_VERSIONS_ORPHAN] % hazard_versions rows reference missing hazards; abort without deleting history', orphan_count
++      USING ERRCODE = 'P0001';
++  END IF;
++END $$;
++
++-- 3) 外键：hazard_id -> hazards(id)。已存在任意有效外键则跳过，保证幂等。
++DO $$
++BEGIN
++  IF NOT EXISTS (
++    SELECT 1
++    FROM pg_constraint c
++    JOIN pg_class t ON t.oid = c.conrelid
++    JOIN pg_namespace n ON n.oid = t.relnamespace
++    WHERE n.nspname = 'public'
++      AND t.relname = 'hazard_versions'
++      AND c.contype = 'f'
++      AND c.confrelid = 'public.hazards'::regclass
++      AND array_length(c.conkey, 1) = 1
++      AND (SELECT a.attname FROM pg_attribute a WHERE a.attrelid = c.conrelid AND a.attnum = c.conkey[1]) = 'hazard_id'
++  ) THEN
++    ALTER TABLE public.hazard_versions
++      ADD CONSTRAINT fk_hazard_versions_hazard
++      FOREIGN KEY (hazard_id) REFERENCES public.hazards(id);
++  END IF;
++END $$;
++
++-- 4) 历史重复版本重编号映射表（保留旧值 -> 新值，不删除历史）。
++CREATE TABLE IF NOT EXISTS public.migration_011_hazard_version_remap (
++  row_id      BIGINT PRIMARY KEY,
++  hazard_id   BIGINT NOT NULL,
++  old_version VARCHAR(32) NOT NULL,
++  new_version VARCHAR(32) NOT NULL,
++  remapped_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
++);
++
++-- 5) 对每个隐患按 (created_at, id) 稳定保留首次出现的版本，重复版本分配下一个可用数字版本。
++DO $$
++DECLARE
++  h record;
++  r record;
++  v text;
++  m text[];
++  used text[];
++  seen text[];
++  max_major int;
++  max_minor int;
++  next_minor int;
++  candidate text;
++BEGIN
++  FOR h IN SELECT DISTINCT hazard_id FROM public.hazard_versions ORDER BY hazard_id LOOP
++    SELECT COALESCE(array_agg(version::text), ARRAY[]::text[]) INTO used
++    FROM public.hazard_versions WHERE hazard_id = h.hazard_id;
++
++    max_major := 1;
++    max_minor := -1;
++    FOREACH v IN ARRAY used LOOP
++      m := regexp_match(v, '^([0-9]+)\.([0-9]+)$');
++      IF m IS NOT NULL THEN
++        IF m[1]::int > max_major THEN
++          max_major := m[1]::int;
++          max_minor := m[2]::int;
++        ELSIF m[1]::int = max_major AND m[2]::int > max_minor THEN
++          max_minor := m[2]::int;
++        END IF;
++      END IF;
++    END LOOP;
++
++    seen := ARRAY[]::text[];
++    FOR r IN
++      SELECT id, version, created_at
++      FROM public.hazard_versions
++      WHERE hazard_id = h.hazard_id
++      ORDER BY created_at, id
++    LOOP
++      IF r.version = ANY(seen) THEN
++        next_minor := max_minor + 1;
++        candidate := max_major || '.' || next_minor;
++        WHILE candidate = ANY(used) OR candidate = ANY(seen) LOOP
++          next_minor := next_minor + 1;
++          candidate := max_major || '.' || next_minor;
++        END LOOP;
++        UPDATE public.hazard_versions SET version = candidate WHERE id = r.id;
++        INSERT INTO public.migration_011_hazard_version_remap (row_id, hazard_id, old_version, new_version)
++        VALUES (r.id, h.hazard_id, r.version, candidate)
++        ON CONFLICT (row_id) DO NOTHING;
++        used := array_append(used, candidate);
++        seen := array_append(seen, candidate);
++        max_minor := next_minor;
++      ELSE
++        seen := array_append(seen, r.version);
++      END IF;
++    END LOOP;
++  END LOOP;
++END $$;
++
++-- 6) 唯一约束（以唯一索引实现，幂等）。
++CREATE UNIQUE INDEX IF NOT EXISTS ux_hazard_versions_hazard_version
++  ON public.hazard_versions (hazard_id, version);
++
++-- 7) 迁移后验证：结构/唯一索引/外键/重复数全部校验；失败则整个迁移事务回滚。
++DO $$
++DECLARE
++  dup_count bigint;
++  fk_ok boolean;
++  uniq_ok boolean;
++  row_count bigint;
++  remap_count bigint;
++BEGIN
++  SELECT count(*) INTO dup_count FROM (
++    SELECT hazard_id, version
++    FROM public.hazard_versions
++    GROUP BY hazard_id, version
++    HAVING count(*) > 1
++  ) d;
++  IF dup_count > 0 THEN
++    RAISE EXCEPTION '[011][HAZARD_VERSIONS_DUPLICATE] % duplicate (hazard_id, version) groups remain', dup_count
++      USING ERRCODE = 'P0001';
++  END IF;
++
++  SELECT EXISTS (
++    SELECT 1
++    FROM pg_index i
++    JOIN pg_class c ON c.oid = i.indexrelid
++    JOIN pg_namespace n ON n.oid = c.relnamespace
++    WHERE n.nspname = 'public'
++      AND c.relname = 'ux_hazard_versions_hazard_version'
++      AND i.indrelid = 'public.hazard_versions'::regclass
++      AND i.indisunique
++      AND i.indisvalid
++      AND pg_get_indexdef(i.indexrelid) LIKE '%(hazard_id, version)%'
++  ) INTO uniq_ok;
++  IF NOT uniq_ok THEN
++    RAISE EXCEPTION '[011][HAZARD_VERSIONS_SCHEMA_INCOMPATIBLE] unique index ux_hazard_versions_hazard_version missing or invalid'
++      USING ERRCODE = 'P0001';
++  END IF;
++
++  SELECT EXISTS (
++    SELECT 1
++    FROM pg_constraint c
++    JOIN pg_class t ON t.oid = c.conrelid
++    JOIN pg_namespace n ON n.oid = t.relnamespace
++    WHERE n.nspname = 'public'
++      AND t.relname = 'hazard_versions'
++      AND c.contype = 'f'
++      AND c.confrelid = 'public.hazards'::regclass
++      AND array_length(c.conkey, 1) = 1
++      AND (SELECT a.attname FROM pg_attribute a WHERE a.attrelid = c.conrelid AND a.attnum = c.conkey[1]) = 'hazard_id'
++  ) INTO fk_ok;
++  IF NOT fk_ok THEN
++    RAISE EXCEPTION '[011][HAZARD_VERSIONS_SCHEMA_INCOMPATIBLE] foreign key hazard_id -> hazards(id) missing'
++      USING ERRCODE = 'P0001';
++  END IF;
++
++  SELECT count(*) INTO row_count FROM public.hazard_versions;
++  SELECT count(*) INTO remap_count FROM public.migration_011_hazard_version_remap;
++  RAISE NOTICE '[011] hazard_versions ready: rows=%, remapped_duplicates=%', row_count, remap_count;
++END $$;
+diff --git a/server/db/migrations/rollback/011_r04_hazard_versions_audit_down.sql b/server/db/migrations/rollback/011_r04_hazard_versions_audit_down.sql
+new file mode 100644
+index 0000000..c3622a9
+--- /dev/null
++++ b/server/db/migrations/rollback/011_r04_hazard_versions_audit_down.sql
+@@ -0,0 +1,9 @@
++-- 011_r04_hazard_versions_audit_down.sql
++-- 保守回滚：仅撤销 011 新增的唯一索引与外键约束。
++-- 不删除 public.hazard_versions 与 public.migration_011_hazard_version_remap：
++--   - hazard_versions 保存历史审计记录，回滚不得破坏历史数据；
++--   - remap 表保留重复版本重编号的追溯映射。
++-- 若需要完整移除新建的空表/映射表，必须由 DBA 在确认无审计数据后另行审批执行。
++
++DROP INDEX IF EXISTS public.ux_hazard_versions_hazard_version;
++ALTER TABLE public.hazard_versions DROP CONSTRAINT IF EXISTS fk_hazard_versions_hazard;
+diff --git a/server/scripts/fix06-acceptance01-pg-verify.cjs b/server/scripts/fix06-acceptance01-pg-verify.cjs
+new file mode 100644
+index 0000000..9ce40d4
+--- /dev/null
++++ b/server/scripts/fix06-acceptance01-pg-verify.cjs
+@@ -0,0 +1,236 @@
++'use strict';
++
++/**
++ * FIX06-ACCEPTANCE-01：真实隔离 PostgreSQL 专项验证。
++ *
++ * 运行前置：
++ *   - 目标库必须是 test_* 或 *_test，端口必须显式为隔离端口（默认 55433）；
++ *   - 功能库已执行 001/005..011 迁移；
++ *   - 可选 ACC_MISSING_DB：缺少 hazard_versions 的隔离库（验证缺表 fail-closed）；
++ *   - 可选 ACC_BAD_DB：hazard_versions 结构不兼容的隔离库（验证结构不兼容 fail-closed）。
++ *
++ * 用法：
++ *   ACC_DB_NAME=test_hse_fix06_acc01_func ACC_MISSING_DB=test_hse_fix06_acc01_missing \
++ *   ACC_BAD_DB=test_hse_fix06_acc01_bad ACC_OUT=...json \
++ *   node server/scripts/fix06-acceptance01-pg-verify.cjs
++ */
++
++const fs = require('fs');
++const path = require('path');
++const { Pool } = require('pg');
++const ops = require('../services/mobileV1OpsService');
++const { insertHazardVersion } = require('../services/hazardVersionStore');
++
++const DB_HOST = process.env.DB_HOST || '127.0.0.1';
++const DB_PORT = Number(process.env.DB_PORT || 55433);
++const DB_USER = process.env.DB_USER || 'postgres';
++const DB_NAME = process.env.ACC_DB_NAME || 'test_hse_fix06_acc01_func';
++const MISSING_DB = process.env.ACC_MISSING_DB || '';
++const BAD_DB = process.env.ACC_BAD_DB || '';
++const OUT = process.env.ACC_OUT || '';
++const ACTOR = { userId: 1, employeeId: 1, role: 'admin', username: 'admin', employeeName: 'Admin' };
++const PREFIX = `FIX06-ACC01:${Date.now()}`;
++
++function assertSafeDb(name) {
++  if (!name || !/^(test_[A-Za-z0-9_]+|[A-Za-z0-9_]+_test)$/.test(name)) {
++    throw new Error(`[fix06-acc01] 拒绝在非隔离测试库执行: ${name || '(empty)'}`);
++  }
++  if (!Number.isInteger(DB_PORT) || DB_PORT === 5432) {
++    throw new Error(`[fix06-acc01] 端口必须是显式隔离端口，当前: ${DB_PORT}`);
++  }
++}
++
++function makePool(dbName) {
++  assertSafeDb(dbName);
++  return new Pool({ host: DB_HOST, port: DB_PORT, user: DB_USER, database: dbName, max: 10, connectionTimeoutMillis: 5000 });
++}
++
++const checks = [];
++function check(name, ok, detail) {
++  checks.push({ name, ok: Boolean(ok), detail });
++  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ' :: ' + JSON.stringify(detail) : ''}`);
++}
++
++async function versionsOf(pool, hazardId) {
++  const r = await pool.query(
++    'SELECT id, hazard_id, version, change_type, change_summary, changed_by FROM public.hazard_versions WHERE hazard_id=$1 ORDER BY id',
++    [hazardId]
++  );
++  return r.rows;
++}
++function versionsList(rows) {
++  return rows.map((r) => r.version);
++}
++
++async function functionalSuite(pool) {
++  // 1) 提交产生审计版本 1.0
++  const submitRes = await ops.submitHazard(pool, ACTOR, {
++    client_request_id: `${PREFIX}:submit`,
++    description: `${PREFIX} 主流程隐患`,
++    township: '测试镇',
++    source: 'acc01',
++  });
++  check('submit_success', submitRes && submitRes.ok === true && submitRes.data && submitRes.data.success === true, { status: submitRes && submitRes.status, id: submitRes && submitRes.data && (submitRes.data.hazardId || submitRes.data.record_id) });
++  const hazardId = Number(submitRes.data.hazardId || submitRes.data.record_id);
++  const v1 = await versionsOf(pool, hazardId);
++  const log1 = await pool.query("SELECT count(*)::int AS n FROM public.sys_operation_log WHERE action='mobile_hazard_submit' AND target_id::text=$1", [String(hazardId)]);
++  check('submit_creates_audit_version_1_0', v1.length === 1 && v1[0].version === '1.0' && v1[0].change_type === 'mobile_hazard_submit' && String(v1[0].changed_by) === String(ACTOR.userId) && log1.rows[0].n === 1, { versions: versionsList(v1), sysLog: log1.rows[0].n });
++
++  // 2) 指派产生新版本 1.1
++  const assignRes = await ops.assignHazard(pool, ACTOR, { record_id: String(hazardId), assignee_id: String(ACTOR.employeeId) });
++  const v2 = await versionsOf(pool, hazardId);
++  check('assign_creates_audit_version_1_1', assignRes && assignRes.ok === true && v2.length === 2 && v2[1].version === '1.1' && v2[1].change_type === 'mobile_hazard_assign', { status: assignRes && assignRes.status, versions: versionsList(v2), changeTypes: v2.map((x) => x.change_type) });
++
++  // 3) 整改产生新版本 1.2
++  const rectifyRes = await ops.rectifyHazard(pool, ACTOR, { record_id: String(hazardId), note: '已整改完成', photo_tokens: ['acc01-photo-1'] });
++  const v3 = await versionsOf(pool, hazardId);
++  check('rectify_creates_audit_version_1_2', rectifyRes && rectifyRes.ok === true && v3.length === 3 && v3[2].version === '1.2' && v3[2].change_type === 'mobile_hazard_rectify', { status: rectifyRes && rectifyRes.status, versions: versionsList(v3), changeTypes: v3.map((x) => x.change_type) });
++
++  // 4) 复核通过产生新版本 1.3
++  const reviewPassRes = await ops.reviewHazard(pool, ACTOR, { record_id: String(hazardId), action: 'pass', comment: '复核通过' });
++  const v4 = await versionsOf(pool, hazardId);
++  check('review_pass_creates_audit_version_1_3', reviewPassRes && reviewPassRes.ok === true && v4.length === 4 && v4[3].version === '1.3' && v4[3].change_type === 'mobile_hazard_review_pass', { status: reviewPassRes && reviewPassRes.status, versions: versionsList(v4), changeTypes: v4.map((x) => x.change_type) });
++
++  // 5) 复核退回产生新版本，且退回后再次整改/复核版本继续递增
++  const submit2 = await ops.submitHazard(pool, ACTOR, { client_request_id: `${PREFIX}:submit2`, description: `${PREFIX} 退回流程隐患`, township: '测试镇', source: 'acc01' });
++  const h2 = Number(submit2.data.hazardId || submit2.data.record_id);
++  await ops.assignHazard(pool, ACTOR, { record_id: String(h2), assignee_id: String(ACTOR.employeeId) });
++  await ops.rectifyHazard(pool, ACTOR, { record_id: String(h2), note: '首次整改', photo_tokens: ['acc01-photo-2'] });
++  const reviewRejectRes = await ops.reviewHazard(pool, ACTOR, { record_id: String(h2), action: 'reject', comment: '退回重新整改' });
++  const v5 = await versionsOf(pool, h2);
++  check('review_reject_creates_audit_version', reviewRejectRes && reviewRejectRes.ok === true && v5.length === 4 && v5[3].version === '1.3' && v5[3].change_type === 'mobile_hazard_review_reject', { status: reviewRejectRes && reviewRejectRes.status, versions: versionsList(v5), changeTypes: v5.map((x) => x.change_type) });
++
++  await ops.rectifyHazard(pool, ACTOR, { record_id: String(h2), note: '退回后再次整改', photo_tokens: ['acc01-photo-3'] });
++  await ops.reviewHazard(pool, ACTOR, { record_id: String(h2), action: 'pass', comment: '二次复核通过' });
++  const v6 = await versionsOf(pool, h2);
++  const expected = ['1.0', '1.1', '1.2', '1.3', '1.4', '1.5'];
++  check('continuous_changes_strict_increment', v6.length === expected.length && JSON.stringify(versionsList(v6)) === JSON.stringify(expected) && new Set(versionsList(v6)).size === v6.length, { versions: versionsList(v6) });
++
++  // 6) 审计写入失败：业务更新、状态、Outbox、sys_operation_log 一起回滚
++  const submit3 = await ops.submitHazard(pool, ACTOR, { client_request_id: `${PREFIX}:submit3`, description: `${PREFIX} 审计失败回滚隐患`, township: '测试镇', source: 'acc01' });
++  const h3 = Number(submit3.data.hazardId || submit3.data.record_id);
++  const before = await pool.query('SELECT status, assigned_to_employee_id FROM public.hazards WHERE id=$1', [h3]);
++  const outboxBefore = await pool.query("SELECT count(*)::int AS n FROM public.pg_sync_outbox WHERE aggregate_type='hazard' AND aggregate_id=$1", [h3]);
++  await pool.query(`CREATE OR REPLACE FUNCTION public.acc01_fail_hazard_version() RETURNS trigger LANGUAGE plpgsql AS $$
++    BEGIN
++      IF NEW.hazard_id = ${h3} AND NEW.change_type = 'mobile_hazard_assign' THEN
++        RAISE EXCEPTION 'acc01 simulated hazard_versions audit failure' USING ERRCODE = 'P0001';
++      END IF;
++      RETURN NEW;
++    END $$`);
++  await pool.query('DROP TRIGGER IF EXISTS trg_acc01_fail_hazard_version ON public.hazard_versions');
++  await pool.query('CREATE TRIGGER trg_acc01_fail_hazard_version BEFORE INSERT ON public.hazard_versions FOR EACH ROW EXECUTE FUNCTION public.acc01_fail_hazard_version()');
++  let auditErr = null;
++  try {
++    await ops.assignHazard(pool, ACTOR, { record_id: String(h3), assignee_id: String(ACTOR.employeeId) });
++  } catch (e) {
++    auditErr = e;
++  } finally {
++    await pool.query('DROP TRIGGER IF EXISTS trg_acc01_fail_hazard_version ON public.hazard_versions').catch(() => {});
++    await pool.query('DROP FUNCTION IF EXISTS public.acc01_fail_hazard_version()').catch(() => {});
++  }
++  const after = await pool.query('SELECT status, assigned_to_employee_id FROM public.hazards WHERE id=$1', [h3]);
++  const outboxAfter = await pool.query("SELECT count(*)::int AS n FROM public.pg_sync_outbox WHERE aggregate_type='hazard' AND aggregate_id=$1", [h3]);
++  const vh3 = await versionsOf(pool, h3);
++  const logAssign3 = await pool.query("SELECT count(*)::int AS n FROM public.sys_operation_log WHERE action='mobile_hazard_assign' AND target_id::text=$1", [String(h3)]);
++  check('audit_failure_rolls_back_business_outbox_and_log', Boolean(auditErr) && before.rows[0].status === after.rows[0].status && after.rows[0].assigned_to_employee_id == null && outboxBefore.rows[0].n === outboxAfter.rows[0].n && vh3.length === 1 && logAssign3.rows[0].n === 0, { error: auditErr && auditErr.message, before: before.rows[0], after: after.rows[0], outboxBefore: outboxBefore.rows[0].n, outboxAfter: outboxAfter.rows[0].n, versions: versionsList(vh3), assignLogCount: logAssign3.rows[0].n });
++
++  // 7) 并发版本分配：8 个事务串行递增，无重复版本
++  const submit4 = await ops.submitHazard(pool, ACTOR, { client_request_id: `${PREFIX}:submit4`, description: `${PREFIX} 并发版本隐患`, township: '测试镇', source: 'acc01' });
++  const h4 = Number(submit4.data.hazardId || submit4.data.record_id);
++  const conc = await Promise.all(Array.from({ length: 8 }, async (_, idx) => {
++    const client = await pool.connect();
++    try {
++      await client.query('BEGIN');
++      await client.query('SELECT id FROM public.hazards WHERE id=$1 FOR UPDATE', [h4]);
++      const version = await insertHazardVersion(client, h4, 'concurrency_probe', `并发测试 ${idx}`, String(ACTOR.userId), { lockParent: false });
++      await client.query('COMMIT');
++      return { ok: true, version };
++    } catch (e) {
++      await client.query('ROLLBACK').catch(() => {});
++      return { ok: false, error: e.message };
++    } finally {
++      client.release();
++    }
++  }));
++  const vConc = await versionsOf(pool, h4);
++  const concVersions = versionsList(vConc);
++  const concExpected = ['1.0', '1.1', '1.2', '1.3', '1.4', '1.5', '1.6', '1.7', '1.8'];
++  check('concurrent_allocator_no_duplicate_versions', conc.every((x) => x.ok) && new Set(conc.map((x) => x.version)).size === 8 && JSON.stringify(concVersions) === JSON.stringify(concExpected), { results: conc, versions: concVersions });
++
++  // 8) 并发业务动作（同一隐患同时指派）：只有一个成功，版本号不重复
++  const submit5 = await ops.submitHazard(pool, ACTOR, { client_request_id: `${PREFIX}:submit5`, description: `${PREFIX} 并发指派隐患`, township: '测试镇', source: 'acc01' });
++  const h5 = Number(submit5.data.hazardId || submit5.data.record_id);
++  const twoAssign = await Promise.allSettled([
++    ops.assignHazard(pool, ACTOR, { record_id: String(h5), assignee_id: String(ACTOR.employeeId) }),
++    ops.assignHazard(pool, ACTOR, { record_id: String(h5), assignee_id: String(ACTOR.employeeId) }),
++  ]);
++  const okCount = twoAssign.filter((r) => r.status === 'fulfilled' && r.value && r.value.ok).length;
++  const conflictCount = twoAssign.filter((r) => r.status === 'fulfilled' && r.value && r.value.ok === false && r.value.status === 409).length;
++  const vh5 = await versionsOf(pool, h5);
++  check('concurrent_assign_single_winner_no_duplicate_version', okCount === 1 && conflictCount === 1 && vh5.length === 2 && new Set(versionsList(vh5)).size === 2 && JSON.stringify(versionsList(vh5)) === JSON.stringify(['1.0', '1.1']), { okCount, conflictCount, versions: versionsList(vh5), outcomes: twoAssign.map((r) => r.status === 'fulfilled' ? { ok: r.value.ok, status: r.value.status, code: r.value.code } : { rejected: r.reason && r.reason.message }) });
++
++  // 清理本次功能测试数据（不影响库内其他记录）
++  const ids = [hazardId, h2, h3, h4, h5].filter(Number.isFinite);
++  await pool.query('DELETE FROM public.hazard_versions WHERE hazard_id = ANY($1::bigint[])', [ids]);
++  await pool.query("DELETE FROM public.pg_sync_outbox WHERE aggregate_type='hazard' AND aggregate_id = ANY($1::bigint[])", [ids]);
++  await pool.query("DELETE FROM public.sys_operation_log WHERE target_type='hazard' AND target_id::text = ANY($1::text[])", [ids.map(String)]);
++  await pool.query('DELETE FROM public.hazards WHERE id = ANY($1::bigint[])', [ids]);
++}
++
++async function missingTableSuite(pool) {
++  const tbl = await pool.query("SELECT to_regclass('public.hazard_versions')::text AS t");
++  check('missing_db_table_absent', tbl.rows[0].t === null, tbl.rows[0]);
++  const requestId = `${PREFIX}:missing`;
++  let err = null;
++  try {
++    await ops.submitHazard(pool, ACTOR, { client_request_id: requestId, description: `${PREFIX} 缺表失败`, township: '测试镇', source: 'acc01' });
++  } catch (e) {
++    err = e;
++  }
++  const h = await pool.query('SELECT count(*)::int AS n FROM public.hazards WHERE client_request_id=$1', [requestId]);
++  const o = await pool.query("SELECT count(*)::int AS n FROM public.pg_sync_outbox WHERE payload->>'clientRequestId'=$1 OR payload->>'client_request_id'=$1", [requestId]);
++  check('missing_table_fails_closed_without_silent_audit_loss', Boolean(err) && err.code === '42P01' && h.rows[0].n === 0, { errorCode: err && err.code, error: err && err.message, hazardRows: h.rows[0].n, outboxRows: o.rows[0].n });
++}
++
++async function badSchemaSuite(pool) {
++  const col = await pool.query("SELECT count(*)::int AS n FROM information_schema.columns WHERE table_schema='public' AND table_name='hazard_versions' AND column_name='changed_by'");
++  check('bad_schema_setup_missing_changed_by', col.rows[0].n === 0, col.rows[0]);
++  const requestId = `${PREFIX}:bad`;
++  let err = null;
++  try {
++    await ops.submitHazard(pool, ACTOR, { client_request_id: requestId, description: `${PREFIX} 结构不兼容失败`, township: '测试镇', source: 'acc01' });
++  } catch (e) {
++    err = e;
++  }
++  const h = await pool.query('SELECT count(*)::int AS n FROM public.hazards WHERE client_request_id=$1', [requestId]);
++  check('incompatible_schema_fails_closed_without_silent_audit_loss', Boolean(err) && (err.code === '42703' || /changed_by/.test(String(err.message))) && h.rows[0].n === 0, { errorCode: err && err.code, error: err && err.message, hazardRows: h.rows[0].n });
++}
++
++(async () => {
++  assertSafeDb(DB_NAME);
++  const out = { startedAt: new Date().toISOString(), host: DB_HOST, port: DB_PORT, database: DB_NAME, checks: [] };
++  const pool = makePool(DB_NAME);
++  try {
++    await functionalSuite(pool);
++  } finally {
++    await pool.end();
++  }
++  if (MISSING_DB) {
++    const p = makePool(MISSING_DB);
++    try { await missingTableSuite(p); } finally { await p.end(); }
++  }
++  if (BAD_DB) {
++    const p = makePool(BAD_DB);
++    try { await badSchemaSuite(p); } finally { await p.end(); }
++  }
++  out.finishedAt = new Date().toISOString();
++  out.checks = checks;
++  out.allPass = checks.length > 0 && checks.every((c) => c.ok);
++  if (OUT) {
++    fs.mkdirSync(path.dirname(path.resolve(OUT)), { recursive: true });
++    fs.writeFileSync(path.resolve(OUT), JSON.stringify(out, null, 2) + '\n', 'utf8');
++  }
++  console.log(`SUMMARY allPass=${out.allPass} checks=${checks.length}`);
++  if (!out.allPass) process.exitCode = 1;
++})().catch((e) => { console.error('FATAL', e && (e.stack || e.message)); process.exit(1); });
+diff --git a/server/services/hazardService.js b/server/services/hazardService.js
+index 021d482..6a6252e 100644
+--- a/server/services/hazardService.js
++++ b/server/services/hazardService.js
+@@ -28,6 +28,7 @@ const { getFileUrl, fixFilenameEncoding } = require('../middleware/upload');
+ const { auditLog } = require('../routes/audit');
+ const hseEventSync = require('../services/hseEventSyncService');
+ const { enqueueOutboxNextRevision } = require('./syncOutboxService');
++const { insertHazardVersion } = require('./hazardVersionStore');
+ const { AGGREGATE_TYPES, OUTBOX_EVENT_TYPE } = require('../constants/r03Contracts');
+ const { createNotification } = require('../services/notificationService');
+ const hseRules = require('../config/hseRules');
+@@ -1321,15 +1322,12 @@ async function submitReview(params, req) {
+ }
+ 
+ // ========== FIX-09：事务内履历 / 审计写入（失败即抛错，由调用方整体 ROLLBACK） ==========
+-// 复用既有 hazard_versions（version 列非空，统一 '1.0'，change_type 区分事件语义）
+-// 与 sys_operation_log，不新建表、不迁移数据。普通 auditLog() 走 pool.query 且失败不阻断，
+-// 不能用于状态流转，故此处单独提供事务内版本。
++// FIX06-ACCEPTANCE-01：复用既有 hazard_versions，version 由统一分配器按隐患递增
++// （1.0 -> 1.1 -> ...），change_type 区分事件语义；缺表/结构不兼容/写入失败均抛错。
++// 普通 auditLog() 走 pool.query 且失败不阻断，不能用于状态流转，故此处单独提供事务内版本。
+ async function writeHazardVersionInTx(client, hazardId, changeType, summary, changedBy) {
+-  await client.query(
+-    `INSERT INTO hazard_versions (hazard_id, version, change_type, change_summary, changed_by)
+-     VALUES ($1, '1.0', $2, $3, $4)`,
+-    [hazardId, changeType, summary || null, changedBy || null]
+-  );
++  // 所有状态流转入口在调用前均已对本事务内的 hazards 行持有 FOR UPDATE 锁。
++  return insertHazardVersion(client, hazardId, changeType, summary || null, changedBy || null, { lockParent: false });
+ }
+ 
+ async function writeHazardOutboxInTx(client, hazardId, action, eventType = OUTBOX_EVENT_TYPE.UPSERT) {
+@@ -1822,11 +1820,7 @@ async function uploadAttachment(req, params) {
+   const insertAttachmentParams = [
+     id, req.file.filename, originalName, 'document', req.file.size, fileUrl, version, uploadedBy,
+   ];
+-  const insertVersionSql = `
+-    INSERT INTO hazard_versions (hazard_id, version, change_type, change_summary, changed_by)
+-    VALUES ($1, $2, 'create', $3, $4)
+-  `;
+-  const insertVersionParams = [id, version, `上传附件 ${originalName}`, uploadedBy];
++  const versionSummary = `上传附件 ${originalName}`;
+ 
+   // 旧版本置非最新 + 新附件行 + 版本履历放入同一事务，避免部分成功；失败清理已落盘临时文件
+   if (typeof pool.connect === 'function') {
+@@ -1840,7 +1834,7 @@ async function uploadAttachment(req, params) {
+         [id]
+       );
+       const result = await client.query(insertAttachmentSql, insertAttachmentParams);
+-      await client.query(insertVersionSql, insertVersionParams);
++      await insertHazardVersion(client, id, 'create', versionSummary, uploadedBy);
+       await client.query('COMMIT');
+       inTx = false;
+       return ok(camelKeys(result.rows[0]), '上传成功');
+@@ -1859,7 +1853,7 @@ async function uploadAttachment(req, params) {
+       [id]
+     );
+     const result = await pool.query(insertAttachmentSql, insertAttachmentParams);
+-    await pool.query(insertVersionSql, insertVersionParams);
++    await insertHazardVersion(pool, id, 'create', versionSummary, uploadedBy);
+     return ok(camelKeys(result.rows[0]), '上传成功');
+   } catch (dbErr) {
+     await cleanupUploadedFile();
+@@ -1894,7 +1888,45 @@ async function deleteAttachment(params, req) {
+ 
+   await ensureTables();
+ 
+-  // 获取附件信息用于版本记录
++  const deleteVersionSummary = (originalName) => `删除附件 ${originalName}`;
++  // FIX06-ACCEPTANCE-01：附件删除与版本履历写入放入同一事务，版本号统一递增。
++  if (typeof pool.connect === 'function') {
++    const client = await pool.connect();
++    let inTx = false;
++    try {
++      await client.query('BEGIN');
++      inTx = true;
++      const attResult = await client.query(
++        'SELECT * FROM hazard_attachments WHERE id = $1 AND hazard_id = $2 FOR UPDATE',
++        [aid, id]
++      );
++      if (attResult.rows.length === 0) {
++        await client.query('ROLLBACK');
++        inTx = false;
++        return notFound('附件不存在');
++      }
++      const result = await client.query(
++        'UPDATE hazard_attachments SET is_deleted = TRUE WHERE id = $1 AND hazard_id = $2 RETURNING id',
++        [aid, id]
++      );
++      if (result.rows.length === 0) {
++        await client.query('ROLLBACK');
++        inTx = false;
++        return notFound('附件不存在');
++      }
++      await insertHazardVersion(client, id, 'delete', deleteVersionSummary(attResult.rows[0].original_name), 'admin');
++      await client.query('COMMIT');
++      inTx = false;
++      return ok(null, '删除成功');
++    } catch (txErr) {
++      if (inTx) await client.query('ROLLBACK').catch(() => {});
++      throw txErr;
++    } finally {
++      client.release();
++    }
++  }
++
++  // 无事务连接时的兼容回退（仅用于极简连接池测试替身；正式 PG 连接池总是走上面的原子事务）。
+   const attResult = await pool.query(
+     'SELECT * FROM hazard_attachments WHERE id = $1 AND hazard_id = $2',
+     [aid, id]
+@@ -1908,10 +1940,7 @@ async function deleteAttachment(params, req) {
+   if (result.rows.length === 0) return notFound('附件不存在');
+ 
+   // 同步记录版本履历
+-  await pool.query(`
+-    INSERT INTO hazard_versions (hazard_id, version, change_type, change_summary, changed_by)
+-    VALUES ($1, $2, 'delete', $3, $4)
+-  `, [id, attResult.rows[0].version, `删除附件 ${attResult.rows[0].original_name}`, 'admin']);
++  await insertHazardVersion(pool, id, 'delete', deleteVersionSummary(attResult.rows[0].original_name), 'admin');
+ 
+   return ok(null, '删除成功');
+ }
+diff --git a/server/services/hazardVersionStore.js b/server/services/hazardVersionStore.js
+new file mode 100644
+index 0000000..c92e3f3
+--- /dev/null
++++ b/server/services/hazardVersionStore.js
+@@ -0,0 +1,85 @@
++'use strict';
++
++/**
++ * FIX06-ACCEPTANCE-01：public.hazard_versions 统一版本号分配与写入。
++ *
++ * 规则：
++ *   - 版本号格式为 <major>.<minor>（数字段），首次写入为 1.0，后续按当前隐患已有
++ *     版本的最大数值递增 minor（例如 1.0 -> 1.1 -> 1.2）。
++ *   - 同一隐患的所有写入先在事务内对 public.hazards 行加 FOR UPDATE 锁，再读取已有
++ *     版本并生成下一个版本号；配合迁移 011 的 UNIQUE (hazard_id, version) 约束，
++ *     保证并发写入不会产生重复版本。
++ *   - 本模块不吞异常：缺表、结构不兼容、唯一冲突或事务失败都会向调用方抛出，
++ *     由上层事务整体 ROLLBACK（包括业务更新与 Outbox）。
++ */
++
++const VERSION_RE = /^(\d+)\.(\d+)$/;
++
++function pickNextHazardVersion(rows) {
++  const used = new Set();
++  let maxMajor = 1n;
++  let maxMinor = -1n;
++  for (const row of rows || []) {
++    const value = String((row && row.version) == null ? '' : row.version).trim();
++    if (!value) continue;
++    used.add(value);
++    const match = VERSION_RE.exec(value);
++    if (!match) continue;
++    const major = BigInt(match[1]);
++    const minor = BigInt(match[2]);
++    if (major > maxMajor || (major === maxMajor && minor > maxMinor)) {
++      maxMajor = major;
++      maxMinor = minor;
++    }
++  }
++  let nextMinor = maxMinor < 0n ? 0n : maxMinor + 1n;
++  let candidate = `${maxMajor}.${nextMinor}`;
++  while (used.has(candidate)) {
++    nextMinor += 1n;
++    candidate = `${maxMajor}.${nextMinor}`;
++  }
++  if (candidate.length > 32) {
++    const err = new Error(`HAZARD_VERSION_OVERFLOW: ${candidate}`);
++    err.code = 'HAZARD_VERSION_OVERFLOW';
++    throw err;
++  }
++  return candidate;
++}
++
++async function allocateHazardVersion(client, hazardId, options = {}) {
++  if (!client || typeof client.query !== 'function') {
++    const err = new Error('HAZARD_VERSION_TX_REQUIRED: hazard_versions 写入需要有效数据库事务客户端');
++    err.code = 'HAZARD_VERSION_TX_REQUIRED';
++    throw err;
++  }
++  // 同一隐患串行分配版本号：父表行锁保证并发写入串行。
++  // 状态流转/移动端写入调用方已经在本事务内对 hazards 行 FOR UPDATE，可传 lockParent=false 避免重复加锁；
++  // 附件上传/删除等未显式锁父表行的路径保持默认 lockParent=true。
++  if (options.lockParent !== false) {
++    await client.query('SELECT id FROM public.hazards WHERE id=$1 FOR UPDATE', [hazardId]);
++  }
++  const res = await client.query(
++    'SELECT version FROM public.hazard_versions WHERE hazard_id=$1 ORDER BY id',
++    [hazardId]
++  );
++  return pickNextHazardVersion(res && res.rows);
++}
++
++async function insertHazardVersion(client, hazardId, changeType, summary, changedBy, options = {}) {
++  const version = await allocateHazardVersion(client, hazardId, options);
++  // 保持既有参数兼容顺序：[hazardId, changeType, summary, changedBy, version]
++  // 既有单元测试 mock 读取 params[1] 作为 change_type、params[3] 作为 changed_by。
++  await client.query(
++    `INSERT INTO hazard_versions (hazard_id, version, change_type, change_summary, changed_by)
++     VALUES ($1, $5, $2, $3, $4)`,
++    [hazardId, changeType, summary || null, changedBy || null, version]
++  );
++  return version;
++}
++
++module.exports = {
++  VERSION_RE,
++  pickNextHazardVersion,
++  allocateHazardVersion,
++  insertHazardVersion,
++};
+diff --git a/server/services/mobileV1OpsService.js b/server/services/mobileV1OpsService.js
+index fd6b79e..b33f8d3 100644
+--- a/server/services/mobileV1OpsService.js
++++ b/server/services/mobileV1OpsService.js
+@@ -9,6 +9,7 @@ const bcrypt = require('bcryptjs');
+ const { enqueueOutbox, enqueueOutboxNextRevision } = require('./syncOutboxService');
+ const { AGGREGATE_TYPES, OUTBOX_EVENT_TYPE } = require('../constants/r03Contracts');
+ const { toCanonicalStatus, statusValuesOf, HAZARD_STATUS } = require('./hazardStatusVocab');
++const { insertHazardVersion } = require('./hazardVersionStore');
+ 
+ const PRIVILEGED_ROLES = new Set(['admin', 'system_admin', 'hse_manager']);
+ 
+@@ -559,18 +560,20 @@ async function lockHazardForUpdate(client, rid) {
+ }
+ 
+ async function recordHazardAudit(client, actor, hazardId, action, description, detail) {
+-  if (!actor || actor.userId === undefined || actor.userId === null || actor.userId === '') return;
++  if (!actor || actor.userId === undefined || actor.userId === null || actor.userId === '') {
++    const err = new Error('HAZARD_AUDIT_ACTOR_REQUIRED: 缺少操作人，拒绝进行无审计的隐患状态变更');
++    err.code = 'HAZARD_AUDIT_ACTOR_REQUIRED';
++    throw err;
++  }
+   await client.query(
+     `INSERT INTO public.sys_operation_log
+        (user_id, username, action, module, description, target_type, target_id, status_code, detail, created_at)
+      VALUES ($1, $2, $3, 'hazards', $4, 'hazard', $5, 200, $6, NOW())`,
+     [actor.userId, actor.employeeName || actor.username || 'unknown', action, description || '', hazardId, detail ? JSON.stringify(detail) : null]
+   );
+-  await client.query(
+-    `INSERT INTO public.hazard_versions (hazard_id, version, change_type, change_summary, changed_by)
+-     VALUES ($1, '1.0', $2, $3, $4)`,
+-    [hazardId, action, description || null, String(actor.userId)]
+-  );
++  // FIX06-ACCEPTANCE-01：版本号在同一事务内按隐患递增；缺表/结构不兼容/唯一冲突直接抛错回滚业务与 Outbox。
++  // submit/assign/rectify/review 调用前均已在同一事务内锁定或新建 hazards 行，不再重复 FOR UPDATE。
++  await insertHazardVersion(client, hazardId, action, description || null, String(actor.userId), { lockParent: false });
+ }
+ 
+ async function submitHazard(db, actor, payload = {}) {

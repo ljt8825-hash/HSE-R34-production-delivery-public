@@ -1,0 +1,59 @@
+        created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `);
+    await pool.query('CREATE INDEX IF NOT EXISTS idx_hazard_attachments_hazard ON hazard_attachments(hazard_id)');
+
+    // 2. 隐患版本履历表
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS hazard_versions (
+        id             BIGSERIAL PRIMARY KEY,
+        hazard_id      BIGINT NOT NULL,
+        version        VARCHAR(32) NOT NULL,
+        change_type    VARCHAR(32) NOT NULL DEFAULT 'update',
+        change_summary TEXT,
+        changed_by     VARCHAR(64),
+        created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `);
+    await pool.query('CREATE INDEX IF NOT EXISTS idx_hazard_versions_hazard ON hazard_versions(hazard_id)');
+
+    // 3. 隐患联动字段（Phase 14：与风险管控模块联动）
+    try {
+      await pool.query(`ALTER TABLE hazards ADD COLUMN IF NOT EXISTS related_risk_id BIGINT`);
+      await pool.query(`ALTER TABLE hazards ADD COLUMN IF NOT EXISTS risk_level VARCHAR(32)`);
+    } catch (_e) {
+      // 字段已存在或表不存在，忽略
+    }
+
+    // 4. Sprint5.9: 添加人员关联字段
+    await pool.query(`ALTER TABLE IF EXISTS hazards ADD COLUMN IF NOT EXISTS finder_id BIGINT`);
+    await pool.query(`ALTER TABLE IF EXISTS hazards ADD COLUMN IF NOT EXISTS responsible_id BIGINT`);
+    await pool.query(`ALTER TABLE IF EXISTS hazards ADD COLUMN IF NOT EXISTS corrector_id BIGINT`);
+
+    // 5. Sprint5.13: 完善隐患模型 - 新增字段
+    await pool.query(`ALTER TABLE IF EXISTS hazards ADD COLUMN IF NOT EXISTS hazard_type VARCHAR(64)`);
+    await pool.query(`ALTER TABLE IF EXISTS hazards ADD COLUMN IF NOT EXISTS location VARCHAR(255)`);
+    await pool.query(`ALTER TABLE IF EXISTS hazards ADD COLUMN IF NOT EXISTS grid_id BIGINT`);
+    await pool.query(`ALTER TABLE IF EXISTS hazards ADD COLUMN IF NOT EXISTS rectification TEXT`);
+    await pool.query(`ALTER TABLE IF EXISTS hazards ADD COLUMN IF NOT EXISTS reviewer_id BIGINT`);
+    await pool.query(`ALTER TABLE IF EXISTS hazards ADD COLUMN IF NOT EXISTS rectify_date DATE`);
+    await pool.query(`ALTER TABLE IF EXISTS hazards ADD COLUMN IF NOT EXISTS review_date DATE`);
+    await pool.query(`ALTER TABLE IF EXISTS hazards ADD COLUMN IF NOT EXISTS review_result VARCHAR(32)`);
+    await pool.query(`ALTER TABLE IF EXISTS hazards ADD COLUMN IF NOT EXISTS deadline_days INT DEFAULT 30`);
+
+    // 6. Sprint5.13: 添加索引
+    await pool.query(`CREATE INDEX IF NOT EXISTS idx_hazards_hazard_type ON hazards(hazard_type)`);
+    await pool.query(`CREATE INDEX IF NOT EXISTS idx_hazards_responsible_id ON hazards(responsible_id)`);
+    await pool.query(`CREATE INDEX IF NOT EXISTS idx_hazards_grid_id ON hazards(grid_id)`);
+    await pool.query(`CREATE INDEX IF NOT EXISTS idx_hazards_status ON hazards(status)`);
+    await pool.query(`CREATE INDEX IF NOT EXISTS idx_hazards_risk_level ON hazards(risk_level)`);
+
+    tablesInitialized = true;
+    console.log('[Hazards] 数据库表 attachments/versions/related_risk/finder/responsible/corrector/hazard_type/location/grid/rectification/reviewer 已就绪');
+  } catch (err) {
+    console.warn('[Hazards] 数据库表初始化失败:', err.message);
+  }
+}
+
+// ========== 时效状态计算（隐患整改期限，默认30天） ==========

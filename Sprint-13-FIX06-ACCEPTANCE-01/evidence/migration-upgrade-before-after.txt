@@ -1,0 +1,14 @@
+== BEFORE: test_hse_fix06_iso (001-010 legacy schema, no 011) ==
+90|25|65|21
+1.0|90
+hazard_versions_pkey|p|PRIMARY KEY (id)
+hazard_versions_pkey
+idx_hazard_versions_hazard
+== AFTER: test_hse_fix06_acc01 (011 applied to legacy copy) ==
+90|90|65
+fk_hazard_versions_hazard|f|FOREIGN KEY (hazard_id) REFERENCES hazards(id)
+hazard_versions_pkey|p|PRIMARY KEY (id)
+hazard_versions_pkey|CREATE UNIQUE INDEX hazard_versions_pkey ON public.hazard_versions USING btree (id)
+idx_hazard_versions_hazard|CREATE INDEX idx_hazard_versions_hazard ON public.hazard_versions USING btree (hazard_id)
+ux_hazard_versions_hazard_version|CREATE UNIQUE INDEX ux_hazard_versions_hazard_version ON public.hazard_versions USING btree (hazard_id, version)
+011|011_r04_hazard_versions_audit.sql

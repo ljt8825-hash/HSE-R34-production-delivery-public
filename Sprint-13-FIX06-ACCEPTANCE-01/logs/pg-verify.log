@@ -1,0 +1,15 @@
+PASS submit_success :: {"id":"43"}
+PASS submit_creates_audit_version_1_0 :: {"versions":["1.0"],"sysLog":1}
+PASS assign_creates_audit_version_1_1 :: {"versions":["1.0","1.1"],"changeTypes":["mobile_hazard_submit","mobile_hazard_assign"]}
+PASS rectify_creates_audit_version_1_2 :: {"versions":["1.0","1.1","1.2"],"changeTypes":["mobile_hazard_submit","mobile_hazard_assign","mobile_hazard_rectify"]}
+PASS review_pass_creates_audit_version_1_3 :: {"versions":["1.0","1.1","1.2","1.3"],"changeTypes":["mobile_hazard_submit","mobile_hazard_assign","mobile_hazard_rectify","mobile_hazard_review_pass"]}
+PASS review_reject_creates_audit_version :: {"versions":["1.0","1.1","1.2","1.3"],"changeTypes":["mobile_hazard_submit","mobile_hazard_assign","mobile_hazard_rectify","mobile_hazard_review_reject"]}
+PASS continuous_changes_strict_increment :: {"versions":["1.0","1.1","1.2","1.3","1.4","1.5"]}
+PASS audit_failure_rolls_back_business_outbox_and_log :: {"error":"acc01 simulated hazard_versions audit failure","before":{"status":"discovered","assigned_to_employee_id":null},"after":{"status":"discovered","assigned_to_employee_id":null},"outboxBefore":1,"outboxAfter":1,"versions":["1.0"],"assignLogCount":0}
+PASS concurrent_allocator_no_duplicate_versions :: {"results":[{"ok":true,"version":"1.1"},{"ok":true,"version":"1.2"},{"ok":true,"version":"1.3"},{"ok":true,"version":"1.4"},{"ok":true,"version":"1.5"},{"ok":true,"version":"1.6"},{"ok":true,"version":"1.7"},{"ok":true,"version":"1.8"}],"versions":["1.0","1.1","1.2","1.3","1.4","1.5","1.6","1.7","1.8"]}
+PASS concurrent_assign_single_winner_no_duplicate_version :: {"okCount":1,"conflictCount":1,"versions":["1.0","1.1"],"outcomes":[{"ok":true},{"ok":false,"status":409,"code":"INVALID_STATE"}]}
+PASS missing_db_table_absent :: {"t":null}
+PASS missing_table_fails_closed_without_silent_audit_loss :: {"errorCode":"42P01","error":"relation \"public.hazard_versions\" does not exist","hazardRows":0,"outboxRows":0}
+PASS bad_schema_setup_missing_changed_by :: {"n":0}
+PASS incompatible_schema_fails_closed_without_silent_audit_loss :: {"errorCode":"42703","error":"column \"changed_by\" of relation \"hazard_versions\" does not exist","hazardRows":0}
+SUMMARY allPass=true checks=14

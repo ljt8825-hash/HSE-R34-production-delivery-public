@@ -1,0 +1,124 @@
+{
+  "table_name": "hazard_versions",
+  "rls_enabled": false,
+  "columns": [
+    {
+      "table_name": "hazard_versions",
+      "column_name": "id",
+      "data_type": "bigint",
+      "udt_name": "int8",
+      "is_nullable": "NO",
+      "column_default": "nextval('hazard_versions_id_seq'::regclass)",
+      "character_maximum_length": null,
+      "numeric_precision": 64,
+      "numeric_scale": 0
+    },
+    {
+      "table_name": "hazard_versions",
+      "column_name": "hazard_id",
+      "data_type": "bigint",
+      "udt_name": "int8",
+      "is_nullable": "NO",
+      "column_default": null,
+      "character_maximum_length": null,
+      "numeric_precision": 64,
+      "numeric_scale": 0
+    },
+    {
+      "table_name": "hazard_versions",
+      "column_name": "version",
+      "data_type": "character varying",
+      "udt_name": "varchar",
+      "is_nullable": "NO",
+      "column_default": null,
+      "character_maximum_length": 32,
+      "numeric_precision": null,
+      "numeric_scale": null
+    },
+    {
+      "table_name": "hazard_versions",
+      "column_name": "change_type",
+      "data_type": "character varying",
+      "udt_name": "varchar",
+      "is_nullable": "NO",
+      "column_default": "'update'::character varying",
+      "character_maximum_length": 32,
+      "numeric_precision": null,
+      "numeric_scale": null
+    },
+    {
+      "table_name": "hazard_versions",
+      "column_name": "change_summary",
+      "data_type": "text",
+      "udt_name": "text",
+      "is_nullable": "YES",
+      "column_default": null,
+      "character_maximum_length": null,
+      "numeric_precision": null,
+      "numeric_scale": null
+    },
+    {
+      "table_name": "hazard_versions",
+      "column_name": "changed_by",
+      "data_type": "character varying",
+      "udt_name": "varchar",
+      "is_nullable": "YES",
+      "column_default": null,
+      "character_maximum_length": 64,
+      "numeric_precision": null,
+      "numeric_scale": null
+    },
+    {
+      "table_name": "hazard_versions",
+      "column_name": "created_at",
+      "data_type": "timestamp with time zone",
+      "udt_name": "timestamptz",
+      "is_nullable": "NO",
+      "column_default": "now()",
+      "character_maximum_length": null,
+      "numeric_precision": null,
+      "numeric_scale": null
+    }
+  ],
+  "indexes": [
+    {
+      "table_name": "hazard_versions",
+      "index_name": "hazard_versions_pkey",
+      "definition": "CREATE UNIQUE INDEX hazard_versions_pkey ON public.hazard_versions USING btree (id)"
+    },
+    {
+      "table_name": "hazard_versions",
+      "index_name": "idx_hazard_versions_hazard",
+      "definition": "CREATE INDEX idx_hazard_versions_hazard ON public.hazard_versions USING btree (hazard_id)"
+    },
+    {
+      "table_name": "hazard_versions",
+      "index_name": "ux_hazard_versions_hazard_version",
+      "definition": "CREATE UNIQUE INDEX ux_hazard_versions_hazard_version ON public.hazard_versions USING btree (hazard_id, version)"
+    }
+  ],
+  "constraints": [
+    {
+      "constraint_name": "fk_hazard_versions_hazard",
+      "table_name": "hazard_versions",
+      "constraint_type": "f",
+      "definition": "FOREIGN KEY (hazard_id) REFERENCES hazards(id)"
+    },
+    {
+      "constraint_name": "hazard_versions_pkey",
+      "table_name": "hazard_versions",
+      "constraint_type": "p",
+      "definition": "PRIMARY KEY (id)"
+    }
+  ],
+  "foreign_keys": [
+    {
+      "constraint_name": "fk_hazard_versions_hazard",
+      "table_name": "hazard_versions",
+      "columns": "{hazard_id}",
+      "referenced_table": "hazards",
+      "referenced_columns": "{id}",
+      "definition": "FOREIGN KEY (hazard_id) REFERENCES hazards(id)"
+    }
+  ]
+}

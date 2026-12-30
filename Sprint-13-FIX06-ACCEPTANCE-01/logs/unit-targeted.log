@@ -1,0 +1,115 @@
+PASS __tests__/fix06-acceptance01-hazard-version-store.unit.test.js
+  FIX06-ACCEPTANCE-01 hazardVersionStore 版本号规则
+    √ 无历史版本时从 1.0 开始 (1 ms)
+    √ 连续变更按最大版本递增 minor
+    √ 历史非法/非数字版本不影响数字版本递增，且跳过已占用候选 (1 ms)
+    √ 版本字符串超过 32 字符时明确失败 (7 ms)
+
+PASS __tests__/fix09-hazard-safe-closure.unit.test.js
+  A. 普通编辑边界
+    √ A-discovered 普通编辑放行=true (2 ms)
+    √ A-processing 普通编辑放行=true
+    √ A-pending_review 普通编辑放行=false
+    √ A-closed 普通编辑放行=false (1 ms)
+    √ A-5 普通编辑夹带状态/复查字段被显式拒绝（零 SQL）
+  B. 受权限控制的复查入口
+    √ B-1 合法复查 pass：pending_review 保持待关闭，写入完整复查记录+履历+审计 (2 ms)
+    √ B-2 合法复查 fail：pending_review → processing 回退整改（失败后业务处理明确） (1 ms)
+    √ B-3 非法 reviewResult 拒绝（零 SQL）
+    √ B-4 冒用他人 reviewerId 被拒绝（身份绑定登录态） (1 ms)
+    √ B-5 未识别登录用户拒绝复查
+    √ B-6 已复查合格待关闭时重复复查被拒绝
+    √ B-7 历史异常 review_result 拒绝并待业务裁决 (1 ms)
+    √ B-8-discovered 非法状态复查被拒绝
+    √ B-8-processing 非法状态复查被拒绝
+    √ B-8-closed 非法状态复查被拒绝 (1 ms)
+    √ B-9 数据库断连时复查 fail-closed（-1，零事务）
+    √ B-10 记录不存在时复查返回 -2 且回滚
+  C. 受权限控制的正式关闭入口
+    √ C-1 合法关闭：pass + 完整复查记录 → closed，含正式关闭/状态变化/审计/风险联动 (1 ms)
+    √ C-2 无复查记录直接关闭被拒绝（零状态更新） (1 ms)
+    √ C-3 复查 fail 后关闭被拒绝
+    √ C-4 缺复查人 时关闭被拒绝
+    √ C-4 缺复查日期 时关闭被拒绝 (1 ms)
+    √ C-5-discovered 非法状态关闭被拒绝
+    √ C-5-processing 非法状态关闭被拒绝
+    √ C-5-closed 非法状态关闭被拒绝
+    √ C-6 重复关闭（已 closed）被拒绝，无状态回退 (1 ms)
+    √ C-7 未识别关闭人身份拒绝
+    √ C-8 数据库断连时关闭 fail-closed（-1，零事务）
+  D. 事务、行锁、并发与异常 fail-closed
+    √ D-1 UPDATE 抛错 → ROLLBACK 且无 COMMIT（异常由 controller 归一 -1） (29 ms)
+    √ D-2 审计写入失败 → ROLLBACK（审计与状态同生共死）
+    √ D-3 风险点联动失败 → ROLLBACK（不允许部分提交） (1 ms)
+    √ D-4 行锁后重校验：锁内读到状态已变更 → 拒绝（无 UPDATE）
+    √ D-5 真并发独立 client：两个关闭请求仅一个成功，另一个重复关闭被拒
+    √ D-6 锁失败（DB 异常）→ ROLLBACK 并抛出 (1 ms)
+    √ D-7 履历写入失败 → ROLLBACK (1 ms)
+    √ D-8 完整链路 submit-review 清空历史复查痕迹（旧数据兼容） (1 ms)
+    √ D-9 语义区分：待复查失败返工合法（pending_review→processing），终态 closed 不可回退 (1 ms)
+
+  console.log
+    [Hazards] 数据库表 attachments/versions/related_risk/finder/responsible/corrector/hazard_type/location/grid/rectification/reviewer 已就绪
+
+      at log (services/hazardService.js:149:13)
+
+PASS __tests__/r04-t0b-pkg4-authz-and-routes.unit.test.js
+  附件下载乡镇边界与上传者校验 fail-closed 权限矩阵
+    √ patrol/hazard：非标准部门/乡镇解析失败（用户部门=../青山镇）一律 fail-closed 拒绝跨边界访问 (1 ms)
+    √ patrol/hazard：非标准部门/乡镇解析失败（用户部门=纯文本无后缀）一律 fail-closed 拒绝跨边界访问
+    √ patrol/hazard：非标准部门/乡镇解析失败（用户部门=数字串）一律 fail-closed 拒绝跨边界访问
+    √ patrol/hazard：非标准部门/乡镇解析失败（用户部门=空部门）一律 fail-closed 拒绝跨边界访问
+    √ patrol/hazard：非全局上传者跨乡镇不再直通；同乡镇上传者放行；跨乡镇非上传者拒绝；全局角色保留既有权限判断 (2 ms)
+    √ training_activity：部门异常记录或非标准部门用户 fail-closed；软删除/停用用户拒绝
+    √ staging 附件仅上传者本人且未停用账号可下载；uploaded_by 完全取服务端 actor.userId (2 ms)
+    √ mobileV1Attachments GET /:id/url 响应包含 expiresAt 且不泄露内部 object_key / bucket / 磁盘路径 (16 ms)
+  hazardService.uploadAttachment：uploaded_by 防伪造与事务一致性
+    √ 服务端取 req.user.realName/username 作为 uploaded_by 与 changed_by，忽略 req.body.uploaded_by 与默认 admin (32 ms)
+    √ 缺少服务端认证身份（无 req.user）返回 403 且不落库、清理已上传临时文件 (12 ms)
+    √ 事务内附件插入失败回滚且不写入版本履历、清理临时文件 (27 ms)
+  uploadStaticAuth：去除 to_jsonb 全表扫描、白名单与防注入、越权仍拒绝
+    √ 连接池路径 SQL 不含 to_jsonb，仅使用固定白名单表/列与参数化 $1/$2、EXISTS 与 LIMIT (1 ms)
+    √ 表名/列名仅允许内置白名单；subDir 非白名单或文件名带路径/控制字符直接拒绝 (12 ms)
+    √ 受控静态中间件：越权/未认证请求仍被拒绝，不会因重构 SQL 放行 (14 ms)
+  file-records：角色 403、记录归属与文件路径目录边界
+    √ 角色校验：非管理角色上传/删除 403；非属主非管理角色查看/下载 403；列表强制 user_id 归属过滤 (35 ms)
+    √ 路径穿越矩阵：../、混合分隔符、多重编码、绝对路径、NUL、空路径全部拒绝且不泄露完整服务器路径 (72 ms)
+    √ 合法相对路径在允许根内通过下载与删除；符号链接逃逸被拒绝 (14 ms)
+  files.js 删除权限一致性与业务引用保护
+    √ 非属主删除 403；属主删除无引用文件 200；被业务引用的文件（含管理员）删除返回 409 且不物理删除 (20 ms)
+
+PASS __tests__/fix05-mobile-outbox-fail-closed.unit.test.js
+  FIX05 WP-B 移动端隐患写入 fail-closed
+    √ submitHazard：db 无 connect() → DB_TRANSACTION_REQUIRED，且不执行 INSERT/LIST (1 ms)
+    √ assignHazard：db 无 connect() → DB_TRANSACTION_REQUIRED，不执行 UPDATE (1 ms)
+    √ rectifyHazard：db 无 connect() → DB_TRANSACTION_REQUIRED，不执行 UPDATE
+    √ reviewHazard：db 无 connect() → DB_TRANSACTION_REQUIRED，不执行 UPDATE (1 ms)
+    √ Outbox 写入失败：assignHazard 在真实 connect 事务路径内 ROLLBACK、不 COMMIT、释放连接 (25 ms)
+    √ 并发重复提交：INSERT 唯一冲突 23505 后回滚，并返回已存在记录的幂等结果 (1 ms)
+
+PASS __tests__/hazardTransitionAudit.unit.test.js
+  rectify 整改提交
+    √ 1. rectify 成功后状态为 processing，事务顺序为 BEGIN→FOR UPDATE→UPDATE→履历→审计→COMMIT (3 ms)
+    √ 2. rectify 成功后写入整改提交履历和状态变化履历（含操作人） (1 ms)
+    √ 3. rectify 成功后 sys_operation_log 记录 rectify 操作审计
+  submitReview 提交复查
+    √ 4. submitReview 成功后状态为 pending_review，同事务清空上一轮复查痕迹 (1 ms)
+    √ 5. submitReview 成功后写入提交复查履历和状态变化履历 (1 ms)
+    √ 6. submitReview 成功后 sys_operation_log 记录 submit_review 操作审计
+  失败回滚（不允许部分成功）
+    √ 7. rectify 履历写入失败 → ROLLBACK，状态保持 discovered，零 UPDATE 生效 (35 ms)
+    √ 8. submitReview 履历写入失败 → ROLLBACK，状态保持 processing 且复查痕迹未被清空 (1 ms)
+    √ 9. 审计写入失败 → rectify / submitReview 均 ROLLBACK，无状态部分提交 (1 ms)
+  四动作完整状态链路
+    √ 10. discovered→processing→pending_review→review(pass)→closed 四动作履历与审计一一对应 (2 ms)
+  FIX-03 审计唯一性与兼容边界
+    √ 11. rectify / submitReview 各调用一次只产生一条权威审计，且不再触发事务外 auditLog (1 ms)
+    √ 12. 四动作完整链路每个动作恰好一条权威审计，事务内履历与审计顺序不变 (1 ms)
+    √ 13. 无登录态内部调用回退 unknown/0：流转成功、审计仍写入且不触发旁路
+    √ 14. 非状态流转业务（删除隐患）的 auditLog 调用不受影响 (1 ms)
+
+Test Suites: 5 passed, 5 total
+Tests:       79 passed, 79 total
+Snapshots:   0 total
+Time:        1.226 s, estimated 2 s
+Ran all test suites matching __tests__/fix06-acceptance01-hazard-version-store.unit.test.js|__tests__/fix09-hazard-safe-closure.unit.test.js|__tests__/hazardTransitionAudit.unit.test.js|__tests__/r04-t0b-pkg4-authz-and-routes.unit.test.js|__tests__/fix05-mobile-outbox-fail-closed.unit.test.js.
