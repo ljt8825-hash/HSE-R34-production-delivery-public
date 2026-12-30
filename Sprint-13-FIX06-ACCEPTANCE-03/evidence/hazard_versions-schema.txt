@@ -1,0 +1,18 @@
+                                                                    Table "public.hazard_versions"
+     Column     |           Type           | Collation | Nullable |                   Default                   | Storage  | Compression | Stats target | Description 
+----------------+--------------------------+-----------+----------+---------------------------------------------+----------+-------------+--------------+-------------
+ id             | bigint                   |           | not null | nextval('hazard_versions_id_seq'::regclass) | plain    |             |              | 
+ hazard_id      | bigint                   |           | not null |                                             | plain    |             |              | 
+ version        | character varying(32)    |           | not null |                                             | extended |             |              | 
+ change_type    | character varying(32)    |           | not null | 'update'::character varying                 | extended |             |              | 
+ change_summary | text                     |           |          |                                             | extended |             |              | 
+ changed_by     | character varying(64)    |           |          |                                             | extended |             |              | 
+ created_at     | timestamp with time zone |           | not null | now()                                       | plain    |             |              | 
+Indexes:
+    "hazard_versions_pkey" PRIMARY KEY, btree (id)
+    "idx_hazard_versions_hazard" btree (hazard_id)
+    "ux_hazard_versions_hazard_version" UNIQUE, btree (hazard_id, version)
+Foreign-key constraints:
+    "fk_hazard_versions_hazard" FOREIGN KEY (hazard_id) REFERENCES hazards(id)
+Access method: heap
+

@@ -1,0 +1,508 @@
+{
+  "startedAt": "2026-12-30T22:20:15.587Z",
+  "host": "127.0.0.1",
+  "port": 55436,
+  "database": "test_hse_fix06_acc03_functions",
+  "checks": [
+    {
+      "name": "isconnected_false_rejects_all_formal_writes_no_memory_success",
+      "ok": true,
+      "detail": {
+        "results": {
+          "create": {
+            "rejected": true,
+            "kind": "descriptor",
+            "code": -1,
+            "message": "DB_UNAVAILABLE: 数据库不可用，正式隐患创建必须使用 PostgreSQL 事务，已拒绝写入（fail-closed）"
+          },
+          "update": {
+            "rejected": true,
+            "kind": "descriptor",
+            "code": -1,
+            "message": "DB_UNAVAILABLE: 数据库不可用，正式隐患编辑必须使用 PostgreSQL 事务，已拒绝写入（fail-closed）"
+          },
+          "remove": {
+            "rejected": true,
+            "kind": "descriptor",
+            "code": -1,
+            "message": "DB_UNAVAILABLE: 数据库不可用，正式隐患删除必须使用 PostgreSQL 事务，已拒绝写入（fail-closed）"
+          },
+          "uploadAttachment": {
+            "rejected": true,
+            "kind": "descriptor",
+            "code": -1,
+            "message": "DB_UNAVAILABLE: 数据库不可用，正式隐患上传附件必须使用 PostgreSQL 事务，已拒绝写入（fail-closed）"
+          },
+          "deleteAttachment": {
+            "rejected": true,
+            "kind": "descriptor",
+            "code": -1,
+            "message": "DB_UNAVAILABLE: 数据库不可用，正式隐患删除附件必须使用 PostgreSQL 事务，已拒绝写入（fail-closed）"
+          },
+          "riskGenerate": {
+            "rejected": true,
+            "kind": "descriptor",
+            "code": -1,
+            "message": "DB_UNAVAILABLE: 数据库不可用，正式隐患生成必须使用 PostgreSQL 事务，已拒绝写入（fail-closed）"
+          }
+        },
+        "countsBefore": {
+          "hazards": 1,
+          "versions": 1,
+          "outbox": 1,
+          "attachments": 0,
+          "logs": 5
+        },
+        "countsAfter": {
+          "hazards": 1,
+          "versions": 1,
+          "outbox": 1,
+          "attachments": 0,
+          "logs": 5
+        },
+        "markerRows": 0,
+        "fileCleaned": true,
+        "rowUnchanged": true
+      }
+    },
+    {
+      "name": "pool_connect_missing_rejects_all_formal_writes_fail_closed",
+      "ok": true,
+      "detail": {
+        "mode": "missing",
+        "results": {
+          "create": {
+            "rejected": true,
+            "kind": "throw",
+            "code": "DB_TRANSACTION_REQUIRED",
+            "message": "DB_TRANSACTION_REQUIRED: 正式隐患写入必须使用数据库事务连接，已拒绝写入"
+          },
+          "update": {
+            "rejected": true,
+            "kind": "throw",
+            "code": "DB_TRANSACTION_REQUIRED",
+            "message": "DB_TRANSACTION_REQUIRED: 正式隐患写入必须使用数据库事务连接，已拒绝写入"
+          },
+          "remove": {
+            "rejected": true,
+            "kind": "throw",
+            "code": "DB_TRANSACTION_REQUIRED",
+            "message": "DB_TRANSACTION_REQUIRED: 正式隐患写入必须使用数据库事务连接，已拒绝写入"
+          },
+          "uploadAttachment": {
+            "rejected": true,
+            "kind": "throw",
+            "code": "DB_TRANSACTION_REQUIRED",
+            "message": "DB_TRANSACTION_REQUIRED: 正式隐患写入必须使用数据库事务连接，已拒绝写入"
+          },
+          "deleteAttachment": {
+            "rejected": true,
+            "kind": "throw",
+            "code": "DB_TRANSACTION_REQUIRED",
+            "message": "DB_TRANSACTION_REQUIRED: 正式隐患写入必须使用数据库事务连接，已拒绝写入"
+          },
+          "riskGenerate": {
+            "rejected": true,
+            "kind": "throw",
+            "code": "DB_TRANSACTION_REQUIRED",
+            "message": "DB_TRANSACTION_REQUIRED: 生成隐患必须使用数据库事务连接，已拒绝写入"
+          }
+        },
+        "countsBefore": {
+          "hazards": 2,
+          "versions": 3,
+          "outbox": 2,
+          "attachments": 1,
+          "logs": 6
+        },
+        "countsAfter": {
+          "hazards": 2,
+          "versions": 3,
+          "outbox": 2,
+          "attachments": 1,
+          "logs": 6
+        },
+        "fileCleaned": true,
+        "attachmentDeleted": false
+      }
+    },
+    {
+      "name": "pool_connect_reject_rejects_all_formal_writes_fail_closed",
+      "ok": true,
+      "detail": {
+        "mode": "reject",
+        "results": {
+          "create": {
+            "rejected": true,
+            "kind": "throw",
+            "code": "DB_TRANSACTION_REQUIRED",
+            "message": "DB_TRANSACTION_REQUIRED: 正式隐患写入必须使用数据库事务连接，已拒绝写入：acc03 simulated connect failure"
+          },
+          "update": {
+            "rejected": true,
+            "kind": "throw",
+            "code": "DB_TRANSACTION_REQUIRED",
+            "message": "DB_TRANSACTION_REQUIRED: 正式隐患写入必须使用数据库事务连接，已拒绝写入：acc03 simulated connect failure"
+          },
+          "remove": {
+            "rejected": true,
+            "kind": "throw",
+            "code": "DB_TRANSACTION_REQUIRED",
+            "message": "DB_TRANSACTION_REQUIRED: 正式隐患写入必须使用数据库事务连接，已拒绝写入：acc03 simulated connect failure"
+          },
+          "uploadAttachment": {
+            "rejected": true,
+            "kind": "throw",
+            "code": "DB_TRANSACTION_REQUIRED",
+            "message": "DB_TRANSACTION_REQUIRED: 正式隐患写入必须使用数据库事务连接，已拒绝写入：acc03 simulated connect failure"
+          },
+          "deleteAttachment": {
+            "rejected": true,
+            "kind": "throw",
+            "code": "DB_TRANSACTION_REQUIRED",
+            "message": "DB_TRANSACTION_REQUIRED: 正式隐患写入必须使用数据库事务连接，已拒绝写入：acc03 simulated connect failure"
+          },
+          "riskGenerate": {
+            "rejected": true,
+            "kind": "throw",
+            "code": "DB_TRANSACTION_REQUIRED",
+            "message": "DB_TRANSACTION_REQUIRED: 无法取得数据库事务连接，已拒绝生成隐患"
+          }
+        },
+        "countsBefore": {
+          "hazards": 2,
+          "versions": 3,
+          "outbox": 2,
+          "attachments": 1,
+          "logs": 6
+        },
+        "countsAfter": {
+          "hazards": 2,
+          "versions": 3,
+          "outbox": 2,
+          "attachments": 1,
+          "logs": 6
+        },
+        "fileCleaned": true,
+        "attachmentDeleted": false
+      }
+    },
+    {
+      "name": "tx_begin_failure_rolls_back_create",
+      "ok": true,
+      "detail": {
+        "stage": "BEGIN",
+        "result": {
+          "rejected": true,
+          "kind": "throw",
+          "code": "ACC03_SIM_BEGIN",
+          "message": "acc03 simulated BEGIN failure"
+        },
+        "rowsByDesc": 0,
+        "countsBefore": {
+          "hazards": 2,
+          "versions": 3,
+          "outbox": 2,
+          "attachments": 1,
+          "logs": 6
+        },
+        "countsAfter": {
+          "hazards": 2,
+          "versions": 3,
+          "outbox": 2,
+          "attachments": 1,
+          "logs": 6
+        }
+      }
+    },
+    {
+      "name": "tx_version_insert_failure_rolls_back_create",
+      "ok": true,
+      "detail": {
+        "stage": "VERSION_INSERT",
+        "result": {
+          "rejected": true,
+          "kind": "throw",
+          "code": "ACC03_SIM_VERSION_INSERT",
+          "message": "acc03 simulated VERSION_INSERT failure"
+        },
+        "rowsByDesc": 0,
+        "countsBefore": {
+          "hazards": 2,
+          "versions": 3,
+          "outbox": 2,
+          "attachments": 1,
+          "logs": 6
+        },
+        "countsAfter": {
+          "hazards": 2,
+          "versions": 3,
+          "outbox": 2,
+          "attachments": 1,
+          "logs": 6
+        }
+      }
+    },
+    {
+      "name": "tx_commit_failure_rolls_back_create",
+      "ok": true,
+      "detail": {
+        "stage": "COMMIT",
+        "result": {
+          "rejected": true,
+          "kind": "throw",
+          "code": "ACC03_SIM_COMMIT",
+          "message": "acc03 simulated COMMIT failure"
+        },
+        "rowsByDesc": 0,
+        "countsBefore": {
+          "hazards": 2,
+          "versions": 3,
+          "outbox": 2,
+          "attachments": 1,
+          "logs": 6
+        },
+        "countsAfter": {
+          "hazards": 2,
+          "versions": 3,
+          "outbox": 2,
+          "attachments": 1,
+          "logs": 6
+        }
+      }
+    },
+    {
+      "name": "tx_outbox_insert_failure_rolls_back_create",
+      "ok": true,
+      "detail": {
+        "result": {
+          "rejected": true,
+          "kind": "throw",
+          "code": "P0001",
+          "message": "acc03 simulated pg_sync_outbox failure"
+        },
+        "rowsByDesc": 0,
+        "countsBefore": {
+          "hazards": 2,
+          "versions": 3,
+          "outbox": 2,
+          "attachments": 1,
+          "logs": 6
+        },
+        "countsAfter": {
+          "hazards": 2,
+          "versions": 3,
+          "outbox": 2,
+          "attachments": 1,
+          "logs": 6
+        }
+      }
+    },
+    {
+      "name": "upload_tx_begin_failure_rolls_back_and_cleans_file",
+      "ok": true,
+      "detail": {
+        "stage": "BEGIN",
+        "result": {
+          "rejected": true,
+          "kind": "throw",
+          "code": "ACC03_SIM_BEGIN",
+          "message": "acc03 simulated BEGIN failure"
+        },
+        "fileCleaned": true,
+        "countsBefore": {
+          "hazards": 3,
+          "versions": 4,
+          "outbox": 3,
+          "attachments": 1,
+          "logs": 7
+        },
+        "countsAfter": {
+          "hazards": 3,
+          "versions": 4,
+          "outbox": 3,
+          "attachments": 1,
+          "logs": 7
+        }
+      }
+    },
+    {
+      "name": "upload_tx_commit_failure_rolls_back_and_cleans_file",
+      "ok": true,
+      "detail": {
+        "stage": "COMMIT",
+        "result": {
+          "rejected": true,
+          "kind": "throw",
+          "code": "ACC03_SIM_COMMIT",
+          "message": "acc03 simulated COMMIT failure"
+        },
+        "fileCleaned": true,
+        "countsBefore": {
+          "hazards": 3,
+          "versions": 4,
+          "outbox": 3,
+          "attachments": 1,
+          "logs": 7
+        },
+        "countsAfter": {
+          "hazards": 3,
+          "versions": 4,
+          "outbox": 3,
+          "attachments": 1,
+          "logs": 7
+        }
+      }
+    },
+    {
+      "name": "normal_db_create_edit_upload_delete_versions_and_actors",
+      "ok": true,
+      "detail": {
+        "versions": [
+          "1.0",
+          "1.1",
+          "1.2",
+          "1.3",
+          "1.4",
+          "1.5"
+        ],
+        "types": [
+          "create",
+          "update",
+          "update",
+          "create",
+          "delete",
+          "delete"
+        ],
+        "actors": [
+          "Acc03 Creator",
+          "Acc03 Editor",
+          "Acc03 Editor",
+          "Acc03 Uploader",
+          "Acc03 Deleter",
+          "Acc03 Editor"
+        ],
+        "attachment": {
+          "id": "3",
+          "uploaded_by": "Acc03 Uploader",
+          "is_deleted": true
+        },
+        "hazardDeleted": true
+      }
+    },
+    {
+      "name": "risk_generate_hazard_still_uses_version_allocator_and_real_actor",
+      "ok": true,
+      "detail": {
+        "riskId": "1",
+        "hazardId": 8,
+        "versions": [
+          "1.0"
+        ],
+        "actors": [
+          "Acc03 Risk Actor"
+        ]
+      }
+    },
+    {
+      "name": "inspection_bridge_link_still_creates_version_real_actor_and_is_idempotent",
+      "ok": true,
+      "detail": {
+        "link": {
+          "ok": true,
+          "alreadyLinked": false,
+          "hazardId": 9
+        },
+        "versions": [
+          "1.0"
+        ],
+        "actors": [
+          "Acc03 Bridge Actor"
+        ],
+        "hazard": {
+          "id": "9",
+          "hazard_record_id": "1",
+          "inspection_record_id": "1",
+          "hazard_source": "inspection_record:1",
+          "description": "FIX06-ACC03:1798669214856 bridge hazard description"
+        },
+        "linkedAgain": {
+          "ok": true,
+          "alreadyLinked": true
+        },
+        "countLinked": 1
+      }
+    },
+    {
+      "name": "concurrent_writes_no_duplicate_or_regression",
+      "ok": true,
+      "detail": {
+        "okCount": 4,
+        "versions": [
+          "1.0",
+          "1.1",
+          "1.2",
+          "1.3",
+          "1.4"
+        ],
+        "types": [
+          "create",
+          "mobile_hazard_assign",
+          "update",
+          "update",
+          "update"
+        ],
+        "actors": [
+          "Acc03 Creator",
+          "Acc03 Mobile Actor",
+          "Acc03 Editor",
+          "Acc03 Editor",
+          "Acc03 Editor"
+        ]
+      }
+    },
+    {
+      "name": "missing_actor_rejected_and_forged_body_actor_ignored",
+      "ok": true,
+      "detail": {
+        "missing": {
+          "rejected": true,
+          "kind": "descriptor",
+          "code": -3,
+          "message": "未识别操作人身份，拒绝创建隐患（fail-closed）"
+        },
+        "forgedOnlyRows": 0,
+        "badUpload": {
+          "rejected": true,
+          "kind": "descriptor",
+          "code": 403,
+          "message": "登录用户缺少有效业务身份（真实姓名/账号），无法上传附件"
+        },
+        "fileCleaned": true,
+        "forgedUploadedBy": "Acc03 Uploader",
+        "countsBefore": {
+          "hazards": 7,
+          "versions": 17,
+          "outbox": 13,
+          "attachments": 2,
+          "logs": 18
+        },
+        "countsAfter": {
+          "hazards": 8,
+          "versions": 19,
+          "outbox": 14,
+          "attachments": 3,
+          "logs": 19
+        }
+      }
+    }
+  ],
+  "finishedAt": "2026-12-30T22:20:16.672Z",
+  "connection": {
+    "db": "test_hse_fix06_acc03_functions",
+    "port": 55436,
+    "usr": "postgres",
+    "version": "PostgreSQL 17.10 on x86_64-windows, compiled by msvc-19.44.35227, 64-bit"
+  },
+  "allPass": true
+}

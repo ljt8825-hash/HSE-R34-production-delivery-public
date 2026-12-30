@@ -1,0 +1,18 @@
+ version |               name                |                              sha256                              
+---------+-----------------------------------+------------------------------------------------------------------
+ 011     | 011_r04_hazard_versions_audit.sql | abd80c46fad7c9b7ed266bfe90a1086eff813fa4c010f6fe5831ef227b3d9756
+(1 row)
+
+             indexname             |                                                     indexdef                                                     
+-----------------------------------+------------------------------------------------------------------------------------------------------------------
+ hazard_versions_pkey              | CREATE UNIQUE INDEX hazard_versions_pkey ON public.hazard_versions USING btree (id)
+ idx_hazard_versions_hazard        | CREATE INDEX idx_hazard_versions_hazard ON public.hazard_versions USING btree (hazard_id)
+ ux_hazard_versions_hazard_version | CREATE UNIQUE INDEX ux_hazard_versions_hazard_version ON public.hazard_versions USING btree (hazard_id, version)
+(3 rows)
+
+          conname          |              pg_get_constraintdef              
+---------------------------+------------------------------------------------
+ fk_hazard_versions_hazard | FOREIGN KEY (hazard_id) REFERENCES hazards(id)
+ hazard_versions_pkey      | PRIMARY KEY (id)
+(2 rows)
+

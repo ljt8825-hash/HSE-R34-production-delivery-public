@@ -1,0 +1,40 @@
+[DB] PostgreSQL 连接池初始化成功
+[Hazards] 数据库表 attachments/related_risk/finder/responsible/corrector/hazard_type/location/grid/rectification/reviewer 已就绪（hazard_versions 由正式迁移 011 管理）
+2026-12-31 06:16:58.143 [32minfo[39m: HSE event created from hazard {"service":"safety-dashboard-server","version":"4.1","env":"test","hazardId":"1","eventId":"1","eventCode":"SE-20261230-00001"}
+PASS pc_create_business_record :: {"id":"1","status":"discovered","is_deleted":false,"description":"FIX06-ACC02:1798669017504 PC主流程"}
+PASS pc_create_version_1_0_and_real_actor :: {"versions":["1.0"],"types":["create"],"actors":["张安环"]}
+PASS pc_create_outbox_same_tx :: {"outbox":[{"id":"1","aggregate_id":"1","sync_revision":"1","event_type":"upsert","payload":{"action":"create","source":"hse_express"}}],"beforeOutbox":0}
+PASS pc_continuous_edit_versions_increment :: {"versions":["1.0","1.1","1.2"],"types":["create","update","update"],"actors":["张安环","李整改","李整改"]}
+PASS pc_continuous_edit_outbox_revisions :: {"revisions":[1,2,3]}
+PASS pc_soft_delete_version_and_outbox :: {"versions":["1.0","1.1","1.2","1.3"],"types":["create","update","update","delete"],"actors":["张安环","李整改","李整改","李整改"],"outbox":[{"rev":"1","event":"upsert","action":"create"},{"rev":"2","event":"upsert","action":"update"},{"rev":"3","event":"upsert","action":"update"},{"rev":"4","event":"void","action":"delete"}]}
+PASS attachment_upload_atomic_and_actor :: {"upload":"上传成功","attachment":{"id":"1","uploaded_by":"王安全","version":"3.0","is_latest":true,"is_deleted":false},"versions":["1.0","1.1"],"actors":["张安环","王安全"]}
+PASS attachment_delete_atomic_and_actor_not_admin :: {"versions":["1.0","1.1","1.2"],"types":["create","create","delete"],"actors":["张安环","王安全","李复核"],"attachment":{"is_deleted":true}}
+2026-12-31 06:16:58.302 [32minfo[39m: HSE event created from hazard {"service":"safety-dashboard-server","version":"4.1","env":"test","hazardId":"2","eventId":"2","eventCode":"SE-20261230-00002"}
+2026-12-31 06:16:58.305 [32minfo[39m: HSE event created from hazard {"service":"safety-dashboard-server","version":"4.1","env":"test","hazardId":"3","eventId":"3","eventCode":"SE-20261230-00003"}
+PASS state_flow_pass_close_versions_increment :: {"versions":["1.0","1.1","1.2","1.3","1.4","1.5","1.6","1.7","1.8"],"types":["create","rectify","status_change","submit_review","status_change","review","status_change","close","status_change"],"actors":["张安环","李整改","李整改","李整改","李整改","王复核","王复核","赵关闭","赵关闭"]}
+2026-12-31 06:16:58.335 [32minfo[39m: HSE event created from hazard {"service":"safety-dashboard-server","version":"4.1","env":"test","hazardId":"4","eventId":"4","eventCode":"SE-20261230-00004"}
+PASS state_flow_reject_then_pass_close_versions_increment :: {"versions":["1.0","1.1","1.2","1.3","1.4","1.5","1.6","1.7","1.8","1.9","1.10","1.11","1.12"],"types":["create","rectify","status_change","submit_review","status_change","review","status_change","submit_review","status_change","review","status_change","close","status_change"],"afterRejectStatus":{"status":"processing","review_result":"fail"},"finalStatus":"closed"}
+PASS mobile_all_paths_versions_real_actor :: {"versions":["1.0","1.1","1.2","1.3"],"types":["mobile_hazard_submit","mobile_hazard_assign","mobile_hazard_rectify","mobile_hazard_review_pass"],"actors":["移动端管理员","移动端管理员","移动端管理员","移动端管理员"],"sysLogs":4}
+PASS mobile_reject_then_pass_versions_increment :: {"versions":["1.0","1.1","1.2","1.3","1.4","1.5"],"types":["mobile_hazard_submit","mobile_hazard_assign","mobile_hazard_rectify","mobile_hazard_review_reject","mobile_hazard_rectify","mobile_hazard_review_pass"]}
+[RiskControl] 数据库表 attachments/versions/links 已就绪
+PASS risk_generate_hazard_version_real_actor :: {"response":"隐患记录已生成","hazard":{"id":"7","description":"FIX06-ACC02:1798669017504 风险生成隐患","related_risk_id":"1"},"versions":["1.0"],"actors":["风险管理员"]}
+PASS version_failure_create_rolls_back_hazard_and_outbox :: {"error":"acc02 simulated hazard_versions failure","hazardRows":0,"outboxBeforeCreate":27,"outboxAfterCreate":27,"hvBeforeCreate":40,"hvAfterCreate":40}
+2026-12-31 06:16:58.467 [32minfo[39m: HSE event created from hazard {"service":"safety-dashboard-server","version":"4.1","env":"test","hazardId":"9","eventId":"5","eventCode":"SE-20261230-00005"}
+PASS version_failure_update_rolls_back_business_outbox_and_versions :: {"error":"acc02 simulated hazard_versions failure","before":{"description":"FIX06-ACC02:1798669017504 编辑失败回滚"},"after":{"description":"FIX06-ACC02:1798669017504 编辑失败回滚"},"outbox":[1,1],"versions":["1.0"]}
+2026-12-31 06:16:58.482 [32minfo[39m: HSE event created from hazard {"service":"safety-dashboard-server","version":"4.1","env":"test","hazardId":"10","eventId":"6","eventCode":"SE-20261230-00006"}
+PASS version_failure_delete_rolls_back_soft_delete_and_outbox :: {"error":"acc02 simulated hazard_versions failure","isDeleted":false,"outbox":[1,1],"versions":["1.0"]}
+2026-12-31 06:16:58.498 [32minfo[39m: HSE event created from hazard {"service":"safety-dashboard-server","version":"4.1","env":"test","hazardId":"11","eventId":"7","eventCode":"SE-20261230-00007"}
+PASS version_failure_attachment_upload_rolls_back_and_cleans_file :: {"error":"acc02 simulated hazard_versions failure","attachmentRows":0,"versions":["1.0"],"fileCleaned":true}
+2026-12-31 06:16:58.529 [32minfo[39m: HSE event created from hazard {"service":"safety-dashboard-server","version":"4.1","env":"test","hazardId":"12","eventId":"8","eventCode":"SE-20261230-00008"}
+PASS version_failure_attachment_delete_rolls_back_status :: {"error":"acc02 simulated hazard_versions failure","attachment":{"is_deleted":false},"versions":["1.0","1.1"]}
+PASS version_failure_mobile_assign_rolls_back_business_outbox_and_log :: {"error":"acc02 simulated hazard_versions failure","before":{"status":"discovered","assigned_to_employee_id":null},"after":{"status":"discovered","assigned_to_employee_id":null},"outbox":[1,1],"versions":["1.0"],"logs":[0,0]}
+2026-12-31 06:16:58.594 [32minfo[39m: HSE event created from hazard {"service":"safety-dashboard-server","version":"4.1","env":"test","hazardId":"14","eventId":"9","eventCode":"SE-20261230-00009"}
+PASS missing_actor_rejects_all_formal_writes :: {"codes":{"create":-3,"update":-3,"remove":-3,"rectify":-3,"submitReview":-3,"review":-3,"close":-3,"uploadZeroName":403,"deleteAttachment":-3},"uploadFileCleaned":true,"versions":[1,1],"hazards":[13,13]}
+PASS missing_actor_rejects_mobile_writes :: {"submitHazard":"HAZARD_AUDIT_ACTOR_REQUIRED","assignHazard":"HAZARD_AUDIT_ACTOR_REQUIRED","rectifyHazard":"HAZARD_AUDIT_ACTOR_REQUIRED","reviewHazard":"HAZARD_AUDIT_ACTOR_REQUIRED"}
+PASS missing_actor_rejects_risk_generate :: {"code":-3,"message":"未识别操作人身份，拒绝生成隐患（fail-closed）"}
+PASS missing_transaction_connection_rejects_all_hazard_writes :: {"results":{"create":"DB_TRANSACTION_REQUIRED","update":"DB_TRANSACTION_REQUIRED","remove":"DB_TRANSACTION_REQUIRED","uploadAttachment":"DB_TRANSACTION_REQUIRED","deleteAttachment":"DB_TRANSACTION_REQUIRED","riskGenerate":"DB_TRANSACTION_REQUIRED"},"before":{"hazards":13,"attachments":2,"versions":47},"after":{"hazards":13,"attachments":2,"versions":47},"fileCleanedNoTx":true}
+PASS missing_transaction_connection_rejects_mobile_writes :: {"results":{"submitHazard":"DB_TRANSACTION_REQUIRED","assignHazard":"DB_TRANSACTION_REQUIRED","rectifyHazard":"DB_TRANSACTION_REQUIRED","reviewHazard":"DB_TRANSACTION_REQUIRED"},"queries":0}
+2026-12-31 06:16:58.616 [32minfo[39m: HSE event created from hazard {"service":"safety-dashboard-server","version":"4.1","env":"test","hazardId":"15","eventId":"10","eventCode":"SE-20261230-00010"}
+PASS multi_path_concurrency_same_hazard_no_duplicate_or_regression :: {"outcomes":[{"ok":true},{"ok":true},{"ok":true},{"ok":true}],"versions":["1.0","1.1","1.2","1.3","1.4"],"types":["create","mobile_hazard_assign","update","update","update"],"actors":["张安环","移动端管理员","李整改","李整改","李整改"]}
+PASS no_fabricated_admin_or_unknown_changed_by :: {"n":0}
+SUMMARY allPass=true checks=26
