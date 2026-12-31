@@ -1,0 +1,470 @@
+=== checkedAt=2026-12-31T07:49:59+08:00 ===
+=== h5-mobile unit file ===
+# /etc/systemd/system/h5-mobile.service
+# ============================================================================
+# H5 移动端 Node 运行时 · systemd 服务单元
+# ----------------------------------------------------------------------------
+# 安装：sudo cp h5-mobile.service /etc/systemd/system/ && sudo systemctl daemon-reload
+#       sudo systemctl enable --now h5-mobile
+# 只监听 <IP>:8787，公网入口一律走 Nginx（见 nginx-h5.conf）。
+# ============================================================================
+[Unit]
+Description=HSE H5 Mobile (Node runtime, grid-mobile H5)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+WorkingDirectory=/opt/h5-mobile
+EnvironmentFile=/etc/h5-mobile/h5-mobile.env
+Environment=NODE_ENV=production
+Environment=PORT=8787
+Environment=BIND=<IP>
+ExecStart=/usr/bin/node /opt/h5-mobile/node/server.mjs
+Restart=always
+RestartSec=3
+KillSignal=SIGTERM
+TimeoutStopSec=15
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=h5-mobile
+
+# 最小权限（服务只需读 /opt/h5-mobile，写 /tmp）
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/h5-mobile
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+
+[Install]
+WantedBy=multi-user.target
+=== hse-readonly-api unit file ===
+# /etc/systemd/system/hse-readonly-api.service
+[Unit]
+Description=HSE readonly code access API (localhost only)
+After=network.target
+
+[Service]
+Type=simple
+User=ubuntu
+Group=ubuntu
+ExecStart=/usr/bin/node /opt/hse-readonly-api/server.js
+Environment=PORT=8790
+Restart=on-failure
+RestartSec=5
+
+# 加固：只读挂载代码镜像、限制写路径、禁提权
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadOnlyPaths=/opt/hse-readonly
+ReadWritePaths=/opt/hse-readonly-api
+PrivateTmp=true
+ProtectHome=read-only
+
+[Install]
+WantedBy=multi-user.target
+=== nginx site config ===
+server {
+    listen 80;
+    listen [::]:80;
+    server_name njbkxxhpt.cn www.njbkxxhpt.cn;
+
+    location /.well-known/acme-challenge/ {
+        root /var/www/certbot;
+    }
+
+    location / {
+        return 301 https://$host$request_uri;
+    }
+}
+
+server {
+    listen 443 ssl http2;
+    listen [::]:443 ssl http2;
+    server_name njbkxxhpt.cn www.njbkxxhpt.cn;
+
+    ssl_certificate     /etc/letsencrypt/live/njbkxxhpt.cn/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/njbkxxhpt.cn/privkey.pem;
+    ssl_protocols       TLSv1.2 TLSv1.3;
+    ssl_session_cache   shared:SSL:10m;
+    ssl_session_timeout 1d;
+
+    client_max_body_size 10m;
+
+    access_log /var/log/nginx/h5-mobile.access.log;
+    error_log  /var/log/nginx/h5-mobile.error.log;
+
+    add_header X-Content-Type-Options nosniff always;
+
+    include snippets/hse-code-api.conf;
+
+    gzip on;
+    gzip_comp_level 5;
+    gzip_min_length 1024;
+    gzip_types text/plain text/css application/javascript application/json application/manifest+json image/svg+xml;
+
+    location / {
+        proxy_pass http://<IP>:8787;
+        proxy_http_version 1.1;
+        proxy_set_header Host              $host;
+        proxy_set_header X-Real-IP         $remote_addr;
+        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-Host  $host;
+        proxy_set_header Connection        "";
+
+        proxy_connect_timeout 10s;
+        proxy_send_timeout    90s;
+        proxy_read_timeout    90s;
+    }
+}
+=== nginx conf.d ===
+# HSE code API 专用脱敏日志格式：只记录 $uri，不记录 query string（防止令牌/敏感参数入日志）
+log_format hse_code_safe '$remote_addr - [$time_local] "$request_method $uri" $status $body_bytes_sent "$http_user_agent"';
+=== /etc/h5-mobile/env permissions and key names ===
+-rw-r----- root www-data 2520 2026-11-10 17:23:03.035138555 +0800 /etc/h5-mobile/h5-mobile.env
+ENV_FILE_NOT_READABLE_BY_UBUNTU
+=== node22 dir ===
+drwxr-xr-x 6 root       root   4096 Dec 30 17:44 /opt/hse-node22
+drwxr-xr-x 2 lighthouse ubuntu 4096 Jul 29 06:23 /opt/hse-node22/bin
+node22_bin=v22.23.2
+=== server.mjs routing lines ===
+#!/usr/bin/env node
+// ============================================================================
+// H5 移动端 · 腾讯云 Node 运行时（替代 Cloudflare Worker + Pages）
+// ----------------------------------------------------------------------------
+// 目标：不改一行业务代码，把 worker/deploy.js 的 fetch(request, env, ctx) 跑在
+//       Node 20+ 上，并顺带静态托管 frontend/。零 npm 依赖（undici 内置于 Node）。
+//
+//   浏览器 → Nginx(443) → 本进程
+//            ├─ /api/* 、/wps/*  → worker.fetch()（登录/巡查/上传/隐患/培训/图片代理）
+//            └─ 其余             → frontend/ 静态文件（/check → check.html 等）
+//
+// env 组装优先级（后者覆盖前者，与 wrangler 行为一致）：
+//   worker/wrangler.toml [vars]  <  node/.env  <  进程环境变量（systemd EnvironmentFile）
+//
+// 安全纪律：
+//   - 只监听 <IP>，公网流量一律经 Nginx；不对外暴露 8787。
+//   - 不打印 secret / token / 请求体；访问日志只记 method + path + status。
+//   - 不连接 5876 / PostgreSQL，不触碰生产后端与生产表（架构上本进程只读飞书）。
+// ============================================================================
+
+import http from 'node:http';
+import { promises as fsp, createReadStream, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import worker from '../worker/deploy.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const PROJECT_ROOT = path.resolve(__dirname, '..');
+const STATIC_DIR = path.resolve(process.env.STATIC_DIR || path.join(PROJECT_ROOT, 'frontend'));
+const WRANGLER_TOML = path.resolve(process.env.WRANGLER_TOML || path.join(PROJECT_ROOT, 'worker', 'wrangler.toml'));
+const ENV_FILE = path.resolve(process.env.ENV_FILE || path.join(__dirname, '.env'));
+
+const PORT = Number(process.env.PORT || 8787);
+const BIND = process.env.BIND || '<IP>';
+const MAX_REQUEST_BYTES = 8 * 1024 * 1024; // 上传上限 5MB + multipart 开销，留足余量
+const WORKER_PREFIXES = ['/api/', '/wps/'];
+
+// ---------------------------------------------------------------------------
+// env 组装
+// ---------------------------------------------------------------------------
+function stripTrailingComment(raw) {
+  let inStr = false;
+  for (let i = 0; i < raw.length; i++) {
+    const c = raw[i];
+// env 每次请求重新取引用（保持与 Worker 的 immutable env 语义一致，避免 handler 写入污染）
+function envFor() {
+  return ENV;
+}
+
+// ---------------------------------------------------------------------------
+// 主服务
+// ---------------------------------------------------------------------------
+const server = http.createServer(async (req, res) => {
+  const started = Date.now();
+  let url;
+  try {
+    url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+  } catch {
+    res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Bad Request');
+    return;
+  }
+
+  res.on('finish', () => {
+    // 只记路径，不记 query / body（避免手机号等落日志）
+    console.log(`${req.method} ${url.pathname} ${res.statusCode} ${Date.now() - started}ms`);
+  });
+
+  try {
+    if (url.pathname === '/__health') {
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end(JSON.stringify({ ok: true, service: 'h5-mobile', backend: ENV.STORAGE_BACKEND || '', ts: Date.now() }));
+      return;
+    }
+
+    if (WORKER_PREFIXES.some((p) => url.pathname.startsWith(p))) {
+      await callWorker(req, res, url);
+      return;
+    }
+
+    if (!['GET', 'HEAD'].includes(req.method)) {
+      res.writeHead(405, { 'Content-Type': 'text/plain; charset=utf-8', Allow: 'GET, HEAD' });
+      res.end('Method Not Allowed');
+      return;
+    }
+
+    if (await serveStatic(req, res, url)) return;
+
+    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Not Found');
+  } catch (e) {
+    console.error(`[error] ${req.method} ${url.pathname}: ${e && e.message}`);
+    if (!res.headersSent) {
+      res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ success: false, code: 'INTERNAL_ERROR', message: '服务内部错误' }));
+    } else {
+      res.end();
+    }
+  }
+});
+
+server.keepAliveTimeout = 65_000;
+server.headersTimeout = 70_000;
+
+server.listen(PORT, BIND, () => {
+  console.log(`[h5-mobile] listening on http://${BIND}:${PORT}`);
+  console.log(`[h5-mobile] static=${STATIC_DIR}`);
+  console.log(`[h5-mobile] env file=${ENV_FILE} (${readIfExists(ENV_FILE) ? 'loaded' : 'missing'})`);
+  console.log(`[h5-mobile] backend=${ENV.STORAGE_BACKEND || '(unset)'} login=${ENV.MOBILE_LOGIN_ENABLED || '(unset)'} train=${ENV.TRAIN_MODULE_ENABLED || '(unset)'}`);
+});
+=== frontend config.js sanitized ===
+// CF-WPS-11 H5 前端配置（最小化；无任何密钥/凭据）
+// API 基址：
+//   - 同源部署（Pages Functions 反代 /api → Worker）：留空 ''  ← 生产口径
+//     ⚠️ 2026-10-16 教训：绝对不要直连 *.workers.dev——
+//        ① workers.dev 在国内手机网络普遍被墙，现场用户根本连不上；
+//        ② `grid-mobile-cloudflare.ljt8825.workers.dev` 是 Pages 项目自身的
+//           workers.dev 别名（见 _pages_deploy/wrangler.toml name），不是 API
+//           Worker，其上没有 WORKER_SESSION_SECRET，登录恒 503。
+//   - 本地开发直连 Worker：填 API Worker 完整地址
+//     'https://grid-mobile-cloudflare-worker.ljt8825.workers.dev'
+const API_BASE = '';
+=== production worker keyword summary ===
+worker_hit[open.feishu.cn]=5
+worker_hit[bitable]=22
+worker_hit[createRecord]=14
+worker_hit[updateRecord]=32
+worker_hit[batchDelete]=6
+worker_hit[uploadMedia]=8
+worker_hit[ensureField]=30
+worker_hit[feishuAdapter]=14
+worker_hit[postgres]=0
+worker_hit[pg\\.]=0
+worker_hit[DATABASE_URL]=0
+worker_hit[DB_HOST]=0
+worker_hit[outbox]=0
+worker_hit[pg_sync_outbox]=0
+worker_hit[/api/mobile/v1]=0
+worker_hit[node:fs]=8
+worker_hit[fsAdapter]=10
+=== production worker files referencing adapter ===
+/opt/h5-mobile/worker/storage/index.js:16:import feishuAdapter from './feishuAdapter.js';
+/opt/h5-mobile/worker/tools/reset-password.mjs:22:import * as fsAdapter from '../storage/feishuAdapter.js';
+/opt/h5-mobile/worker/tools/backfill-patrol-meta.mjs:25:import * as fsAdapter from '../storage/feishuAdapter.js';
+=== production worker routes/write sample sanitized ===
+/opt/h5-mobile/worker/index.js:198:      const recs = await adapter.createRecords(env, fileId, sheetId, outCleaned);
+/opt/h5-mobile/worker/index.js:453:      try { await adapter.ensureField(env, fileId, sheetId, n, 1); existing.add(n); }
+/opt/h5-mobile/worker/index.js:472:      try { await adapter.ensureField(env, fileId, sheetId, n, 1); }
+/opt/h5-mobile/worker/index.js:510:      try { await adapter.ensureField(env, fileId, sheetId, SOURCE_FIELD, 1); present = true; }
+/opt/h5-mobile/worker/index.js:527:      try { await adapter.ensureField(env, fileId, sheetId, WX_FIELD, 1); }
+/opt/h5-mobile/worker/index.js:1031:      try { await adapter.ensureField(env, fileId, sheetId, PWD_HASH_FIELD, 1); }
+/opt/h5-mobile/worker/index.js:1087:    await adapter.updateRecord(env, cfg.fileId, cfg.ledgerSheetId, identity.recordId, { [PWD_HASH_FIELD]: hash });
+/opt/h5-mobile/worker/index.js:2110:      fileToken = await uploadMedia(env, buf, safeName, magic.mime, uploadBaseToken);
+/opt/h5-mobile/worker/index.js:2475:    await adapter.batchDelete(env, fileId, sheetId, victims);
+/opt/h5-mobile/worker/index.js:2655:      recs = await adapter.createRecords(env, fileId, sheetId, [outRecord]);
+/opt/h5-mobile/worker/index.js:2762:      await adapter.updateRecord(env, cfg.fileId, target.sheetId, recordId, {
+/opt/h5-mobile/worker/index.js:3050:      try { await adapter.ensureField(env, fileId, tableId, n, t); }
+/opt/h5-mobile/worker/index.js:3371:        recs = await adapter.createRecords(env, cfg.fileId, tableId, [record]);
+/opt/h5-mobile/worker/index.js:3736:      await adapter.updateRecord(env, cfg.fileId, tableId, recordId, fields);
+/opt/h5-mobile/worker/index.js:3867:      await adapter.updateRecord(env, cfg.fileId, tableId, recordId, fields);
+/opt/h5-mobile/worker/index.js:3952:      await adapter.updateRecord(env, cfg.fileId, tableId, recordId, fields);
+/opt/h5-mobile/worker/index.js:4240:    await adapter.updateRecord(env, cfg.fileId, target.sheetId, recordId, fields);
+/opt/h5-mobile/worker/index.js:4639:    await adapter.updateRecord(env, cfg.fileId, target.sheetId, recordId, fields);
+/opt/h5-mobile/worker/index.js:4702:      await adapter.updateRecord(env, cfg.fileId, cfg.ledgerSheetId, hit.id, { [WX_FIELD]: '' });
+/opt/h5-mobile/worker/index.js:4718:    await adapter.updateRecord(env, cfg.fileId, cfg.ledgerSheetId, hit.id, { [WX_FIELD]: uid });
+/opt/h5-mobile/worker/deploy.js:198:      const recs = await adapter.createRecords(env, fileId, sheetId, outCleaned);
+/opt/h5-mobile/worker/deploy.js:453:      try { await adapter.ensureField(env, fileId, sheetId, n, 1); existing.add(n); }
+/opt/h5-mobile/worker/deploy.js:472:      try { await adapter.ensureField(env, fileId, sheetId, n, 1); }
+/opt/h5-mobile/worker/deploy.js:510:      try { await adapter.ensureField(env, fileId, sheetId, SOURCE_FIELD, 1); present = true; }
+/opt/h5-mobile/worker/deploy.js:527:      try { await adapter.ensureField(env, fileId, sheetId, WX_FIELD, 1); }
+/opt/h5-mobile/worker/deploy.js:1031:      try { await adapter.ensureField(env, fileId, sheetId, PWD_HASH_FIELD, 1); }
+/opt/h5-mobile/worker/deploy.js:1087:    await adapter.updateRecord(env, cfg.fileId, cfg.ledgerSheetId, identity.recordId, { [PWD_HASH_FIELD]: hash });
+/opt/h5-mobile/worker/deploy.js:2110:      fileToken = await uploadMedia(env, buf, safeName, magic.mime, uploadBaseToken);
+/opt/h5-mobile/worker/deploy.js:2475:    await adapter.batchDelete(env, fileId, sheetId, victims);
+/opt/h5-mobile/worker/deploy.js:2655:      recs = await adapter.createRecords(env, fileId, sheetId, [outRecord]);
+/opt/h5-mobile/worker/deploy.js:2762:      await adapter.updateRecord(env, cfg.fileId, target.sheetId, recordId, {
+/opt/h5-mobile/worker/deploy.js:3050:      try { await adapter.ensureField(env, fileId, tableId, n, t); }
+/opt/h5-mobile/worker/deploy.js:3371:        recs = await adapter.createRecords(env, cfg.fileId, tableId, [record]);
+/opt/h5-mobile/worker/deploy.js:3736:      await adapter.updateRecord(env, cfg.fileId, tableId, recordId, fields);
+/opt/h5-mobile/worker/deploy.js:3867:      await adapter.updateRecord(env, cfg.fileId, tableId, recordId, fields);
+/opt/h5-mobile/worker/deploy.js:3952:      await adapter.updateRecord(env, cfg.fileId, tableId, recordId, fields);
+/opt/h5-mobile/worker/deploy.js:4240:    await adapter.updateRecord(env, cfg.fileId, target.sheetId, recordId, fields);
+/opt/h5-mobile/worker/deploy.js:4639:    await adapter.updateRecord(env, cfg.fileId, target.sheetId, recordId, fields);
+/opt/h5-mobile/worker/deploy.js:4702:      await adapter.updateRecord(env, cfg.fileId, cfg.ledgerSheetId, hit.id, { [WX_FIELD]: '' });
+/opt/h5-mobile/worker/deploy.js:4718:    await adapter.updateRecord(env, cfg.fileId, cfg.ledgerSheetId, hit.id, { [WX_FIELD]: uid });
+/opt/h5-mobile/worker/training.js:894:      const made = await adapter.createRecords(env, g.baseId, g.sheetId, g.items.map((x) => x.row));
+/opt/h5-mobile/worker/training.js:901:      try { await adapter.batchDelete(env, c.baseId, c.sheetId, c.ids); } catch { /* best effort */ }
+/opt/h5-mobile/worker/training.js:909:    try { await adapter.updateRecord(env, r.originBaseId, r.originSheetId, r.originId, { [DF.record]: '已作废' }); } catch { /* 失败保留有效，下次重传继续判重 */ }
+/opt/h5-mobile/worker/training.js:1057:    if (prev) await adapter.updateRecord(env, t.fileId, t.ledger, prev.recordId, fields);
+/opt/h5-mobile/worker/training.js:1058:    else await adapter.createRecords(env, t.fileId, t.ledger, [fields]);
+/opt/h5-mobile/worker/training.js:1273:    ids = await adapter.createRecords(env, t.fileId, t.onboard, toRows.map((x) => x.row));
+/opt/h5-mobile/worker/training.js:1280:    try { await adapter.updateRecord(env, t.fileId, t.onboard, r.originId, { [OF.record]: '已作废' }); } catch { /* 保留原状 */ }
+/opt/h5-mobile/worker/training.js:1347:    await adapter.updateRecord(env, baseId, sheetId, recordId, fields);
+=== production frontend login/auth hints ===
+/opt/h5-mobile/frontend/app.js:3://   ① 会话从 sessionStorage 迁到 localStorage —— 关掉浏览器/微信重进仍然免登录；
+/opt/h5-mobile/frontend/app.js:4://      兼容读取旧的 sessionStorage 数据，读到即迁走（无需用户重新登录）。
+/opt/h5-mobile/frontend/app.js:7:// - 绝不缓存/打印 token 与密码（唯一例外：用户主动勾选「记住我」时保存的登录凭据）
+/opt/h5-mobile/frontend/app.js:8:const H5_SESSION_KEY = 'h5_session_token';
+/opt/h5-mobile/frontend/app.js:14:// 旧版（CF-WPS-11~22）把会话存在 sessionStorage：读到就迁移到 localStorage，
+/opt/h5-mobile/frontend/app.js:18:    if (localStorage.getItem(H5_SESSION_KEY)) return;
+/opt/h5-mobile/frontend/app.js:19:    const legacy = sessionStorage.getItem(H5_SESSION_KEY);
+/opt/h5-mobile/frontend/app.js:21:    localStorage.setItem(H5_SESSION_KEY, legacy);
+/opt/h5-mobile/frontend/app.js:22:    localStorage.setItem(H5_SESSION_EXP_KEY,
+/opt/h5-mobile/frontend/app.js:23:      sessionStorage.getItem(H5_SESSION_EXP_KEY) || String(Date.now() + H5_DEFAULT_TTL_MS));
+/opt/h5-mobile/frontend/app.js:24:    sessionStorage.removeItem(H5_SESSION_KEY);
+/opt/h5-mobile/frontend/app.js:25:    sessionStorage.removeItem(H5_SESSION_EXP_KEY);
+/opt/h5-mobile/frontend/app.js:30:  return localStorage.getItem(H5_SESSION_KEY) || sessionStorage.getItem(H5_SESSION_KEY) || '';
+/opt/h5-mobile/frontend/app.js:34:  return Number(localStorage.getItem(H5_SESSION_EXP_KEY) || sessionStorage.getItem(H5_SESSION_EXP_KEY) || 0);
+/opt/h5-mobile/frontend/app.js:36:function setSession(token, expiresIn) {
+/opt/h5-mobile/frontend/app.js:39:    localStorage.setItem(H5_SESSION_KEY, token);
+/opt/h5-mobile/frontend/app.js:40:    localStorage.setItem(H5_SESSION_EXP_KEY, String(Date.now() + ms));
+/opt/h5-mobile/frontend/app.js:42:  sessionStorage.removeItem(H5_SESSION_KEY);
+/opt/h5-mobile/frontend/app.js:43:  sessionStorage.removeItem(H5_SESSION_EXP_KEY);
+/opt/h5-mobile/frontend/app.js:47:    localStorage.removeItem(H5_SESSION_KEY);
+/opt/h5-mobile/frontend/app.js:48:    localStorage.removeItem(H5_SESSION_EXP_KEY);
+/opt/h5-mobile/frontend/app.js:50:  sessionStorage.removeItem(H5_SESSION_KEY);
+/opt/h5-mobile/frontend/app.js:51:  sessionStorage.removeItem(H5_SESSION_EXP_KEY);
+/opt/h5-mobile/frontend/app.js:69:function saveLoginCreds(phone, password) {
+/opt/h5-mobile/frontend/app.js:70:  try { localStorage.setItem(H5_CREDS_KEY, JSON.stringify({ phone, password })); } catch { /* ignore */ }
+/opt/h5-mobile/frontend/app.js:74:    const s = localStorage.getItem(H5_CREDS_KEY);
+/opt/h5-mobile/frontend/app.js:77:    return o && o.phone && o.password ? o : [REDACTED];
+/opt/h5-mobile/frontend/app.js:81:  try { localStorage.removeItem(H5_CREDS_KEY); } catch { /* ignore */ }
+/opt/h5-mobile/frontend/app.js:85:// token 缺失/过期时，用已保存凭据换新 token（用户无感）。
+/opt/h5-mobile/frontend/app.js:86:// force=true：忽略本地 exp 判断，直接换新 token（用于服务端返回 401 后重试）。
+/opt/h5-mobile/frontend/app.js:98:    const res = await fetchWithTimeout(API_BASE + '/api/mobile/auth/login', {
+/opt/h5-mobile/frontend/app.js:101:      body: JSON.stringify({ phone: c.phone, password: [REDACTED]}),
+/opt/h5-mobile/frontend/app.js:105:    if (res.status === 200 && json && json.success && json.token) {
+/opt/h5-mobile/frontend/app.js:106:      setSession(json.token, json.expiresIn);
+/opt/h5-mobile/frontend/app.js:126:const H5_LOGIN_TIMEOUT_MS = 15000;   // 登录宽容一些（冷启动 + 飞书 token）
+/opt/h5-mobile/frontend/app.js:176:  const token = [REDACTED];
+/opt/h5-mobile/frontend/app.js:183:    res = await fetchWithTimeout(API_BASE + '/api/mobile/upload', {
+/opt/h5-mobile/frontend/app.js:185:      headers: token ? { 'Authorization': 'Bearer ' + token } : [REDACTED]},
+/opt/h5-mobile/frontend/login.html:23:    input[type=tel], input[type=password] { width: [REDACTED]; height: 44px; border: 1px solid #dcdfe6; border-radius: 8px; padding: 0 12px; font-size: 16px; outline: none; }
+/opt/h5-mobile/frontend/login.html:24:    input[type=tel]:focus, input[type=password]:focus { border-color: [REDACTED]; }
+/opt/h5-mobile/frontend/login.html:45:    <label for="password">密码</label>
+/opt/h5-mobile/frontend/login.html:46:    <input id="password" type="password" maxlength="72" autocomplete="current-password" placeholder="请输入密码" />
+/opt/h5-mobile/frontend/login.html:109:    const pwdEl = document.getElementById('password');
+/opt/h5-mobile/frontend/login.html:118:      if (c) { phoneEl.value = c.phone; pwdEl.value = c.password; }
+/opt/h5-mobile/frontend/login.html:130:      const password = [REDACTED];
+/opt/h5-mobile/frontend/login.html:132:      if (!password) { err.textContent = [REDACTED]; return; }
+/opt/h5-mobile/frontend/login.html:135:        const r = await mobileApi('/api/mobile/auth/login', { phone, password });
+/opt/h5-mobile/frontend/login.html:137:          setSession(r.body.token, r.body.expiresIn);
+/opt/h5-mobile/frontend/login.html:138:          if (rememberEl.checked) saveLoginCreds(phone, password); else clearLoginCreds();
+=== staging candidate release metadata ===
+RELEASE=/opt/hse-candidate/releases/fix05-39dd958
+FILE=/opt/hse-candidate/releases/fix05-39dd958/server/package.json
+{
+  "name": "safety-dashboard-server",
+  "version": "2.0.0",
+  "description": "宁津项目HSE安全管理系统后端服务 (Node.js/Express/PostgreSQL, 唯一入口 app.js)",
+  "main": "app.js",
+  "scripts": {
+    "start": "node app.js",
+    "dev": "node app.js",
+    "build": "node --check app.js",
+    "test": "cross-env NODE_ENV=test jest",
+    "test:unit": "cross-env NODE_ENV=test jest",
+    "test:coverage": "cross-env NODE_ENV=test jest --coverage",
+    "test:integration": "node scripts/integration-gate.js && cross-env NODE_ENV=test ALLOW_INTEGRATION_TESTS=true jest --config jest.integration.config.js --runInBand",
+    "test:integration:coverage": "node scripts/integration-gate.js && cross-env NODE_ENV=test ALLOW_INTEGRATION_TESTS=true jest --config jest.integration.config.js --runInBand --coverage",
+    "test:r03-pg": "node scripts/run-r03-pg-suite.cjs",
+    "test:r03-pg:check": "node scripts/run-r03-pg-suite.cjs --collect-only",
+    "test:r03-pg:collect": "node scripts/run-r03-p
+001_r03_core_tables.sql
+005_r04_t0b_pkg4_attachment_gc.sql
+006_r04_dual_deploy_audit_table.sql
+007_r04_legacy_migration_ledger.sql
+008_r04_legacy_batch_partial_status.sql
+009_r04_legacy_batch_status_width.sql
+010_r04_mobile_v1_operations.sql
+run-migrations.cjs
+schema-contract.json
+RELEASE=/opt/hse-candidate/releases/fix05-551718f
+FILE=/opt/hse-candidate/releases/fix05-551718f/server/package.json
+{
+  "name": "safety-dashboard-server",
+  "version": "2.0.0",
+  "description": "宁津项目HSE安全管理系统后端服务 (Node.js/Express/PostgreSQL, 唯一入口 app.js)",
+  "main": "app.js",
+  "scripts": {
+    "start": "node app.js",
+    "dev": "node app.js",
+    "build": "node --check app.js",
+    "test": "cross-env NODE_ENV=test jest",
+    "test:unit": "cross-env NODE_ENV=test jest",
+    "test:coverage": "cross-env NODE_ENV=test jest --coverage",
+    "test:integration": "node scripts/integration-gate.js && cross-env NODE_ENV=test ALLOW_INTEGRATION_TESTS=true jest --config jest.integration.config.js --runInBand",
+    "test:integration:coverage": "node scripts/integration-gate.js && cross-env NODE_ENV=test ALLOW_INTEGRATION_TESTS=true jest --config jest.integration.config.js --runInBand --coverage",
+    "test:r03-pg": "node scripts/run-r03-pg-suite.cjs",
+    "test:r03-pg:check": "node scripts/run-r03-pg-suite.cjs --collect-only",
+    "test:r03-pg:collect": "node scripts/run-r03-p
+001_r03_core_tables.sql
+005_r04_t0b_pkg4_attachment_gc.sql
+006_r04_dual_deploy_audit_table.sql
+007_r04_legacy_migration_ledger.sql
+008_r04_legacy_batch_partial_status.sql
+009_r04_legacy_batch_status_width.sql
+010_r04_mobile_v1_operations.sql
+run-migrations.cjs
+schema-contract.json
+RELEASE=/opt/hse-candidate/releases/fix06-fd516a5
+FILE=/opt/hse-candidate/releases/fix06-fd516a5/server/package.json
+{
+  "name": "safety-dashboard-server",
+  "version": "2.0.0",
+  "description": "宁津项目HSE安全管理系统后端服务 (Node.js/Express/PostgreSQL, 唯一入口 app.js)",
+  "main": "app.js",
+  "scripts": {
+    "start": "node app.js",
+    "dev": "node app.js",
+    "build": "node --check app.js",
+    "test": "cross-env NODE_ENV=test jest",
+    "test:unit": "cross-env NODE_ENV=test jest",
+    "test:coverage": "cross-env NODE_ENV=test jest --coverage",
+    "test:integration": "node scripts/integration-gate.js && cross-env NODE_ENV=test ALLOW_INTEGRATION_TESTS=true jest --config jest.integration.config.js --runInBand",
+    "test:integration:coverage": "node scripts/integration-gate.js && cross-env NODE_ENV=test ALLOW_INTEGRATION_TESTS=true jest --config jest.integration.config.js --runInBand --coverage",
+    "test:r03-pg": "node scripts/run-r03-pg-suite.cjs",
+    "test:r03-pg:check": "node scripts/run-r03-pg-suite.cjs --collect-only",
+    "test:r03-pg:collect": "node scripts/run-r03-p
+001_r03_core_tables.sql
+005_r04_t0b_pkg4_attachment_gc.sql
+006_r04_dual_deploy_audit_table.sql
+007_r04_legacy_migration_ledger.sql
+008_r04_legacy_batch_partial_status.sql
+009_r04_legacy_batch_status_width.sql
+010_r04_mobile_v1_operations.sql
+run-migrations.cjs
+schema-contract.json
+=== running symlink/current selection ===
+drwxr-xr-x ubuntu ubuntu 4096 2026-12-30 18:44 /opt/hse-candidate/releases -> 
+=== hse-readonly-api server.js summary ===
+bash: line 43: unexpected EOF while looking for matching `''
+bash: line 44: syntax error: unexpected end of file

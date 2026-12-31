@@ -1,0 +1,141 @@
+=== checkedAt=2026-12-31T07:50:12+08:00 ===
+=== production worker keyword summary ===
+worker_hit[open\.feishu\.cn]=5
+worker_hit[bitable]=22
+worker_hit[createRecord]=14
+worker_hit[updateRecord]=32
+worker_hit[batchDelete]=6
+worker_hit[uploadMedia]=8
+worker_hit[ensureField]=30
+worker_hit[feishuAdapter]=14
+worker_hit[postgres]=0
+worker_hit[DATABASE_URL]=0
+worker_hit[DB_HOST]=0
+worker_hit[outbox]=0
+worker_hit[pg_sync_outbox]=0
+worker_hit[/api/mobile/v1]=0
+=== production worker adapter references ===
+/opt/h5-mobile/worker/storage/index.js:16:import feishuAdapter from './feishuAdapter.js';
+/opt/h5-mobile/worker/storage/index.js:18:export const getAdapter = () => feishuAdapter;
+/opt/h5-mobile/worker/storage/index.js:49:    const tables = await feishuAdapter.listTables(env, appToken);
+/opt/h5-mobile/worker/storage/index.js:104:    uploadSupported: false, // 历史标志（已无消费方）：飞书照片上传走 feishuAdapter.uploadMedia
+/opt/h5-mobile/worker/storage/index.js:199:export { feishuAdapter };
+/opt/h5-mobile/worker/storage/feishuAdapter.js:2:// feishuAdapter.js —— 飞书多维表格存储后端（CF-WPS-20 后续 Phase B 全量切换目标）
+/opt/h5-mobile/worker/tools/reset-password.mjs:22:import * as fsAdapter from '../storage/feishuAdapter.js';
+/opt/h5-mobile/worker/tools/backfill-patrol-meta.mjs:25:import * as fsAdapter from '../storage/feishuAdapter.js';
+/opt/h5-mobile/worker/deploy.js:143:// ---- 分页扫描 / 幂等预查 / records create 均已迁入 worker/storage/index.js / feishuAdapter.js ----
+/opt/h5-mobile/worker/deploy.js:2109:      const { uploadMedia } = await import('./storage/feishuAdapter.js');
+/opt/h5-mobile/worker/deploy.js:4760:    const { downloadMedia } = await import('./storage/feishuAdapter.js');
+/opt/h5-mobile/worker/index.js:143:// ---- 分页扫描 / 幂等预查 / records create 均已迁入 worker/storage/index.js / feishuAdapter.js ----
+/opt/h5-mobile/worker/index.js:2109:      const { uploadMedia } = await import('./storage/feishuAdapter.js');
+/opt/h5-mobile/worker/index.js:4760:    const { downloadMedia } = await import('./storage/feishuAdapter.js');
+=== production worker write/route samples ===
+198:      const recs = await adapter.createRecords(env, fileId, sheetId, outCleaned);
+453:      try { await adapter.ensureField(env, fileId, sheetId, n, 1); existing.add(n); }
+472:      try { await adapter.ensureField(env, fileId, sheetId, n, 1); }
+510:      try { await adapter.ensureField(env, fileId, sheetId, SOURCE_FIELD, 1); present = true; }
+527:      try { await adapter.ensureField(env, fileId, sheetId, WX_FIELD, 1); }
+1031:      try { await adapter.ensureField(env, fileId, sheetId, PWD_HASH_FIELD, 1); }
+1087:    await adapter.updateRecord(env, cfg.fileId, cfg.ledgerSheetId, identity.recordId, { [PWD_HASH_FIELD]: hash });
+2110:      fileToken = await uploadMedia(env, buf, safeName, magic.mime, uploadBaseToken);
+2475:    await adapter.batchDelete(env, fileId, sheetId, victims);
+2655:      recs = await adapter.createRecords(env, fileId, sheetId, [outRecord]);
+2762:      await adapter.updateRecord(env, cfg.fileId, target.sheetId, recordId, {
+3050:      try { await adapter.ensureField(env, fileId, tableId, n, t); }
+3371:        recs = await adapter.createRecords(env, cfg.fileId, tableId, [record]);
+3736:      await adapter.updateRecord(env, cfg.fileId, tableId, recordId, fields);
+3867:      await adapter.updateRecord(env, cfg.fileId, tableId, recordId, fields);
+3952:      await adapter.updateRecord(env, cfg.fileId, tableId, recordId, fields);
+4240:    await adapter.updateRecord(env, cfg.fileId, target.sheetId, recordId, fields);
+4639:    await adapter.updateRecord(env, cfg.fileId, target.sheetId, recordId, fields);
+4702:      await adapter.updateRecord(env, cfg.fileId, cfg.ledgerSheetId, hit.id, { [WX_FIELD]: '' });
+4718:    await adapter.updateRecord(env, cfg.fileId, cfg.ledgerSheetId, hit.id, { [WX_FIELD]: uid });
+=== deploy.js write samples ===
+143:// ---- 分页扫描 / 幂等预查 / records create 均已迁入 worker/storage/index.js / feishuAdapter.js ----
+198:      const recs = await adapter.createRecords(env, fileId, sheetId, outCleaned);
+453:      try { await adapter.ensureField(env, fileId, sheetId, n, 1); existing.add(n); }
+472:      try { await adapter.ensureField(env, fileId, sheetId, n, 1); }
+510:      try { await adapter.ensureField(env, fileId, sheetId, SOURCE_FIELD, 1); present = true; }
+527:      try { await adapter.ensureField(env, fileId, sheetId, WX_FIELD, 1); }
+1031:      try { await adapter.ensureField(env, fileId, sheetId, PWD_HASH_FIELD, 1); }
+1087:    await adapter.updateRecord(env, cfg.fileId, cfg.ledgerSheetId, identity.recordId, { [PWD_HASH_FIELD]: hash });
+2109:      const { uploadMedia } = await import('./storage/feishuAdapter.js');
+2110:      fileToken = await uploadMedia(env, buf, safeName, magic.mime, uploadBaseToken);
+2475:    await adapter.batchDelete(env, fileId, sheetId, victims);
+2655:      recs = await adapter.createRecords(env, fileId, sheetId, [outRecord]);
+2762:      await adapter.updateRecord(env, cfg.fileId, target.sheetId, recordId, {
+3050:      try { await adapter.ensureField(env, fileId, tableId, n, t); }
+3371:        recs = await adapter.createRecords(env, cfg.fileId, tableId, [record]);
+3736:      await adapter.updateRecord(env, cfg.fileId, tableId, recordId, fields);
+3867:      await adapter.updateRecord(env, cfg.fileId, tableId, recordId, fields);
+3952:      await adapter.updateRecord(env, cfg.fileId, tableId, recordId, fields);
+4240:    await adapter.updateRecord(env, cfg.fileId, target.sheetId, recordId, fields);
+4639:    await adapter.updateRecord(env, cfg.fileId, target.sheetId, recordId, fields);
+4702:      await adapter.updateRecord(env, cfg.fileId, cfg.ledgerSheetId, hit.id, { [WX_FIELD]: '' });
+4718:    await adapter.updateRecord(env, cfg.fileId, cfg.ledgerSheetId, hit.id, { [WX_FIELD]: uid });
+4760:    const { downloadMedia } = await import('./storage/feishuAdapter.js');
+=== frontend auth/api hints ===
+/opt/h5-mobile/frontend/app.js:3://   ① 会话从 sessionStorage 迁到 localStorage —— 关掉浏览器/微信重进仍然免登录；
+/opt/h5-mobile/frontend/app.js:4://      兼容读取旧的 sessionStorage 数据，读到即迁走（无需用户重新登录）。
+/opt/h5-mobile/frontend/app.js:7:// - 绝不缓存/打印 token 与密码（唯一例外：用户主动勾选「记住我」时保存的登录凭据）
+/opt/h5-mobile/frontend/app.js:8:const H5_SESSION_KEY = 'h5_session_token';
+/opt/h5-mobile/frontend/app.js:14:// 旧版（CF-WPS-11~22）把会话存在 sessionStorage：读到就迁移到 localStorage，
+/opt/h5-mobile/frontend/app.js:18:    if (localStorage.getItem(H5_SESSION_KEY)) return;
+/opt/h5-mobile/frontend/app.js:19:    const legacy = sessionStorage.getItem(H5_SESSION_KEY);
+/opt/h5-mobile/frontend/app.js:21:    localStorage.setItem(H5_SESSION_KEY, legacy);
+/opt/h5-mobile/frontend/app.js:22:    localStorage.setItem(H5_SESSION_EXP_KEY,
+/opt/h5-mobile/frontend/app.js:23:      sessionStorage.getItem(H5_SESSION_EXP_KEY) || String(Date.now() + H5_DEFAULT_TTL_MS));
+/opt/h5-mobile/frontend/app.js:24:    sessionStorage.removeItem(H5_SESSION_KEY);
+/opt/h5-mobile/frontend/app.js:25:    sessionStorage.removeItem(H5_SESSION_EXP_KEY);
+/opt/h5-mobile/frontend/app.js:30:  return localStorage.getItem(H5_SESSION_KEY) || sessionStorage.getItem(H5_SESSION_KEY) || '';
+/opt/h5-mobile/frontend/app.js:34:  return Number(localStorage.getItem(H5_SESSION_EXP_KEY) || sessionStorage.getItem(H5_SESSION_EXP_KEY) || 0);
+/opt/h5-mobile/frontend/app.js:36:function setSession(token, expiresIn) {
+/opt/h5-mobile/frontend/app.js:39:    localStorage.setItem(H5_SESSION_KEY, token);
+/opt/h5-mobile/frontend/app.js:40:    localStorage.setItem(H5_SESSION_EXP_KEY, String(Date.now() + ms));
+/opt/h5-mobile/frontend/app.js:42:  sessionStorage.removeItem(H5_SESSION_KEY);
+/opt/h5-mobile/frontend/app.js:43:  sessionStorage.removeItem(H5_SESSION_EXP_KEY);
+/opt/h5-mobile/frontend/app.js:47:    localStorage.removeItem(H5_SESSION_KEY);
+/opt/h5-mobile/frontend/app.js:48:    localStorage.removeItem(H5_SESSION_EXP_KEY);
+/opt/h5-mobile/frontend/app.js:50:  sessionStorage.removeItem(H5_SESSION_KEY);
+/opt/h5-mobile/frontend/app.js:51:  sessionStorage.removeItem(H5_SESSION_EXP_KEY);
+/opt/h5-mobile/frontend/app.js:69:function saveLoginCreds(phone, password) {
+/opt/h5-mobile/frontend/app.js:70:  try { localStorage.setItem(H5_CREDS_KEY, JSON.stringify({ phone, password })); } catch { /* ignore */ }
+/opt/h5-mobile/frontend/app.js:74:    const s = localStorage.getItem(H5_CREDS_KEY);
+/opt/h5-mobile/frontend/app.js:77:    return o && o.phone && o.password ? o : [REDACTED];
+/opt/h5-mobile/frontend/app.js:81:  try { localStorage.removeItem(H5_CREDS_KEY); } catch { /* ignore */ }
+/opt/h5-mobile/frontend/app.js:85:// token 缺失/过期时，用已保存凭据换新 token（用户无感）。
+/opt/h5-mobile/frontend/app.js:86:// force=true：忽略本地 exp 判断，直接换新 token（用于服务端返回 401 后重试）。
+/opt/h5-mobile/frontend/app.js:98:    const res = await fetchWithTimeout(API_BASE + '/api/mobile/auth/login', {
+/opt/h5-mobile/frontend/app.js:101:      body: JSON.stringify({ phone: c.phone, password: [REDACTED]}),
+/opt/h5-mobile/frontend/app.js:105:    if (res.status === 200 && json && json.success && json.token) {
+/opt/h5-mobile/frontend/app.js:106:      setSession(json.token, json.expiresIn);
+/opt/h5-mobile/frontend/app.js:126:const H5_LOGIN_TIMEOUT_MS = 15000;   // 登录宽容一些（冷启动 + 飞书 token）
+/opt/h5-mobile/frontend/app.js:176:  const token = [REDACTED];
+/opt/h5-mobile/frontend/app.js:183:    res = await fetchWithTimeout(API_BASE + '/api/mobile/upload', {
+/opt/h5-mobile/frontend/app.js:185:      headers: token ? { 'Authorization': 'Bearer ' + token } : [REDACTED]},
+/opt/h5-mobile/frontend/login.html:23:    input[type=tel], input[type=password] { width: [REDACTED]; height: 44px; border: 1px solid #dcdfe6; border-radius: 8px; padding: 0 12px; font-size: 16px; outline: none; }
+/opt/h5-mobile/frontend/login.html:24:    input[type=tel]:focus, input[type=password]:focus { border-color: [REDACTED]; }
+/opt/h5-mobile/frontend/login.html:45:    <label for="password">密码</label>
+/opt/h5-mobile/frontend/login.html:46:    <input id="password" type="password" maxlength="72" autocomplete="current-password" placeholder="请输入密码" />
+/opt/h5-mobile/frontend/login.html:109:    const pwdEl = document.getElementById('password');
+/opt/h5-mobile/frontend/login.html:118:      if (c) { phoneEl.value = c.phone; pwdEl.value = c.password; }
+/opt/h5-mobile/frontend/login.html:130:      const password = [REDACTED];
+/opt/h5-mobile/frontend/login.html:132:      if (!password) { err.textContent = [REDACTED]; return; }
+/opt/h5-mobile/frontend/login.html:135:        const r = await mobileApi('/api/mobile/auth/login', { phone, password });
+/opt/h5-mobile/frontend/login.html:137:          setSession(r.body.token, r.body.expiresIn);
+/opt/h5-mobile/frontend/login.html:138:          if (rememberEl.checked) saveLoginCreds(phone, password); else clearLoginCreds();
+=== staging release metadata ===
+RELEASE=/opt/hse-candidate/releases/fix05-39dd958
+server_pkg={  "name": "safety-dashboard-server",  "version": "2.0.0",  "description": "宁津项目HSE安全管理系统后端服务 (Node.js/Express/PostgreSQL, 唯一入口 app.js)",  "main": "app.js",  "scripts": {    "start": "
+migrations_tail=001_r03_core_tables.sql,005_r04_t0b_pkg4_attachment_gc.sql,006_r04_dual_deploy_audit_table.sql,007_r04_legacy_migration_ledger.sql,008_r04_legacy_batch_partial_status.sql,009_r04_legacy_batch_status_width.sql,010_r04_mobile_v1_operations.sql,
+RELEASE=/opt/hse-candidate/releases/fix05-551718f
+server_pkg={  "name": "safety-dashboard-server",  "version": "2.0.0",  "description": "宁津项目HSE安全管理系统后端服务 (Node.js/Express/PostgreSQL, 唯一入口 app.js)",  "main": "app.js",  "scripts": {    "start": "
+migrations_tail=001_r03_core_tables.sql,005_r04_t0b_pkg4_attachment_gc.sql,006_r04_dual_deploy_audit_table.sql,007_r04_legacy_migration_ledger.sql,008_r04_legacy_batch_partial_status.sql,009_r04_legacy_batch_status_width.sql,010_r04_mobile_v1_operations.sql,
+RELEASE=/opt/hse-candidate/releases/fix06-fd516a5
+server_pkg={  "name": "safety-dashboard-server",  "version": "2.0.0",  "description": "宁津项目HSE安全管理系统后端服务 (Node.js/Express/PostgreSQL, 唯一入口 app.js)",  "main": "app.js",  "scripts": {    "start": "
+migrations_tail=001_r03_core_tables.sql,005_r04_t0b_pkg4_attachment_gc.sql,006_r04_dual_deploy_audit_table.sql,007_r04_legacy_migration_ledger.sql,008_r04_legacy_batch_partial_status.sql,009_r04_legacy_batch_status_width.sql,010_r04_mobile_v1_operations.sql,
+=== hse-candidate top ===
+drwxr-xr-x ubuntu ubuntu 4096 2026-12-30 18:44 /opt/hse-candidate/releases -> 
+=== readonly api server summary ===
+/tmp/acc-inv04.sh: line 33: unexpected EOF while looking for matching `''
+/tmp/acc-inv04.sh: line 34: syntax error: unexpected end of file

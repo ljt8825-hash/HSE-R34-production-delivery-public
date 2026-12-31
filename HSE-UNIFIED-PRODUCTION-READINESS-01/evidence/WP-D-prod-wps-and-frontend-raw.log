@@ -1,0 +1,84 @@
+=== checkedAt 2026-12-31T07:52:05+08:00 ===
+=== worker route prefixes ===
+4791:    if (p === '/wps/records/create') return handleRecordCreate(request, env);
+4792:    if (p === '/api/mobile/upload') return handleUploadImage(request, env);
+4794:    if (p.startsWith('/api/mobile/training/')) return handleTraining(request, env);
+4796:    if (p === '/api/mobile/auth/login') return handleMobileLogin(request, env);
+4797:    if (p === '/api/mobile/auth/logout') return handleMobileLogout(request, env);
+4799:    if (p === '/api/mobile/auth/password') return handlePasswordChange(request, env);
+4800:    if (p === '/api/mobile/me') return handleMobileMe(request, env);
+4802:    if (p === '/api/mobile/org/subordinates') return handleOrgSubordinates(request, env);
+4803:    if (p === '/api/mobile/org/towns') return handleOrgTowns(request, env);
+4804:    if (p === '/api/mobile/org/teams') return handleOrgTeams(request, env);
+4805:    if (p === '/api/mobile/roster') return handleRoster(request, env);
+4806:    if (p === '/api/mobile/geo/regeo') return handleGeoRegeo(request, env);
+4808:    if (p === '/api/mobile/patrol/meta') return handlePatrolMeta(request, env);
+4809:    if (p === '/api/mobile/patrol/submit') return handlePatrolSubmit(request, env, ctx);
+4810:    if (p === '/api/mobile/patrol/attach') return handlePatrolAttach(request, env);
+4811:    if (p === '/api/mobile/patrol/records') return handlePatrolRecords(request, env);
+4813:    if (p === '/api/mobile/hazard/submit') return handleHazardSubmit(request, env, ctx);
+4814:    if (p === '/api/mobile/hazard/ai-fill') return handleHazardAiFill(request, env, ctx);
+4815:    if (p === '/api/mobile/hazard/list') return handleHazardList(request, env);
+4816:    if (p === '/api/mobile/hazard/detail') return handleHazardDetail(request, env);
+4818:    if (p === '/api/mobile/hazard/assignable') return handleHazardAssignable(request, env);
+4819:    if (p === '/api/mobile/hazard/assign') return handleHazardAssign(request, env);
+4820:    if (p === '/api/mobile/hazard/todos') return handleHazardTodos(request, env);
+4821:    if (p === '/api/mobile/hazard/rectify') return handleHazardRectify(request, env);
+4822:    if (p === '/api/mobile/hazard/review') return handleHazardReview(request, env);
+4824:    if (p === '/api/mobile/assign') return handleAssign(request, env);
+4825:    if (p === '/api/mobile/inbox') return handleInbox(request, env);
+4827:    if (p === '/api/mobile/photo') return handleServerPhoto(request, env);
+4828:    if (p === '/api/mobile/dispatched') return handleDispatched(request, env);
+4829:    if (p === '/api/mobile/summary') return handleSummary(request, env);
+4830:    if (p === '/api/mobile/assign/complete') return handleAssignComplete(request, env);
+4832:    if (p === '/api/mobile/wx/status') return handleWxStatus(request, env);
+4833:    if (p === '/api/mobile/wx/bind') return handleWxBind(request, env);
+=== WPS write flags and usage ===
+9://   /wps/records/create                    历史路径名保留的最小 records create 代理（同样写飞书主台账）
+44://   - POST /wps/records/create：最小 records create 代理（历史路径名保留，后端即飞书主台账）。
+47://       · 字段白名单：仅放行移动端巡查提交相关列（对齐主台账）。原 ALLOW_WPS_WRITE 写开关已废除，
+56:// ---- record 字段白名单（移动端巡查提交相关列；仅用于 /wps/records/create 历史代理）----
+222://     接受（同 secret），形成跨系统信任升级。Worker 对 /wps/records/create 仍只验签。
+339:  // H5 旧链路列（保留仅为兼容历史 /wps/records/create 调用，主台账无这些列，写了会 1254045）
+791:  '/api/mobile/wx/bind', '/wps/records/create',
+4791:    if (p === '/wps/records/create') return handleRecordCreate(request, env);
+=== frontend /wps references ===
+=== frontend api endpoints ===
+     10 /api/mobile/patrol/records
+      7 /api/mobile/training/summary
+      7 /api/mobile/photo
+      5 /api/mobile/summary
+      5 /api/mobile/assign
+      4 /api/mobile/upload
+      4 /api/mobile/roster
+      4 /api/mobile/patrol/submit
+      4 /api/mobile/patrol/meta
+      4 /api/mobile/me
+      4 /api/mobile/dispatched
+      3 /api/mobile/training/submit
+      3 /api/mobile/auth/login
+      2 /api/mobile/training/todos
+      2 /api/mobile/training/list
+      2 /api/mobile/patrol/attach
+      2 /api/mobile/org/towns
+      2 /api/mobile/org/teams
+      2 /api/mobile/org/subordinates
+      2 /api/mobile/inbox
+      2 /api/mobile/hazard/list
+      2 /api/mobile/hazard/ai-fill
+      1 /api/mobile/training/review
+      1 /api/mobile/training/onboard/submit
+      1 /api/mobile/training/onboard/candidates
+      1 /api/mobile/training/inspect/candidates
+      1 /api/mobile/training/detail
+      1 /api/mobile/hazard/todos
+      1 /api/mobile/hazard/submit
+      1 /api/mobile/hazard/review
+      1 /api/mobile/hazard/rectify
+      1 /api/mobile/hazard/detail
+      1 /api/mobile/hazard/assignable
+      1 /api/mobile/hazard/assign
+      1 /api/mobile/geo/regeo
+      1 /api/mobile/auth/password
+      1 /api/mobile/assign/complete
+=== done ===
