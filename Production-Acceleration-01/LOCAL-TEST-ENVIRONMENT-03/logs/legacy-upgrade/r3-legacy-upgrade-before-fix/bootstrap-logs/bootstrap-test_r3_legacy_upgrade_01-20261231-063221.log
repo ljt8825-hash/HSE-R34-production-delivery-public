@@ -1,0 +1,18 @@
+================================================================================
+[local-test-bootstrap] start 2026-12-31 06:32:21
+[local-test-bootstrap] repo=F:\hse-production-acceleration-01\worktrees\candidate
+[local-test-bootstrap] target=postgresql://127.0.0.1:55436/test_r3_legacy_upgrade_01 user=postgres
+[local-test-bootstrap] log=F:\hse-local-test\logs\r3-legacy-upgrade-before-fix\bootstrap-logs\bootstrap-test_r3_legacy_upgrade_01-20261231-063221.log
+[db] 目标测试库已存在，非 Reset 模式：将执行幂等迁移步骤（不删除已有库）
+[guard] current_database()=test_r3_legacy_upgrade_01 已校验；所有连接固定为 127.0.0.1:55436
+[step 01] BEGIN sql\auth_schema.sql (sha256=33d3cbf2fe1c)
+                 status               
+  ------------------------------------
+   用户表创建完成，管理员账号已初始化
+  (1 row)
+  
+[step 01] OK    sql\auth_schema.sql (330 ms)
+[step 02] BEGIN sql\unified_schema.sql (sha256=39c0ec32ee20)
+  psql:F:/hse-production-acceleration-01/worktrees/candidate/sql/unified_schema.sql:396: NOTICE:  relation "hazards" already exists, skipping
+  psql:F:/hse-production-acceleration-01/worktrees/candidate/sql/unified_schema.sql:665: NOTICE:  relation "sys_operation_log" already exists, skipping
+  psql:F:/hse-production-acceleration-01/worktrees/candidate/sql/unified_schema.sql:668: ERROR:  column "user_id" of relation "sys_operation_log" does not exist

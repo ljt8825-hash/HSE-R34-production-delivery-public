@@ -1,0 +1,233 @@
+[integration-gate] OK: 数据库门控通过
+  console.warn
+    [CONFIG] 以下推荐变量未设置，将使用默认值: PORT, CORS_ORIGINS
+
+      89 |   const missingRecommended = RECOMMENDED_ENV_VARS.filter(key => !process.env[key]);
+      90 |   if (missingRecommended.length > 0) {
+    > 91 |     console.warn(`[CONFIG] 以下推荐变量未设置，将使用默认值: ${missingRecommended.join(', ')}`);
+         |             ^
+      92 |   }
+      93 |
+      94 |   // 4. 校验密钥强度
+
+      at warn (utils/validateEnv.js:91:13)
+      at Object.validateEnv (routes/auth.js:19:1)
+      at Object.require (app.js:40:20)
+      at Object.require (__tests__/firstReleaseE2E.pg.integration.test.js:12:13)
+
+  console.error
+    [FATAL] import.js: PYTHON_PATH 环境变量未设置，智能导入功能不可用
+
+      17 | const PYTHON_PATH = process.env.PYTHON_PATH;
+      18 | if (!PYTHON_PATH) {
+    > 19 |   console.error('[FATAL] import.js: PYTHON_PATH 环境变量未设置，智能导入功能不可用');
+         |           ^
+      20 | }
+      21 | // 解析脚本路径
+      22 | const PARSER_SCRIPT = path.join(__dirname, '..', '..', 'scripts', 'import_parser.py');
+
+      at Object.error (services/importShared.js:19:11)
+      at Object.require (services/importExcelService.js:18:16)
+      at Object.require (controllers/import.js:11:28)
+      at Object.require (routes/import/main.js:22:5)
+      at Object.require (routes/import.js:31:17)
+      at Object.require (app.js:46:22)
+      at Object.require (__tests__/firstReleaseE2E.pg.integration.test.js:12:13)
+
+2026-12-31 07:35:40.397 info: [frontend] 同源托管前端 dist: F:\hse-production-acceleration-01\worktrees\candidate\安全看板vben\apps\web-naive\dist {"service":"safety-dashboard-server","version":"4.1","env":"test"}
+  console.warn
+    [MaterialPrice] 数据库表初始化失败: Connection terminated due to connection timeout
+
+      47 |     console.log('[MaterialPrice] 数据库表 hse_material_price 已就绪');
+      48 |   } catch (err) {
+    > 49 |     console.warn('[MaterialPrice] 数据库表初始化失败:', err.message);
+         |             ^
+      50 |   }
+      51 | })();
+      52 |
+
+      at warn (routes/hse-material-price.js:49:13)
+
+  console.warn
+    [file-records] 表初始化跳过: Connection terminated due to connection timeout
+
+      136 |       )
+      137 |       .catch((e) => {
+    > 138 |         console.warn('[file-records] 表初始化跳过:', e && e.message ? String(e.message).slice(0, 120) : 'error');
+          |                 ^
+      139 |       });
+      140 |   } catch (e) {
+      141 |     console.warn('[file-records] 表初始化异常已忽略');
+
+      at warn (routes/file-records.js:138:17)
+
+  console.log
+    [DB] PostgreSQL 连接池初始化成功
+
+      at Object.log [as testConnection] (config/db.js:48:13)
+
+FAIL __tests__/firstReleaseE2E.pg.integration.test.js (9.177 s)
+  C1 认证、角色权限、未绑定员工与跨组织护栏
+    × 正常登录、错误密码拒绝、角色访问限制 (2 ms)
+    × 未绑定员工 production 账号 fail-closed；已绑定生产账号可用受控查询 (1 ms)
+    × 跨组织访问被拒绝（第二合成组织用户不能读取一组织隐患）
+    × 退出接口幂等可用，未带 token 不 500
+  C2 隐患闭环（创建→分派/整改→提交复查→复查→关闭）与审计
+    × 完整状态机 + 越权拒绝 + 关键字段与版本审计正确
+  C3 三违闭环（创建→整改→复查关闭）与权限/历史保留
+    × 创建、查询、整改、复查关闭、越权拒绝
+  C4 事故闭环（登记→调查→整改提交验证→结案前置与审计）
+    × 事故登记、直接结案拒绝、整改全流程后结案
+  C5 培训首发记录与统计
+    × 培训记录创建、空姓名拒绝、删除、统计查询
+    × 导入日志按 moduleType/status 过滤在真实 PG 不再出现列歧义（Task03 真实缺陷回归）
+  C6 附件上传元数据、权限与下载（PG 权威 + 磁盘对象）
+    × admin 上传→元数据落 file_records→viewer 不可读/下载（403）→admin 下载成功→删除
+
+  ● C1 认证、角色权限、未绑定员工与跨组织护栏 › 正常登录、错误密码拒绝、角色访问限制
+
+    Refusing DB test_hse_it_tests_firstreleasee2e_pg_integration_test_js; expected test_r3_first_release_e2e_01
+
+      43 |   expect(db.isConnected()).toBe(true);
+      44 |   const dbName = (await pool.query('SELECT current_database() AS db')).rows[0].db;
+    > 45 |   if (dbName !== DB_EXPECTED) throw new Error(`Refusing DB ${dbName}; expected ${DB_EXPECTED}`);
+         |                                     ^
+      46 |   const r = await login('qa_admin', PWD);
+      47 |   adminToken = expectOk(r).token;
+      48 |   hseToken = expectOk(await login('qa_hse', PWD)).token;
+
+      at Object.<anonymous> (__tests__/firstReleaseE2E.pg.integration.test.js:45:37)
+
+  ● C1 认证、角色权限、未绑定员工与跨组织护栏 › 未绑定员工 production 账号 fail-closed；已绑定生产账号可用受控查询
+
+    Refusing DB test_hse_it_tests_firstreleasee2e_pg_integration_test_js; expected test_r3_first_release_e2e_01
+
+      43 |   expect(db.isConnected()).toBe(true);
+      44 |   const dbName = (await pool.query('SELECT current_database() AS db')).rows[0].db;
+    > 45 |   if (dbName !== DB_EXPECTED) throw new Error(`Refusing DB ${dbName}; expected ${DB_EXPECTED}`);
+         |                                     ^
+      46 |   const r = await login('qa_admin', PWD);
+      47 |   adminToken = expectOk(r).token;
+      48 |   hseToken = expectOk(await login('qa_hse', PWD)).token;
+
+      at Object.<anonymous> (__tests__/firstReleaseE2E.pg.integration.test.js:45:37)
+
+  ● C1 认证、角色权限、未绑定员工与跨组织护栏 › 跨组织访问被拒绝（第二合成组织用户不能读取一组织隐患）
+
+    Refusing DB test_hse_it_tests_firstreleasee2e_pg_integration_test_js; expected test_r3_first_release_e2e_01
+
+      43 |   expect(db.isConnected()).toBe(true);
+      44 |   const dbName = (await pool.query('SELECT current_database() AS db')).rows[0].db;
+    > 45 |   if (dbName !== DB_EXPECTED) throw new Error(`Refusing DB ${dbName}; expected ${DB_EXPECTED}`);
+         |                                     ^
+      46 |   const r = await login('qa_admin', PWD);
+      47 |   adminToken = expectOk(r).token;
+      48 |   hseToken = expectOk(await login('qa_hse', PWD)).token;
+
+      at Object.<anonymous> (__tests__/firstReleaseE2E.pg.integration.test.js:45:37)
+
+  ● C1 认证、角色权限、未绑定员工与跨组织护栏 › 退出接口幂等可用，未带 token 不 500
+
+    Refusing DB test_hse_it_tests_firstreleasee2e_pg_integration_test_js; expected test_r3_first_release_e2e_01
+
+      43 |   expect(db.isConnected()).toBe(true);
+      44 |   const dbName = (await pool.query('SELECT current_database() AS db')).rows[0].db;
+    > 45 |   if (dbName !== DB_EXPECTED) throw new Error(`Refusing DB ${dbName}; expected ${DB_EXPECTED}`);
+         |                                     ^
+      46 |   const r = await login('qa_admin', PWD);
+      47 |   adminToken = expectOk(r).token;
+      48 |   hseToken = expectOk(await login('qa_hse', PWD)).token;
+
+      at Object.<anonymous> (__tests__/firstReleaseE2E.pg.integration.test.js:45:37)
+
+  ● C2 隐患闭环（创建→分派/整改→提交复查→复查→关闭）与审计 › 完整状态机 + 越权拒绝 + 关键字段与版本审计正确
+
+    Refusing DB test_hse_it_tests_firstreleasee2e_pg_integration_test_js; expected test_r3_first_release_e2e_01
+
+      43 |   expect(db.isConnected()).toBe(true);
+      44 |   const dbName = (await pool.query('SELECT current_database() AS db')).rows[0].db;
+    > 45 |   if (dbName !== DB_EXPECTED) throw new Error(`Refusing DB ${dbName}; expected ${DB_EXPECTED}`);
+         |                                     ^
+      46 |   const r = await login('qa_admin', PWD);
+      47 |   adminToken = expectOk(r).token;
+      48 |   hseToken = expectOk(await login('qa_hse', PWD)).token;
+
+      at Object.<anonymous> (__tests__/firstReleaseE2E.pg.integration.test.js:45:37)
+
+  ● C3 三违闭环（创建→整改→复查关闭）与权限/历史保留 › 创建、查询、整改、复查关闭、越权拒绝
+
+    Refusing DB test_hse_it_tests_firstreleasee2e_pg_integration_test_js; expected test_r3_first_release_e2e_01
+
+      43 |   expect(db.isConnected()).toBe(true);
+      44 |   const dbName = (await pool.query('SELECT current_database() AS db')).rows[0].db;
+    > 45 |   if (dbName !== DB_EXPECTED) throw new Error(`Refusing DB ${dbName}; expected ${DB_EXPECTED}`);
+         |                                     ^
+      46 |   const r = await login('qa_admin', PWD);
+      47 |   adminToken = expectOk(r).token;
+      48 |   hseToken = expectOk(await login('qa_hse', PWD)).token;
+
+      at Object.<anonymous> (__tests__/firstReleaseE2E.pg.integration.test.js:45:37)
+
+  ● C4 事故闭环（登记→调查→整改提交验证→结案前置与审计） › 事故登记、直接结案拒绝、整改全流程后结案
+
+    Refusing DB test_hse_it_tests_firstreleasee2e_pg_integration_test_js; expected test_r3_first_release_e2e_01
+
+      43 |   expect(db.isConnected()).toBe(true);
+      44 |   const dbName = (await pool.query('SELECT current_database() AS db')).rows[0].db;
+    > 45 |   if (dbName !== DB_EXPECTED) throw new Error(`Refusing DB ${dbName}; expected ${DB_EXPECTED}`);
+         |                                     ^
+      46 |   const r = await login('qa_admin', PWD);
+      47 |   adminToken = expectOk(r).token;
+      48 |   hseToken = expectOk(await login('qa_hse', PWD)).token;
+
+      at Object.<anonymous> (__tests__/firstReleaseE2E.pg.integration.test.js:45:37)
+
+  ● C5 培训首发记录与统计 › 培训记录创建、空姓名拒绝、删除、统计查询
+
+    Refusing DB test_hse_it_tests_firstreleasee2e_pg_integration_test_js; expected test_r3_first_release_e2e_01
+
+      43 |   expect(db.isConnected()).toBe(true);
+      44 |   const dbName = (await pool.query('SELECT current_database() AS db')).rows[0].db;
+    > 45 |   if (dbName !== DB_EXPECTED) throw new Error(`Refusing DB ${dbName}; expected ${DB_EXPECTED}`);
+         |                                     ^
+      46 |   const r = await login('qa_admin', PWD);
+      47 |   adminToken = expectOk(r).token;
+      48 |   hseToken = expectOk(await login('qa_hse', PWD)).token;
+
+      at Object.<anonymous> (__tests__/firstReleaseE2E.pg.integration.test.js:45:37)
+
+  ● C5 培训首发记录与统计 › 导入日志按 moduleType/status 过滤在真实 PG 不再出现列歧义（Task03 真实缺陷回归）
+
+    Refusing DB test_hse_it_tests_firstreleasee2e_pg_integration_test_js; expected test_r3_first_release_e2e_01
+
+      43 |   expect(db.isConnected()).toBe(true);
+      44 |   const dbName = (await pool.query('SELECT current_database() AS db')).rows[0].db;
+    > 45 |   if (dbName !== DB_EXPECTED) throw new Error(`Refusing DB ${dbName}; expected ${DB_EXPECTED}`);
+         |                                     ^
+      46 |   const r = await login('qa_admin', PWD);
+      47 |   adminToken = expectOk(r).token;
+      48 |   hseToken = expectOk(await login('qa_hse', PWD)).token;
+
+      at Object.<anonymous> (__tests__/firstReleaseE2E.pg.integration.test.js:45:37)
+
+  ● C6 附件上传元数据、权限与下载（PG 权威 + 磁盘对象） › admin 上传→元数据落 file_records→viewer 不可读/下载（403）→admin 下载成功→删除
+
+    Refusing DB test_hse_it_tests_firstreleasee2e_pg_integration_test_js; expected test_r3_first_release_e2e_01
+
+      43 |   expect(db.isConnected()).toBe(true);
+      44 |   const dbName = (await pool.query('SELECT current_database() AS db')).rows[0].db;
+    > 45 |   if (dbName !== DB_EXPECTED) throw new Error(`Refusing DB ${dbName}; expected ${DB_EXPECTED}`);
+         |                                     ^
+      46 |   const r = await login('qa_admin', PWD);
+      47 |   adminToken = expectOk(r).token;
+      48 |   hseToken = expectOk(await login('qa_hse', PWD)).token;
+
+      at Object.<anonymous> (__tests__/firstReleaseE2E.pg.integration.test.js:45:37)
+
+Test Suites: 1 failed, 1 total
+Tests:       10 failed, 10 total
+Snapshots:   0 total
+Time:        9.233 s
+Ran all test suites within paths "__tests__/firstReleaseE2E.pg.integration.test.js".
+Test results written to: ..\..\..\..\hse-local-test\logs\r3-key-suites\raw\__tests___firstReleaseE2E_pg_integration_test_js.jest.json
+Force exiting Jest: Have you considered using `--detectOpenHandles` to detect async operations that kept running after all tests finished?

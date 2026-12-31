@@ -1,0 +1,1535 @@
+diff --git a/docs/local-test/FIRST-RELEASE-BUSINESS-SCOPE.md b/docs/local-test/FIRST-RELEASE-BUSINESS-SCOPE.md
+new file mode 100644
+index 0000000..a87cda1
+--- /dev/null
++++ b/docs/local-test/FIRST-RELEASE-BUSINESS-SCOPE.md
+@@ -0,0 +1,42 @@
++# HSE 首发业务真实范围核验（HSE-LOCAL-TEST-ENVIRONMENT-03 / Task A）
++
++- 基线：分支 `integration/hse-production-acceleration-01`，起始 HEAD `a254a6e2a2fa1ddacaf0471f72941ebabab5cfc7`（父：Task02 代码提交 `4bbf3940ca604d1cca34247ec62e2d77c87a8cf0`，其父 `ebb41f820c97d1fa55fe2941b102eeca90850fc9`）。
++- 方法：以当前前端实际页面/API 引用为入口，追踪 `页面 → API → Express 路由 → Controller → Service → SQL → PostgreSQL`，不按旧测试文件名判断业务是否废弃。
++- 证据文件：`F:\hse-local-test\logs\r3-frontend-endpoint-refs.txt`、`F:\hse-local-test\logs\r3-api-probe-2.json`、`F:\hse-local-test\logs\r3-e2e-first.out.log`、`F:\hse-local-test\logs\r3-e2e-second.out.log`、`F:\hse-local-test\logs\r3-e2e-runner\*`。
++
++## 1. 首发范围总表
++
++| 业务域 | 前端真实页面/调用证据 | 后端正式路由 → Service → PostgreSQL | 结论 |
++|---|---|---|---|
++| 登录/身份认证 | `web-naive` 登录调用 `/api/auth/login`、`/api/auth/refresh`、`/api/auth/logout`、`/api/auth/current-user` | `routes/auth.js` → `users`、`login_attempts`；生产模式 5 次失败锁定 15 分钟（HTTP 423） | 首发必须支持（PASS，见 C1） |
++| 角色与数据权限 | 前端路由按角色/权限码渲染；`middleware/auth.js`、`requirePermission`、组织范围守卫 | admin/hse_manager/production/grid_inspector/viewer 分权；未绑定员工 fail-closed；跨组织拒绝 | 首发必须支持（PASS，见 C1） |
++| 安全隐患 | `web-naive/src/views/hazards/index.vue` 调用 `/api/hazards`、`/api/hazards/:id/{rectify,submit-review,review,close}`、`/stats` | `routes/hazards.js` → `hazardService` → `hazards`、`hazard_versions` | 首发必须支持（PASS，见 C2；本轮补强表单校验） |
++| 三违管理 | `web-naive` 三违页面调用 `/api/violations`、`/:id/rectify`、`/:id/review`、统计接口 | `routes/violations/main.js` → `violationController` → `violationService` → `violation_records`、`hse_assessment_rule` | 首发必须支持（本轮发现 `hse_assessment_rule` 缺列 P0，已迁移 014 修复，C3 PASS） |
++| 事故管理 | 前端事故页调用 `/api/accidents`、`/:id`、`/investigations`、`/rectifications`、`/:id/close` | `routes/accidents.js` → `accidentService` → `accidents`、`accident_rectifications`、`accident_versions` | 首发必须支持（PASS，见 C4；直接改状态为已结案被业务规则拒绝属正确守卫） |
++| 检查计划/任务/记录 | 检查中心页面调用 `/api/hse/employee/inspection-plans`、`/inspection-tasks`、`/inspection-records` | `routes/hse-employee*.js` + `inspectionCenterService` → `inspection_plan`、`inspection_task`、`inspection_records` 等 | 首发必须支持（PASS；`inspectionHazardClosure03.integration.test.js` 15/15 通过） |
++| 培训计划/记录/统计 | 培训页面调用 `/api/training/plans`、`/records`、`/ledger`、`/stats` | `routes/training.js` → `trainingRecordService` / `trainingPlanService` → `training_records` 等 | 首发必须支持（PASS，见 C5；本轮修复空姓名服务端校验缺口） |
++| 附件上传/下载/权限 | 附件组件调用 `/api/hse/file-records/upload`、`/`、`/:id`、`/download/:id` | `routes/file-records.js` → `file_records` + 磁盘对象；非管理角色仅本人可读 | 首发必须支持（PASS，见 C6；本轮修复上传目录不存在导致 500） |
++| 数据导入日志 | 导入页面调用 `/api/import/logs`、`/api/import/logs?moduleType=...&status=...` | `routes/import.js` → `importQueryService` → `import_logs` LEFT JOIN `file_records` | 首发必须支持（本轮修复 SQL 列歧义 P0，C5 回归 PASS） |
++| Outbox + Feishu 异步同步 | 移动端 v1 提交后 PG 同事务写 `pg_sync_outbox`，Worker 消费并 Mock 飞书记录 | `routes/mobileV1Legacy.js` → `feishuOutboxWorker` → `pg_sync_outbox` / `external_record_map` | 首发必须支持（`sprint05-pg-outbox-chain.test.js` 3/3 通过；真实飞书 API 未验证，仅本地 Mock） |
++| 首页/HSE 管理端看板 | `web-naive` 首页调用 `/api/dashboard/metrics`、`/api/overview/summary`、`/api/health` | `routes/dashboard.js`、`routes/overview.js`、`app.js` health → PostgreSQL | 首发必须支持（真实 PG 探针 HTTP 200；`/api/health` 新响应 `code=0,data.status=ok`） |
++| 告警中心 | 当前前端调用 `/api/hse/alerts` | `routes/hse-alerts.js` → `hse_alerts` 等 | 首发必须支持（旧 `/api/alerts` 已被替代） |
++| 通知中心 | 当前前端调用 `/api/hse/notifications` | `routes/hse-notifications.js` | 首发必须支持（旧 `/api/notifications` 已被替代） |
++| 工作流 | 当前前端调用 `/api/hse/workflow/*` | `routes/hse-workflow.js` | 首发必须支持（旧 `/api/workflow/*` 已被替代） |
++| 应急管理 | 当前前端按子模块调用 `/api/emergency/plans`、`/drills` 等 | `routes/emergency.js` 子路由 | 首发必须支持子模块；旧 `/api/emergency` 根列表不再使用（`DEPRECATED_API_CONFIRMED`） |
++| 风险地图/专项检查/外委记录等 | 现有专项页面与专项套件 | 现有业务路由与对应表 | 首发暂不开放新增强制电子流程；已有专项套件通过，历史接口保留现状 |
++| 目标责任契约旧接口 | 当前前端调用 `/api/objectives/employees/responsibility` 等新接口 | 旧 `/api/objectives/contract` 已不在当前前端调用 | 已由新接口替代（`DEPRECATED_API_CONFIRMED`） |
++| 危险作业 site-mgmt | 当前前端与后端均未检出 `/api/site-mgmt/hazardous-work` 正式引用 | 无当前正式路由 | 历史功能待确认 / 非首发范围（`OUT_OF_FIRST_RELEASE_SCOPE_CONFIRMED`） |
++| AI 生成记录 | 不在首发核心闭环；当前无 `ai_%` 表初始化 | 旧 AI 辅助测试依赖 `ai_generation_records` | 历史功能待确认（AI 仅辅助建议、人工确认；非首发阻断） |
++
++## 2. 首发业务链路核验结论
++
++1. 首发核心业务 `登录认证 → 隐患/三违/事故闭环 → 检查/培训 → 附件 → Outbox/Worker → 看板` 均存在当前前端真实调用、Express 正式路由、Service 与 PostgreSQL 持久化，不是“只有测试文件”。
++2. 旧 `/api/alerts`、`/api/notifications`、`/api/workflow/*`、`/api/objectives/contract`、`/api/emergency` 根路径已被 `/api/hse/*` 或子路由替代；旧测试使用旧路径的失败不能简单等同首发缺陷，但必须保留 `DEPRECATED_API_CONFIRMED` 证据。
++3. `site-mgmt/hazardous-work` 与 `ai_generation_records` 属于当前首发未使用的历史能力；未删除代码、未恢复旧双写、未扩大到首发范围，后续由项目负责人确认归档/移除计划。
++4. 本轮实测发现并修复的首发缺陷：
++   - `hse_assessment_rule` 缺 `adapter_key/integration_status/...` → 三违列表在真实 PG 报 `42703 column "integration_status" does not exist`；新增正式迁移 `014_rule_engine_observability_columns.sql`。
++   - `importQueryService.js` JOIN `file_records` 后 `module_type/status` 列歧义 → 已限定 `l.module_type/l.status`。
++   - 培训记录空姓名服务端接受 → 已补 `trainingRecordService` 必填校验（与前端一致）。
++   - `web-naive` 隐患表单缺 `measure/checkDate` 必填校验与默认日期 → 已补默认今日与提交校验。
++   - 附件上传目录不存在导致首次上传 500 → `routes/file-records.js` 已按需 `mkdirSync(..., {recursive:true})`。
++5. 未自行改变业务方向、未开放任何权限、自动考核保持默认关闭；真实飞书 API 仍未验证，仅本地 Mock 验证 Outbox/Worker 幂等、重试、失败记录和断连恢复。
+diff --git a/docs/local-test/FIRST-RELEASE-E2E-REPORT.md b/docs/local-test/FIRST-RELEASE-E2E-REPORT.md
+new file mode 100644
+index 0000000..766f2cb
+--- /dev/null
++++ b/docs/local-test/FIRST-RELEASE-E2E-REPORT.md
+@@ -0,0 +1,71 @@
++# 首发业务真实闭环 E2E 测试报告（HSE-LOCAL-TEST-ENVIRONMENT-03 / Task C）
++
++## 1. 环境与隔离
++
++- 本机隔离 PostgreSQL 17.10，数据目录 `F:\hse-local-test\pgdata`，仅监听 `127.0.0.1:55437`（原 55436 在本机启动时报端口绑定权限拒绝，改同机非默认隔离端口 55437；未连接腾讯云正式库、未触碰 5432 本地实例）。
++- 全新模板数据库：`test_r3_template_01`，由正式初始化入口 `server/scripts/local-test-bootstrap.ps1 -DatabaseName test_r3_template_01 -Reset -Port 55437 -LogDirectory F:\hse-local-test\logs\r3-boot-template-final` 从空白库创建：
++  - `exit=0`；`steps=70`；`tables=199`；`views=13`；`run-migrations --up` 执行 `20/20` 迁移（含新增 `013_legacy_schema_upgrade_compat.sql`、`014_rule_engine_observability_columns.sql`）。
++  - 原始日志：`F:\hse-local-test\logs\r3-boot-template-final.console.log`、`F:\hse-local-test\logs\r3-boot-template-final\*`。
++- 迁移重复执行：`node server/db/migrations/run-migrations.cjs --up` 连续两次均 `exit=0`（`F:\hse-local-test\logs\r3-migration-repeat-1.log`、`r3-migration-repeat-2.log`），无重复执行结构破坏。
++- 测试 E2E 独立库：`test_r3_first_release_e2e_01`，从 `test_r3_template_01` 克隆；`server/__tests__/firstReleaseE2E.pg.integration.test.js` 内硬校验 `current_database() === test_r3_first_release_e2e_01`，只使用合成数据。
++
++## 2. 新增端到端用例与实测结果
++
++文件：`server/__tests__/firstReleaseE2E.pg.integration.test.js`（完整 `server/app.js` + supertest，真实 Express 中间件/路由/Service/PostgreSQL）。
++
++正式运行命令（runner 已映射该测试到 `test_r3_first_release_e2e_01`）：
++
++```
++server/scripts/run-local-pg-integration.ps1 -TemplateDatabase test_r3_template_01 -Port 55437 -OutputDir F:\hse-local-test\logs\r3-e2e-runner -Suite @('__tests__/firstReleaseE2E.pg.integration.test.js')
++```
++
++结果：**PASS 10/10，failed=0，exit=0**（`F:\hse-local-test\logs\r3-e2e-runner.console.log`、`F:\hse-local-test\logs\r3-e2e-runner\raw\*`、`summary.json`）。首轮原始失败日志保留在 `F:\hse-local-test\logs\r3-e2e-first.out.log`（3 failed / 6 passed），根因与修复如下：
++
++| 用例 | 覆盖 | 结果与证据 |
++|---|---|---|
++| C1-1 正常登录、错误密码、角色访问限制 | `qa_admin` 登录成功；错误密码拒绝；`qa_viewer` 写隐患 403；`qa_grid` 删除事故 403/拒绝 | PASS |
++| C1-2 未绑定员工 fail-closed | `qa_prod`（无 employee_id）访问员工检查记录 401/403；已绑定 `qa_prod_s` 可受控访问 200 | PASS |
++| C1-3 跨组织拒绝 | 自建第二 `hse_org_unit`+`employee`+`employee_assignment`+`township_manager` 用户，读取组织一隐患被拒绝（401/403/404 或业务失败） | PASS |
++| C1-4 退出幂等 | 无 token `POST /api/auth/logout` HTTP 200，不 500 | PASS |
++| C2 隐患完整闭环 | admin 创建（description/measure/checkDate 必填）→ discovered；viewer 越权整改拒绝；hse_manager 整改→processing；提交复查→pending_review；未复查通过前 close 被拒；admin review pass + close→closed；关键字段与 `hazard_versions` 审计≥1 | PASS |
++| C3 三违闭环 | viewer 创建 403；hse_manager 创建→待处理；列表按 keyword 查到；viewer 整改 403；整改→待复查；admin 复查“合格”→已关闭；描述保留 | PASS（首轮失败根因：`hse_assessment_rule` 缺 `integration_status`，已由迁移 014 修复） |
++| C4 事故闭环 | 缺 `accident_date` 400；admin 登记（含调查信息）→processing；直接 PUT `{status:'已结案'}` 被拒；无整改 close 被拒；新增整改→提交→验证 pass→close→closed；viewer 删除 403；`accident_versions` 审计≥1 | PASS（首轮失败因夹具创建为 `reported`，业务规则正确要求先进入处理中；已修正夹具为 `processing`） |
++| C5 培训记录与统计 | 空姓名创建返回业务失败；正常记录创建成功；`GET /api/training/stats` 成功；删除成功 | PASS（空姓名校验为本轮修复的真实缺陷） |
++| C5 导入日志筛选回归 | `GET /api/import/logs?moduleType=hazards` 与 `?status=completed` 均 `success:true` | PASS（本轮修复 `importQueryService` 真实 SQL 歧义） |
++| C6 附件上传/权限/下载 | admin multipart 上传→`file_records` 元数据落库、响应含 `downloadUrl` 且不含磁盘路径；viewer 读/下载 403；admin 下载内容一致；删除成功 | PASS（首轮 500 因目录不存在，已修 `routes/file-records.js` 自动建目录） |
++
++## 3. C1 账号锁定生产模式独立验证（真实 423）
++
++- 原因：Jest 集成测试 `NODE_ENV=test` 时 `routes/auth.js` 明确跳过锁定检查；不能拿 test 模式期望 423 的旧测试当生产锁定证据。
++- 脚本：`server/scripts/r3-auth-lockout-production-probe.cjs`，独立进程 `NODE_ENV=production`，连接隔离库 `test_r3_first_release_e2e_01`，临时合成用户 `r3_lock_*`，结束后清理。
++- 实测结果（`F:\hse-local-test\logs\r3-auth-lockout-production.json`）：
++  - 错误密码第 1–5 次：HTTP 401，`用户名或密码错误`；
++  - 第 6 次：HTTP 423，`登录失败次数过多，账户已锁定，请 15 分钟后重试`；
++  - 锁定期内正确密码：HTTP 423；`pass: true`。
++- 结论：生产模式账号锁定真实存在且生效；`NODE_ENV=test` 旧测试 423 断言是环境夹具差异，不是生产缺陷。
++
++## 4. 关联首发 / PG 专项回归证据（本轮在隔离 PG 重跑）
++
++| 套件 | 结果 | 日志/路径 |
++|---|---|---|
++| 首发 E2E（本轮新增） | **10/10 PASS** | `F:\hse-local-test\logs\r3-e2e-runner\*` |
++| 检查—隐患闭环 `inspectionHazardClosure03.integration.test.js`（检查计划→生成任务→开始/完成→检查记录；权限与跨人拒绝） | **15/15 PASS** | `F:\hse-local-test\logs\r3-key-suites\raw\__tests__inspectionHazardClosure03*` |
++| 事故业务闭环 `accidentBusinessClosure.integration.test.js` | **8/8 PASS** | `F:\hse-local-test\logs\r3-key-suites\raw\__tests__accidentBusinessClosure*` |
++| 培训业务闭环 `trainingBusinessClosure.integration.test.js` | **7/7 PASS** | `F:\hse-local-test\logs\r3-key-suites\raw\__tests__trainingBusinessClosure*` |
++| 隐患生产范围 `hazardProductionScope.integration.test.js` | **15/15 PASS** | `F:\hse-local-test\logs\r3-key-suites\raw\__tests__hazardProductionScope*` |
++| Outbox 全链路 `sprint05-pg-outbox-chain.test.js`（API→PG 业务+Outbox 同事务→Worker→Mock 飞书；重复请求幂等；503 重试；review 更新） | **3/3 PASS** | `F:\hse-local-test\logs\r3-key-suites\raw\*sprint05*` |
++| R03 PostgreSQL 专项（9 组 / 13 文件） | **98/98 PASS，0 failed / 0 skipped** | `F:\hse-local-test\logs\r3-r03\suite-summary.json` |
++| Worker 真实子进程运行（启动心跳、真实消费、幂等重放、失败重试、DB 断连恢复、异常退出检测重启、DB 不可达健康检查） | **8/8 步 PASS，exit=0** | `F:\hse-local-test\logs\r3-worker.console.log`、`F:\hse-local-test\logs\r3-worker\*` |
++
++说明：`run-local-worker-runtime-test.cjs` 自身硬编码从 `test_hse_template_r2_01` 克隆到 `test_hse_worker_runtime_02`，本轮未改其内置模板名；它验证 Worker 行为独立于 `014` 可观测列迁移；模板最终初始化 PASS 证据以 `test_r3_template_01` 为准。
++
++## 5. 真实飞书 API 边界
++
++- C6 的 Outbox/Worker 使用进程内飞书 Mock 客户端（`sprint05-pg-outbox-chain.test.js`）及 Worker 子进程测试夹具；**真实飞书开放平台 API 尚未验证**，不得声明已与真实飞书端到端对账。
++- PostgreSQL 仍为唯一业务权威来源；飞书仅为异步协作副本；未启用旧双写、未修改自动考核开关（默认关闭）、未开放 D-1~D-6 未授权跨组织权限。
++
++## 6. 遗留与状态
++
++- 当前首发 E2E 与上述关键套件全部 PASS；Task02 其余旧测试债务 25 项分类见 `PG-FAILURE-TRIAGE.md`，不冒充全绿。
++- 前端构建结果：**PASS**（`pnpm --filter @vben/web-naive build`，exit=0，`✓ built in 5m 28s`，产出 `dist/index.html`，共 429 个文件、约 7.83 MB；仅存在 `%VITE_APP_TITLE% is not defined` 与 chunk >500kB 警告，不影响构建产物）。原始日志见 `F:\hse-local-test\logs\r3-frontend-build.log` 及本证据包 `logs/frontend/r3-frontend-build.log`。
++- 技术状态：**PASS_WITH_GAPS**（首发业务核心闭环、PG 专项、Worker、历史升级 PASS；旧测试债务与真实飞书未验证仍为缺口）；生产状态：**PRODUCTION_NOT_READY**。
+diff --git a/docs/local-test/LEGACY-SCHEMA-UPGRADE-REPORT.md b/docs/local-test/LEGACY-SCHEMA-UPGRADE-REPORT.md
+new file mode 100644
+index 0000000..fd2c82a
+--- /dev/null
++++ b/docs/local-test/LEGACY-SCHEMA-UPGRADE-REPORT.md
+@@ -0,0 +1,73 @@
++# 历史 Schema 升级兼容验证报告（HSE-LOCAL-TEST-ENVIRONMENT-03 / Task D）
++
++## 1. 目标与边界
++
++- 验证候选迁移不仅能初始化空白测试库，还能安全升级代表性历史数据库结构，保留历史业务数据和审计数据。
++- 仅在本机隔离 PostgreSQL（`127.0.0.1`，非 5432，`test_*` 库）运行；未连接腾讯云正式库，未执行任何生产 DDL。
++- 复现脚本：`server/scripts/run-legacy-schema-upgrade-test.ps1`；夹具：`server/scripts/legacy-schema-upgrade-fixture.sql`。
++
++## 2. 历史夹具设计
++
++在空白初始化基础上构造代表性历史结构/数据，至少包含：
++
++| 历史对象 | 夹具内容 |
++|---|---|
++| 旧 `sys_operation_log` | 3 行历史审计，旧列为 32 位/旧 `TEXT detail`（无 `user_id` 等新版列） |
++| 旧 `employee` | 历史员工 id 90001 |
++| 旧 `employee_assignment` | 历史任职 91501/91502（旧结构无 `dept_name`） |
++| `hse_org_unit` | 历史组织 91001 |
++| 部分 `file_records` | 历史附件 92001（旧列缺 `file_type` 等） |
++| 部分 `import_logs` | 历史导入日志 93001（旧列缺多列） |
++| 旧 `hazards` | 历史隐患 94001 |
++| 旧 `grid_inspection_records` | 历史网格巡查 95001 |
++| 业务数据 | 迁移前记录行数与关键字段快照 |
++
++## 3. 修复前失败证据（历史缺陷）
++
++首次在历史夹具上执行候选正式 `sql/unified_schema.sql` 时真实失败，原始日志：
++
++`F:\hse-local-test\logs\r3-legacy-upgrade-before-fix\bootstrap-on-legacy.log`
++
++关键错误：
++
++```
++sql/unified_schema.sql:668 ERROR: column "user_id" of relation "sys_operation_log" does not exist
++```
++
++根因：
++1. 旧 `sys_operation_log` 缺 `user_id`，而统一 Schema 在迁移 006 运行前直接 `COMMENT/INDEX` 新列；
++2. 旧 `file_records` 缺 `file_type`；
++3. 旧 `import_logs` 缺多列，`CREATE TABLE IF NOT EXISTS` 跳过建表导致后续索引失败。
++
++修复：
++- `sql/unified_schema.sql`：对 `sys_operation_log` 先安全 ALTER 补列和类型转换（`DO` 块兼容旧结构），`file_records`/`import_logs` 补全列/回填/NOT NULL 前移，避免 COMMENT/INDEX 先于补列失败；
++- 新增正式迁移 `server/db/migrations/013_legacy_schema_upgrade_compat.sql`：在 `DO` 块内幂等补 `file_records/import_logs` 列、回填默认值、补索引；不 DROP 对象、不强加历史外键；
++- 严禁用 `DROP TABLE ... CASCADE` 作为修复，未删除历史数据。
++
++## 4. 修复后验证结果（PASS）
++
++执行命令（日志输出目录 `F:\hse-local-test\logs\r3-legacy-upgrade`）：
++
++```
++server/scripts/run-legacy-schema-upgrade-test.ps1 -OutputDir F:\hse-local-test\logs\r3-legacy-upgrade
++```
++
++实测结果（`F:\hse-local-test\logs\r3-legacy-upgrade\legacy-schema-upgrade-result.json`）：
++
++- `pass=true`，`failures=0`，`elapsed_ms≈47024`；
++- 70+ 升级检查步骤全部通过；
++- 历史行保留：`sys_operation_log`、`employee(90001)`、`employee_assignment(91501/91502)`、`hse_org_unit(91001)`、`file_records(92001)`、`import_logs(93001)`、`hazards(94001)`、`grid_inspection_records(95001)` 均保留；
++- 字段兼容：旧审计文本转 `{legacy_text:...}`，原始 JSON 保留；`username/operator/ip` 回填；`import_logs job_id/default` 回填；`sync_revision=1`；`dept_name` 回填“历史乡镇”；索引/列齐全；
++- 重复执行：再次执行 `unified_schema.sql` + `006` + `011` + `012` + `013` + `run-migrations --up` 后，结构与数据/数量不变；重复执行前后 schema 指纹均为 `a4e8b5dfd08e5b8f7f8fb1d1f90b5712`；
++- 证据文件：`before-snapshot.json`、`after-snapshot.json`、`after-repeat-snapshot.json`、`columns-indexes.json`、`schema-fingerprint-before.txt`、`schema-fingerprint-after.txt`、`bootstrap-on-legacy.log`、`legacy-schema-upgrade.log`。
++
++## 5. 迁移 014 补充说明
++
++- 本轮首发 E2E 发现 `hse_assessment_rule` 缺阶段0可观测列后，新增 `server/db/migrations/014_rule_engine_observability_columns.sql`（幂等 ADD COLUMN / COMMENT / INDEX）。
++- 在全新空白库 `test_r3_template_01` 上验证：`local-test-bootstrap.ps1` 完整执行 20/20 迁移（含 014），重复执行 `run-migrations --up` 两次 `exit=0` 且结构稳定；迁移 014 不改任何业务数据、不激活自动考核。
++- 历史升级夹具 PASS 运行在 014 生成之前（覆盖 001–013 与 `unified_schema.sql`/006/011/012/013 幂等）；014 的幂等性由全新模板重复迁移和 `run-migrations --up` 验证。正式生产前仍须按发布流程冻结全部迁移并在备份后演练。
++
++## 6. 结论
++
++- 历史 Schema 升级兼容验证 **PASS**：历史数据保留、旧列类型转换、缺列回填、约束/索引补齐、重复执行不破坏数据。
++- 边界：夹具为代表性合成历史数据，不等同于生产全量数据演练；正式上线前仍需在授权备份/预发环境执行正式迁移演练。
+diff --git a/docs/local-test/LOCAL-DOCKER-READINESS.md b/docs/local-test/LOCAL-DOCKER-READINESS.md
+new file mode 100644
+index 0000000..8492337
+--- /dev/null
++++ b/docs/local-test/LOCAL-DOCKER-READINESS.md
+@@ -0,0 +1,37 @@
++# 本机 Docker 部署环境只读准备检查（HSE-LOCAL-TEST-ENVIRONMENT-03 / Task F）
++
++- 检查时间：2026-12-31 07:41（CST，本机 Windows 11）
++- 检查方式：仅只读命令与系统状态查询；**未安装 Docker Desktop、未启用 Windows 功能、未修改系统设置、未重启电脑**。
++- 原始证据：`F:\hse-local-test\logs\r3-docker-readiness.txt`。
++
++## 1. 只读检查结果
++
++| 检查项 | 实测结果 | 判断 |
++|---|---|---|
++| 操作系统 | Microsoft Windows 11 专业版，Version 10.0.26300，64 位 | 满足 Docker Desktop Windows 基础要求（版本需 Docker 官方校验） |
++| CPU | 12th Gen Intel(R) Core(TM) i5-12400，6 核 12 逻辑处理器 | 满足虚拟化计算能力要求 |
++| CPU 虚拟化字段 | `Win32_Processor.VirtualizationFirmwareEnabled/SecondLevelAddressTranslationExtensions/VMMonitorModeExtensions` 均显示 False | 不能直接判定未开启：`systeminfo` 显示 `A hypervisor has been detected`，Virtualization-based security Status: Running；说明 Hyper-V/VBS 已接管虚拟化层，原始 CPU 标志被隐藏 |
++| Hyper-V / 虚拟化平台 | `hns` Running Manual；`vmcompute` Running Manual；`systeminfo` 检测到 hypervisor | 虚拟化平台能力本机已存在，但未授权确认可选功能状态（查询需管理员） |
++| WSL | `C:\WINDOWS\system32\wsl.exe` 存在；`vmcompute.exe` 存在；`wsl --status` 输出因本地代码页编码显示为乱码（含版本 2 信息片段），未能可靠解析发行版/默认版本 | WSL 命令存在，需管理员/正确编码进一步确认 WSL2 发行版与内核状态 |
++| Docker / Docker Desktop | `Get-Command docker` 未找到；无 docker 服务；未发现 Docker Desktop 安装 | **尚未安装**，属于下一步授权事项 |
++| 当前权限 | 当前 PowerShell 进程 `IsInRole(Administrator) = False` | 安装 Docker Desktop、启用 WSL/虚拟机平台功能、加入 docker-users 组需要管理员权限/用户确认 |
++| 待重启 | `HKLM:\...\Component Based Servicing\RebootPending = False` | 当前未检测到组件安装待重启；安装功能后可能仍需重启 |
++| 磁盘空间 | C: 可用约 **2.09 GB** / 总约 235 GB；F: 可用约 **19.03 GB**；D: 4.20 GB；E: 9.97 GB | **C 盘空间明显不足**（Docker Desktop 镜像/程序/WSL 虚拟磁盘默认占用 C 用户目录，通常至少需十余 GB）；建议将 Docker data-root/WSL 数据放在 F 盘并先释放 C 空间；测试数据库与 PG 数据均在 F 盘（F 驱动盘余量需持续监控） |
++
++## 2. 可行性结论
++
++- **本机具备安装 Docker Desktop 的 CPU/虚拟化基础**：Hypervisor 已检测到，`vmcompute`/`hns` 服务在运行；无需修改 BIOS 的信息不足（字段被 Hyper-V 隐藏，不能据此误判为虚拟化关闭）。
++- **当前直接安装存在三项前置条件**：
++  1. 需要管理员权限与用户明确授权（本轮禁止安装/改系统设置/重启）；
++  2. C 盘仅剩约 2.09 GB，不足以安全容纳 Docker Desktop + WSL2 虚拟盘；需先清理/扩容，并在安装时把数据目录/WSL 发行版迁移到 F 盘；
++  3. 需确认 WSL2 内核/发行版状态（当前 `wsl --status` 输出编码不可靠，需在有权限的终端重新只读确认）。
++- 结论：**CONDITIONAL_READY（条件具备，未安装）**。本机可以走 Docker Desktop + WSL2 最小安装路径，但当前未执行任何安装，也不影响本机原生 PostgreSQL 测试结论。
++
++## 3. 建议的最小安装方案（等待用户单独授权后执行）
++
++1. 先释放 C 盘空间（仅清理可再生的缓存/旧日志，保留用户数据），目标 C 可用 ≥15–20 GB；确认 F 盘可用空间并预留 ≥40 GB。
++2. 以管理员身份只读确认：`Get-WindowsOptionalFeature -Online -FeatureName Microsoft-Windows-Subsystem-Linux, VirtualMachinePlatform`；确认 WSL2 默认版本与内核；若功能已启用则无需重复启用。
++3. 安装 Docker Desktop（官方安装包），勾选 WSL2 backend；安装时通过 `.wslconfig`/`data-root` 将镜像与数据目录指向 F 盘（例如 `F:\hse-local-test\docker`），避免占满 C 盘。
++4. 将运行用户加入 `docker-users` 组；若安装程序要求，按提示重启电脑。
++5. 安装完成后只读验证：`docker version`、`docker info`、`wsl -l -v`、`docker run --rm hello-world`；随后再执行 Compose 测试环境验收。
++6. 本步骤全程不修改腾讯云正式库/正式服务器配置、不部署、不切流。
+diff --git a/docs/local-test/PG-FAILURE-TRIAGE.md b/docs/local-test/PG-FAILURE-TRIAGE.md
+new file mode 100644
+index 0000000..7f2e0e9
+--- /dev/null
++++ b/docs/local-test/PG-FAILURE-TRIAGE.md
+@@ -0,0 +1,52 @@
++# PostgreSQL 集成失败逐项分类（HSE-LOCAL-TEST-ENVIRONMENT-03 / Task B）
++
++- 数据来源：`F:\hse-local-test\logs\r2-final-sweep\summary.json`（Task02 63 个测试文件全量 sweep）、`F:\hse-local-test\logs\r2-final-sweep\raw\*` 原始日志、`F:\hse-local-test\logs\r3-failure-details.txt`、`F:\hse-local-test\logs\r3-api-probe-2.json`、`F:\hse-local-test\logs\r3-frontend-endpoint-refs.txt`。
++- 分类枚举严格限定：`ACTIVE_BUSINESS_DEFECT`、`ACTIVE_API_CONTRACT_MISMATCH`、`TEST_FIXTURE_DEFECT`、`DEPRECATED_API_CONFIRMED`、`OUT_OF_FIRST_RELEASE_SCOPE_CONFIRMED`、`UNRESOLVED`。
++- 结论摘要：25 个失败文件不能整体判为“历史 legacy”。其中 **2 个真实业务缺陷已在本轮修复**（`importQueryService` SQL 列歧义、培训记录空姓名服务端校验），另有 **3 个前端/契约或真实缺陷链**（隐患表单缺必填校验已补、`hse_assessment_rule` 缺列已通过迁移 014 修复三违列表、附件上传目录不存在已修复），其余主要为旧测试夹具/旧 API 契约/已废弃 API/非首发历史模块。**不存在当前前端仍调用且首发阻断的未解决 API 失败被错误归为历史遗留**；`UNRESOLVED` 为 0，但仍有测试债务，技术状态不宣布全绿。
++
++## 1. 逐文件分类表
++
++| # | 测试文件（失败用例/总数） | 失败用例/关键错误；API 与 HTTP | 当前前端是否调用；后端是否存在路由；新接口替代 | 首发业务影响与阻断 | 证据文件/代码路径 | 分类 | 推荐处理 |
++|---|---|---|---|---|---|---|---|
++| 1 | `server/__tests__/accidents.test.js`（12/15） | GET/DELETE 详情因 fixtures 创建落内存、读取查 PG；PUT 直接 `{status:'已结案'}` 被业务拒绝（HTTP 200, success=false） | 前端事故页使用 `/api/accidents`、专用 `/close`；路由存在 | 不影响首发；真实约束防止绕过结案 | `r2-final-sweep/raw/__tests__*accidents*`；`routes/accidents.js` | `TEST_FIXTURE_DEFECT` + `ACTIVE_API_CONTRACT_MISMATCH` | 修正旧测试：beforeAll 调 `db.testConnection()`、直接结案断言改走 `/close` 守卫 |
++| 2 | `server/__tests__/alerts.test.js`（3/12） | 旧 `GET /api/alerts` 返回 404 | 当前前端调用 `/api/hse/alerts`，路由存在 | 不影响首发 | `routes/`、`r3-frontend-endpoint-refs.txt` | `DEPRECATED_API_CONFIRMED` | 保留旧路由 404 事实，更新旧测试到 `/api/hse/alerts` |
++| 3 | `server/__tests__/auth.test.js`（17/19） | 锁定用例期待 HTTP 423，`NODE_ENV=test` 跳过锁定返回 401；无 Token logout 期待 401 实收 200（幂等） | 前端调用 `/api/auth/*`，路由存在 | 不影响首发；生产锁定已用独立探针验证 PASS | `routes/auth.js`；`r3-auth-lockout-production.json` | `TEST_FIXTURE_DEFECT` + `ACTIVE_API_CONTRACT_MISMATCH` | 锁定测试改用独立 `NODE_ENV=production` 探针或显式测试开关；logout 断言与幂等契约对齐 |
++| 4 | `server/__tests__/dashboard.test.js`（11/13） | 旧 setup 未 `db.testConnection()`，走内存降级；真实 PG 探针 200 返回 `period:"较上周"` | 首页调用 `/api/dashboard/metrics`，路由存在 | 不影响首发 | `r3-api-probe-2.json`；`routes/dashboard.js` | `TEST_FIXTURE_DEFECT` | 旧测试补真实 PG 连接与新版字段断言 |
++| 5 | `server/__tests__/e2e/accident-rca-flow.test.js`（7/11） | 旧 setup 不连 PG 导致 list=0/detail/delete；PUT 直接 close 契约过时 | 前端用 `/api/accidents` + `/close` | 不影响首发 | 原始 raw log；`accidentBusinessClosure.integration.test.js` 8/8 PASS | `TEST_FIXTURE_DEFECT` + `ACTIVE_API_CONTRACT_MISMATCH` | 改旧 E2E setup 连真实 PG，改走 `/rectifications`+`/close` |
++| 6 | `server/__tests__/e2e/auth-flow.test.js`（7/10） | refresh 当前返回 `data` 字符串（前端契约），旧测试期待 `data.token`；锁定断言同 #3 | 前端 `refreshTokenApi` 使用当前字符串契约 | 不影响首发 | `routes/auth.js`；前端 API 引用 | `ACTIVE_API_CONTRACT_MISMATCH` + `TEST_FIXTURE_DEFECT` | 更新旧 E2E 断言到当前 refresh/logout 契约，锁定转独立生产模式测试 |
++| 7 | `server/__tests__/e2e/hazard-alert-flow.test.js`（5/11） | POST 旧 payload 仅 `{description}` 返回 400（缺 `measure/checkDate`）；后续 id 空级联 | 前端用 `/api/hazards`；本轮已补 `web-naive` 表单校验 | 不影响首发（修复后表单与后端同口径） | `web-naive/src/views/hazards/index.vue`；`routes/hazards.js` | `ACTIVE_API_CONTRACT_MISMATCH` + `TEST_FIXTURE_DEFECT` | 更新旧 E2E payload；保留 400 校验，不降后端必填 |
++| 8 | `server/__tests__/e2e/notification-flow.test.js`（1/5） | 旧 `GET /api/notifications` 404 | 前端调用 `/api/hse/notifications` | 不影响首发 | `routes/hse-notifications.js`；前端引用扫描 | `DEPRECATED_API_CONFIRMED` | 旧测试迁移到 `/api/hse/notifications` |
++| 9 | `server/__tests__/emergency.test.js`（6/13） | 旧 `/api/emergency` 根 CRUD/旧 stats 契约 | 前端按 `/api/emergency/plans|drills|...` 调用 | 不影响首发 | `routes/emergency.js`；`r3-api-probe-2.json` | `DEPRECATED_API_CONFIRMED` | 旧测试改为子路由契约 |
++| 10 | `server/__tests__/hazards.test.js`（9/16） | stats 旧 `byStatus/byLevel` 对应新扁平字段；POST 旧 payload 400；detail/update/delete 级联失败 | 前端已调用新 stats 与新表单；后端路由存在 | 不影响首发；需补旧测试夹具 | `r3-api-probe-2.json`；`firstReleaseE2E.pg.integration.test.js` C2 PASS | `ACTIVE_API_CONTRACT_MISMATCH` + `TEST_FIXTURE_DEFECT` | 更新测试到新 stats 字段与完整 payload，保留严格校验 |
++| 11 | `server/__tests__/hse-employee.permissions.test.js`（0/0） | 独立脚本被 Jest 收集且 `process.exit()`，无 Jest `test()` | 非前端 API 测试 | 不阻断 | `server/jest.integration.config.js`（已加入 ignore） | `TEST_FIXTURE_DEFECT` | 保持独立脚本执行，移出 Jest 自动收集 |
++| 12 | `server/__tests__/hse-hazard-rectification.test.js`（0/0） | 独立脚本无 Jest `test()` 被收集 | 非前端 API 测试 | 不阻断 | `jest.integration.config.js`（已加入 ignore） | `TEST_FIXTURE_DEFECT` | 保持独立脚本执行，移出 Jest 自动收集 |
++| 13 | `server/__tests__/import.test.js`（10/12） | 真实 PG `GET /api/import/logs?moduleType=.../status=...` 报 `column reference "module_type"/"status" is ambiguous` | 导入日志页调用该 API；路由存在 | **修复前阻断导入日志筛选**；已修复并 C5 回归 PASS | `server/services/importQueryService.js`；`r3-api-probe-2.json`；`r3-e2e-runner` | `ACTIVE_BUSINESS_DEFECT`（已修复） | 已限定 `l.module_type/l.status`；补回归断言，保留原始日志 |
++| 14 | `server/__tests__/insurance.test.js`（15/17） | 创建用旧 snake_case payload 返回 400；batch-delete 因前序 ids 为空级联失败 | 前端保单页使用当前 camelCase 契约；路由存在 | 不影响首发 | `routes/`、`r3-api-probe-2.json` | `ACTIVE_API_CONTRACT_MISMATCH` + `TEST_FIXTURE_DEFECT` | 旧测试改 camelCase 字段与自建 ids |
++| 15 | `server/__tests__/notifications.test.js`（3/10） | 旧 `/api/notifications` 404 | 前端用 `/api/hse/notifications` | 不影响首发 | `routes/hse-notifications.js` | `DEPRECATED_API_CONFIRMED` | 迁移测试到新前缀 |
++| 16 | `server/__tests__/objectives.test.js`（11/15） | 旧 `/api/objectives/contract` 及旧 CRUD 契约 | 前端使用 `/api/objectives/employees/responsibility` 等新接口 | 不影响首发 | 前端 API 引用扫描；`routes/objectives.js` | `DEPRECATED_API_CONFIRMED` | 旧测试迁移至新责任接口，保留新接口权限校验 |
++| 17 | `server/__tests__/overview.test.js`（3/4） | 旧 health/overview 响应字段期待 `success/data.ping`，当前 `/api/health` 返回 `code=0,data.status=ok` | 首页调用新 health/overview；路由存在 | 不影响首发 | `r3-api-probe-2.json`；`app.js` | `ACTIVE_API_CONTRACT_MISMATCH` | 更新旧测试字段断言，不弱化健康检查 |
++| 18 | `server/__tests__/site-mgmt.test.js`（8/13） | 旧 `/api/site-mgmt/hazardous-work`、summary 无当前路由/无前端引用 | 当前前端/后端均无正式引用 | 非首发历史模块 | `r3-api-probe-2.json`；`r3-frontend-endpoint-refs.txt` | `OUT_OF_FIRST_RELEASE_SCOPE_CONFIRMED` | 由项目负责人确认归档/下线；不在首发恢复旧 API |
++| 19 | `server/__tests__/training.test.js`（13/17） | 空姓名创建成功（真实校验缺口）；DELETE 读取内存分支、taihang 未连 PG 503；stats 旧字段 | 前端培训表单必填 name，后端 `/api/training/*` 存在 | **空姓名修复前为真实缺陷**；已修复并 C5 PASS；其余为测试夹具/契约 | `server/services/trainingRecordService.js`；`r3-api-probe-2.json`；`r3-e2e-runner` | `ACTIVE_BUSINESS_DEFECT`（已修复）+ `TEST_FIXTURE_DEFECT` + `ACTIVE_API_CONTRACT_MISMATCH` | 已补服务端必填校验；旧测试补 `testConnection()` 并对齐 stats 新字段 |
++| 20 | `server/__tests__/workflow.test.js`（6/17） | 旧 `/api/workflow/*` 404 | 前端用 `/api/hse/workflow/*` | 不影响首发 | `routes/hse-workflow.js` | `DEPRECATED_API_CONFIRMED` | 旧测试迁移至 `/api/hse/workflow/*` |
++| 21 | `server/tests/e2e/accident-rca-flow.test.js`（0/12） | `relation "ai_generation_records"` 不存在（旧 cleanup 引用 AI 辅助表） | 首发前端不调用 AI 生成记录，非首发 | 不影响首发核心（AI 辅助仅建议、人工确认） | 原始 raw log；`docs/local-test/SCHEMA-DEPENDENCY-AUDIT.md` | `TEST_FIXTURE_DEFECT`（关联非首发 AI 表未初始化） | 若保留旧 AI 测试，提供独立 AI 测试库/迁移；不将其冒充首发 Schema |
++| 22 | `server/tests/e2e/auth-flow.test.js`（9/10） | 锁定断言在 test 环境跳过 | 生产锁定真实存在并已独立探针验证 | 不影响首发 | `r3-auth-lockout-production.json` | `TEST_FIXTURE_DEFECT` | 同 #3，改独立生产模式测试并保留 423 断言 |
++| 23 | `server/tests/e2e/hazard-alert-flow.test.js`（0/11） | 旧 test-setup supertest helper `request(...).set is not a function`；引用旧 `/api/alerts` | 当前前端用 `/api/hazards`、`/api/hse/alerts` | 不影响首发 | 原始 raw log；新套件 `tests/e2e` 旧 helper | `TEST_FIXTURE_DEFECT` | 修复测试 helper 并迁移旧 API 路径 |
++| 24 | `server/tests/e2e/import-flow.test.js`（0/10） | 同上旧 supertest helper 不兼容 | 当前导入日志 API 正常并已修 SQL 歧义 | 不影响首发 | 原始 raw log；`r3-e2e-runner` | `TEST_FIXTURE_DEFECT` | 修复旧 helper；导入日志 API 已由 C5 回归覆盖 |
++| 25 | `server/tests/hse-events.test.js`（0/0） | `.js` 含 TypeScript 类型标注导致 Jest 解析失败 | 非当前前端/后端正式首发路由测试 | 不影响首发 | 原始 raw log；文件扩展名 | `TEST_FIXTURE_DEFECT` | 改 `.ts` 或移出 Jest 收集范围，避免整套报告被中断 |
++
++## 2. 本轮新发现、非在 25 项中但阻断首发的真实 P0（已修复并验证）
++
++| 缺陷 | 真实 PG 证据 | 根因 | 修复 | 验证 |
++|---|---|---|---|---|
++| 三违列表 `GET /api/violations` 返回 `code=-1`（HTTP 200 外层失败） | 日志 `42703 column "integration_status" does not exist`，`violationService.js:342` | 空白库初始化后 `hse_assessment_rule` 缺阶段0可观测列；`014` 未进入正式迁移链 | 新增正式迁移 `server/db/migrations/014_rule_engine_observability_columns.sql`（幂等 ADD COLUMN/COMMENT/INDEX） | 重新 `local-test-bootstrap.ps1` 全新建库 exit=0（20/20 migrations）；`firstReleaseE2E.pg.integration.test.js` C3 PASS 10/10 |
++| 附件首次上传 500 ENOENT | `POST /api/hse/file-records/upload` HTTP 500 `uploads/file-records/...txt` 不存在 | `multer.diskStorage.destination` 假定目录已存在，空白环境/首次部署不创建 | `routes/file-records.js` 上传前 `fs.mkdirSync(dir,{recursive:true})` | E2E C6 PASS：上传、元数据、viewer 403、admin 下载、删除 |
++| 导入日志筛选 SQL 歧义 | `GET /api/import/logs?moduleType=hazards` / `?status=completed` `column reference ... is ambiguous` | `JOIN file_records` 后 WHERE 未限定 `import_logs` 别名 | `importQueryService.js` 增加 `joinWhere` 使用 `l.module_type/l.status` | E2E C5 回归 HTTP 200 + `success:true` |
++| 培训记录空姓名创建成功 | `POST /api/training/records {name:''}` HTTP 200 success | 服务端未校验，前端必填但 API 可绕过 | `trainingRecordService.js` 在无显式员工 ID/idCard 时拒绝空/纯空白姓名 | E2E C5 PASS |
++| 隐患前端表单缺后端必填项 | 前端仅校验 `description`，后端 schema 要求 `description/measure/checkDate`；`web-naive` 发旧 payload 返回 400 | 前端与后端校验契约漂移 | `web-naive/src/views/hazards/index.vue` 默认今日 `checkDate`、重置逻辑、提交前 measure/checkDate/日期格式校验、必填标记 | 代码审阅与静态修复；前端构建见 E2E 报告（若构建未通过则如实记为缺口） |
++
++## 3. 是否阻断上线
++
++- **已修复的真实首发 P0 不再阻断**：导入日志筛选、培训空姓名、三违列表缺列、附件首次上传、隐患表单契约（前端代码已修改，构建结果见 E2E 报告）。
++- **当前前端仍调用失败 API 的情况**：未发现。25 个旧失败文件中，旧 `/api/alerts|notifications|workflow|objectives/contract|emergency|site-mgmt` 均有前端已迁移/未调用证据；旧测试保留为测试债务，不能代表首发业务不可用。
++- **仍存在的非首发/历史债务**：AI 辅助 `ai_generation_records` 未纳入正式初始化（AI 非首发，仅辅助建议、人工确认）；旧 API 测试未全量迁移；真实飞书 API 未验证（仅本地 Mock）。
++- **未解决业务问题**：`UNRESOLVED=0`；但本报告不将旧测试全部改绿，技术状态如实保留 `PASS_WITH_GAPS`，生产状态 `PRODUCTION_NOT_READY`。
+diff --git a/server/__tests__/firstReleaseE2E.pg.integration.test.js b/server/__tests__/firstReleaseE2E.pg.integration.test.js
+new file mode 100644
+index 0000000..fb04ded
+--- /dev/null
++++ b/server/__tests__/firstReleaseE2E.pg.integration.test.js
+@@ -0,0 +1,326 @@
++/**
++ * HSE-LOCAL-TEST-ENVIRONMENT-03 / Task C 首发业务真实闭环 E2E。
++ * 只允许连接明确授权的隔离测试库 test_r3_first_release_e2e_01；全部数据为合成测试数据。
++ * 使用完整 Express app（server/app.js）→ 真实路由/中间件/Service → PostgreSQL。
++ */
++process.env.JWT_SECRET = process.env.JWT_SECRET || 'r3-e2e-synthetic-secret';
++process.env.JWT_REFRESH_SECRET = process.env.JWT_REFRESH_SECRET || 'r3-e2e-synthetic-refresh-secret';
++process.env.ALLOW_INTEGRATION_TESTS = 'true';
++
++const request = require('supertest');
++const bcrypt = require('bcryptjs');
++const app = require('../app');
++const db = require('../config/db');
++const { pool } = db;
++
++const DB_EXPECTED = 'test_r3_first_release_e2e_01';
++const MARK = `R3E2E-${Date.now()}`;
++const PWD = 'Hse@2026Test';
++const created = { hazards: [], accidents: [], violations: [], files: [], trainings: [] };
++let adminToken;
++let hseToken;
++let viewerToken;
++let gridToken;
++let prodToken;
++let prodBoundToken;
++
++function auth(token) { return { Authorization: `Bearer ${token}` }; }
++function expectOk(res) {
++  if (res.status !== 200 || !(res.body && (res.body.success === true || res.body.code === 0 || res.body.code === 200))) {
++    throw new Error(`expected success but got HTTP ${res.status}: ${JSON.stringify(res.body).slice(0, 600)}`);
++  }
++  return res.body.data !== undefined ? res.body.data : res.body;
++}
++function dataOf(res) { return res.body && (res.body.data !== undefined ? res.body.data : res.body); }
++
++async function login(username, password = PWD) {
++  const res = await request(app).post('/api/auth/login').send({ username, password });
++  return res;
++}
++
++beforeAll(async () => {
++  await db.testConnection();
++  expect(db.isConnected()).toBe(true);
++  const dbName = (await pool.query('SELECT current_database() AS db')).rows[0].db;
++  if (dbName !== DB_EXPECTED) throw new Error(`Refusing DB ${dbName}; expected ${DB_EXPECTED}`);
++  const r = await login('qa_admin', PWD);
++  adminToken = expectOk(r).token;
++  hseToken = expectOk(await login('qa_hse', PWD)).token;
++  viewerToken = expectOk(await login('qa_viewer', PWD)).token;
++  gridToken = expectOk(await login('qa_grid', PWD)).token;
++  prodToken = expectOk(await login('qa_prod', PWD)).token;
++  prodBoundToken = expectOk(await login('qa_prod_s', PWD)).token;
++  expect(adminToken).toBeTruthy();
++});
++
++afterAll(async () => {
++  try {
++    if (created.files.length) await pool.query('DELETE FROM public.file_records WHERE id = ANY($1::bigint[])', [created.files]);
++    if (created.hazards.length) {
++      await pool.query('DELETE FROM public.hazard_versions WHERE hazard_id = ANY($1::bigint[])', [created.hazards]).catch(() => {});
++      await pool.query('DELETE FROM public.hazards WHERE id = ANY($1::bigint[])', [created.hazards]);
++    }
++    if (created.accidents.length) {
++      await pool.query('DELETE FROM public.accident_rectifications WHERE accident_id = ANY($1::bigint[])', [created.accidents]).catch(() => {});
++      await pool.query('DELETE FROM public.accident_attachments WHERE accident_id = ANY($1::bigint[])', [created.accidents]).catch(() => {});
++      await pool.query('DELETE FROM public.accident_versions WHERE accident_id = ANY($1::bigint[])', [created.accidents]).catch(() => {});
++      await pool.query('DELETE FROM public.accidents WHERE id = ANY($1::bigint[])', [created.accidents]);
++    }
++    if (created.violations.length) await pool.query('DELETE FROM public.violation_records WHERE id = ANY($1::bigint[])', [created.violations]);
++    if (created.trainings.length) await pool.query('DELETE FROM public.training_records WHERE id = ANY($1::bigint[])', [created.trainings]).catch(() => {});
++  } catch (e) { console.error('[R3E2E] cleanup warning:', e.message); }
++  await pool.end();
++});
++
++describe('C1 认证、角色权限、未绑定员工与跨组织护栏', () => {
++  test('正常登录、错误密码拒绝、角色访问限制', async () => {
++    expect(adminToken).toBeTruthy();
++    const bad = await login('qa_admin', 'Wrong@2026');
++    expect([400, 401, 423]).toContain(bad.status);
++    expect(bad.body.success).not.toBe(true);
++
++    const viewerWrite = await request(app).post('/api/hazards').set(auth(viewerToken)).send({ description: `${MARK} viewer-write` });
++    expect([401, 403]).toContain(viewerWrite.status);
++    const gridWrite = await request(app).delete('/api/accidents/999999999').set(auth(gridToken));
++    expect([400, 401, 403, 404]).toContain(gridWrite.status);
++  });
++
++  test('未绑定员工 production 账号 fail-closed；已绑定生产账号可用受控查询', async () => {
++    const unbound = await request(app).get('/api/hse/employee/inspection-records').set(auth(prodToken));
++    expect([401, 403]).toContain(unbound.status);
++    const bound = await request(app).get('/api/hse/employee/inspection-records').set(auth(prodBoundToken));
++    expect([200, 403]).toContain(bound.status);
++    if (bound.status === 403) throw new Error('已绑定 production 账号被错误拒绝: ' + JSON.stringify(bound.body).slice(0, 400));
++  });
++
++  test('跨组织访问被拒绝（第二合成组织用户不能读取一组织隐患）', async () => {
++    const org = (await pool.query(
++      `INSERT INTO public.hse_org_unit (org_name, org_type, org_code, org_path, level, status, is_deleted)
++       VALUES ($1,'center',$2,$3,2,'active',false) RETURNING id`,
++      [`${MARK}二组织`, `${MARK}-ORG2`, `/${MARK}/二组织`],
++    )).rows[0];
++    const emp = (await pool.query(
++      'INSERT INTO public.employee (employee_code, name, gender, is_deleted) VALUES ($1,$2,$3,false) RETURNING id',
++      [`${MARK}-EMP2`, `${MARK}二组织员工`, '男'],
++    )).rows[0];
++    const pos = (await pool.query('SELECT id FROM public.position WHERE is_deleted=false ORDER BY id LIMIT 1')).rows[0];
++    await pool.query(
++      `INSERT INTO public.employee_assignment (employee_id, org_unit_id, position_id, is_primary, is_current, status, start_date, remark, is_deleted)
++       VALUES ($1,$2,$3,true,true,'active',DATE '2026-01-01','R3 E2E 第二组织合成任职',false)`,
++      [emp.id, org.id, pos.id],
++    );
++    const uname = `${MARK}_org2`.toLowerCase().slice(0, 50);
++    const u = (await pool.query(
++      `INSERT INTO public.users (username, password_hash, real_name, role, department, employee_id, is_active, is_deleted)
++       VALUES ($1,$2,$3,'township_manager','第二组织',$4,true,false) RETURNING id`,
++      [uname, await bcrypt.hash(PWD, 10), `${MARK}二组织账号`, emp.id],
++    )).rows[0];
++    try {
++      // 先由 admin 在组织一创建隐患
++      const h = await request(app).post('/api/hazards').set(auth(adminToken)).send({
++        title: `${MARK} 跨组织源隐患`, description: `${MARK} 跨组织测试隐患`, hazard_type: '设施设备',
++        risk_level: '一般', location: '合成道路', discover_date: '2026-12-30',
++        measure: '设置警示并整改', checkDate: '2026-12-30', responsible_dept: '本地测试部',
++      });
++      const hd = dataOf(h);
++      if (h.status === 200 && hd && hd.id) created.hazards.push(Number(hd.id));
++      const org2Token = expectOk(await login(uname, PWD)).token;
++      const read = await request(app).get(`/api/hazards/${hd.id}`).set(auth(org2Token));
++      // 跨组织必须拒绝：403/404 或业务失败；不得返回完整记录
++      const denied = [401, 403, 404].includes(read.status) || read.body.success === false;
++      expect(denied).toBe(true);
++      // 清理合成账号/组织数据（仅本测试专属）
++      await pool.query('DELETE FROM public.users WHERE id=$1', [u.id]).catch(() => {});
++      await pool.query('DELETE FROM public.employee_assignment WHERE employee_id=$1', [emp.id]).catch(() => {});
++      await pool.query('DELETE FROM public.employee WHERE id=$1', [emp.id]).catch(() => {});
++      await pool.query('DELETE FROM public.hse_org_unit WHERE id=$1', [org.id]).catch(() => {});
++    } catch (e) {
++      await pool.query('DELETE FROM public.users WHERE id=$1', [u.id]).catch(() => {});
++      await pool.query('DELETE FROM public.employee_assignment WHERE employee_id=$1', [emp.id]).catch(() => {});
++      await pool.query('DELETE FROM public.employee WHERE id=$1', [emp.id]).catch(() => {});
++      await pool.query('DELETE FROM public.hse_org_unit WHERE id=$1', [org.id]).catch(() => {});
++      throw e;
++    }
++  });
++
++  test('退出接口幂等可用，未带 token 不 500', async () => {
++    const res = await request(app).post('/api/auth/logout').send({});
++    expect(res.status).toBe(200);
++  });
++});
++
++describe('C2 隐患闭环（创建→分派/整改→提交复查→复查→关闭）与审计', () => {
++  test('完整状态机 + 越权拒绝 + 关键字段与版本审计正确', async () => {
++    const create = await request(app).post('/api/hazards').set(auth(adminToken)).send({
++      title: `${MARK} 隐患标题`, description: `${MARK} 灭火器失效`, hazard_type: '设施设备',
++      risk_level: '一般', location: '合成作业路段', discover_date: '2026-12-30',
++      measure: '更换灭火器并复核', checkDate: '2026-12-30', responsible_dept: '本地测试部',
++      responsible_id: 11759,
++    });
++    const createdHz = expectOk(create);
++    expect(createdHz.id).toBeTruthy();
++    const id = Number(createdHz.id);
++    created.hazards.push(id);
++    expect(String(createdHz.status)).toBe('discovered');
++
++    // viewer 不能编辑/整改/关闭
++    expect([401, 403]).toContain((await request(app).put(`/api/hazards/${id}/rectify`).set(auth(viewerToken)).send({ correctorId: 11759, rectification: '越权', rectifyDate: '2026-12-30' })).status);
++
++    const rectify = await request(app).put(`/api/hazards/${id}/rectify`).set(auth(hseToken)).send({
++      correctorId: 11759, rectification: '已更换灭火器', rectifyDate: '2026-12-30',
++    });
++    expectOk(rectify);
++    let detail = expectOk(await request(app).get(`/api/hazards/${id}`).set(auth(adminToken)));
++    expect(String(detail.status)).toBe('processing');
++
++    const submit = await request(app).put(`/api/hazards/${id}/submit-review`).set(auth(hseToken)).send({});
++    expectOk(submit);
++    detail = expectOk(await request(app).get(`/api/hazards/${id}`).set(auth(adminToken)));
++    expect(String(detail.status)).toBe('pending_review');
++
++    // 未复查通过前不得关闭
++    const earlyClose = await request(app).put(`/api/hazards/${id}/close`).set(auth(adminToken)).send({ closeNote: '提前关闭' });
++    expect(earlyClose.body.success).not.toBe(true);
++
++    const review = await request(app).put(`/api/hazards/${id}/review`).set(auth(adminToken)).send({
++      reviewResult: 'pass', reviewNote: '现场复查通过', reviewDate: '2026-12-30',
++    });
++    expectOk(review);
++    const close = await request(app).put(`/api/hazards/${id}/close`).set(auth(adminToken)).send({ closeNote: '闭环归档' });
++    expectOk(close);
++    detail = expectOk(await request(app).get(`/api/hazards/${id}`).set(auth(adminToken)));
++    expect(String(detail.status)).toBe('closed');
++    expect(String(detail.description)).toContain(`${MARK} 灭火器失效`);
++    expect(String(detail.rectification || '')).toContain('已更换灭火器');
++
++    const audit = await pool.query('SELECT count(*)::int AS c FROM public.hazard_versions WHERE hazard_id=$1', [id]).catch(() => ({ rows: [{ c: 0 }] }));
++    expect(audit.rows[0].c).toBeGreaterThanOrEqual(1);
++  });
++});
++
++describe('C3 三违闭环（创建→整改→复查关闭）与权限/历史保留', () => {
++  test('创建、查询、整改、复查关闭、越权拒绝', async () => {
++    const bad = await request(app).post('/api/violations').set(auth(viewerToken)).send({ checkSource: 'company' });
++    expect([401, 403]).toContain(bad.status);
++
++    const create = await request(app).post('/api/violations').set(auth(hseToken)).send({
++      checkSource: 'company', violationType: '作业规范', violationLevel: '一般',
++      description: `${MARK} 三违测试记录`, location: '合成路段', violationDate: '2026-12-30',
++      violatorId: 11759, inspectorId: 6704, handlerId: 11759,
++    });
++    const v = expectOk(create);
++    expect(v.id).toBeTruthy();
++    const id = Number(v.id);
++    created.violations.push(id);
++    const listed = await request(app).get('/api/violations').query({ page: 1, pageSize: 10, keyword: MARK }).set(auth(adminToken));
++    const listData = expectOk(listed);
++    const rows = listData.list || listData.records || listData.rows || [];
++    expect(rows.some((x) => Number(x.id) === id)).toBe(true);
++
++    expect([401, 403]).toContain((await request(app).put(`/api/violations/${id}/rectify`).set(auth(viewerToken)).send({ rectification: '越权', handlerId: 11759 })).status);
++    const rectify = await request(app).put(`/api/violations/${id}/rectify`).set(auth(hseToken)).send({ rectification: '已完成教育与整改', handlerId: 11759 });
++    expectOk(rectify);
++    const review = await request(app).put(`/api/violations/${id}/review`).set(auth(adminToken)).send({ reviewResult: '合格', reviewNote: '复查合格' });
++    expectOk(review);
++    const detail = expectOk(await request(app).get(`/api/violations/${id}`).set(auth(adminToken)));
++    expect(String(detail.status || '')).toMatch(/已关闭|closed/i);
++    expect(String(detail.description || '')).toContain(`${MARK} 三违测试记录`);
++  });
++});
++
++describe('C4 事故闭环（登记→调查→整改提交验证→结案前置与审计）', () => {
++  test('事故登记、直接结案拒绝、整改全流程后结案', async () => {
++    const missingDate = await request(app).post('/api/accidents').set(auth(adminToken)).send({ description: `${MARK} 缺日期` });
++    expect(missingDate.status).toBe(400);
++
++    const create = await request(app).post('/api/accidents').set(auth(adminToken)).send({
++      accident_date: '2026-12-30', description: `${MARK} 事故描述`, title: `${MARK} 事故`,
++      level: '一般', accident_type: '道路交通事故', status: 'processing', location: '合成地点',
++      investigator: '合成调查员', investigation_process: '调取监控、询问当事人、现场勘查',
++      cause_analysis: '直接原因：未保持车距；间接原因：培训不足',
++    });
++    const a = expectOk(create);
++    const id = Number(a.id);
++    created.accidents.push(id);
++    expect(expectOk(await request(app).get(`/api/accidents/${id}`).set(auth(adminToken))).investigator).toBe('合成调查员');
++
++    // 普通编辑不得直接改为已结案
++    const directClose = await request(app).put(`/api/accidents/${id}`).set(auth(adminToken)).send({ status: '已结案' });
++    expect(directClose.body.success).not.toBe(true);
++    const noRectClose = await request(app).post(`/api/accidents/${id}/close`).set(auth(adminToken)).send({});
++    expect(noRectClose.body.success).not.toBe(true);
++
++    const rect = expectOk(await request(app).post(`/api/accidents/${id}/rectifications`).set(auth(adminToken)).send({
++      measureContent: '补充安全培训并完善车辆检查制度', responsibleUnit: '环卫作业一队', responsiblePerson: '合成负责人', deadline: '2026-12-31',
++    }));
++    const rid = rect.id;
++    expectOk(await request(app).post(`/api/accidents/${id}/rectifications/${rid}/submit`).set(auth(adminToken)).send({ implementNote: '已完成培训并建立台账' }));
++    expectOk(await request(app).post(`/api/accidents/${id}/rectifications/${rid}/verify`).set(auth(adminToken)).send({ result: 'pass', note: '复核通过' }));
++    const closed = expectOk(await request(app).post(`/api/accidents/${id}/close`).set(auth(adminToken)).send({}));
++    expect(String(closed.status)).toBe('closed');
++    // viewer 不能新增事故/删除
++    expect([401, 403]).toContain((await request(app).delete(`/api/accidents/${id}`).set(auth(viewerToken))).status);
++    // 审计版本记录
++    const versions = await pool.query('SELECT count(*)::int AS c FROM public.accident_versions WHERE accident_id=$1', [id]).catch(() => ({ rows: [{ c: 0 }] }));
++    expect(versions.rows[0].c).toBeGreaterThanOrEqual(1);
++  });
++});
++
++describe('C5 培训首发记录与统计', () => {
++  test('培训记录创建、空姓名拒绝、删除、统计查询', async () => {
++    const empty = await request(app).post('/api/training/records').set(auth(adminToken)).send({ name: '', dept: '安全部', training_type: 'HSE', training_date: '2026-12-30' });
++    expect(empty.status === 200 ? empty.body.success : false).not.toBe(true);
++    const create = await request(app).post('/api/training/records').set(auth(adminToken)).send({
++      name: `${MARK} 培训人`, dept: '安全部', training_type: 'HSE', training_date: '2026-12-30', duration_minutes: 60,
++      content: '合成培训内容', result: '合格', score: 90,
++    });
++    const rec = expectOk(create);
++    if (rec && rec.id) created.trainings.push(Number(rec.id));
++    const stats = await request(app).get('/api/training/stats').set(auth(adminToken));
++    expectOk(stats);
++    if (rec && rec.id) {
++      const del = await request(app).delete(`/api/training/records/${rec.id}`).set(auth(adminToken));
++      expectOk(del);
++      created.trainings = created.trainings.filter((x) => x !== Number(rec.id));
++    }
++  });
++
++  test('导入日志按 moduleType/status 过滤在真实 PG 不再出现列歧义（Task03 真实缺陷回归）', async () => {
++    const byModule = await request(app).get('/api/import/logs?moduleType=hazards').set(auth(adminToken));
++    expectOk(byModule);
++    const byStatus = await request(app).get('/api/import/logs?status=completed').set(auth(adminToken));
++    expectOk(byStatus);
++  });
++});
++
++describe('C6 附件上传元数据、权限与下载（PG 权威 + 磁盘对象）', () => {
++  test('admin 上传→元数据落 file_records→viewer 不可读/下载（403）→admin 下载成功→删除', async () => {
++    const content = Buffer.from(`${MARK} synthetic attachment content`, 'utf8');
++    const up = await request(app).post('/api/hse/file-records/upload').set(auth(adminToken))
++      .field('uploadedBy', 'R3E2E')
++      .attach('file', content, 'r3-e2e-synthetic.txt');
++    const meta = expectOk(up);
++    expect(meta.id).toBeTruthy();
++    const fid = Number(meta.id);
++    created.files.push(fid);
++    expect(String(meta.downloadUrl || '')).toContain(`/api/hse/file-records/download/${fid}`);
++    expect(meta.filepath).toBeUndefined();
++
++    const viewerRead = await request(app).get(`/api/hse/file-records/${fid}`).set(auth(viewerToken));
++    expect([401, 403, 404]).toContain(viewerRead.status);
++    const viewerDl = await request(app).get(`/api/hse/file-records/download/${fid}`).set(auth(viewerToken));
++    expect([401, 403, 404]).toContain(viewerDl.status);
++
++    const dl = await request(app).get(`/api/hse/file-records/download/${fid}`).set(auth(adminToken));
++    expect(dl.status).toBe(200);
++    expect(Buffer.isBuffer(dl.body) ? dl.body.toString('utf8') : String(dl.text)).toContain('synthetic attachment content');
++
++    const row = (await pool.query('SELECT id, original_name, size, mime_type, user_id FROM public.file_records WHERE id=$1', [fid])).rows[0];
++    expect(Number(row.size)).toBe(content.length);
++    expect(row.user_id).toBeTruthy();
++
++    const del = await request(app).delete(`/api/hse/file-records/${fid}`).set(auth(adminToken));
++    expectOk(del);
++    created.files = created.files.filter((x) => x !== fid);
++  });
++});
+diff --git a/server/db/migrations/013_legacy_schema_upgrade_compat.sql b/server/db/migrations/013_legacy_schema_upgrade_compat.sql
+new file mode 100644
+index 0000000..32ca3c5
+--- /dev/null
++++ b/server/db/migrations/013_legacy_schema_upgrade_compat.sql
+@@ -0,0 +1,69 @@
++-- HSE-LOCAL-TEST-ENVIRONMENT-03 / Task D
++-- 历史库升级兼容迁移（幂等、不删除、不覆盖历史业务数据）。
++-- 解决问题：
++--   1. 旧版 file_records 缺失 file_type/module_type/data_period/file_hash/status/import_job_id/metadata；
++--      importQueryService 查询 f.file_type 及统一 schema 索引需要这些列。
++--   2. 旧版 import_logs 仅存在部分列；候选 unified_schema 的 CREATE TABLE IF NOT EXISTS 会跳过，
++--      导致后续 COMMENT/INDEX/业务查询失败。本迁移补齐列、回填兼容默认值并恢复 NOT NULL 语义。
++-- 说明：unified_schema.sql 也包含同样的幂等补列（保证旧库执行基础 SQL 阶段不失败）；
++--       本迁移保证仅执行正式迁移链（run-migrations.cjs --up）时同样完成历史兼容升级。
++--       全部操作在表存在时执行；不添加可能被历史脏数据阻断的外键约束，历史行原样保留。
++
++DO $legacy_upgrade_compat$
++BEGIN
++  IF to_regclass('public.file_records') IS NOT NULL THEN
++    ALTER TABLE public.file_records ADD COLUMN IF NOT EXISTS file_type VARCHAR(50);
++    ALTER TABLE public.file_records ADD COLUMN IF NOT EXISTS user_id VARCHAR(64);
++    ALTER TABLE public.file_records ADD COLUMN IF NOT EXISTS uploaded_by VARCHAR(64);
++    ALTER TABLE public.file_records ADD COLUMN IF NOT EXISTS mime_type VARCHAR(128);
++    ALTER TABLE public.file_records ADD COLUMN IF NOT EXISTS module_type VARCHAR(50);
++    ALTER TABLE public.file_records ADD COLUMN IF NOT EXISTS data_period DATE;
++    ALTER TABLE public.file_records ADD COLUMN IF NOT EXISTS file_hash CHAR(64);
++    ALTER TABLE public.file_records ADD COLUMN IF NOT EXISTS status VARCHAR(20) DEFAULT 'uploaded';
++    ALTER TABLE public.file_records ADD COLUMN IF NOT EXISTS import_job_id UUID;
++    ALTER TABLE public.file_records ADD COLUMN IF NOT EXISTS metadata JSONB DEFAULT '{}'::jsonb;
++    CREATE INDEX IF NOT EXISTS idx_file_records_module_type ON public.file_records (module_type);
++    CREATE INDEX IF NOT EXISTS idx_file_records_data_period ON public.file_records (data_period);
++    CREATE INDEX IF NOT EXISTS idx_file_records_file_hash ON public.file_records (file_hash);
++    CREATE INDEX IF NOT EXISTS idx_file_records_status ON public.file_records (status);
++    CREATE INDEX IF NOT EXISTS idx_file_records_import_job_id ON public.file_records (import_job_id);
++  END IF;
++
++  IF to_regclass('public.import_logs') IS NOT NULL THEN
++    ALTER TABLE public.import_logs ADD COLUMN IF NOT EXISTS file_record_id INTEGER;
++    ALTER TABLE public.import_logs ADD COLUMN IF NOT EXISTS job_id UUID;
++    ALTER TABLE public.import_logs ADD COLUMN IF NOT EXISTS module_type VARCHAR(50);
++    ALTER TABLE public.import_logs ADD COLUMN IF NOT EXISTS data_period DATE;
++    ALTER TABLE public.import_logs ADD COLUMN IF NOT EXISTS target_table VARCHAR(200);
++    ALTER TABLE public.import_logs ADD COLUMN IF NOT EXISTS total_rows INTEGER DEFAULT 0;
++    ALTER TABLE public.import_logs ADD COLUMN IF NOT EXISTS inserted_rows INTEGER DEFAULT 0;
++    ALTER TABLE public.import_logs ADD COLUMN IF NOT EXISTS updated_rows INTEGER DEFAULT 0;
++    ALTER TABLE public.import_logs ADD COLUMN IF NOT EXISTS skipped_rows INTEGER DEFAULT 0;
++    ALTER TABLE public.import_logs ADD COLUMN IF NOT EXISTS error_count INTEGER DEFAULT 0;
++    ALTER TABLE public.import_logs ADD COLUMN IF NOT EXISTS status VARCHAR(20) DEFAULT 'pending';
++    ALTER TABLE public.import_logs ADD COLUMN IF NOT EXISTS started_at TIMESTAMP;
++    ALTER TABLE public.import_logs ADD COLUMN IF NOT EXISTS finished_at TIMESTAMP;
++    ALTER TABLE public.import_logs ADD COLUMN IF NOT EXISTS operator VARCHAR(100) DEFAULT '';
++    ALTER TABLE public.import_logs ADD COLUMN IF NOT EXISTS error_details JSONB DEFAULT '[]'::jsonb;
++    ALTER TABLE public.import_logs ADD COLUMN IF NOT EXISTS created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP;
++
++    UPDATE public.import_logs SET job_id = gen_random_uuid() WHERE job_id IS NULL;
++    UPDATE public.import_logs SET module_type = 'legacy' WHERE module_type IS NULL OR btrim(module_type) = '';
++    UPDATE public.import_logs SET data_period = COALESCE(data_period, created_at::date) WHERE data_period IS NULL;
++    UPDATE public.import_logs SET target_table = COALESCE(NULLIF(btrim(target_table), ''), 'unknown') WHERE target_table IS NULL OR btrim(target_table) = '';
++    UPDATE public.import_logs SET status = 'pending' WHERE status IS NULL OR btrim(status) = '';
++    UPDATE public.import_logs SET operator = '' WHERE operator IS NULL;
++    UPDATE public.import_logs SET error_details = '[]'::jsonb WHERE error_details IS NULL;
++
++    ALTER TABLE public.import_logs ALTER COLUMN job_id SET NOT NULL;
++    ALTER TABLE public.import_logs ALTER COLUMN module_type SET NOT NULL;
++    ALTER TABLE public.import_logs ALTER COLUMN data_period SET NOT NULL;
++    ALTER TABLE public.import_logs ALTER COLUMN target_table SET NOT NULL;
++
++    CREATE INDEX IF NOT EXISTS idx_import_logs_job_id ON public.import_logs (job_id);
++    CREATE INDEX IF NOT EXISTS idx_import_logs_module_type ON public.import_logs (module_type);
++    CREATE INDEX IF NOT EXISTS idx_import_logs_data_period ON public.import_logs (data_period);
++    CREATE INDEX IF NOT EXISTS idx_import_logs_status ON public.import_logs (status);
++    CREATE INDEX IF NOT EXISTS idx_import_logs_file_record_id ON public.import_logs (file_record_id);
++  END IF;
++END $legacy_upgrade_compat$;
+diff --git a/server/db/migrations/014_rule_engine_observability_columns.sql b/server/db/migrations/014_rule_engine_observability_columns.sql
+new file mode 100644
+index 0000000..2da85a9
+--- /dev/null
++++ b/server/db/migrations/014_rule_engine_observability_columns.sql
+@@ -0,0 +1,40 @@
++-- ============================================================
++-- HSE-LOCAL-TEST-ENVIRONMENT-03 / Task C 真实验证发现 P0 Schema 缺口
++-- 014_rule_engine_observability_columns.sql
++--
++-- 现象：新建空白数据库执行正式初始化/迁移链后，hse_assessment_rule 缺少
++--   adapter_key / integration_status / integration_note / last_run_* 列。
++--   首发三违列表 GET /api/violations 调用 getGridViolationRuleState() 查询
++--   integration_status，真实 PostgreSQL 报 42703 column "integration_status"
++--   导致 200 外层业务失败；规则引擎 ruleLoader 同时报 column "adapter_key"。
++--
++-- 来源：仓库既有正式结构 SQL server/sql/sprint_rule_engine_phase0_observability.sql；
++--   本迁移仅收敛其中 DDL（列、注释、部分索引），不写业务数据、不激活自动考核，
++--   不改变任何权限/扣分行为；全部语句幂等，可重复执行，不 DROP 任何对象。
++-- ============================================================
++
++BEGIN;
++
++ALTER TABLE public.hse_assessment_rule ADD COLUMN IF NOT EXISTS adapter_key VARCHAR(50);
++ALTER TABLE public.hse_assessment_rule ADD COLUMN IF NOT EXISTS integration_status VARCHAR(20) NOT NULL DEFAULT 'manual';
++ALTER TABLE public.hse_assessment_rule ADD COLUMN IF NOT EXISTS integration_note TEXT;
++ALTER TABLE public.hse_assessment_rule ADD COLUMN IF NOT EXISTS last_run_at TIMESTAMPTZ;
++ALTER TABLE public.hse_assessment_rule ADD COLUMN IF NOT EXISTS last_run_cycle_id BIGINT;
++ALTER TABLE public.hse_assessment_rule ADD COLUMN IF NOT EXISTS last_scanned_count INT;
++ALTER TABLE public.hse_assessment_rule ADD COLUMN IF NOT EXISTS last_deducted_count INT;
++ALTER TABLE public.hse_assessment_rule ADD COLUMN IF NOT EXISTS last_run_summary TEXT;
++
++COMMENT ON COLUMN public.hse_assessment_rule.adapter_key IS '规则引擎适配器标识（如 grid_unchecked）；为空=尚未建设自动适配器';
++COMMENT ON COLUMN public.hse_assessment_rule.integration_status IS '接入状态：active=已接入 / pending_data=待数据 / no_table=未接表 / manual=人工录入';
++COMMENT ON COLUMN public.hse_assessment_rule.integration_note IS '接入说明：记录待建设内容或接入口径';
++COMMENT ON COLUMN public.hse_assessment_rule.last_run_at IS '最近一次实际扫描时间';
++COMMENT ON COLUMN public.hse_assessment_rule.last_run_cycle_id IS '最近一次扫描对应的考核周期 id';
++COMMENT ON COLUMN public.hse_assessment_rule.last_scanned_count IS '最近一次扫描覆盖的考核对象人数';
++COMMENT ON COLUMN public.hse_assessment_rule.last_deducted_count IS '最近一次扫描实际产生有效扣分的人数';
++COMMENT ON COLUMN public.hse_assessment_rule.last_run_summary IS '最近执行结果展示文案';
++
++CREATE INDEX IF NOT EXISTS idx_rule_integration
++  ON public.hse_assessment_rule (integration_status)
++  WHERE is_deleted = FALSE;
++
++COMMIT;
+diff --git a/server/jest.integration.config.js b/server/jest.integration.config.js
+index 5e59e13..5ce26d7 100644
+--- a/server/jest.integration.config.js
++++ b/server/jest.integration.config.js
+@@ -35,6 +35,8 @@ module.exports = {
+     '\\.standalone\\.test\\.js$',
+     // 独立执行脚本（内部 process.exit，非 Jest 用例）：与自动收集范围分离，保留 node 直接运行能力
+     '/__tests__/hse-employee\\.roster-position\\.test\\.js$',
++    '/__tests__/hse-employee\\.permissions\\.test\\.js$',
++    '/__tests__/hse-hazard-rectification\\.test\\.js$',
+   ],
+   globalSetup: '<rootDir>/scripts/jest-integration-gate-setup.cjs',
+   // uuid@14 为 ESM-only；Jest 30 CJS VM 无法直接加载，仅测试运行时映射到等价 CJS 垫片。
+diff --git a/server/routes/file-records.js b/server/routes/file-records.js
+index 98b9a49..4bbd3cb 100644
+--- a/server/routes/file-records.js
++++ b/server/routes/file-records.js
+@@ -151,7 +151,15 @@ function createFileRecordsRouter({ pool = defaultPool, uploadRoot = DEFAULT_UPLO
+   }
+ 
+   const storage = multer.diskStorage({
+-    destination: (_req, _file, cb) => cb(null, path.join(resolvedUploadRoot, 'file-records')),
++    destination: (_req, _file, cb) => {
++      try {
++        const dir = path.join(resolvedUploadRoot, 'file-records');
++        fs.mkdirSync(dir, { recursive: true });
++        cb(null, dir);
++      } catch (e) {
++        cb(e);
++      }
++    },
+     filename: (_req, file, cb) => {
+       const ext = path.extname(file.originalname || '').toLowerCase();
+       cb(null, Date.now() + '-' + Math.round(Math.random() * 1e9) + ext);
+diff --git a/server/scripts/legacy-schema-upgrade-fixture.sql b/server/scripts/legacy-schema-upgrade-fixture.sql
+new file mode 100644
+index 0000000..8d16ad1
+--- /dev/null
++++ b/server/scripts/legacy-schema-upgrade-fixture.sql
+@@ -0,0 +1,186 @@
++-- HSE-LOCAL-TEST-ENVIRONMENT-03 / Task D
++-- 代表性“历史结构”隔离夹具（仅用于 127.0.0.1 test_* 数据库升级兼容测试，不含真实生产数据）。
++-- 目的：模拟旧版 sys_operation_log、旧版 employee/employee_assignment、部分 file_records/import_logs、
++--       旧 hazards/grid_inspection_records 及已有业务数据；随后由候选初始化链迁移并逐项比对。
++
++BEGIN;
++
++-- 1. 旧版 sys_operation_log（来自 Task02 之前的 sql/unified_schema.sql 定义：32 位长度、TEXT detail、无 user_id）
++CREATE TABLE public.sys_operation_log (
++  id           BIGSERIAL    PRIMARY KEY,
++  module       VARCHAR(32)  NOT NULL,
++  action       VARCHAR(32)  NOT NULL,
++  target_id    BIGINT,
++  target_type  VARCHAR(32),
++  operator     VARCHAR(32),
++  ip           VARCHAR(64),
++  detail       TEXT,
++  created_at   TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP
++);
++CREATE INDEX idx_log_module ON public.sys_operation_log (module);
++CREATE INDEX idx_log_time ON public.sys_operation_log (created_at);
++CREATE INDEX idx_log_operator ON public.sys_operation_log (operator);
++
++INSERT INTO public.sys_operation_log (module, action, target_id, target_type, operator, ip, detail, created_at) VALUES
++  ('hazards', '新增', 94001, 'hazard', 'legacy_admin', '10.0.0.11', '历史审计纯文本：新增隐患', TIMESTAMP '2025-12-01 10:00:00'),
++  ('accidents', '修改', 9001, 'accident', 'legacy_user', '10.0.0.12', '{"oldField":"保留JSON"}', TIMESTAMP '2025-12-02 11:30:00'),
++  ('import', '导入', 93001, 'import', NULL, NULL, NULL, TIMESTAMP '2025-12-03 12:15:00');
++
++-- 2. 旧版 employee（v59 初版字段，未含 v60+ 扩展列；无 department 物理列）
++CREATE TABLE public.employee (
++  id                BIGSERIAL PRIMARY KEY,
++  employee_code     VARCHAR(50),
++  id_card           VARCHAR(128),
++  name              VARCHAR(100) NOT NULL,
++  gender            VARCHAR(10),
++  birth_date        DATE,
++  phone             VARCHAR(64),
++  person_category   VARCHAR(20),
++  person_type       VARCHAR(20),
++  is_public_welfare BOOLEAN NOT NULL DEFAULT FALSE,
++  created_at        TIMESTAMP NOT NULL DEFAULT NOW(),
++  updated_at        TIMESTAMP NOT NULL DEFAULT NOW(),
++  is_deleted        BOOLEAN NOT NULL DEFAULT FALSE
++);
++CREATE UNIQUE INDEX uk_employee_code ON public.employee (employee_code) WHERE employee_code IS NOT NULL AND is_deleted = false;
++INSERT INTO public.employee (id, employee_code, name, gender, birth_date, person_category, person_type, is_deleted)
++VALUES (90001, 'LEGACY-EMP-90001', '历史员工甲', '男', DATE '1980-05-06', '适龄人员', '生产人员', false);
++SELECT setval(pg_get_serial_sequence('public.employee', 'id'), GREATEST((SELECT MAX(id) FROM public.employee), 1), true);
++
++-- 3. 旧组织表（v68 结构；保留一条历史乡镇组织）
++CREATE TABLE public.hse_org_unit (
++  id           BIGSERIAL PRIMARY KEY,
++  parent_id    BIGINT,
++  org_name     VARCHAR(128) NOT NULL,
++  org_type     VARCHAR(32) NOT NULL,
++  org_code     VARCHAR(64) NOT NULL,
++  org_path     VARCHAR(512),
++  level        INTEGER,
++  sort_order   INTEGER DEFAULT 0,
++  headcount    INTEGER DEFAULT 0,
++  status       VARCHAR(20) NOT NULL DEFAULT 'active',
++  description  VARCHAR(256),
++  manager_id   BIGINT,
++  created_at   TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
++  updated_at   TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
++  is_deleted   BOOLEAN NOT NULL DEFAULT FALSE
++);
++CREATE UNIQUE INDEX uk_hse_org_unit_code ON public.hse_org_unit (org_code) WHERE is_deleted = false;
++INSERT INTO public.hse_org_unit (id, org_name, org_type, org_code, org_path, level, status, is_deleted)
++VALUES (91001, '历史乡镇作业中心', 'town_center', 'LEGACY-ORG-91001', '/历史乡镇作业中心', 3, 'active', false);
++SELECT setval(pg_get_serial_sequence('public.hse_org_unit', 'id'), GREATEST((SELECT MAX(id) FROM public.hse_org_unit), 1), true);
++
++-- 4. 旧版 employee_assignment（无 dept_name 列；保留一名历史员工任职及当前/历史归属）
++CREATE TABLE public.employee_assignment (
++  id                BIGSERIAL PRIMARY KEY,
++  employee_id       BIGINT NOT NULL,
++  org_unit_id       BIGINT NOT NULL,
++  operation_unit_id BIGINT,
++  position_id       BIGINT NOT NULL,
++  supervisor_id     BIGINT,
++  is_primary        BOOLEAN NOT NULL DEFAULT true,
++  is_current        BOOLEAN NOT NULL DEFAULT true,
++  status            VARCHAR(20) NOT NULL DEFAULT 'active',
++  start_date        DATE NOT NULL DEFAULT CURRENT_DATE,
++  end_date          DATE,
++  remark            VARCHAR(256),
++  created_by        VARCHAR(64),
++  updated_by        VARCHAR(64),
++  created_at        TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
++  updated_at        TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
++  is_deleted        BOOLEAN NOT NULL DEFAULT false
++);
++INSERT INTO public.employee_assignment (id, employee_id, org_unit_id, position_id, is_primary, is_current, status, start_date, remark, is_deleted)
++VALUES
++  (91501, 90001, 91001, 1, true, true, 'active', DATE '2024-01-01', '历史当前任职', false),
++  (91502, 90001, 91001, 1, false, false, 'inactive', DATE '2023-01-01', '历史调岗记录', true);
++SELECT setval(pg_get_serial_sequence('public.employee_assignment', 'id'), GREATEST((SELECT MAX(id) FROM public.employee_assignment), 1), true);
++
++-- 5. 部分 file_records（旧 route 初版表：无 file_type/module_type/data_period/file_hash/status/import_job_id/metadata）
++CREATE TABLE public.file_records (
++  id            SERIAL PRIMARY KEY,
++  filename      VARCHAR(255) NOT NULL,
++  original_name VARCHAR(255) NOT NULL,
++  filepath      TEXT NOT NULL,
++  size          BIGINT NOT NULL DEFAULT 0,
++  mime_type     VARCHAR(128),
++  user_id       VARCHAR(64),
++  uploaded_by   VARCHAR(64),
++  created_at    TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
++);
++INSERT INTO public.file_records (id, filename, original_name, filepath, size, mime_type, user_id, uploaded_by, created_at)
++VALUES (92001, 'legacy-import.xlsx', '历史导入台账.xlsx', 'F:/legacy/legacy-import.xlsx', 12345, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', '1', 'legacy_admin', TIMESTAMP WITH TIME ZONE '2025-12-03 12:00:00+08');
++SELECT setval(pg_get_serial_sequence('public.file_records', 'id'), GREATEST((SELECT MAX(id) FROM public.file_records), 1), true);
++
++-- 6. 部分 import_logs（旧精简结构：缺少 job_id/data_period/target_table/inserted_rows/updated_rows/skipped_rows/error_count/started_at/finished_at/error_details）
++CREATE TABLE public.import_logs (
++  id             SERIAL PRIMARY KEY,
++  file_record_id INTEGER,
++  module_type    VARCHAR(50) NOT NULL,
++  total_rows     INTEGER DEFAULT 0,
++  status         VARCHAR(20) DEFAULT 'pending',
++  operator       VARCHAR(100) DEFAULT '',
++  created_at     TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
++);
++INSERT INTO public.import_logs (id, file_record_id, module_type, total_rows, status, operator, created_at)
++VALUES (93001, 92001, 'hazards', 12, 'completed', 'legacy_admin', TIMESTAMP '2025-12-03 12:15:00');
++SELECT setval(pg_get_serial_sequence('public.import_logs', 'id'), GREATEST((SELECT MAX(id) FROM public.import_logs), 1), true);
++
++-- 7. 旧 hazards（来自 Task02 之前的 sql/unified_schema.sql：无 sync_revision/risk_level/hazard_type/整改闭环新列）
++CREATE TABLE public.hazards (
++  id               BIGSERIAL PRIMARY KEY,
++  no               INTEGER,
++  hazard_date      DATE,
++  township         VARCHAR(32),
++  category         VARCHAR(32),
++  level            VARCHAR(16) DEFAULT '一般',
++  description      TEXT NOT NULL,
++  location         VARCHAR(128),
++  measure          TEXT,
++  deadline         DATE,
++  checker          VARCHAR(128),
++  responsible_dept VARCHAR(64),
++  fixer            VARCHAR(64),
++  fix_date         DATE,
++  status           VARCHAR(16) DEFAULT '未完成',
++  verify_user      VARCHAR(32),
++  verify_date      DATE,
++  remark           VARCHAR(512),
++  created_at       TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
++  updated_at       TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
++  is_deleted       BOOLEAN NOT NULL DEFAULT false
++);
++INSERT INTO public.hazards (id, no, hazard_date, township, category, level, description, location, measure, deadline, checker, status, remark, is_deleted)
++VALUES (94001, 101, DATE '2025-11-20', '宁津镇', '环境卫生', '一般', '历史隐患：垃圾清运不及时', '历史路段A', '立即清运', DATE '2025-12-05', '历史检查员', '未完成', '升级夹具历史行', false);
++SELECT setval(pg_get_serial_sequence('public.hazards', 'id'), GREATEST((SELECT MAX(id) FROM public.hazards), 1), true);
++
++-- 8. 旧 grid_inspection_records（旧版 17 列导入表：无 sync_revision 及移动端扩展列）
++CREATE TABLE public.grid_inspection_records (
++  id                    SERIAL PRIMARY KEY,
++  area_team             VARCHAR(100),
++  upload_time           VARCHAR(50),
++  inspection_date       DATE,
++  personnel_name        VARCHAR(100),
++  grid_level            VARCHAR(50),
++  position              VARCHAR(100),
++  violator_name         VARCHAR(100),
++  violator_gender       VARCHAR(10),
++  violator_age          VARCHAR(20),
++  vehicle_type          VARCHAR(100),
++  report_status         VARCHAR(50),
++  image_content         VARCHAR(255),
++  violation_behavior    TEXT,
++  violation_type_result VARCHAR(255),
++  need_rectification    VARCHAR(50),
++  rectifier             VARCHAR(100),
++  rectified_photo       VARCHAR(255),
++  schematic             VARCHAR(255),
++  grid_id               INTEGER,
++  created_at            TIMESTAMP NOT NULL DEFAULT NOW(),
++  updated_at            TIMESTAMP NOT NULL DEFAULT NOW()
++);
++INSERT INTO public.grid_inspection_records (id, area_team, upload_time, inspection_date, personnel_name, grid_level, violator_name, violation_behavior, report_status)
++VALUES (95001, '历史一队', '2025-12-01 08:00:00', DATE '2025-12-01', '历史检查员甲', '二级', '历史违章人乙', '历史三违行为', '已上报');
++SELECT setval(pg_get_serial_sequence('public.grid_inspection_records', 'id'), GREATEST((SELECT MAX(id) FROM public.grid_inspection_records), 1), true);
++
++COMMIT;
+diff --git a/server/scripts/r3-auth-lockout-production-probe.cjs b/server/scripts/r3-auth-lockout-production-probe.cjs
+new file mode 100644
+index 0000000..83c8705
+--- /dev/null
++++ b/server/scripts/r3-auth-lockout-production-probe.cjs
+@@ -0,0 +1,51 @@
++/**
++ * HSE-LOCAL-TEST-ENVIRONMENT-03 / Task C1：账号连续错误登录锁定真实探针。
++ * 说明：Jest 集成测试使用 NODE_ENV=test，routes/auth.js 明确跳过锁定检查；
++ * 本脚本必须以 NODE_ENV=production 独立进程运行，验证生产模式真实锁定逻辑（5 次失败 → HTTP 423）。
++ * 只允许 127.0.0.1 的 test_* 隔离数据库；使用合成临时账号，结束后清理。
++ */
++process.env.NODE_ENV = 'production';
++process.env.ALLOW_INTEGRATION_TESTS = 'true';
++process.env.JWT_SECRET = process.env.JWT_SECRET || 'r3-lockout-probe-synthetic-secret';
++process.env.JWT_REFRESH_SECRET = process.env.JWT_REFRESH_SECRET || 'r3-lockout-probe-synthetic-refresh-secret';
++const request = require('supertest');
++const bcrypt = require('bcryptjs');
++const app = require('../app');
++const db = require('../config/db');
++const { pool } = db;
++const fs = require('fs');
++
++(async () => {
++  const outPath = process.argv[2] || 'F:/hse-local-test/logs/r3-auth-lockout-production.json';
++  const result = { nodeEnv: process.env.NODE_ENV, db: null, user: null, attempts: [], pass: false };
++  try {
++    await db.testConnection();
++    const dbName = (await pool.query('SELECT current_database() AS db')).rows[0].db;
++    if (!/^test_/.test(dbName)) throw new Error(`Refusing non-test DB ${dbName}`);
++    result.db = dbName;
++    const username = `r3_lock_${Date.now()}`.slice(0, 40);
++    result.user = username;
++    await pool.query(
++      `INSERT INTO public.users (username, password_hash, real_name, role, department, is_active, is_deleted)
++       VALUES ($1,$2,$3,'viewer','锁定探针','true',false)`,
++      [username, await bcrypt.hash('Correct@2026', 10), '锁定探针'],
++    );
++    for (let i = 1; i <= 6; i++) {
++      const res = await request(app).post('/api/auth/login').send({ username, password: `Wrong@${i}` });
++      result.attempts.push({ attempt: i, status: res.status, success: res.body && res.body.success === true, message: res.body && (res.body.message || res.body.msg) });
++    }
++    const lockedWithCorrect = await request(app).post('/api/auth/login').send({ username, password: 'Correct@2026' });
++    result.correctPasswordWhileLocked = { status: lockedWithCorrect.status, success: lockedWithCorrect.body && lockedWithCorrect.body.success === true, message: lockedWithCorrect.body && (lockedWithCorrect.body.message || lockedWithCorrect.body.msg) };
++    const any423 = result.attempts.some((a) => a.status === 423);
++    result.pass = any423 && result.correctPasswordWhileLocked.status === 423;
++    await pool.query('DELETE FROM public.login_attempts WHERE username=$1', [username]).catch(() => {});
++    await pool.query('DELETE FROM public.users WHERE username=$1', [username]).catch(() => {});
++  } catch (e) {
++    result.error = { message: e.message, stack: (e.stack || '').split('\n').slice(0, 5).join('\n') };
++  } finally {
++    try { fs.writeFileSync(outPath, JSON.stringify(result, null, 2)); } catch (_e) { /* ignore */ }
++    try { await pool.end(); } catch (_e) { /* ignore */ }
++  }
++  console.log(JSON.stringify(result));
++  process.exit(result.pass ? 0 : 1);
++})();
+diff --git a/server/scripts/run-legacy-schema-upgrade-test.ps1 b/server/scripts/run-legacy-schema-upgrade-test.ps1
+new file mode 100644
+index 0000000..1f833d2
+--- /dev/null
++++ b/server/scripts/run-legacy-schema-upgrade-test.ps1
+@@ -0,0 +1,243 @@
++param(
++  [string]$DatabaseName = 'test_r3_legacy_upgrade_01',
++  [int]$Port = 55436,
++  [string]$OutputDir = 'F:\hse-local-test\logs\r3-legacy-upgrade',
++  [string]$PsqlPath = 'D:\PostgreSQL\17\bin\psql.exe',
++  [string]$PgHost = '127.0.0.1',
++  [string]$PgUser = 'postgres'
++)
++$ErrorActionPreference = 'Stop'
++$RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
++if ($DatabaseName -notmatch '^test_[A-Za-z0-9_]+$') { throw "Refusing non-test database: $DatabaseName" }
++if ($PgHost -ne '127.0.0.1') { throw "Refusing non-local host: $PgHost" }
++if ($DatabaseName -match 'prod|production|postgres92|hse_prod') { throw "Refusing reserved/production-like database: $DatabaseName" }
++$OutputDir = [System.IO.Path]::GetFullPath($OutputDir)
++New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
++$logFile = Join-Path $OutputDir 'legacy-schema-upgrade.log'
++$resultFile = Join-Path $OutputDir 'legacy-schema-upgrade-result.json'
++$logLines = New-Object System.Collections.Generic.List[string]
++function Log([string]$m) {
++  $line = "[$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')] $m"
++  $logLines.Add($line)
++  Write-Host $line
++}
++function Invoke-Psql([string]$Db, [string]$Sql, [string]$Label, [switch]$File) {
++  if ($File) { $out = & $PsqlPath -w -h $PgHost -p $Port -U $PgUser -d $Db -v ON_ERROR_STOP=1 -X -q -f $Sql 2>&1 }
++  else { $out = & $PsqlPath -w -h $PgHost -p $Port -U $PgUser -d $Db -v ON_ERROR_STOP=1 -X -Atqc $Sql 2>&1 }
++  $code = $LASTEXITCODE
++  if ($out) { $out | ForEach-Object { Log "  [psql] $_" } }
++  if ($code -ne 0) { throw "$Label failed (exit=$code)" }
++  return ($out -join "`n").Trim()
++}
++$steps = New-Object System.Collections.Generic.List[object]
++$failures = New-Object System.Collections.Generic.List[string]
++function Check([string]$Name, [bool]$Condition, [string]$Detail) {
++  $steps.Add([pscustomobject]@{ name = $Name; pass = $Condition; detail = $Detail })
++  if ($Condition) { Log "PASS  $Name :: $Detail" } else { Log "FAIL  $Name :: $Detail"; $failures.Add("$Name :: $Detail") }
++}
++$sw = [System.Diagnostics.Stopwatch]::StartNew()
++try {
++  Log "=== legacy schema upgrade test start; db=$DatabaseName host=${PgHost}:$Port repo=$RepoRoot"
++  Invoke-Psql 'postgres' "DROP DATABASE IF EXISTS `"$DatabaseName`" WITH (FORCE);" 'DROP DATABASE' | Out-Null
++  Invoke-Psql 'postgres' "CREATE DATABASE `"$DatabaseName`" ENCODING 'UTF8' TEMPLATE template0;" 'CREATE DATABASE' | Out-Null
++
++  # ---- 1. 建立代表性历史数据库夹具 ----
++  $fixture = Join-Path $PSScriptRoot 'legacy-schema-upgrade-fixture.sql'
++  if (-not (Test-Path -LiteralPath $fixture)) { throw "fixture SQL missing: $fixture" }
++  Invoke-Psql $DatabaseName $fixture 'APPLY LEGACY FIXTURE' -File | Out-Null
++  $before = Invoke-Psql $DatabaseName @"
++SELECT json_build_object(
++  'capturedAt', now(),
++  'rowCounts', json_build_object(
++    'sys_operation_log', (SELECT count(*) FROM sys_operation_log),
++    'employee', (SELECT count(*) FROM employee),
++    'employee_assignment', (SELECT count(*) FROM employee_assignment),
++    'hse_org_unit', (SELECT count(*) FROM hse_org_unit),
++    'file_records', (SELECT count(*) FROM file_records),
++    'import_logs', (SELECT count(*) FROM import_logs),
++    'hazards', (SELECT count(*) FROM hazards),
++    'grid_inspection_records', (SELECT count(*) FROM grid_inspection_records)
++  ),
++  'sys_operation_log', (SELECT json_agg(json_build_object('id',id,'module',module,'action',action,'target_id',target_id,'operator',operator,'ip',ip,'detail',detail,'created_at',created_at) ORDER BY id) FROM sys_operation_log),
++  'employee', (SELECT json_agg(json_build_object('id',id,'employee_code',employee_code,'name',name,'is_deleted',is_deleted) ORDER BY id) FROM employee),
++  'employee_assignment', (SELECT json_agg(json_build_object('id',id,'employee_id',employee_id,'org_unit_id',org_unit_id,'position_id',position_id,'is_primary',is_primary,'is_current',is_current,'status',status,'is_deleted',is_deleted) ORDER BY id) FROM employee_assignment),
++  'hse_org_unit', (SELECT json_agg(json_build_object('id',id,'org_code',org_code,'org_name',org_name,'is_deleted',is_deleted) ORDER BY id) FROM hse_org_unit),
++  'file_records', (SELECT json_agg(json_build_object('id',id,'filename',filename,'original_name',original_name,'filepath',filepath,'size',size,'uploaded_by',uploaded_by) ORDER BY id) FROM file_records),
++  'import_logs', (SELECT json_agg(json_build_object('id',id,'file_record_id',file_record_id,'module_type',module_type,'total_rows',total_rows,'status',status,'operator',operator) ORDER BY id) FROM import_logs),
++  'hazards', (SELECT json_agg(json_build_object('id',id,'no',no,'description',description,'status',status,'remark',remark,'is_deleted',is_deleted) ORDER BY id) FROM hazards),
++  'grid_inspection_records', (SELECT json_agg(json_build_object('id',id,'area_team',area_team,'personnel_name',personnel_name,'violation_behavior',violation_behavior,'inspection_date',inspection_date) ORDER BY id) FROM grid_inspection_records)
++);
++"@ 'CAPTURE BEFORE'
++  $before | Set-Content -LiteralPath (Join-Path $OutputDir 'before-snapshot.json') -Encoding UTF8
++  Check 'fixture_created' ((Test-Path (Join-Path $OutputDir 'before-snapshot.json')) -and $before.Length -gt 100) "old tables and rows prepared in $DatabaseName"
++
++  # ---- 2. 执行候选初始化/迁移链（非 Reset，保留历史结构与数据）----
++  $bootstrap = Join-Path $RepoRoot 'server\scripts\local-test-bootstrap.ps1'
++  $bootLog = Join-Path $OutputDir 'bootstrap-on-legacy.log'
++  $bootOut = & pwsh -NoProfile -File $bootstrap -DatabaseName $DatabaseName -Port $Port -LogDirectory (Join-Path $OutputDir 'bootstrap-logs') 2>&1
++  $bootCode = $LASTEXITCODE
++  $bootOut | Set-Content -LiteralPath $bootLog -Encoding UTF8
++  $steps.Add([pscustomobject]@{ name = 'bootstrap_on_legacy_exit'; pass = ($bootCode -eq 0); detail = "exit=$bootCode; log=$bootLog" })
++  Log "bootstrap-on-legacy exit=$bootCode"
++
++  if ($bootCode -eq 0) {
++    $after = Invoke-Psql $DatabaseName @"
++SELECT json_build_object(
++  'capturedAt', now(),
++  'rowCounts', json_build_object(
++    'sys_operation_log', (SELECT count(*) FROM sys_operation_log),
++    'employee', (SELECT count(*) FROM employee),
++    'employee_assignment', (SELECT count(*) FROM employee_assignment),
++    'hse_org_unit', (SELECT count(*) FROM hse_org_unit),
++    'file_records', (SELECT count(*) FROM file_records),
++    'import_logs', (SELECT count(*) FROM import_logs),
++    'hazards', (SELECT count(*) FROM hazards),
++    'grid_inspection_records', (SELECT count(*) FROM grid_inspection_records)
++  ),
++  'sys_operation_log', (SELECT json_agg(json_build_object('id',id,'user_id',user_id,'username',username,'module',module,'action',action,'target_id',target_id,'operator',operator,'ip',ip,'ip_address',ip_address,'description',description,'detail',detail,'detail_type',jsonb_typeof(detail),'created_at',created_at) ORDER BY id) FROM sys_operation_log WHERE target_id IN (94001, 9001, 93001)),
++  'employee', (SELECT json_agg(json_build_object('id',id,'employee_code',employee_code,'name',name,'is_deleted',is_deleted) ORDER BY id) FROM employee WHERE id = 90001),
++  'employee_assignment', (SELECT json_agg(json_build_object('id',id,'employee_id',employee_id,'org_unit_id',org_unit_id,'position_id',position_id,'dept_name',dept_name,'is_primary',is_primary,'is_current',is_current,'status',status,'is_deleted',is_deleted) ORDER BY id) FROM employee_assignment WHERE id IN (91501, 91502)),
++  'hse_org_unit', (SELECT json_agg(json_build_object('id',id,'org_code',org_code,'org_name',org_name,'is_deleted',is_deleted) ORDER BY id) FROM hse_org_unit WHERE id = 91001),
++  'file_records', (SELECT json_agg(json_build_object('id',id,'filename',filename,'original_name',original_name,'filepath',filepath,'size',size,'uploaded_by',uploaded_by,'file_type',file_type,'module_type',module_type,'status',status,'metadata',metadata) ORDER BY id) FROM file_records WHERE id = 92001),
++  'import_logs', (SELECT json_agg(json_build_object('id',id,'file_record_id',file_record_id,'job_id',job_id,'module_type',module_type,'data_period',data_period,'target_table',target_table,'total_rows',total_rows,'inserted_rows',inserted_rows,'updated_rows',updated_rows,'skipped_rows',skipped_rows,'error_count',error_count,'status',status,'operator',operator,'error_details',error_details) ORDER BY id) FROM import_logs WHERE id = 93001),
++  'hazards', (SELECT json_agg(json_build_object('id',id,'no',no,'description',description,'status',status,'remark',remark,'is_deleted',is_deleted,'sync_revision',sync_revision,'risk_level',risk_level,'hazard_type',hazard_type) ORDER BY id) FROM hazards WHERE id = 94001),
++  'grid_inspection_records', (SELECT json_agg(json_build_object('id',id,'area_team',area_team,'personnel_name',personnel_name,'violation_behavior',violation_behavior,'inspection_date',inspection_date,'sync_revision',sync_revision,'grid_id',grid_id,'client_token',client_token) ORDER BY id) FROM grid_inspection_records WHERE id = 95001)
++);
++"@ 'CAPTURE AFTER'
++    $after | Set-Content -LiteralPath (Join-Path $OutputDir 'after-snapshot.json') -Encoding UTF8
++    $b = $before | ConvertFrom-Json
++    $a = $after | ConvertFrom-Json
++
++    Check 'historical_rows_preserved' ($a.rowCounts.sys_operation_log -ge 3 -and $a.rowCounts.employee -ge 1 -and $a.rowCounts.employee_assignment -ge 2 -and $a.rowCounts.file_records -ge 1 -and $a.rowCounts.import_logs -ge 1 -and $a.rowCounts.hazards -ge 1 -and $a.rowCounts.grid_inspection_records -ge 1) ("counts=" + ($a.rowCounts | ConvertTo-Json -Compress))
++    Check 'oplog_columns_backfilled' ($a.sys_operation_log.Count -eq 3 -and $a.sys_operation_log[0].username -eq 'legacy_admin' -and $a.sys_operation_log[0].action -eq '新增' -and $a.sys_operation_log[0].operator -eq 'legacy_admin' -and $a.sys_operation_log[0].detail_type -eq 'object' -and $a.sys_operation_log[1].detail.oldField -eq '保留JSON' -and $a.sys_operation_log[2].username -eq 'unknown') "old audit rows preserved and normalized"
++    Check 'employee_and_assignment_preserved' ($a.employee[0].employee_code -eq 'LEGACY-EMP-90001' -and $a.employee_assignment.Count -eq 2 -and $a.employee_assignment[0].org_unit_id -eq 91001 -and $a.employee_assignment[0].is_current -eq $true -and $a.employee_assignment[1].is_current -eq $false) "employee 90001 + assignment 91501/91502 intact"
++    Check 'hse_org_unit_preserved' ($a.hse_org_unit[0].org_code -eq 'LEGACY-ORG-91001') "org 91001 intact"
++    Check 'file_records_upgraded' ($a.file_records[0].filename -eq 'legacy-import.xlsx' -and $a.file_records[0].uploaded_by -eq 'legacy_admin' -and $null -ne $a.file_records[0].PSObject.Properties['file_type'] -and $null -ne $a.file_records[0].PSObject.Properties['module_type']) "file_records row remains + compatibility columns added"
++    Check 'import_logs_upgraded' ($a.import_logs[0].module_type -eq 'hazards' -and $a.import_logs[0].status -eq 'completed' -and $a.import_logs[0].total_rows -eq 12 -and $null -ne $a.import_logs[0].job_id -and $null -ne $a.import_logs[0].target_table) "import_logs row remains + missing columns added"
++    Check 'hazards_upgraded' ($a.hazards[0].description -eq '历史隐患：垃圾清运不及时' -and $a.hazards[0].remark -eq '升级夹具历史行' -and $a.hazards[0].sync_revision -eq 1) "hazards row remains + sync_revision=1"
++    Check 'grid_upgraded' ($a.grid_inspection_records[0].personnel_name -eq '历史检查员甲' -and $a.grid_inspection_records[0].sync_revision -eq 1) "grid row remains + sync_revision=1"
++
++    # 关键列/索引/约束存在性
++    $cols = Invoke-Psql $DatabaseName "SELECT json_build_object(
++      'sys_operation_log', (SELECT json_agg(column_name ORDER BY column_name) FROM information_schema.columns WHERE table_schema='public' AND table_name='sys_operation_log'),
++      'file_records', (SELECT json_agg(column_name ORDER BY column_name) FROM information_schema.columns WHERE table_schema='public' AND table_name='file_records'),
++      'import_logs', (SELECT json_agg(column_name ORDER BY column_name) FROM information_schema.columns WHERE table_schema='public' AND table_name='import_logs'),
++      'employee_assignment', (SELECT json_agg(column_name ORDER BY column_name) FROM information_schema.columns WHERE table_schema='public' AND table_name='employee_assignment'),
++      'hazards', (SELECT json_agg(column_name ORDER BY column_name) FROM information_schema.columns WHERE table_schema='public' AND table_name='hazards'),
++      'grid_inspection_records', (SELECT json_agg(column_name ORDER BY column_name) FROM information_schema.columns WHERE table_schema='public' AND table_name='grid_inspection_records'),
++      'sys_operation_log_idx', (SELECT json_agg(indexname ORDER BY indexname) FROM pg_indexes WHERE schemaname='public' AND tablename='sys_operation_log'),
++      'import_logs_idx', (SELECT json_agg(indexname ORDER BY indexname) FROM pg_indexes WHERE schemaname='public' AND tablename='import_logs'),
++      'employee_assignment_idx', (SELECT json_agg(indexname ORDER BY indexname) FROM pg_indexes WHERE schemaname='public' AND tablename='employee_assignment')
++    );" 'CAPTURE COLUMNS/INDEXES'
++    $cols | Set-Content -LiteralPath (Join-Path $OutputDir 'columns-indexes.json') -Encoding UTF8
++    $c = $cols | ConvertFrom-Json
++    $needCols = @{
++      sys_operation_log = @('user_id','username','action','module','description','ip_address','user_agent','status_code','detail','created_at','target_id','target_type','operator','ip');
++      file_records = @('file_type','module_type','data_period','file_hash','status','import_job_id','metadata');
++      import_logs = @('file_record_id','job_id','module_type','data_period','target_table','total_rows','inserted_rows','updated_rows','skipped_rows','error_count','status','started_at','finished_at','operator','error_details','created_at');
++      employee_assignment = @('dept_name','employee_id','org_unit_id','position_id','is_primary','is_current','status','start_date','end_date','is_deleted');
++      hazards = @('sync_revision','risk_level','hazard_type','rectification','review_date','is_deleted');
++      grid_inspection_records = @('sync_revision','grid_id','client_token','submission_fingerprint')
++    }
++    foreach ($t in $needCols.Keys) {
++      $missing = @($needCols[$t] | Where-Object { $_ -notin @($c.$t) })
++      Check "columns_$t" ($missing.Count -eq 0) $(if ($missing.Count -eq 0) { 'all expected columns present' } else { 'missing=' + ($missing -join ',') })
++    }
++    $needIdx = @{
++      sys_operation_log = @('idx_operation_log_user_id','idx_operation_log_module','idx_operation_log_action','idx_operation_log_created_at','idx_operation_log_user_action');
++      import_logs = @('idx_import_logs_job_id','idx_import_logs_module_type','idx_import_logs_data_period','idx_import_logs_status','idx_import_logs_file_record_id');
++      employee_assignment = @('idx_emp_assign_employee','idx_emp_assign_org','idx_emp_assign_current','uk_emp_assign_primary')
++    }
++    foreach ($t in @('sys_operation_log','import_logs','employee_assignment')) {
++      $missingIdx = @($needIdx[$t] | Where-Object { $_ -notin @($c."${t}_idx") })
++      Check "indexes_$t" ($missingIdx.Count -eq 0) $(if ($missingIdx.Count -eq 0) { 'all expected indexes present' } else { 'missing=' + ($missingIdx -join ',') })
++    }
++
++    # ---- 3. 幂等重复执行：重复执行核心升级 SQL，结构指纹与历史数据保持不变 ----
++    function Get-Fingerprint([string]$Db) {
++      return Invoke-Psql $Db "SELECT md5(string_agg(x, E'\n' ORDER BY x)) FROM (
++        SELECT 'col|'||table_name||'|'||column_name||'|'||data_type||'|'||coalesce(character_maximum_length::text,'')||'|'||is_nullable||'|'||coalesce(column_default,'') AS x
++          FROM information_schema.columns WHERE table_schema='public'
++        UNION ALL
++        SELECT 'idx|'||tablename||'|'||indexname||'|'||indexdef FROM pg_indexes WHERE schemaname='public'
++        UNION ALL
++        SELECT 'view|'||viewname||'|'||coalesce(definition,'') FROM pg_views WHERE schemaname='public'
++      ) s;" 'SCHEMA FINGERPRINT'
++    }
++    $fpBefore = Get-Fingerprint $DatabaseName
++    $repeatSqls = @(
++      'sql\unified_schema.sql',
++      'server\db\migrations\006_r04_dual_deploy_audit_table.sql',
++      'server\db\migrations\011_legacy_core_schema.sql',
++      'server\db\migrations\012_runtime_module_tables.sql'
++    )
++    $m013 = Join-Path $RepoRoot 'server\db\migrations\013_legacy_schema_upgrade_compat.sql'
++    if (Test-Path -LiteralPath $m013) { $repeatSqls += 'server\db\migrations\013_legacy_schema_upgrade_compat.sql' }
++    foreach ($rel in $repeatSqls) {
++      Invoke-Psql $DatabaseName (Join-Path $RepoRoot $rel) "REPEAT $rel" -File | Out-Null
++    }
++    $repeatRunner = Join-Path $RepoRoot 'server\db\migrations\run-migrations.cjs'
++    $env:DB_HOST = $PgHost; $env:DB_PORT = [string]$Port; $env:DB_USER = $PgUser; $env:DB_PASSWORD = ''; $env:DB_NAME = $DatabaseName; $env:MIGRATION_DB_NAME = $DatabaseName; $env:NODE_ENV = 'test'
++    $rrOut = & node $repeatRunner --up 2>&1
++    $rrCode = $LASTEXITCODE
++    $rrOut | Set-Content -LiteralPath (Join-Path $OutputDir 'migration-runner-repeat.log') -Encoding UTF8
++    Check 'migration_runner_repeat_exit0' ($rrCode -eq 0) "run-migrations.cjs --up repeat exit=$rrCode"
++    $fpAfter = Get-Fingerprint $DatabaseName
++    $fpBefore | Set-Content -LiteralPath (Join-Path $OutputDir 'schema-fingerprint-before-repeat.txt') -Encoding UTF8
++    $fpAfter | Set-Content -LiteralPath (Join-Path $OutputDir 'schema-fingerprint-after-repeat.txt') -Encoding UTF8
++    Check 'schema_fingerprint_stable_after_repeat' ($fpBefore -eq $fpAfter) "before=$fpBefore after=$fpAfter"
++
++    $afterRepeat = Invoke-Psql $DatabaseName @"
++SELECT json_build_object(
++  'rowCounts', json_build_object(
++    'sys_operation_log', (SELECT count(*) FROM sys_operation_log),
++    'employee', (SELECT count(*) FROM employee),
++    'employee_assignment', (SELECT count(*) FROM employee_assignment),
++    'hse_org_unit', (SELECT count(*) FROM hse_org_unit),
++    'file_records', (SELECT count(*) FROM file_records),
++    'import_logs', (SELECT count(*) FROM import_logs),
++    'hazards', (SELECT count(*) FROM hazards),
++    'grid_inspection_records', (SELECT count(*) FROM grid_inspection_records)
++  ),
++  'fixtureData', json_build_object(
++    'oplog', (SELECT json_agg(json_build_object('id',id,'username',username,'operator',operator,'action',action,'module',module,'detail',detail) ORDER BY id) FROM sys_operation_log WHERE target_id IN (94001,9001,93001)),
++    'employee', (SELECT json_agg(json_build_object('id',id,'employee_code',employee_code,'name',name) ORDER BY id) FROM employee WHERE id=90001),
++    'assignment', (SELECT json_agg(json_build_object('id',id,'employee_id',employee_id,'org_unit_id',org_unit_id,'dept_name',dept_name,'is_current',is_current) ORDER BY id) FROM employee_assignment WHERE id IN (91501,91502)),
++    'file_records', (SELECT json_agg(json_build_object('id',id,'filename',filename,'original_name',original_name,'uploaded_by',uploaded_by,'module_type',module_type) ORDER BY id) FROM file_records WHERE id=92001),
++    'import_logs', (SELECT json_agg(json_build_object('id',id,'module_type',module_type,'status',status,'total_rows',total_rows,'target_table',target_table) ORDER BY id) FROM import_logs WHERE id=93001),
++    'hazards', (SELECT json_agg(json_build_object('id',id,'description',description,'status',status,'sync_revision',sync_revision) ORDER BY id) FROM hazards WHERE id=94001),
++    'grid', (SELECT json_agg(json_build_object('id',id,'personnel_name',personnel_name,'sync_revision',sync_revision) ORDER BY id) FROM grid_inspection_records WHERE id=95001)
++  )
++);
++"@ 'CAPTURE AFTER REPEAT'
++    $afterRepeat | Set-Content -LiteralPath (Join-Path $OutputDir 'after-repeat-snapshot.json') -Encoding UTF8
++    $ar = $afterRepeat | ConvertFrom-Json
++    Check 'repeat_counts_preserved' ($ar.rowCounts.sys_operation_log -eq $a.rowCounts.sys_operation_log -and $ar.rowCounts.employee -eq $a.rowCounts.employee -and $ar.rowCounts.file_records -eq $a.rowCounts.file_records -and $ar.rowCounts.import_logs -eq $a.rowCounts.import_logs -and $ar.rowCounts.hazards -eq $a.rowCounts.hazards -and $ar.rowCounts.grid_inspection_records -eq $a.rowCounts.grid_inspection_records) ("beforeRepeat=" + ($a.rowCounts | ConvertTo-Json -Compress) + " afterRepeat=" + ($ar.rowCounts | ConvertTo-Json -Compress))
++    Check 'repeat_fixture_data_preserved' ($ar.fixtureData.file_records[0].filename -eq 'legacy-import.xlsx' -and $ar.fixtureData.import_logs[0].module_type -eq 'hazards' -and $ar.fixtureData.hazards[0].sync_revision -eq 1 -and $ar.fixtureData.grid[0].sync_revision -eq 1 -and $ar.fixtureData.employee[0].employee_code -eq 'LEGACY-EMP-90001' -and $ar.fixtureData.assignment.Count -eq 2) "fixture business rows unchanged after repeat"
++  } else {
++    # 记录失败时数据库仍存在（便于取证）与 bootstrap 最后日志
++    Log 'bootstrap failed; see bootstrap-on-legacy.log'
++    $failures.Add("bootstrap_on_legacy_exit :: exit=$bootCode; see $bootLog")
++  }
++} catch {
++  $e = $_
++  Log "EXCEPTION: $($e.Exception.Message)"
++  $failures.Add("EXCEPTION: $($e.Exception.Message)")
++} finally {
++  $sw.Stop()
++  $passed = $failures.Count -eq 0
++  $result = [pscustomobject]@{
++    database = $DatabaseName
++    mode = 'legacy-fixture-upgrade'
++    pass = $passed
++    elapsed_ms = $sw.ElapsedMilliseconds
++    steps = $steps
++    failures = $failures
++    output_dir = $OutputDir
++  }
++  $result | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $resultFile -Encoding UTF8
++  $logLines.Add("[summary] pass=$passed failures=$($failures.Count) elapsed_ms=$($sw.ElapsedMilliseconds)")
++  $logLines | Set-Content -LiteralPath $logFile -Encoding UTF8
++  Log ("=== done pass=$passed failures=$($failures.Count) result=$resultFile")
++  if (-not $passed) { exit 1 }
++}
+diff --git a/server/scripts/run-local-pg-integration.ps1 b/server/scripts/run-local-pg-integration.ps1
+index b6219c7..59e4ed9 100644
+--- a/server/scripts/run-local-pg-integration.ps1
++++ b/server/scripts/run-local-pg-integration.ps1
+@@ -42,6 +42,7 @@ $DbMap = @{
+   '__tests__/specialInspectionFix01.integration.test.js' = 'test_hse_business_integration_02'
+   '__tests__/trainingBusinessClosure.integration.test.js' = 'test_hse_business_integration_02'
+   '__tests__/trainingFix01.integration.test.js' = 'test_hse_business_integration_02'
++  '__tests__/firstReleaseE2E.pg.integration.test.js' = 'test_r3_first_release_e2e_01'
+ }
+ foreach ($n in 1,2,3,8,9,10,11,12,14,17,21,22) {
+   $DbMap[('__tests__/w2b{0:D2}.pg.integration.test.js' -f $n)] = ('test_w2prep_b_w2b{0:D2}' -f $n)
+diff --git a/server/services/importQueryService.js b/server/services/importQueryService.js
+index 3e23317..d3c7eea 100644
+--- a/server/services/importQueryService.js
++++ b/server/services/importQueryService.js
+@@ -33,13 +33,19 @@ async function getLogs({ moduleType, status, page, limit }) {
+     );
+     const total = parseInt(countResult.rows[0].total);
+ 
++    const joinWhere = where.map((cond) => {
++      if (cond.startsWith('module_type =')) return `l.${cond}`;
++      if (cond.startsWith('status =')) return `l.${cond}`;
++      return cond;
++    });
++
+     params.push(limitNum);
+     params.push(offset);
+     const result = await pool.query(
+       `SELECT l.*, f.original_name, f.file_type, f.size
+        FROM import_logs l
+        LEFT JOIN file_records f ON l.file_record_id = f.id
+-       WHERE ${where.join(' AND ')}
++       WHERE ${joinWhere.join(' AND ')}
+        ORDER BY l.created_at DESC
+        LIMIT $${idx++} OFFSET $${idx++}`,
+       params
+diff --git a/server/services/trainingRecordService.js b/server/services/trainingRecordService.js
+index a471c52..db0a7cc 100644
+--- a/server/services/trainingRecordService.js
++++ b/server/services/trainingRecordService.js
+@@ -216,10 +216,20 @@ async function getRecord(id, user = null) {
+ // FIX-ACCEPTANCE-03 / A 线：dept_id 由「员工当前在职组织」服务端派生；
+ // 受限角色为范围外员工创建 / 归属无法确认 → 403 fail-closed。
+ async function createRecord(body, user = null) {
+-  const b = body;
++  const b = body || {};
+   const scope = await resolveDataScope(user);
+   if (scopeDenied(scope)) return deniedJson(scope);
+ 
++  // 创建培训记录必须能关联到参训人员：至少提供非空姓名，或提供可解析的员工主键/身份证号。
++  // 仅传空姓名/空字符串会在 training_records 中产生无法追溯的垃圾记录；前端表单已强制姓名，
++  // 服务端在此保持同口径校验，不依赖客户端校验。
++  const hasExplicitPerson = [b.employee_id, b.employeeId, b.personnel_id, b.personnelId, b.id_card, b.idCard]
++    .some((v) => v != null && String(v).trim() !== '');
++  const hasName = typeof b.name === 'string' && b.name.trim() !== '';
++  if (!hasName && !hasExplicitPerson) {
++    return { __t: 'error', code: -1, message: '参训人员姓名不能为空' };
++  }
++
+   if (!isConnected()) {
+     // 此分支仅非受限角色可达
+     initMemoryData();
+diff --git a/sql/unified_schema.sql b/sql/unified_schema.sql
+index 7729fd2..f215827 100644
+--- a/sql/unified_schema.sql
++++ b/sql/unified_schema.sql
+@@ -664,6 +664,60 @@ CREATE TABLE IF NOT EXISTS sys_operation_log (
+     ip           VARCHAR(64)
+ );
+ 
++-- 历史库兼容（LOCAL-TEST-ENVIRONMENT-03 / Task D）：旧版 unified_schema.sql 的 sys_operation_log
++-- 没有 user_id/username/description/ip_address 等规范列，且 action/module 较短、detail 为 TEXT、
++-- created_at 为 TIMESTAMP WITHOUT TIME ZONE。此处必须先幂等补列/兼容转换，再建规范索引，
++-- 否则旧库执行 unified_schema.sql 会在 idx_operation_log_user_id 处直接失败（迁移 006 尚未执行）。
++-- 全部使用 ADD COLUMN IF NOT EXISTS / 类型判断，不 DROP、不覆盖历史值；与 006 迁移保持一致。
++ALTER TABLE sys_operation_log ADD COLUMN IF NOT EXISTS user_id INTEGER NOT NULL DEFAULT 0;
++ALTER TABLE sys_operation_log ADD COLUMN IF NOT EXISTS username VARCHAR(100) NOT NULL DEFAULT '';
++ALTER TABLE sys_operation_log ADD COLUMN IF NOT EXISTS action VARCHAR(50) NOT NULL DEFAULT '';
++ALTER TABLE sys_operation_log ADD COLUMN IF NOT EXISTS module VARCHAR(100) NOT NULL DEFAULT 'system';
++ALTER TABLE sys_operation_log ADD COLUMN IF NOT EXISTS description TEXT;
++ALTER TABLE sys_operation_log ADD COLUMN IF NOT EXISTS ip_address VARCHAR(50);
++ALTER TABLE sys_operation_log ADD COLUMN IF NOT EXISTS user_agent VARCHAR(500);
++ALTER TABLE sys_operation_log ADD COLUMN IF NOT EXISTS status_code INTEGER DEFAULT 200;
++ALTER TABLE sys_operation_log ADD COLUMN IF NOT EXISTS detail JSONB;
++ALTER TABLE sys_operation_log ADD COLUMN IF NOT EXISTS created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW();
++ALTER TABLE sys_operation_log ADD COLUMN IF NOT EXISTS target_id BIGINT;
++ALTER TABLE sys_operation_log ADD COLUMN IF NOT EXISTS target_type VARCHAR(32);
++ALTER TABLE sys_operation_log ADD COLUMN IF NOT EXISTS operator VARCHAR(64);
++ALTER TABLE sys_operation_log ADD COLUMN IF NOT EXISTS ip VARCHAR(64);
++
++DO $legacy_sys_log$
++BEGIN
++  IF EXISTS (SELECT 1 FROM information_schema.columns
++              WHERE table_schema='public' AND table_name='sys_operation_log' AND column_name='action'
++                AND character_maximum_length IS NOT NULL AND character_maximum_length < 50) THEN
++    ALTER TABLE sys_operation_log ALTER COLUMN action TYPE VARCHAR(50);
++  END IF;
++  IF EXISTS (SELECT 1 FROM information_schema.columns
++              WHERE table_schema='public' AND table_name='sys_operation_log' AND column_name='module'
++                AND character_maximum_length IS NOT NULL AND character_maximum_length < 100) THEN
++    ALTER TABLE sys_operation_log ALTER COLUMN module TYPE VARCHAR(100);
++  END IF;
++  IF EXISTS (SELECT 1 FROM information_schema.columns
++              WHERE table_schema='public' AND table_name='sys_operation_log' AND column_name='detail'
++                AND data_type IN ('text', 'character varying')) THEN
++    ALTER TABLE sys_operation_log
++      ALTER COLUMN detail TYPE JSONB
++      USING (
++        CASE
++          WHEN detail IS NULL OR btrim(detail::text) = '' THEN NULL
++          WHEN btrim(detail::text) ~ '^[\[{]' THEN btrim(detail::text)::jsonb
++          ELSE jsonb_build_object('legacy_text', detail::text)
++        END
++      );
++  END IF;
++  IF EXISTS (SELECT 1 FROM information_schema.columns
++              WHERE table_schema='public' AND table_name='sys_operation_log' AND column_name='created_at'
++                AND data_type = 'timestamp without time zone') THEN
++    ALTER TABLE sys_operation_log
++      ALTER COLUMN created_at TYPE TIMESTAMP WITH TIME ZONE
++      USING created_at AT TIME ZONE 'Asia/Shanghai';
++  END IF;
++END $legacy_sys_log$;
++
+ COMMENT ON TABLE  sys_operation_log IS '系统操作审计日志表';
+ COMMENT ON COLUMN sys_operation_log.user_id IS '操作人ID（系统任务为0）';
+ COMMENT ON COLUMN sys_operation_log.username IS '操作人用户名';
+@@ -699,6 +753,13 @@ CREATE TABLE IF NOT EXISTS file_records (
+ 
+ COMMENT ON TABLE file_records IS '文件上传与导入记录表';
+ 
++-- 历史库兼容（LOCAL-TEST-ENVIRONMENT-03 / Task D）：旧版 route/file-records 建表仅有
++-- id/filename/original_name/filepath/size/mime_type/user_id/uploaded_by/created_at。
++-- 补齐后续统一 schema 使用的列后再建索引/视图，避免旧库在 CREATE INDEX 阶段失败。
++ALTER TABLE file_records ADD COLUMN IF NOT EXISTS file_type VARCHAR(50);
++ALTER TABLE file_records ADD COLUMN IF NOT EXISTS user_id VARCHAR(64);
++ALTER TABLE file_records ADD COLUMN IF NOT EXISTS uploaded_by VARCHAR(64);
++ALTER TABLE file_records ADD COLUMN IF NOT EXISTS mime_type VARCHAR(128);
+ ALTER TABLE file_records ADD COLUMN IF NOT EXISTS module_type VARCHAR(50);
+ ALTER TABLE file_records ADD COLUMN IF NOT EXISTS data_period DATE;
+ ALTER TABLE file_records ADD COLUMN IF NOT EXISTS file_hash CHAR(64);
+@@ -734,6 +795,38 @@ CREATE TABLE IF NOT EXISTS import_logs (
+     created_at      TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP
+ );
+ 
++-- 历史库兼容（LOCAL-TEST-ENVIRONMENT-03 / Task D）：旧版 import_logs 可能只存在部分列
++-- （例如 id/file_record_id/module_type/total_rows/status/operator/created_at）。必须在
++-- COMMENT/INDEX 之前幂等补齐列并安全回填，不能因基础表已存在而跳过建表导致索引失败。
++ALTER TABLE import_logs ADD COLUMN IF NOT EXISTS file_record_id INTEGER;
++ALTER TABLE import_logs ADD COLUMN IF NOT EXISTS job_id UUID;
++ALTER TABLE import_logs ADD COLUMN IF NOT EXISTS module_type VARCHAR(50);
++ALTER TABLE import_logs ADD COLUMN IF NOT EXISTS data_period DATE;
++ALTER TABLE import_logs ADD COLUMN IF NOT EXISTS target_table VARCHAR(200);
++ALTER TABLE import_logs ADD COLUMN IF NOT EXISTS total_rows INTEGER DEFAULT 0;
++ALTER TABLE import_logs ADD COLUMN IF NOT EXISTS inserted_rows INTEGER DEFAULT 0;
++ALTER TABLE import_logs ADD COLUMN IF NOT EXISTS updated_rows INTEGER DEFAULT 0;
++ALTER TABLE import_logs ADD COLUMN IF NOT EXISTS skipped_rows INTEGER DEFAULT 0;
++ALTER TABLE import_logs ADD COLUMN IF NOT EXISTS error_count INTEGER DEFAULT 0;
++ALTER TABLE import_logs ADD COLUMN IF NOT EXISTS status VARCHAR(20) DEFAULT 'pending';
++ALTER TABLE import_logs ADD COLUMN IF NOT EXISTS started_at TIMESTAMP;
++ALTER TABLE import_logs ADD COLUMN IF NOT EXISTS finished_at TIMESTAMP;
++ALTER TABLE import_logs ADD COLUMN IF NOT EXISTS operator VARCHAR(100) DEFAULT '';
++ALTER TABLE import_logs ADD COLUMN IF NOT EXISTS error_details JSONB DEFAULT '[]'::jsonb;
++ALTER TABLE import_logs ADD COLUMN IF NOT EXISTS created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP;
++
++UPDATE import_logs SET job_id = gen_random_uuid() WHERE job_id IS NULL;
++UPDATE import_logs SET module_type = 'legacy' WHERE module_type IS NULL OR btrim(module_type) = '';
++UPDATE import_logs SET data_period = COALESCE(data_period, created_at::date) WHERE data_period IS NULL;
++UPDATE import_logs SET target_table = COALESCE(NULLIF(btrim(target_table), ''), 'unknown') WHERE target_table IS NULL OR btrim(target_table) = '';
++UPDATE import_logs SET status = 'pending' WHERE status IS NULL OR btrim(status) = '';
++UPDATE import_logs SET operator = '' WHERE operator IS NULL;
++UPDATE import_logs SET error_details = '[]'::jsonb WHERE error_details IS NULL;
++ALTER TABLE import_logs ALTER COLUMN job_id SET NOT NULL;
++ALTER TABLE import_logs ALTER COLUMN module_type SET NOT NULL;
++ALTER TABLE import_logs ALTER COLUMN data_period SET NOT NULL;
++ALTER TABLE import_logs ALTER COLUMN target_table SET NOT NULL;
++
+ COMMENT ON TABLE  import_logs IS '数据导入日志表（增强版）';
+ COMMENT ON COLUMN import_logs.job_id IS '导入任务UUID';
+ COMMENT ON COLUMN import_logs.module_type IS '模块类型';
+diff --git "a/\345\256\211\345\205\250\347\234\213\346\235\277vben/apps/web-naive/src/views/hazards/index.vue" "b/\345\256\211\345\205\250\347\234\213\346\235\277vben/apps/web-naive/src/views/hazards/index.vue"
+index 5e778e7..b53433b 100644
+--- "a/\345\256\211\345\205\250\347\234\213\346\235\277vben/apps/web-naive/src/views/hazards/index.vue"
++++ "b/\345\256\211\345\205\250\347\234\213\346\235\277vben/apps/web-naive/src/views/hazards/index.vue"
+@@ -337,7 +337,7 @@ const formModel = reactive<HazardApi.HazardFormData>({
+   hazardType: '',
+   riskLevel: '',
+   location: '',
+-  checkDate: '',
++  checkDate: todayDash(),
+   fixDate: null,
+   rectification: '',
+   deadlineDays: 30,
+@@ -350,7 +350,7 @@ function resetForm() {
+   formModel.hazardType = '';
+   formModel.riskLevel = '';
+   formModel.location = '';
+-  formModel.checkDate = '';
++  formModel.checkDate = todayDash();
+   formModel.fixDate = null;
+   formModel.rectification = '';
+   formModel.deadlineDays = 30;
+@@ -383,10 +383,22 @@ function openEdit(row: HazardApi.HazardItem) {
+ }
+ 
+ async function onSubmit() {
+-  if (!formModel.description) {
++  if (!formModel.description?.trim()) {
+     message.warning('隐患描述不能为空');
+     return;
+   }
++  if (!formModel.measure?.trim()) {
++    message.warning('整改措施不能为空');
++    return;
++  }
++  if (!formModel.checkDate) {
++    message.warning('检查时间不能为空');
++    return;
++  }
++  if (!/^\d{4}-\d{2}-\d{2}$/.test(formModel.checkDate)) {
++    message.warning('检查时间格式应为 YYYY-MM-DD');
++    return;
++  }
+   formLoading.value = true;
+   try {
+     if (formMode.value === 'edit' && editingId.value != null) {
+@@ -1089,7 +1101,7 @@ onMounted(() => {
+               @update:value="(v: string) => (formModel.deadlineDays = Number(v) || 30)"
+             />
+           </NFormItem>
+-          <NFormItem label="检查时间">
++          <NFormItem label="检查时间" required>
+             <NInput v-model:value="formModel.checkDate" placeholder="YYYY-MM-DD" />
+           </NFormItem>
+           <NFormItem label="整改时间">
+@@ -1104,7 +1116,7 @@ onMounted(() => {
+             placeholder="请输入隐患描述"
+           />
+         </NFormItem>
+-        <NFormItem label="整改措施">
++        <NFormItem label="整改措施" required>
+           <NInput
+             v-model:value="formModel.measure"
+             type="textarea"

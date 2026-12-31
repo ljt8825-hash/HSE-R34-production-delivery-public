@@ -1,0 +1,43 @@
+[integration-gate] OK: 数据库门控通过
+  console.log
+    [DB] PostgreSQL 连接池初始化成功
+
+      at Object.log [as testConnection] (config/db.js:48:13)
+
+  console.log
+    [ABC01][beforeAll] rowCount after pre-clean: {"accidents":0,"accident_rectifications":0,"accident_attachments":0,"accident_versions":0}
+
+      at Object.log (__tests__/accidentBusinessClosure.integration.test.js:118:11)
+
+2026-12-31 07:39:20.455 info: HSE event created from accident {"service":"safety-dashboard-server","version":"4.1","env":"test","accidentId":"1","eventId":"1","eventCode":"SE-20261129-00001"}
+2026-12-31 07:39:20.490 info: HSE event created from accident {"service":"safety-dashboard-server","version":"4.1","env":"test","accidentId":"2","eventId":"2","eventCode":"SE-20261129-00002"}
+2026-12-31 07:39:20.502 info: HSE event created from accident {"service":"safety-dashboard-server","version":"4.1","env":"test","accidentId":"4","eventId":"3","eventCode":"SE-20261129-00003"}
+2026-12-31 07:39:20.542 info: HSE event created from accident {"service":"safety-dashboard-server","version":"4.1","env":"test","accidentId":"3","eventId":"4","eventCode":"SE-20261129-00004"}
+2026-12-31 07:39:20.644 info: HSE event created from accident {"service":"safety-dashboard-server","version":"4.1","env":"test","accidentId":"5","eventId":"5","eventCode":"SE-20261129-00005"}
+2026-12-31 07:39:20.879 info: HSE event created from accident {"service":"safety-dashboard-server","version":"4.1","env":"test","accidentId":"6","eventId":"6","eventCode":"SE-20261129-00006"}
+  console.log
+    [ABC01][afterAll] rowCount before clean: {"accidents":6,"accident_rectifications":2,"accident_attachments":0,"accident_versions":7} after clean: {"accidents":0,"accident_rectifications":0,"accident_attachments":0,"accident_versions":0}
+
+      at Object.log (__tests__/accidentBusinessClosure.integration.test.js:124:11)
+
+PASS __tests__/accidentBusinessClosure.integration.test.js
+  A02 事故登记与调查信息
+    √ 登记后可读取调查负责人/调查过程/原因分析 (79 ms)
+    √ 登记参数非法被拒绝（缺 accident_date） (7 ms)
+  A04 结案守卫
+    √ 普通编辑不能直接把事故改为已结案 (25 ms)
+    √ 未登记整改措施不得结案 (26 ms)
+    √ 整改未全部验证通过不得结案；全部通过后可结案且不可重复结案 (169 ms)
+    √ 整改被驳回后可重新提交，验证通过前仍不可结案 (40 ms)
+  A05 统计一致性
+    √ 统计整改分类与 SQL 同源一致且总数守恒 (181 ms)
+  权限边界
+    √ grid_inspector 不能新增整改措施或结案 (43 ms)
+
+Test Suites: 1 passed, 1 total
+Tests:       8 passed, 8 total
+Snapshots:   0 total
+Time:        1.544 s
+Ran all test suites within paths "__tests__/accidentBusinessClosure.integration.test.js".
+Test results written to: ..\..\..\..\hse-local-test\logs\r3-key-suites\raw\__tests___accidentBusinessClosure_integration_test_js.jest.json
+Force exiting Jest: Have you considered using `--detectOpenHandles` to detect async operations that kept running after all tests finished?
