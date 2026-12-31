@@ -1,0 +1,14 @@
+# HSE-RELEASE-GATE-03 Evidence Bundle
+
+- Task: deployment and migration candidate security hardening + test closure (RG03).
+- Fixed code baseline: `84ebfeef978f4463885437c6ce66de6ab7103a31` (Tree `b5c63053b449cbb63a306e8b552d52b61fd4d2fc`); previous RG02 code commit `c423e1cd8a112aff8cb0a920c737fa6a5a2c595a`; RG02 evidence commit `d5b052c5e686ca9258afff025368296d25d9e016`.
+- RG03 code commit: `093b92a183bd9fcb93539f1bd8487f8f407f5db7` (Tree `c14163fcb0e7d440322919bc209ce1df27a3fb48`, Parent `c423e1cd8a112aff8cb0a920c737fa6a5a2c595a`); RG03 docs commit (final HEAD): `e7f634e9015f03c697f1bbe074bd2a5f5a66c5d4` (Tree `c20cfecb1046a729f8a0f9d552242c252f8013a3`, Parent `093b92a183bd9fcb93539f1bd8487f8f407f5db7`); branch `integration/hse-production-acceleration-01`; not pushed to HSE repo.
+- Final delivery status: **COMPLETED — WAITING FOR CHATGPT INDEPENDENT ACCEPTANCE**
+- Technical status: **PASS_WITH_GAPS**
+- Production status: **PRODUCTION_NOT_READY**
+- Release approval eligibility: **No** (P0-1/P0-2/P0-3 open; P1 production/Ubuntu runtime evidence missing; P0-4 remains closed via native deployment path selection).
+- Local tests genuinely executed (all PASS, zero failures): Jest main 172/172 suites & 2850/2850 tests (fixed 3 RG02 failures by test isolation + official T3 audit snapshot regeneration; no exclusions/assertion weakening); R03 PG 9 groups/98 tests; first-release E2E 10/10; RG03 security/migration/backup-restore 72/72 (bound candidateHead=093b92a183bd9fcb93539f1bd8487f8f407f5db7); API readiness 11/11; Worker runtime 8/8; Worker concurrency 13/13 (bound candidateHead=093b92a183bd9fcb93539f1bd8487f8f407f5db7; near-simultaneous 2/3-worker starts 16-48ms, stale/corrupt locks, DB advisory lock); native deploy static 88/88; deploy/rollback script behavior 13/13 (Windows Git Bash + NTFS junction shim + stub node/systemctl; NOT systemd runtime); frontend build PASS 429 files/7,825,579 bytes.
+- Not executed/confirmed: Ubuntu systemd runtime, Node24 runtime, production PG read-only, Tencent Cloud backup/PITR/cloud restore, production clone migration rehearsal, production host/Nginx/TLS/old processes, real Feishu API (local Mock only), real mini-program/COS/Cloudflare, old H5/Feishu data reconciliation/business sign-off, production deploy/switch, production dashboard data readiness (marked blank/not enabled / NOT_CONFIRMED).
+- First-release scope unchanged: new HSE login/identity/RBAC/data permission + read-only PG dashboard candidate; no three-violation/grid field writes, no old H5 attachment dual-write, no Outbox->Feishu, no unconfirmed business modules, no unfinished mini-program pages/APIs.
+- Upload target: `ljt8825-hash/HSE-R34-production-delivery-public` / `Production-Acceleration-01/RELEASE-GATE-03/`.
+- Upload success does not equal ChatGPT independent acceptance; no production READY declared; no production execution authorized.

@@ -1,0 +1,20 @@
+PASS __tests__/r03-pg/r04-t0b-pkg1-pg-write.test.js (8.137 s)
+  PKG-1 PG 实证 1：enqueueOutbox 拒绝真实 Pool 且不产生任何 Outbox 写入
+    √ 真实 pg.Pool 传入 enqueueOutbox 抛 OUTBOX_TX_CLIENT_REQUIRED；即便处于外层事务中传 Pool 也同样拒绝且整体回滚 (497 ms)
+  PKG-1 PG 实证 2：activityService 创建事务的附件绑定与 Outbox 同事务回滚
+    √ A. 传入他人附件导致真实 bindAttachments 抛错 → 主表回滚、他人附件未绑定、无孤儿 Outbox (384 ms)
+    √ B. 真实 bindAttachments 已在同一 client 执行绑定后再抛错 → 附件绑定与主表、Outbox 一并回滚（证明未绕开 client 另开连接） (293 ms)
+    √ C. Outbox INSERT 失败 → 已执行的附件绑定与主表同样回滚 (12 ms)
+    √ D. 正常提交时主表 + 附件绑定 + Outbox 同事务同时落库；createActivityInTx 外层回滚时三者同时消失 (312 ms)
+  PKG-1 PG 实证 3：审核/作废扩展 + inductionLedgerService 钩子同事务与 GBD fail-closed 回滚
+    √ 注入 onApprovedInTx 时审核行 + activity Outbox + 台账行 + induction_ledger Outbox 一次原子提交 (134 ms)
+    √ 钩子缺少业务裁决口径抛 BUSINESS_DECISION_REQUIRED 时，审核状态与 activity Outbox 一并回滚；默认不注入钩子则不联动台账 (16 ms)
+  PKG-1 PG 实证 4：台账写接口严格使用外层 client、不自提交、异常由外层回滚 + outboxPublishers 透传
+    √ 同一 client 内多次写台账与 Outbox 在外层 ROLLBACK 后全部撤销；未提交期间外部连接不可见 (26 ms)
+
+Test Suites: 1 passed, 1 total
+Tests:       8 passed, 8 total
+Snapshots:   0 total
+Time:        8.203 s
+Ran all test suites within paths "F:\hse-production-acceleration-01\worktrees\candidate\server\__tests__\r03-pg\r04-t0b-pkg1-pg-write.test.js".
+Test results written to: ..\..\..\..\hse-local-test\logs\release-gate-03\r03\G4-01-r04-t0b-pkg1-pg-write.jest.json

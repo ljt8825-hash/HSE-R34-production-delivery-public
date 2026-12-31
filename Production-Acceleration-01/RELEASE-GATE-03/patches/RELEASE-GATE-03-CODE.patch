@@ -1,0 +1,3668 @@
+diff --git a/deploy/native/scripts/deploy-release.sh b/deploy/native/scripts/deploy-release.sh
+index f7ad826c..6cef1591 100644
+--- a/deploy/native/scripts/deploy-release.sh
++++ b/deploy/native/scripts/deploy-release.sh
+@@ -1,27 +1,36 @@
+ #!/usr/bin/env bash
+-# HSE-RELEASE-GATE-02：原生 Node.js 版本目录切换部署脚本（Ubuntu 22.04 systemd 目标）
++# HSE-RELEASE-GATE-03：原生 Node.js 版本目录切换部署脚本（Ubuntu 22.04 systemd 目标）
+ # - 仅做应用版本目录切换 + systemd 服务重启 + 就绪/健康探针校验；
+ # - 绝不执行数据库迁移/回滚/down migration，也不修改数据库、Nginx、防火墙或生产配置；
+-# - 生产执行必须由具备授权的人员在目标主机上显式运行；本脚本未在 Windows 本机真实 systemd 上运行过。
++# - 首次部署 readiness/服务启动失败时移除本次新建的 current 链接并停止未验证 API，不留下未验证 current；
++# - 升级部署失败时恢复原始 current/previous 软链与原有服务状态；
++# - Worker 默认不启动/不可 enable；仅显式 --worker-enabled 或 Worker env FEISHU_SYNC_ENABLED=true 时校验完整独立配置后才启动；
++# - 本脚本未在 Windows 本机真实 systemd 上运行过；本机仅做脚本逻辑/静态测试，Ubuntu systemd 运行态必须单独验证。
+ set -euo pipefail
+ 
+ ROOT="/opt/hse"
+ RELEASE=""
++NODE_BIN="${HSE_NODE_BIN:-/usr/bin/node}"
++NODE_MIN_MAJOR="${HSE_NODE_MIN_MAJOR:-22}"
+ API_UNIT="hse-api"
+ WORKER_UNIT="hse-outbox-worker"
+-API_ENV="/etc/hse/hse-api.env"
+-WORKER_ENV="/etc/hse/hse-outbox-worker.env"
+-HEALTH_RETRIES=30
+-HEALTH_SLEEP=2
++API_ENV="${HSE_API_ENV_FILE:-/etc/hse/hse-api.env}"
++WORKER_ENV="${HSE_WORKER_ENV_FILE:-/etc/hse/hse-outbox-worker.env}"
++HEALTH_RETRIES="${HSE_DEPLOY_HEALTH_RETRIES:-30}"
++HEALTH_SLEEP="${HSE_DEPLOY_HEALTH_SLEEP:-2}"
++READINESS_URL="${HSE_API_READINESS_URL:-http://127.0.0.1:3000/api/health/ready}"
++WORKER_REQUESTED=0
+ 
+ usage() {
+   cat <<'USAGE'
+-用法: deploy-release.sh --release <release-sha|目录名> [--root /opt/hse]
++用法: deploy-release.sh --release <releases 根目录内的版本目录名或路径> [--root /opt/hse] [--worker-enabled]
+ 说明:
+-  --release 指向 <root>/releases/<release> 已构建完成的版本目录（必须含 server/app.js、
+-            server/scripts/run-outbox-worker.cjs、server/scripts/api-readiness-probe.cjs）。
+-  脚本只切换 <root>/current 软链并重启 hse-api；仅当 /etc/hse/hse-outbox-worker.env 显式
+-  FEISHU_SYNC_ENABLED=true 时才重启并校验 hse-outbox-worker，否则保持 Worker 停用/关闭。
++  --release 指向 <root>/releases 目录内的已构建版本目录（必须含 server/app.js、server/package.json、
++            server/scripts/run-outbox-worker.cjs、server/scripts/api-readiness-probe.cjs、
++            server/scripts/outbox-worker-healthcheck.cjs）。
++  脚本只切换 <root>/current 软链并重启 hse-api；Worker 默认保持停止且不自动启用。
++  仅当显式 --worker-enabled 或 /etc/hse/hse-outbox-worker.env 的 FEISHU_SYNC_ENABLED=true 且配置完整时才启动 Worker。
++  Worker env 缺失/未配置必须明确记录为“未配置、未批准关闭”，不得当作已批准关闭或配置成功。
+   本脚本不执行任何数据库迁移；正式迁移必须走 run-production-migrations.cjs 并完成备份校验与授权。
+ USAGE
+ }
+@@ -30,75 +39,195 @@ while [[ $# -gt 0 ]]; do
+   case "$1" in
+     --release) RELEASE="${2:-}"; shift 2 ;;
+     --root) ROOT="${2:-}"; shift 2 ;;
++    --worker-enabled) WORKER_REQUESTED=1; shift ;;
+     -h|--help) usage; exit 0 ;;
+     *) echo "未知参数: $1" >&2; usage; exit 2 ;;
+   esac
+ done
+ 
+-if [[ -z "$RELEASE" ]]; then echo "缺少 --release" >&2; usage; exit 2; fi
+-if [[ ! -d "$ROOT/releases" ]]; then echo "版本根目录不存在: $ROOT/releases" >&2; exit 2; fi
+-if [[ -d "$RELEASE" ]]; then RELEASE_DIR="$RELEASE"; else RELEASE_DIR="$ROOT/releases/$RELEASE"; fi
++fail_precheck() { echo "[deploy] 前置检查失败: $*" >&2; exit 2; }
++
++if [[ -z "$RELEASE" ]]; then fail_precheck "缺少 --release"; fi
++if [[ ! -x "$NODE_BIN" ]]; then fail_precheck "Node 可执行文件不存在或不可执行: $NODE_BIN"; fi
++NODE_VERSION="$("$NODE_BIN" -v 2>/dev/null || true)"
++if [[ ! "$NODE_VERSION" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
++  fail_precheck "无法读取 Node 版本（期望 vX.Y.Z）: $NODE_VERSION"
++fi
++NODE_MAJOR="${BASH_REMATCH[1]}"
++if (( NODE_MAJOR < NODE_MIN_MAJOR )); then
++  fail_precheck "Node 主版本过低: $NODE_VERSION < v${NODE_MIN_MAJOR}.0.0"
++fi
++
++if [[ ! -d "$ROOT" ]]; then fail_precheck "部署根目录不存在: $ROOT"; fi
++ROOT_REAL="$(readlink -f "$ROOT")"
++RELEASES_ROOT="$ROOT_REAL/releases"
++if [[ ! -d "$RELEASES_ROOT" ]]; then fail_precheck "版本根目录不存在: $RELEASES_ROOT"; fi
++RELEASES_ROOT_REAL="$(readlink -f "$RELEASES_ROOT")"
++if [[ "$RELEASE" == /* ]]; then
++  RELEASE_CAND="$RELEASE"
++else
++  RELEASE_CAND="$RELEASES_ROOT_REAL/$RELEASE"
++fi
++if [[ ! -d "$RELEASE_CAND" ]]; then fail_precheck "目标版本目录不存在: $RELEASE_CAND"; fi
++RELEASE_DIR="$(readlink -f "$RELEASE_CAND")"
++if [[ "$RELEASE_DIR" != "$RELEASES_ROOT_REAL"/* || "$RELEASE_DIR" == "$RELEASES_ROOT_REAL" ]]; then
++  fail_precheck "目标版本目录必须位于 releases 根目录内: $RELEASE_DIR (allowed root: $RELEASES_ROOT_REAL)"
++fi
+ for f in server/app.js server/package.json server/scripts/run-outbox-worker.cjs server/scripts/api-readiness-probe.cjs server/scripts/outbox-worker-healthcheck.cjs; do
+-  if [[ ! -f "$RELEASE_DIR/$f" ]]; then echo "版本目录缺少必需文件: $RELEASE_DIR/$f" >&2; exit 2; fi
++  if [[ ! -f "$RELEASE_DIR/$f" ]]; then fail_precheck "版本目录缺少必需文件: $RELEASE_DIR/$f"; fi
+ done
+-for f in "$API_ENV"; do
+-  if [[ ! -f "$f" ]]; then echo "缺少环境变量文件: $f" >&2; exit 2; fi
++if ! "$NODE_BIN" "$RELEASE_DIR/server/scripts/api-readiness-probe.cjs" --help >/dev/null 2>&1; then
++  fail_precheck "API readiness 探针不可用: $RELEASE_DIR/server/scripts/api-readiness-probe.cjs --help"
++fi
++
++has_placeholder() {
++  local file="$1"
++  grep -v '^[[:space:]]*#' "$file" 2>/dev/null | grep -Eq 'REPLACE_WITH_|__REQUIRED_|CHANGE_ME|CHANGEME' && return 0 || return 1
++}
++env_has_key_nonempty() {
++  local file="$1" key="$2"
++  grep -Eq "^[[:space:]]*${key}=.+" "$file"
++}
++
++if [[ ! -f "$API_ENV" ]]; then fail_precheck "缺少 API 环境变量文件: $API_ENV"; fi
++if has_placeholder "$API_ENV"; then fail_precheck "API 环境变量文件仍含占位值: $API_ENV"; fi
++for key in NODE_ENV PORT DB_HOST DB_PORT DB_NAME DB_USER DB_PASSWORD JWT_SECRET JWT_REFRESH_SECRET OUTBOX_IN_PROCESS_WORKER_ENABLED FEISHU_SYNC_ENABLED; do
++  if ! env_has_key_nonempty "$API_ENV" "$key"; then fail_precheck "API 环境变量文件缺少非空键: $key"; fi
+ done
++if ! grep -Eq '^[[:space:]]*OUTBOX_IN_PROCESS_WORKER_ENABLED=false[[:space:]]*$' "$API_ENV"; then
++  fail_precheck "API 环境必须显式 OUTBOX_IN_PROCESS_WORKER_ENABLED=false（Worker 由独立 systemd unit 管理）"
++fi
++
++worker_env_exists=0
++worker_env_has_enabled=0
++if [[ -f "$WORKER_ENV" ]]; then worker_env_exists=1; fi
++if [[ "$worker_env_exists" -eq 1 ]] && grep -Eq '^[[:space:]]*FEISHU_SYNC_ENABLED=true[[:space:]]*$' "$WORKER_ENV"; then
++  worker_env_has_enabled=1
++fi
++WORKER_ENABLED=0
++if [[ "$WORKER_REQUESTED" -eq 1 || "$worker_env_has_enabled" -eq 1 ]]; then
++  if [[ "$worker_env_exists" -ne 1 ]]; then fail_precheck "Worker 已请求启用但独立环境变量文件不存在: $WORKER_ENV"; fi
++  if has_placeholder "$WORKER_ENV"; then fail_precheck "Worker 环境变量文件仍含占位值: $WORKER_ENV"; fi
++  if ! grep -Eq '^[[:space:]]*FEISHU_SYNC_ENABLED=true[[:space:]]*$' "$WORKER_ENV"; then
++    fail_precheck "Worker 已请求启用但 FEISHU_SYNC_ENABLED 未显式设为 true: $WORKER_ENV"
++  fi
++  for key in NODE_ENV DB_HOST DB_PORT DB_NAME DB_USER DB_PASSWORD JWT_SECRET JWT_REFRESH_SECRET FEISHU_SYNC_ENABLED FEISHU_CLIENT_MODULE FEISHU_SYNC_ALLOWED_TARGETS FEISHU_OUTBOX_TARGET_MAP OUTBOX_SINGLE_INSTANCE_LOCK_FILE OUTBOX_HEARTBEAT_FILE; do
++    if ! env_has_key_nonempty "$WORKER_ENV" "$key"; then fail_precheck "Worker 环境变量文件缺少非空键: $key"; fi
++  done
++  if ! ( env_has_key_nonempty "$WORKER_ENV" OUTBOX_FIELD_RESOLVER_MODULE || env_has_key_nonempty "$WORKER_ENV" OUTBOX_FIELD_SCHEMA_MODULE || env_has_key_nonempty "$WORKER_ENV" FEISHU_SYNC_SCHEMA_JSON ); then
++    fail_precheck "Worker 环境变量缺少字段映射配置（OUTBOX_FIELD_RESOLVER_MODULE / OUTBOX_FIELD_SCHEMA_MODULE / FEISHU_SYNC_SCHEMA_JSON 至少一项）"
++  fi
++  if ! grep -Eq '^[[:space:]]*FEISHU_CLIENT_MODULE=/opt/hse/current/server/.+' "$WORKER_ENV"; then
++    fail_precheck "Worker FEISHU_CLIENT_MODULE 必须为 /opt/hse/current/server/ 下绝对模块路径"
++  fi
++  targets_val="$(grep -E '^[[:space:]]*FEISHU_SYNC_ALLOWED_TARGETS=' "$WORKER_ENV" | head -n 1 | cut -d= -f2- | tr -d '\r')"
++  if [[ -z "$targets_val" ]] || [[ ! ( "$targets_val" =~ ^[^:[:space:],]+:[^:[:space:],]+(,[^:[:space:],]+:[^:[:space:],]+)*$ || "$targets_val" =~ ^\[.*:.*\]$ ) ]]; then
++    fail_precheck "Worker FEISHU_SYNC_ALLOWED_TARGETS 必须为 appToken:tableId 格式或 JSON 数组且非占位值"
++  fi
++  if ! grep -Eq '^[[:space:]]*FEISHU_OUTBOX_TARGET_MAP=\{.*"appToken".*"tableId".*\}' "$WORKER_ENV"; then
++    fail_precheck "Worker FEISHU_OUTBOX_TARGET_MAP 必须为含 appToken/tableId 的 JSON 对象"
++  fi
++  WORKER_ENABLED=1
++fi
++
++if [[ -e "$ROOT_REAL/current" && ! -L "$ROOT_REAL/current" ]]; then
++  fail_precheck "现有 $ROOT_REAL/current 不是软链，拒绝覆盖以免破坏未知目录"
++fi
++CURRENT_LINK="$ROOT_REAL/current"
++PREVIOUS_LINK="$ROOT_REAL/previous"
++CURRENT_EXISTED=0; CURRENT_ORIGINAL=""
++if [[ -L "$CURRENT_LINK" ]]; then
++  CURRENT_EXISTED=1
++  CURRENT_ORIGINAL="$(readlink -f "$CURRENT_LINK" 2>/dev/null || true)"
++fi
++PREVIOUS_EXISTED=0; PREVIOUS_ORIGINAL=""
++if [[ -L "$PREVIOUS_LINK" ]]; then
++  PREVIOUS_EXISTED=1
++  PREVIOUS_ORIGINAL="$(readlink -f "$PREVIOUS_LINK" 2>/dev/null || true)"
++fi
++API_WAS_ACTIVE=0
++if systemctl is-active --quiet "$API_UNIT" 2>/dev/null; then API_WAS_ACTIVE=1; fi
++WORKER_WAS_ACTIVE=0
++if systemctl is-active --quiet "$WORKER_UNIT" 2>/dev/null; then WORKER_WAS_ACTIVE=1; fi
+ 
+-PREVIOUS="$(readlink -f "$ROOT/current" 2>/dev/null || true)"
+ switch_link() {
+   local target="$1" link="$2" next="${2}.next.$$"
+   ln -sfn "$target" "$next"
+   mv -Tf "$next" "$link"
+ }
+-switch_link "$RELEASE_DIR" "$ROOT/current"
+-if [[ -n "$PREVIOUS" && "$PREVIOUS" != "$RELEASE_DIR" && -d "$PREVIOUS" ]]; then
+-  switch_link "$PREVIOUS" "$ROOT/previous"
++
++restore_after_failure() {
++  local reason="$1"
++  echo "[deploy] ${reason}；开始恢复部署前应用状态（不涉及数据库 down migration）" >&2
++  if [[ "$CURRENT_EXISTED" -eq 1 && -n "$CURRENT_ORIGINAL" && -d "$CURRENT_ORIGINAL" ]]; then
++    switch_link "$CURRENT_ORIGINAL" "$CURRENT_LINK"
++    echo "[deploy] 已恢复 current -> $CURRENT_ORIGINAL" >&2
++  else
++    if [[ -L "$CURRENT_LINK" ]]; then rm -f -- "$CURRENT_LINK"; fi
++    echo "[deploy] 首次部署失败：已移除本次新建的 current 链接（不保留未验证版本）" >&2
++  fi
++  if [[ "$PREVIOUS_EXISTED" -eq 1 && -n "$PREVIOUS_ORIGINAL" && -d "$PREVIOUS_ORIGINAL" ]]; then
++    switch_link "$PREVIOUS_ORIGINAL" "$PREVIOUS_LINK"
++  elif [[ "$PREVIOUS_EXISTED" -eq 0 && -L "$PREVIOUS_LINK" ]]; then
++    rm -f -- "$PREVIOUS_LINK"
++  fi
++  if [[ "$API_WAS_ACTIVE" -eq 1 ]]; then
++    systemctl restart "$API_UNIT" 2>/dev/null || true
++  else
++    systemctl stop "$API_UNIT" 2>/dev/null || true
++  fi
++  if [[ "$WORKER_WAS_ACTIVE" -eq 1 ]]; then
++    systemctl restart "$WORKER_UNIT" 2>/dev/null || true
++  else
++    systemctl stop "$WORKER_UNIT" 2>/dev/null || true
++  fi
++}
++
++switch_link "$RELEASE_DIR" "$CURRENT_LINK"
++if [[ "$CURRENT_EXISTED" -eq 1 && -n "$CURRENT_ORIGINAL" && "$CURRENT_ORIGINAL" != "$RELEASE_DIR" && -d "$CURRENT_ORIGINAL" ]]; then
++  switch_link "$CURRENT_ORIGINAL" "$PREVIOUS_LINK"
+ fi
+-echo "[deploy] current -> $(readlink -f "$ROOT/current")"
++echo "[deploy] current -> $(readlink -f "$CURRENT_LINK")（node=$NODE_VERSION）"
+ 
+-systemctl restart "$API_UNIT"
++if ! systemctl restart "$API_UNIT"; then
++  restore_after_failure "API systemctl restart 失败"
++  exit 1
++fi
+ api_ready=0
+ for i in $(seq 1 "$HEALTH_RETRIES"); do
+-  if /usr/bin/node "$ROOT/current/server/scripts/api-readiness-probe.cjs" --url "http://127.0.0.1:3000/api/health/ready" --timeout-ms 3000; then
++  if "$NODE_BIN" "$CURRENT_LINK/server/scripts/api-readiness-probe.cjs" --url "$READINESS_URL" --timeout-ms 3000; then
+     api_ready=1; break
+   fi
+   sleep "$HEALTH_SLEEP"
+ done
+ if [[ "$api_ready" -ne 1 ]]; then
+-  echo "[deploy] API readiness 失败；开始应用版本回滚（不涉及数据库 down migration）" >&2
+-  if [[ -n "$PREVIOUS" && -d "$PREVIOUS" ]]; then
+-    switch_link "$PREVIOUS" "$ROOT/current"
+-    systemctl restart "$API_UNIT" || true
+-  fi
++  restore_after_failure "API readiness 失败"
+   exit 1
+ fi
+ 
+-worker_sync_enabled=0
+-if [[ -f "$WORKER_ENV" ]] && grep -Eq '^[[:space:]]*FEISHU_SYNC_ENABLED=true[[:space:]]*$' "$WORKER_ENV"; then
+-  worker_sync_enabled=1
+-fi
+-if [[ "$worker_sync_enabled" -eq 1 ]]; then
+-  systemctl restart "$WORKER_UNIT"
++if [[ "$WORKER_ENABLED" -eq 1 ]]; then
++  if ! systemctl restart "$WORKER_UNIT"; then
++    restore_after_failure "Worker systemctl restart 失败"
++    exit 1
++  fi
+   worker_ok=0
+   for i in $(seq 1 "$HEALTH_RETRIES"); do
+-    if /usr/bin/node "$ROOT/current/server/scripts/outbox-worker-healthcheck.cjs"; then
++    if "$NODE_BIN" --env-file="$WORKER_ENV" "$CURRENT_LINK/server/scripts/outbox-worker-healthcheck.cjs"; then
+       worker_ok=1; break
+     fi
+     sleep "$HEALTH_SLEEP"
+   done
+   if [[ "$worker_ok" -ne 1 ]]; then
+-    echo "[deploy] Worker 健康门禁失败；回滚应用版本（不涉及数据库 down migration）" >&2
+-    if [[ -n "$PREVIOUS" && -d "$PREVIOUS" ]]; then
+-      switch_link "$PREVIOUS" "$ROOT/current"
+-      systemctl restart "$API_UNIT" || true
+-      systemctl restart "$WORKER_UNIT" || true
+-    fi
++    restore_after_failure "Worker 健康门禁失败"
+     exit 1
+   fi
++  echo "[deploy] Worker 已显式启用并校验通过（FEISHU_SYNC_ENABLED=true）"
++elif [[ "$worker_env_exists" -eq 1 ]]; then
++  echo "[deploy] Worker 未启用：独立 env 存在且 FEISHU_SYNC_ENABLED 未显式设为 true；保持 Worker 停止（不自动启用）"
++  systemctl stop "$WORKER_UNIT" 2>/dev/null || true
+ else
+-  echo "[deploy] FEISHU_SYNC_ENABLED 未显式设为 true：保持 Outbox Worker 关闭（不启动/不重启），符合默认关闭边界"
++  echo "[deploy] Worker 未配置、未获批准启用（$WORKER_ENV 不存在）：保持 Worker 停止；不得视为已批准关闭或已配置成功"
+   systemctl stop "$WORKER_UNIT" 2>/dev/null || true
+ fi
+ 
+-echo "[deploy] 部署完成: $(readlink -f "$ROOT/current")；本脚本未执行任何数据库迁移或 down migration"
++echo "[deploy] 部署完成: $(readlink -f "$CURRENT_LINK")；本脚本未执行任何数据库迁移或 down migration"
+diff --git a/deploy/native/scripts/rollback-release.sh b/deploy/native/scripts/rollback-release.sh
+index a8acff43..e5d6971c 100644
+--- a/deploy/native/scripts/rollback-release.sh
++++ b/deploy/native/scripts/rollback-release.sh
+@@ -1,23 +1,31 @@
+ #!/usr/bin/env bash
+-# HSE-RELEASE-GATE-02：原生 Node.js 应用版本回滚脚本（Ubuntu 22.04 systemd 目标）
++# HSE-RELEASE-GATE-03：原生 Node.js 应用版本回滚脚本（Ubuntu 22.04 systemd 目标）
+ # 严格边界：
+ # - 只切换应用版本目录（/opt/hse/current -> 目标版本）并重启服务；
+ # - 绝不自动执行任何数据库 down migration（rollback/*_down.sql 含 DROP TABLE/COLUMN，禁止作为自动回滚）；
+ # - 数据库结构回退必须由人工评审 + 备份恢复演练 + 单独授权流程处理；本脚本不做任何数据库写操作；
++# - 增加目标路径必须位于 releases 根目录、Node 版本、API env 占位值、readiness 探针可用等前置检查；
++# - 回滚后 API readiness 失败时清晰记录并退出 1，不静默成功、不触碰数据库；
+ # - 本脚本未在 Windows 本机真实 systemd 上运行过。
+ set -euo pipefail
+ 
+ ROOT="/opt/hse"
+ TO="previous"
++NODE_BIN="${HSE_NODE_BIN:-/usr/bin/node}"
++NODE_MIN_MAJOR="${HSE_NODE_MIN_MAJOR:-22}"
+ API_UNIT="hse-api"
+ WORKER_UNIT="hse-outbox-worker"
+-WORKER_ENV="/etc/hse/hse-outbox-worker.env"
++API_ENV="${HSE_API_ENV_FILE:-/etc/hse/hse-api.env}"
++WORKER_ENV="${HSE_WORKER_ENV_FILE:-/etc/hse/hse-outbox-worker.env}"
++HEALTH_RETRIES="${HSE_DEPLOY_HEALTH_RETRIES:-30}"
++HEALTH_SLEEP="${HSE_DEPLOY_HEALTH_SLEEP:-2}"
++READINESS_URL="${HSE_API_READINESS_URL:-http://127.0.0.1:3000/api/health/ready}"
+ 
+ usage() {
+   cat <<'USAGE'
+-用法: rollback-release.sh --to <previous|release-sha|目录名> [--root /opt/hse]
++用法: rollback-release.sh --to <previous|releases 根目录内的版本名或路径> [--root /opt/hse]
+ 说明:
+-  仅切换应用版本软链并重启 hse-api（FEISHU_SYNC_ENABLED=true 时同时重启 hse-outbox-worker）。
++  仅切换应用版本软链并重启 hse-api（Worker 仅当显式启用且配置完整时重启，否则保持停止）。
+   不执行任何数据库 down migration / DDL / DML；数据库回滚需独立人工审批与备份恢复演练。
+ USAGE
+ }
+@@ -31,40 +39,99 @@ while [[ $# -gt 0 ]]; do
+   esac
+ done
+ 
+-CURRENT="$(readlink -f "$ROOT/current" 2>/dev/null || true)"
++fail_precheck() { echo "[rollback] 前置检查失败: $*" >&2; exit 2; }
++
++if [[ ! -x "$NODE_BIN" ]]; then fail_precheck "Node 可执行文件不存在或不可执行: $NODE_BIN"; fi
++NODE_VERSION="$("$NODE_BIN" -v 2>/dev/null || true)"
++if [[ ! "$NODE_VERSION" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
++  fail_precheck "无法读取 Node 版本（期望 vX.Y.Z）: $NODE_VERSION"
++fi
++NODE_MAJOR="${BASH_REMATCH[1]}"
++if (( NODE_MAJOR < NODE_MIN_MAJOR )); then fail_precheck "Node 主版本过低: $NODE_VERSION < v${NODE_MIN_MAJOR}.0.0"; fi
++if [[ ! -d "$ROOT" ]]; then fail_precheck "部署根目录不存在: $ROOT"; fi
++ROOT_REAL="$(readlink -f "$ROOT")"
++RELEASES_ROOT_REAL="$(readlink -f "$ROOT_REAL/releases" 2>/dev/null || true)"
++if [[ -z "$RELEASES_ROOT_REAL" || ! -d "$RELEASES_ROOT_REAL" ]]; then fail_precheck "版本根目录不存在: $ROOT_REAL/releases"; fi
++
++CURRENT_LINK="$ROOT_REAL/current"
++PREVIOUS_LINK="$ROOT_REAL/previous"
++CURRENT="$(readlink -f "$CURRENT_LINK" 2>/dev/null || true)"
+ if [[ "$TO" == "previous" ]]; then
+-  TARGET="$(readlink -f "$ROOT/previous" 2>/dev/null || true)"
+-elif [[ -d "$TO" ]]; then TARGET="$TO"; else TARGET="$ROOT/releases/$TO"; fi
+-if [[ -z "$TARGET" || ! -d "$TARGET" ]]; then echo "回滚目标版本目录不存在: $TO" >&2; exit 2; fi
+-for f in server/app.js server/scripts/api-readiness-probe.cjs; do
+-  if [[ ! -f "$TARGET/$f" ]]; then echo "目标版本目录缺少必需文件: $TARGET/$f" >&2; exit 2; fi
++  TARGET="$(readlink -f "$PREVIOUS_LINK" 2>/dev/null || true)"
++elif [[ "$TO" == /* ]]; then
++  TARGET="$(readlink -f "$TO" 2>/dev/null || true)"
++else
++  TARGET="$(readlink -f "$RELEASES_ROOT_REAL/$TO" 2>/dev/null || true)"
++fi
++if [[ -z "$TARGET" || ! -d "$TARGET" ]]; then fail_precheck "回滚目标版本目录不存在: $TO"; fi
++if [[ "$TARGET" != "$RELEASES_ROOT_REAL"/* || "$TARGET" == "$RELEASES_ROOT_REAL" ]]; then
++  fail_precheck "回滚目标版本目录必须位于 releases 根目录内: $TARGET (allowed root: $RELEASES_ROOT_REAL)"
++fi
++for f in server/app.js server/scripts/api-readiness-probe.cjs server/scripts/outbox-worker-healthcheck.cjs; do
++  if [[ ! -f "$TARGET/$f" ]]; then fail_precheck "目标版本目录缺少必需文件: $TARGET/$f"; fi
+ done
+-if [[ "$TARGET" == "$CURRENT" ]]; then echo "目标版本与当前版本相同: $TARGET" >&2; exit 0; fi
++if ! "$NODE_BIN" "$TARGET/server/scripts/api-readiness-probe.cjs" --help >/dev/null 2>&1; then
++  fail_precheck "API readiness 探针不可用: $TARGET/server/scripts/api-readiness-probe.cjs --help"
++fi
++if [[ ! -f "$API_ENV" ]]; then fail_precheck "缺少 API 环境变量文件: $API_ENV"; fi
++if grep -v '^[[:space:]]*#' "$API_ENV" 2>/dev/null | grep -Eq 'REPLACE_WITH_|__REQUIRED_|CHANGE_ME|CHANGEME'; then
++  fail_precheck "API 环境变量文件仍含占位值: $API_ENV"
++fi
++if [[ "$TARGET" == "$CURRENT" ]]; then echo "[rollback] 目标版本与当前版本相同: $TARGET"; exit 0; fi
++
++WORKER_ENABLED=0
++if [[ -f "$WORKER_ENV" ]] && grep -Eq '^[[:space:]]*FEISHU_SYNC_ENABLED=true[[:space:]]*$' "$WORKER_ENV"; then
++  if grep -v '^[[:space:]]*#' "$WORKER_ENV" 2>/dev/null | grep -Eq 'REPLACE_WITH_|__REQUIRED_|CHANGE_ME|CHANGEME'; then
++    fail_precheck "Worker 已启用但环境变量文件仍含占位值: $WORKER_ENV"
++  fi
++  for key in DB_HOST DB_PORT DB_NAME DB_USER DB_PASSWORD FEISHU_CLIENT_MODULE FEISHU_SYNC_ALLOWED_TARGETS FEISHU_OUTBOX_TARGET_MAP OUTBOX_SINGLE_INSTANCE_LOCK_FILE OUTBOX_HEARTBEAT_FILE; do
++    if ! grep -Eq "^[[:space:]]*${key}=.+" "$WORKER_ENV"; then fail_precheck "Worker 已启用但缺少非空键: $key"; fi
++  done
++  WORKER_ENABLED=1
++fi
+ 
+ switch_link() {
+   local target="$1" link="$2" next="${2}.next.$$"
+   ln -sfn "$target" "$next"
+   mv -Tf "$next" "$link"
+ }
+-switch_link "$TARGET" "$ROOT/current"
+-if [[ -n "$CURRENT" && -d "$CURRENT" ]]; then switch_link "$CURRENT" "$ROOT/previous"; fi
+-echo "[rollback] current -> $(readlink -f "$ROOT/current")（application-only；未执行数据库 down migration）"
++switch_link "$TARGET" "$CURRENT_LINK"
++if [[ -n "$CURRENT" && -d "$CURRENT" ]]; then switch_link "$CURRENT" "$PREVIOUS_LINK"; fi
++echo "[rollback] current -> $(readlink -f "$CURRENT_LINK")（application-only；未执行数据库 down migration）"
+ 
+-systemctl restart "$API_UNIT"
++if ! systemctl restart "$API_UNIT"; then
++  echo "[rollback] API systemctl restart 失败，请人工介入（current 保持 $TARGET；未执行数据库 down migration）" >&2
++  exit 1
++fi
+ api_ready=0
+-for i in $(seq 1 30); do
+-  if /usr/bin/node "$ROOT/current/server/scripts/api-readiness-probe.cjs" --url "http://127.0.0.1:3000/api/health/ready" --timeout-ms 3000; then
++for i in $(seq 1 "$HEALTH_RETRIES"); do
++  if "$NODE_BIN" "$CURRENT_LINK/server/scripts/api-readiness-probe.cjs" --url "$READINESS_URL" --timeout-ms 3000; then
+     api_ready=1; break
+   fi
+-  sleep 2
++  sleep "$HEALTH_SLEEP"
+ done
+-if [[ "$api_ready" -ne 1 ]]; then echo "[rollback] 回滚后 API readiness 仍失败，请人工介入" >&2; exit 1; fi
++if [[ "$api_ready" -ne 1 ]]; then
++  echo "[rollback] 回滚后 API readiness 仍失败，请人工介入（current 保持 $TARGET；未执行数据库 down migration）" >&2
++  exit 1
++fi
+ 
+-if [[ -f "$WORKER_ENV" ]] && grep -Eq '^[[:space:]]*FEISHU_SYNC_ENABLED=true[[:space:]]*$' "$WORKER_ENV"; then
+-  systemctl restart "$WORKER_UNIT"
+-  sleep 3
+-  if ! /usr/bin/node "$ROOT/current/server/scripts/outbox-worker-healthcheck.cjs"; then
+-    echo "[rollback] 回滚后 Worker 健康门禁失败，请人工介入" >&2; exit 1
++if [[ "$WORKER_ENABLED" -eq 1 ]]; then
++  if ! systemctl restart "$WORKER_UNIT"; then
++    echo "[rollback] 回滚后 Worker systemctl restart 失败，请人工介入" >&2
++    exit 1
++  fi
++  worker_ok=0
++  for i in $(seq 1 "$HEALTH_RETRIES"); do
++    if "$NODE_BIN" --env-file="$WORKER_ENV" "$CURRENT_LINK/server/scripts/outbox-worker-healthcheck.cjs"; then
++      worker_ok=1; break
++    fi
++    sleep "$HEALTH_SLEEP"
++  done
++  if [[ "$worker_ok" -ne 1 ]]; then
++    echo "[rollback] 回滚后 Worker 健康门禁失败，请人工介入" >&2
++    exit 1
+   fi
++else
++  systemctl stop "$WORKER_UNIT" 2>/dev/null || true
+ fi
+ echo "[rollback] 完成；数据库保持当前结构不变，未执行任何 down migration"
+diff --git a/deploy/native/scripts/validate-native-deploy.cjs b/deploy/native/scripts/validate-native-deploy.cjs
+index 80469688..c801aeff 100644
+--- a/deploy/native/scripts/validate-native-deploy.cjs
++++ b/deploy/native/scripts/validate-native-deploy.cjs
+@@ -51,7 +51,8 @@ const apiUnit = parseUnit(apiUnitText);
+ const workerUnit = parseUnit(workerUnitText);
+ 
+ check('api.service exists and has [Unit]/[Service]/[Install]', Boolean(apiUnit.Unit && apiUnit.Service && apiUnit.Install));
+-check('worker.service exists and has [Unit]/[Service]/[Install]', Boolean(workerUnit.Unit && workerUnit.Service && workerUnit.Install));
++check('worker.service exists and has [Unit]/[Service]', Boolean(workerUnit.Unit && workerUnit.Service));
++check('worker.service has NO [Install] section (PG-only release: never auto-enabled at boot)', !workerUnit.Install);
+ check('api ExecStart points to server/app.js via node', /\/usr\/bin\/node\s+\/opt\/hse\/current\/server\/app\.js/.test(apiUnit.Service.ExecStart || ''));
+ check('worker ExecStart points to server/scripts/run-outbox-worker.cjs via node', /\/usr\/bin\/node\s+\/opt\/hse\/current\/server\/scripts\/run-outbox-worker\.cjs/.test(workerUnit.Service.ExecStart || ''));
+ check('api WorkingDirectory is /opt/hse/current/server', apiUnit.Service.WorkingDirectory === '/opt/hse/current/server');
+@@ -63,7 +64,9 @@ check('worker EnvironmentFile is /etc/hse/hse-outbox-worker.env', workerUnit.Ser
+ check('API and Worker EnvironmentFile are independent', apiUnit.Service.EnvironmentFile !== workerUnit.Service.EnvironmentFile);
+ check('API and Worker service names/units are independent', apiUnit.Unit.Description !== workerUnit.Unit.Description);
+ check('api Restart=always with RestartSec', apiUnit.Service.Restart === 'always' && Boolean(apiUnit.Service.RestartSec));
+-check('worker Restart=always with RestartSec', workerUnit.Service.Restart === 'always' && Boolean(workerUnit.Service.RestartSec));
++check('worker Restart=on-failure with RestartSec and StartLimit', workerUnit.Service.Restart === 'on-failure' && Boolean(workerUnit.Service.RestartSec) && Boolean(workerUnit.Service.StartLimitBurst) && Boolean(workerUnit.Service.StartLimitIntervalSec));
++check('worker unit does not use Restart=always', !/^Restart=always$/m.test(workerUnitText));
++check('worker unit documents PG-only no auto-enable / explicit approval', /PG-only/.test(workerUnitText) && /systemctl enable/i.test(workerUnitText) && /FEISHU_SYNC_ENABLED=false/.test(workerUnitText));
+ check('worker unit has independent single-instance lock env', /OUTBOX_SINGLE_INSTANCE_LOCK_FILE=\/run\/hse-worker\/outbox-worker\.lock/.test(workerUnitText));
+ check('worker unit has heartbeat file env', /OUTBOX_HEARTBEAT_FILE=\/run\/hse-worker\/outbox-worker-heartbeat\.json/.test(workerUnitText));
+ check('worker unit has RuntimeDirectory=hse-worker', workerUnit.Service.RuntimeDirectory === 'hse-worker');
+@@ -117,6 +120,20 @@ const deployCmd = read('scripts/deploy-release.sh').split(/\r?\n/).filter((l) =>
+ const rollbackCmd = read('scripts/rollback-release.sh').split(/\r?\n/).filter((l) => !/^\s*#/.test(l)).join('\n');
+ check('deploy script does not invoke migrations/psql/down', !/\bnode\s+[^\n]*run-production-migrations|\bpsql\b|_down\.sql\s*(?:["']|$)/m.test(deployCmd));
+ check('rollback script does not invoke migrations/psql/drop', !/\bnode\s+[^\n]*run-production-migrations|\bpsql\b|_down\.sql\s*(?:["']|$)|DROP\s+(TABLE|COLUMN|DATABASE|SCHEMA)/im.test(rollbackCmd));
++check('deploy script enforces release dir inside releases root', /RELEASES_ROOT_REAL/.test(deployCmd) && /必须位于 releases 根目录内/.test(deployCmd));
++check('deploy script checks actual Node version', /NODE_VERSION=/.test(deployCmd) && /NODE_MAJOR/.test(deployCmd) && /NODE_MIN_MAJOR/.test(deployCmd));
++check('deploy script rejects env placeholders and missing required keys', /has_placeholder/.test(deployCmd) && /REPLACE_WITH_/.test(deployCmd) && /OUTBOX_IN_PROCESS_WORKER_ENABLED=false/.test(deployCmd));
++check('deploy script validates readiness probe before switching', /api-readiness-probe\.cjs" --help/.test(deployCmd));
++check('deploy script records and restores pre-deploy current/previous/service state', /CURRENT_EXISTED=/.test(deployCmd) && /PREVIOUS_EXISTED=/.test(deployCmd) && /API_WAS_ACTIVE=/.test(deployCmd) && /restore_after_failure/.test(deployCmd));
++check('deploy script removes newly-created current link on first-deploy failure', /CURRENT_EXISTED" -eq 1/.test(deployCmd) && /rm -f -- "\$CURRENT_LINK"/.test(deployCmd));
++check('deploy script never treats missing worker env as approved/configured', /Worker 未配置、未获批准启用/.test(deployCmd) && /不得视为已批准关闭或已配置成功/.test(deployCmd));
++check('deploy script requires complete worker env when worker enabled requested', /--worker-enabled/.test(deployCmd) && /Worker 已请求启用但独立环境变量文件不存在/.test(deployCmd) && /FEISHU_SYNC_ALLOWED_TARGETS/.test(deployCmd));
++check('deploy script worker healthcheck loads independent worker env file', /--env-file="\$WORKER_ENV"/.test(deployCmd) && /outbox-worker-healthcheck\.cjs/.test(deployCmd));
++check('deploy script keeps worker stopped when not explicitly enabled', /systemctl stop "\$WORKER_UNIT"/.test(deployCmd));
++check('rollback script enforces release dir inside releases root', /RELEASES_ROOT_REAL/.test(rollbackCmd) && /回滚目标版本目录必须位于 releases 根目录内/.test(rollbackCmd));
++check('rollback script checks Node version, env placeholders and readiness probe', /NODE_MAJOR/.test(rollbackCmd) && /REPLACE_WITH_/.test(rollbackCmd) && /api-readiness-probe\.cjs" --help/.test(rollbackCmd));
++check('rollback script reports readiness failure without claiming success', /回滚后 API readiness 仍失败/.test(rollbackCmd) && /exit 1/.test(rollbackCmd));
++check('rollback script keeps worker stopped unless explicitly enabled', /systemctl stop "\$WORKER_UNIT"/.test(rollbackCmd) && /--env-file="\$WORKER_ENV"/.test(rollbackCmd));
+ 
+ const result = {
+   tool: 'validate-native-deploy',
+diff --git a/deploy/native/systemd/hse-outbox-worker.service b/deploy/native/systemd/hse-outbox-worker.service
+index 4adeb234..a58de689 100644
+--- a/deploy/native/systemd/hse-outbox-worker.service
++++ b/deploy/native/systemd/hse-outbox-worker.service
+@@ -15,10 +15,15 @@ EnvironmentFile=/etc/hse/hse-outbox-worker.env
+ Environment=OUTBOX_SINGLE_INSTANCE_LOCK_FILE=/run/hse-worker/outbox-worker.lock
+ Environment=OUTBOX_HEARTBEAT_FILE=/run/hse-worker/outbox-worker-heartbeat.json
+ ExecStart=/usr/bin/node /opt/hse/current/server/scripts/run-outbox-worker.cjs
+-Restart=always
+-RestartSec=5
++# HSE-RELEASE-GATE-03：PG-only 首发期间 Worker 只能显式人工启动，不允许 systemd 开机自启。
++# 本 unit 不提供 [Install] 段，systemctl enable 将被 systemd 拒绝（no installation config）；
++# 仅当真实飞书 API 验证与发布审批完成且 FEISHU_SYNC_ENABLED=true 后，由授权人员显式 start。
++# Restart=on-failure：Worker 异常退出/崩溃会自动恢复；正常退出（--once 或 SIGTERM 码 0）不重启，
++# 且 FEISHU_SYNC_ENABLED=false 误启动导致的快速失败受 StartLimit 限制，不会无限重启。
++Restart=on-failure
++RestartSec=10
+ StartLimitIntervalSec=120
+-StartLimitBurst=5
++StartLimitBurst=3
+ TimeoutStopSec=60
+ KillSignal=SIGTERM
+ StandardOutput=journal
+@@ -31,6 +36,3 @@ PrivateTmp=true
+ ProtectSystem=full
+ ProtectHome=true
+ ReadWritePaths=/opt/hse /var/log/hse /run/hse-worker
+-
+-[Install]
+-WantedBy=multi-user.target
+diff --git a/server/__tests__/r04-t0b-pkg4-authz-and-routes.unit.test.js b/server/__tests__/r04-t0b-pkg4-authz-and-routes.unit.test.js
+index e34fc60a..76264315 100644
+--- a/server/__tests__/r04-t0b-pkg4-authz-and-routes.unit.test.js
++++ b/server/__tests__/r04-t0b-pkg4-authz-and-routes.unit.test.js
+@@ -321,11 +321,10 @@ describe('hazardService.uploadAttachment：uploaded_by 防伪造与事务一致
+     const client = makeMockTxClient(false);
+     mockedDbPool.connect.mockResolvedValue(client);
+ 
+-    // 构造位于 uploads 根目录内的临时文件，验证鉴权失败后不会残留孤儿文件
++    // 使用 uploads 根目录下唯一路径但不落盘共享目录：通过 spy 校验清理动作，避免与并行测试的快照产生临时文件竞态。
+     const uploadsDir = path.resolve(__dirname, '..', 'uploads');
+-    fs.mkdirSync(uploadsDir, { recursive: true });
+-    const tempFile = path.join(uploadsDir, `pkg4-reject-${crypto.randomBytes(4).toString('hex')}.pdf`);
+-    fs.writeFileSync(tempFile, 'dummy');
++    const tempFile = path.join(uploadsDir, `pkg4-reject-${crypto.randomBytes(8).toString('hex')}.pdf`);
++    const unlinkSpy = jest.spyOn(fs.promises, 'unlink').mockResolvedValue(undefined);
+ 
+     try {
+       const req = {
+@@ -335,9 +334,11 @@ describe('hazardService.uploadAttachment：uploaded_by 防伪造与事务一致
+       const res = await hazardService.uploadAttachment(req, { id: 11 });
+       expect(res.httpStatus).toBe(403);
+       expect(res.error.code).toBe(403);
++      expect(unlinkSpy).toHaveBeenCalledWith(tempFile);
+       expect(fs.existsSync(tempFile)).toBe(false);
+       expect(mockedDbPool.connect).not.toHaveBeenCalled();
+     } finally {
++      unlinkSpy.mockRestore();
+       if (fs.existsSync(tempFile)) fs.unlinkSync(tempFile);
+     }
+   });
+@@ -346,10 +347,10 @@ describe('hazardService.uploadAttachment：uploaded_by 防伪造与事务一致
+     const client = makeMockTxClient(true);
+     mockedDbPool.connect.mockResolvedValue(client);
+ 
++    // 同上：清理路径必须位于 uploads 根目录下，但不写入共享 server/uploads，彻底隔离并行测试。
+     const uploadsDir = path.resolve(__dirname, '..', 'uploads');
+-    fs.mkdirSync(uploadsDir, { recursive: true });
+-    const tempFile = path.join(uploadsDir, `pkg4-rollback-${crypto.randomBytes(4).toString('hex')}.pdf`);
+-    fs.writeFileSync(tempFile, 'dummy');
++    const tempFile = path.join(uploadsDir, `pkg4-rollback-${crypto.randomBytes(8).toString('hex')}.pdf`);
++    const unlinkSpy = jest.spyOn(fs.promises, 'unlink').mockResolvedValue(undefined);
+ 
+     try {
+       const req = {
+@@ -361,8 +362,10 @@ describe('hazardService.uploadAttachment：uploaded_by 防伪造与事务一致
+       expect(client.calls.some((c) => c.sql === 'ROLLBACK')).toBe(true);
+       expect(client.calls.some((c) => /INSERT INTO hazard_versions/i.test(c.sql))).toBe(false);
+       expect(client.calls.some((c) => /INSERT INTO hazard_attachments/i.test(c.sql) && c.params[7] === '李四')).toBe(true);
++      expect(unlinkSpy).toHaveBeenCalledWith(tempFile);
+       expect(fs.existsSync(tempFile)).toBe(false);
+     } finally {
++      unlinkSpy.mockRestore();
+       if (fs.existsSync(tempFile)) fs.unlinkSync(tempFile);
+     }
+   });
+diff --git a/server/db/audit/t3-schema-compat-audit.json b/server/db/audit/t3-schema-compat-audit.json
+index b811f880..6c4680f1 100644
+--- a/server/db/audit/t3-schema-compat-audit.json
++++ b/server/db/audit/t3-schema-compat-audit.json
+@@ -66,9 +66,9 @@
+     ]
+   },
+   "summary": {
+-    "scannedJsFiles": 1118,
+-    "scannedSqlSourceFiles": 208,
+-    "totalOccurrences": 3513,
++    "scannedJsFiles": 1125,
++    "scannedSqlSourceFiles": 212,
++    "totalOccurrences": 3574,
+     "distinctTargetTablesWithReferences": [
+       "employee",
+       "employee_assignment",
+@@ -82,13 +82,13 @@
+     ],
+     "tables": {
+       "employee": {
+-        "totalOccurrences": 659,
++        "totalOccurrences": 664,
+         "columnReferences": 98,
+-        "tableReferences": 295,
++        "tableReferences": 300,
+         "joinReferences": 266,
+         "runtimeStaticOccurrences": 402,
+         "runtimeDynamicOccurrences": 46,
+-        "testOnlyOccurrences": 211,
++        "testOnlyOccurrences": 216,
+         "distinctColumnsReferenced": [
+           "department",
+           "employee_code",
+@@ -107,13 +107,13 @@
+         ]
+       },
+       "employee_assignment": {
+-        "totalOccurrences": 1363,
+-        "columnReferences": 1119,
+-        "tableReferences": 154,
++        "totalOccurrences": 1389,
++        "columnReferences": 1140,
++        "tableReferences": 159,
+         "joinReferences": 90,
+         "runtimeStaticOccurrences": 1123,
+         "runtimeDynamicOccurrences": 17,
+-        "testOnlyOccurrences": 223,
++        "testOnlyOccurrences": 249,
+         "distinctColumnsReferenced": [
+           "created_at",
+           "created_by",
+@@ -175,13 +175,13 @@
+         ]
+       },
+       "hse_org_unit": {
+-        "totalOccurrences": 1138,
+-        "columnReferences": 891,
+-        "tableReferences": 178,
++        "totalOccurrences": 1161,
++        "columnReferences": 909,
++        "tableReferences": 183,
+         "joinReferences": 69,
+         "runtimeStaticOccurrences": 991,
+         "runtimeDynamicOccurrences": 18,
+-        "testOnlyOccurrences": 129,
++        "testOnlyOccurrences": 152,
+         "distinctColumnsReferenced": [
+           "DO",
+           "NOTHING",
+@@ -236,13 +236,13 @@
+         ]
+       },
+       "users": {
+-        "totalOccurrences": 339,
+-        "columnReferences": 80,
+-        "tableReferences": 255,
++        "totalOccurrences": 346,
++        "columnReferences": 82,
++        "tableReferences": 260,
+         "joinReferences": 4,
+-        "runtimeStaticOccurrences": 163,
++        "runtimeStaticOccurrences": 166,
+         "runtimeDynamicOccurrences": 15,
+-        "testOnlyOccurrences": 161,
++        "testOnlyOccurrences": 165,
+         "distinctColumnsReferenced": [
+           "department",
+           "id"
+@@ -290,6 +290,45 @@
+       "area": "other",
+       "clause": "FROM"
+     },
++    {
++      "table": "employee",
++      "column": null,
++      "file": "server/__tests__/firstReleaseE2E.pg.integration.test.js",
++      "line": 103,
++      "refType": "table",
++      "codeCategory": "test-only",
++      "attribution": "explicit-qualified",
++      "sqlSnippet": "INSERT INTO public.employee (employee_code, name, gender, is_deleted) VALUES ($1,$2,$3,false) RETURNING id",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "INSERT"
++    },
++    {
++      "table": "employee",
++      "column": null,
++      "file": "server/__tests__/firstReleaseE2E.pg.integration.test.js",
++      "line": 135,
++      "refType": "table",
++      "codeCategory": "test-only",
++      "attribution": "explicit-qualified",
++      "sqlSnippet": "DELETE FROM public.employee WHERE id=$1",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "FROM"
++    },
++    {
++      "table": "employee",
++      "column": null,
++      "file": "server/__tests__/firstReleaseE2E.pg.integration.test.js",
++      "line": 140,
++      "refType": "table",
++      "codeCategory": "test-only",
++      "attribution": "explicit-qualified",
++      "sqlSnippet": "DELETE FROM public.employee WHERE id=$1",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "FROM"
++    },
+     {
+       "table": "employee",
+       "column": null,
+@@ -2206,6 +2245,32 @@
+       "area": "scripts",
+       "clause": "INSERT"
+     },
++    {
++      "table": "employee",
++      "column": null,
++      "file": "server/scripts/legacy-schema-upgrade-fixture.sql",
++      "line": 46,
++      "refType": "table",
++      "codeCategory": "test-only",
++      "attribution": "explicit-qualified",
++      "sqlSnippet": "INSERT INTO public.employee (id, employee_code, name, gender, birth_date, person_category, person_type, is_deleted) VALUES (90001, 'LEGACY-EMP-90001', '历史员工甲', '男', DATE '1980-05-06', '适龄人员', '生产人员', false)",
++      "sourceKind": "sql-file",
++      "area": "test",
++      "clause": "INSERT"
++    },
++    {
++      "table": "employee",
++      "column": null,
++      "file": "server/scripts/legacy-schema-upgrade-fixture.sql",
++      "line": 48,
++      "refType": "table",
++      "codeCategory": "test-only",
++      "attribution": "explicit-qualified",
++      "sqlSnippet": "SELECT setval(pg_get_serial_sequence('public.employee', 'id'), GREATEST((SELECT MAX(id) FROM public.employee), 1), true)",
++      "sourceKind": "sql-file",
++      "area": "test",
++      "clause": "FROM"
++    },
+     {
+       "table": "employee",
+       "column": null,
+@@ -4020,7 +4085,7 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/scripts/run-local-worker-runtime-test.cjs",
+-      "line": 165,
++      "line": 175,
+       "refType": "table",
+       "codeCategory": "test-only",
+       "attribution": "explicit-qualified",
+@@ -8917,6 +8982,45 @@
+       "area": "services",
+       "clause": "SELECT"
+     },
++    {
++      "table": "employee_assignment",
++      "column": null,
++      "file": "server/__tests__/firstReleaseE2E.pg.integration.test.js",
++      "line": 108,
++      "refType": "table",
++      "codeCategory": "test-only",
++      "attribution": "explicit-qualified",
++      "sqlSnippet": "INSERT INTO public.employee_assignment (employee_id, org_unit_id, position_id, is_primary, is_current, status, start_date, remark, is_deleted) VALUES ($1,$2,$3,true,true,'active',DATE '2026-01-01','R3 E2E 第二组织合成任职',false)",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "INSERT"
++    },
++    {
++      "table": "employee_assignment",
++      "column": null,
++      "file": "server/__tests__/firstReleaseE2E.pg.integration.test.js",
++      "line": 134,
++      "refType": "table",
++      "codeCategory": "test-only",
++      "attribution": "explicit-qualified",
++      "sqlSnippet": "DELETE FROM public.employee_assignment WHERE employee_id=$1",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "FROM"
++    },
++    {
++      "table": "employee_assignment",
++      "column": null,
++      "file": "server/__tests__/firstReleaseE2E.pg.integration.test.js",
++      "line": 139,
++      "refType": "table",
++      "codeCategory": "test-only",
++      "attribution": "explicit-qualified",
++      "sqlSnippet": "DELETE FROM public.employee_assignment WHERE employee_id=$1",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "FROM"
++    },
+     {
+       "table": "employee_assignment",
+       "column": null,
+@@ -9793,6 +9897,32 @@
+       "area": "scripts",
+       "clause": "FROM"
+     },
++    {
++      "table": "employee_assignment",
++      "column": null,
++      "file": "server/scripts/legacy-schema-upgrade-fixture.sql",
++      "line": 93,
++      "refType": "table",
++      "codeCategory": "test-only",
++      "attribution": "explicit-qualified",
++      "sqlSnippet": "INSERT INTO public.employee_assignment (id, employee_id, org_unit_id, position_id, is_primary, is_current, status, start_date, remark, is_deleted) VALUES (91501, 90001, 91001, 1, true, true, 'active', DATE '2024-01-01', '历史当前任职', false), (91502, 90001, 91001, 1, false, false, 'inactive', DATE '2023-01-01', '历史调岗记录', true)",
++      "sourceKind": "sql-file",
++      "area": "test",
++      "clause": "INSERT"
++    },
++    {
++      "table": "employee_assignment",
++      "column": null,
++      "file": "server/scripts/legacy-schema-upgrade-fixture.sql",
++      "line": 97,
++      "refType": "table",
++      "codeCategory": "test-only",
++      "attribution": "explicit-qualified",
++      "sqlSnippet": "SELECT setval(pg_get_serial_sequence('public.employee_assignment', 'id'), GREATEST((SELECT MAX(id) FROM public.employee_assignment), 1), true)",
++      "sourceKind": "sql-file",
++      "area": "test",
++      "clause": "FROM"
++    },
+     {
+       "table": "employee_assignment",
+       "column": null,
+@@ -12873,6 +13003,45 @@
+       "area": "other",
+       "clause": "WHERE"
+     },
++    {
++      "table": "employee_assignment",
++      "column": "employee_id",
++      "file": "server/__tests__/firstReleaseE2E.pg.integration.test.js",
++      "line": 108,
++      "refType": "column",
++      "codeCategory": "test-only",
++      "attribution": "single-table-unqualified",
++      "sqlSnippet": "INSERT INTO public.employee_assignment (employee_id, org_unit_id, position_id, is_primary, is_current, status, start_date, remark, is_deleted) VALUES ($1,$2,$3,true,true,'active',DATE '2026-01-01','R3 E2E 第二组织合成任职',false)",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "INSERT"
++    },
++    {
++      "table": "employee_assignment",
++      "column": "employee_id",
++      "file": "server/__tests__/firstReleaseE2E.pg.integration.test.js",
++      "line": 134,
++      "refType": "column",
++      "codeCategory": "test-only",
++      "attribution": "single-table-unqualified",
++      "sqlSnippet": "DELETE FROM public.employee_assignment WHERE employee_id=$1",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "WHERE"
++    },
++    {
++      "table": "employee_assignment",
++      "column": "employee_id",
++      "file": "server/__tests__/firstReleaseE2E.pg.integration.test.js",
++      "line": 139,
++      "refType": "column",
++      "codeCategory": "test-only",
++      "attribution": "single-table-unqualified",
++      "sqlSnippet": "DELETE FROM public.employee_assignment WHERE employee_id=$1",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "WHERE"
++    },
+     {
+       "table": "employee_assignment",
+       "column": "employee_id",
+@@ -13328,6 +13497,19 @@
+       "area": "scripts",
+       "clause": "SELECT"
+     },
++    {
++      "table": "employee_assignment",
++      "column": "employee_id",
++      "file": "server/scripts/legacy-schema-upgrade-fixture.sql",
++      "line": 93,
++      "refType": "column",
++      "codeCategory": "test-only",
++      "attribution": "single-table-unqualified",
++      "sqlSnippet": "INSERT INTO public.employee_assignment (id, employee_id, org_unit_id, position_id, is_primary, is_current, status, start_date, remark, is_deleted) VALUES (91501, 90001, 91001, 1, true, true, 'active', DATE '2024-01-01', '历史当前任职', false), (91502, 90001, 91001, 1, false, false, 'inactive', DATE '2023-01-01', '历史调岗记录', true)",
++      "sourceKind": "sql-file",
++      "area": "test",
++      "clause": "INSERT"
++    },
+     {
+       "table": "employee_assignment",
+       "column": "employee_id",
+@@ -15499,6 +15681,19 @@
+       "area": "scripts",
+       "clause": "SELECT"
+     },
++    {
++      "table": "employee_assignment",
++      "column": "id",
++      "file": "server/scripts/legacy-schema-upgrade-fixture.sql",
++      "line": 93,
++      "refType": "column",
++      "codeCategory": "test-only",
++      "attribution": "single-table-unqualified",
++      "sqlSnippet": "INSERT INTO public.employee_assignment (id, employee_id, org_unit_id, position_id, is_primary, is_current, status, start_date, remark, is_deleted) VALUES (91501, 90001, 91001, 1, true, true, 'active', DATE '2024-01-01', '历史当前任职', false), (91502, 90001, 91001, 1, false, false, 'inactive', DATE '2023-01-01', '历史调岗记录', true)",
++      "sourceKind": "sql-file",
++      "area": "test",
++      "clause": "INSERT"
++    },
+     {
+       "table": "employee_assignment",
+       "column": "id",
+@@ -16097,6 +16292,19 @@
+       "area": "test",
+       "clause": "RETURNING"
+     },
++    {
++      "table": "employee_assignment",
++      "column": "is_current",
++      "file": "server/__tests__/firstReleaseE2E.pg.integration.test.js",
++      "line": 108,
++      "refType": "column",
++      "codeCategory": "test-only",
++      "attribution": "single-table-unqualified",
++      "sqlSnippet": "INSERT INTO public.employee_assignment (employee_id, org_unit_id, position_id, is_primary, is_current, status, start_date, remark, is_deleted) VALUES ($1,$2,$3,true,true,'active',DATE '2026-01-01','R3 E2E 第二组织合成任职',false)",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "INSERT"
++    },
+     {
+       "table": "employee_assignment",
+       "column": "is_current",
+@@ -16487,6 +16695,19 @@
+       "area": "scripts",
+       "clause": "SELECT"
+     },
++    {
++      "table": "employee_assignment",
++      "column": "is_current",
++      "file": "server/scripts/legacy-schema-upgrade-fixture.sql",
++      "line": 93,
++      "refType": "column",
++      "codeCategory": "test-only",
++      "attribution": "single-table-unqualified",
++      "sqlSnippet": "INSERT INTO public.employee_assignment (id, employee_id, org_unit_id, position_id, is_primary, is_current, status, start_date, remark, is_deleted) VALUES (91501, 90001, 91001, 1, true, true, 'active', DATE '2024-01-01', '历史当前任职', false), (91502, 90001, 91001, 1, false, false, 'inactive', DATE '2023-01-01', '历史调岗记录', true)",
++      "sourceKind": "sql-file",
++      "area": "test",
++      "clause": "INSERT"
++    },
+     {
+       "table": "employee_assignment",
+       "column": "is_current",
+@@ -18190,6 +18411,19 @@
+       "area": "other",
+       "clause": "INSERT"
+     },
++    {
++      "table": "employee_assignment",
++      "column": "is_deleted",
++      "file": "server/__tests__/firstReleaseE2E.pg.integration.test.js",
++      "line": 108,
++      "refType": "column",
++      "codeCategory": "test-only",
++      "attribution": "single-table-unqualified",
++      "sqlSnippet": "INSERT INTO public.employee_assignment (employee_id, org_unit_id, position_id, is_primary, is_current, status, start_date, remark, is_deleted) VALUES ($1,$2,$3,true,true,'active',DATE '2026-01-01','R3 E2E 第二组织合成任职',false)",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "INSERT"
++    },
+     {
+       "table": "employee_assignment",
+       "column": "is_deleted",
+@@ -18528,6 +18762,19 @@
+       "area": "routes",
+       "clause": "WHERE"
+     },
++    {
++      "table": "employee_assignment",
++      "column": "is_deleted",
++      "file": "server/scripts/legacy-schema-upgrade-fixture.sql",
++      "line": 93,
++      "refType": "column",
++      "codeCategory": "test-only",
++      "attribution": "single-table-unqualified",
++      "sqlSnippet": "INSERT INTO public.employee_assignment (id, employee_id, org_unit_id, position_id, is_primary, is_current, status, start_date, remark, is_deleted) VALUES (91501, 90001, 91001, 1, true, true, 'active', DATE '2024-01-01', '历史当前任职', false), (91502, 90001, 91001, 1, false, false, 'inactive', DATE '2023-01-01', '历史调岗记录', true)",
++      "sourceKind": "sql-file",
++      "area": "test",
++      "clause": "INSERT"
++    },
+     {
+       "table": "employee_assignment",
+       "column": "is_deleted",
+@@ -20049,6 +20296,19 @@
+       "area": "other",
+       "clause": "WHERE"
+     },
++    {
++      "table": "employee_assignment",
++      "column": "is_primary",
++      "file": "server/__tests__/firstReleaseE2E.pg.integration.test.js",
++      "line": 108,
++      "refType": "column",
++      "codeCategory": "test-only",
++      "attribution": "single-table-unqualified",
++      "sqlSnippet": "INSERT INTO public.employee_assignment (employee_id, org_unit_id, position_id, is_primary, is_current, status, start_date, remark, is_deleted) VALUES ($1,$2,$3,true,true,'active',DATE '2026-01-01','R3 E2E 第二组织合成任职',false)",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "INSERT"
++    },
+     {
+       "table": "employee_assignment",
+       "column": "is_primary",
+@@ -20166,6 +20426,19 @@
+       "area": "routes",
+       "clause": "ORDER BY"
+     },
++    {
++      "table": "employee_assignment",
++      "column": "is_primary",
++      "file": "server/scripts/legacy-schema-upgrade-fixture.sql",
++      "line": 93,
++      "refType": "column",
++      "codeCategory": "test-only",
++      "attribution": "single-table-unqualified",
++      "sqlSnippet": "INSERT INTO public.employee_assignment (id, employee_id, org_unit_id, position_id, is_primary, is_current, status, start_date, remark, is_deleted) VALUES (91501, 90001, 91001, 1, true, true, 'active', DATE '2024-01-01', '历史当前任职', false), (91502, 90001, 91001, 1, false, false, 'inactive', DATE '2023-01-01', '历史调岗记录', true)",
++      "sourceKind": "sql-file",
++      "area": "test",
++      "clause": "INSERT"
++    },
+     {
+       "table": "employee_assignment",
+       "column": "is_primary",
+@@ -21141,6 +21414,19 @@
+       "area": "other",
+       "clause": "JOIN ON"
+     },
++    {
++      "table": "employee_assignment",
++      "column": "org_unit_id",
++      "file": "server/__tests__/firstReleaseE2E.pg.integration.test.js",
++      "line": 108,
++      "refType": "column",
++      "codeCategory": "test-only",
++      "attribution": "single-table-unqualified",
++      "sqlSnippet": "INSERT INTO public.employee_assignment (employee_id, org_unit_id, position_id, is_primary, is_current, status, start_date, remark, is_deleted) VALUES ($1,$2,$3,true,true,'active',DATE '2026-01-01','R3 E2E 第二组织合成任职',false)",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "INSERT"
++    },
+     {
+       "table": "employee_assignment",
+       "column": "org_unit_id",
+@@ -21479,6 +21765,19 @@
+       "area": "routes",
+       "clause": "JOIN ON"
+     },
++    {
++      "table": "employee_assignment",
++      "column": "org_unit_id",
++      "file": "server/scripts/legacy-schema-upgrade-fixture.sql",
++      "line": 93,
++      "refType": "column",
++      "codeCategory": "test-only",
++      "attribution": "single-table-unqualified",
++      "sqlSnippet": "INSERT INTO public.employee_assignment (id, employee_id, org_unit_id, position_id, is_primary, is_current, status, start_date, remark, is_deleted) VALUES (91501, 90001, 91001, 1, true, true, 'active', DATE '2024-01-01', '历史当前任职', false), (91502, 90001, 91001, 1, false, false, 'inactive', DATE '2023-01-01', '历史调岗记录', true)",
++      "sourceKind": "sql-file",
++      "area": "test",
++      "clause": "INSERT"
++    },
+     {
+       "table": "employee_assignment",
+       "column": "org_unit_id",
+@@ -22714,6 +23013,19 @@
+       "area": "other",
+       "clause": "INSERT"
+     },
++    {
++      "table": "employee_assignment",
++      "column": "position_id",
++      "file": "server/__tests__/firstReleaseE2E.pg.integration.test.js",
++      "line": 108,
++      "refType": "column",
++      "codeCategory": "test-only",
++      "attribution": "single-table-unqualified",
++      "sqlSnippet": "INSERT INTO public.employee_assignment (employee_id, org_unit_id, position_id, is_primary, is_current, status, start_date, remark, is_deleted) VALUES ($1,$2,$3,true,true,'active',DATE '2026-01-01','R3 E2E 第二组织合成任职',false)",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "INSERT"
++    },
+     {
+       "table": "employee_assignment",
+       "column": "position_id",
+@@ -23052,6 +23364,19 @@
+       "area": "routes",
+       "clause": "JOIN ON"
+     },
++    {
++      "table": "employee_assignment",
++      "column": "position_id",
++      "file": "server/scripts/legacy-schema-upgrade-fixture.sql",
++      "line": 93,
++      "refType": "column",
++      "codeCategory": "test-only",
++      "attribution": "single-table-unqualified",
++      "sqlSnippet": "INSERT INTO public.employee_assignment (id, employee_id, org_unit_id, position_id, is_primary, is_current, status, start_date, remark, is_deleted) VALUES (91501, 90001, 91001, 1, true, true, 'active', DATE '2024-01-01', '历史当前任职', false), (91502, 90001, 91001, 1, false, false, 'inactive', DATE '2023-01-01', '历史调岗记录', true)",
++      "sourceKind": "sql-file",
++      "area": "test",
++      "clause": "INSERT"
++    },
+     {
+       "table": "employee_assignment",
+       "column": "position_id",
+@@ -24092,6 +24417,19 @@
+       "area": "other",
+       "clause": "JOIN ON"
+     },
++    {
++      "table": "employee_assignment",
++      "column": "remark",
++      "file": "server/__tests__/firstReleaseE2E.pg.integration.test.js",
++      "line": 108,
++      "refType": "column",
++      "codeCategory": "test-only",
++      "attribution": "single-table-unqualified",
++      "sqlSnippet": "INSERT INTO public.employee_assignment (employee_id, org_unit_id, position_id, is_primary, is_current, status, start_date, remark, is_deleted) VALUES ($1,$2,$3,true,true,'active',DATE '2026-01-01','R3 E2E 第二组织合成任职',false)",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "INSERT"
++    },
+     {
+       "table": "employee_assignment",
+       "column": "remark",
+@@ -24105,6 +24443,19 @@
+       "area": "other",
+       "clause": "INSERT"
+     },
++    {
++      "table": "employee_assignment",
++      "column": "remark",
++      "file": "server/scripts/legacy-schema-upgrade-fixture.sql",
++      "line": 93,
++      "refType": "column",
++      "codeCategory": "test-only",
++      "attribution": "single-table-unqualified",
++      "sqlSnippet": "INSERT INTO public.employee_assignment (id, employee_id, org_unit_id, position_id, is_primary, is_current, status, start_date, remark, is_deleted) VALUES (91501, 90001, 91001, 1, true, true, 'active', DATE '2024-01-01', '历史当前任职', false), (91502, 90001, 91001, 1, false, false, 'inactive', DATE '2023-01-01', '历史调岗记录', true)",
++      "sourceKind": "sql-file",
++      "area": "test",
++      "clause": "INSERT"
++    },
+     {
+       "table": "employee_assignment",
+       "column": "remark",
+@@ -24300,6 +24651,19 @@
+       "area": "other",
+       "clause": "SELECT"
+     },
++    {
++      "table": "employee_assignment",
++      "column": "start_date",
++      "file": "server/__tests__/firstReleaseE2E.pg.integration.test.js",
++      "line": 108,
++      "refType": "column",
++      "codeCategory": "test-only",
++      "attribution": "single-table-unqualified",
++      "sqlSnippet": "INSERT INTO public.employee_assignment (employee_id, org_unit_id, position_id, is_primary, is_current, status, start_date, remark, is_deleted) VALUES ($1,$2,$3,true,true,'active',DATE '2026-01-01','R3 E2E 第二组织合成任职',false)",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "INSERT"
++    },
+     {
+       "table": "employee_assignment",
+       "column": "start_date",
+@@ -24391,6 +24755,19 @@
+       "area": "other",
+       "clause": "INSERT"
+     },
++    {
++      "table": "employee_assignment",
++      "column": "start_date",
++      "file": "server/scripts/legacy-schema-upgrade-fixture.sql",
++      "line": 93,
++      "refType": "column",
++      "codeCategory": "test-only",
++      "attribution": "single-table-unqualified",
++      "sqlSnippet": "INSERT INTO public.employee_assignment (id, employee_id, org_unit_id, position_id, is_primary, is_current, status, start_date, remark, is_deleted) VALUES (91501, 90001, 91001, 1, true, true, 'active', DATE '2024-01-01', '历史当前任职', false), (91502, 90001, 91001, 1, false, false, 'inactive', DATE '2023-01-01', '历史调岗记录', true)",
++      "sourceKind": "sql-file",
++      "area": "test",
++      "clause": "INSERT"
++    },
+     {
+       "table": "employee_assignment",
+       "column": "start_date",
+@@ -24859,6 +25236,19 @@
+       "area": "other",
+       "clause": "INSERT"
+     },
++    {
++      "table": "employee_assignment",
++      "column": "status",
++      "file": "server/__tests__/firstReleaseE2E.pg.integration.test.js",
++      "line": 108,
++      "refType": "column",
++      "codeCategory": "test-only",
++      "attribution": "single-table-unqualified",
++      "sqlSnippet": "INSERT INTO public.employee_assignment (employee_id, org_unit_id, position_id, is_primary, is_current, status, start_date, remark, is_deleted) VALUES ($1,$2,$3,true,true,'active',DATE '2026-01-01','R3 E2E 第二组织合成任职',false)",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "INSERT"
++    },
+     {
+       "table": "employee_assignment",
+       "column": "status",
+@@ -24976,6 +25366,19 @@
+       "area": "scripts",
+       "clause": "SELECT"
+     },
++    {
++      "table": "employee_assignment",
++      "column": "status",
++      "file": "server/scripts/legacy-schema-upgrade-fixture.sql",
++      "line": 93,
++      "refType": "column",
++      "codeCategory": "test-only",
++      "attribution": "single-table-unqualified",
++      "sqlSnippet": "INSERT INTO public.employee_assignment (id, employee_id, org_unit_id, position_id, is_primary, is_current, status, start_date, remark, is_deleted) VALUES (91501, 90001, 91001, 1, true, true, 'active', DATE '2024-01-01', '历史当前任职', false), (91502, 90001, 91001, 1, false, false, 'inactive', DATE '2023-01-01', '历史调岗记录', true)",
++      "sourceKind": "sql-file",
++      "area": "test",
++      "clause": "INSERT"
++    },
+     {
+       "table": "employee_assignment",
+       "column": "status",
+@@ -26692,6 +27095,45 @@
+       "area": "services",
+       "clause": "INSERT"
+     },
++    {
++      "table": "hse_org_unit",
++      "column": null,
++      "file": "server/__tests__/firstReleaseE2E.pg.integration.test.js",
++      "line": 98,
++      "refType": "table",
++      "codeCategory": "test-only",
++      "attribution": "explicit-qualified",
++      "sqlSnippet": "INSERT INTO public.hse_org_unit (org_name, org_type, org_code, org_path, level, status, is_deleted) VALUES ($1,'center',$2,$3,2,'active',false) RETURNING id",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "INSERT"
++    },
++    {
++      "table": "hse_org_unit",
++      "column": null,
++      "file": "server/__tests__/firstReleaseE2E.pg.integration.test.js",
++      "line": 136,
++      "refType": "table",
++      "codeCategory": "test-only",
++      "attribution": "explicit-qualified",
++      "sqlSnippet": "DELETE FROM public.hse_org_unit WHERE id=$1",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "FROM"
++    },
++    {
++      "table": "hse_org_unit",
++      "column": null,
++      "file": "server/__tests__/firstReleaseE2E.pg.integration.test.js",
++      "line": 141,
++      "refType": "table",
++      "codeCategory": "test-only",
++      "attribution": "explicit-qualified",
++      "sqlSnippet": "DELETE FROM public.hse_org_unit WHERE id=$1",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "FROM"
++    },
+     {
+       "table": "hse_org_unit",
+       "column": null,
+@@ -27186,6 +27628,32 @@
+       "area": "routes",
+       "clause": "JOIN"
+     },
++    {
++      "table": "hse_org_unit",
++      "column": null,
++      "file": "server/scripts/legacy-schema-upgrade-fixture.sql",
++      "line": 69,
++      "refType": "table",
++      "codeCategory": "test-only",
++      "attribution": "explicit-qualified",
++      "sqlSnippet": "INSERT INTO public.hse_org_unit (id, org_name, org_type, org_code, org_path, level, status, is_deleted) VALUES (91001, '历史乡镇作业中心', 'town_center', 'LEGACY-ORG-91001', '/历史乡镇作业中心', 3, 'active', false)",
++      "sourceKind": "sql-file",
++      "area": "test",
++      "clause": "INSERT"
++    },
++    {
++      "table": "hse_org_unit",
++      "column": null,
++      "file": "server/scripts/legacy-schema-upgrade-fixture.sql",
++      "line": 71,
++      "refType": "table",
++      "codeCategory": "test-only",
++      "attribution": "explicit-qualified",
++      "sqlSnippet": "SELECT setval(pg_get_serial_sequence('public.hse_org_unit', 'id'), GREATEST((SELECT MAX(id) FROM public.hse_org_unit), 1), true)",
++      "sourceKind": "sql-file",
++      "area": "test",
++      "clause": "FROM"
++    },
+     {
+       "table": "hse_org_unit",
+       "column": null,
+@@ -30363,6 +30831,45 @@
+       "area": "services",
+       "clause": "SELECT"
+     },
++    {
++      "table": "hse_org_unit",
++      "column": "id",
++      "file": "server/__tests__/firstReleaseE2E.pg.integration.test.js",
++      "line": 99,
++      "refType": "column",
++      "codeCategory": "test-only",
++      "attribution": "single-table-unqualified",
++      "sqlSnippet": "INSERT INTO public.hse_org_unit (org_name, org_type, org_code, org_path, level, status, is_deleted) VALUES ($1,'center',$2,$3,2,'active',false) RETURNING id",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "RETURNING"
++    },
++    {
++      "table": "hse_org_unit",
++      "column": "id",
++      "file": "server/__tests__/firstReleaseE2E.pg.integration.test.js",
++      "line": 136,
++      "refType": "column",
++      "codeCategory": "test-only",
++      "attribution": "single-table-unqualified",
++      "sqlSnippet": "DELETE FROM public.hse_org_unit WHERE id=$1",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "WHERE"
++    },
++    {
++      "table": "hse_org_unit",
++      "column": "id",
++      "file": "server/__tests__/firstReleaseE2E.pg.integration.test.js",
++      "line": 141,
++      "refType": "column",
++      "codeCategory": "test-only",
++      "attribution": "single-table-unqualified",
++      "sqlSnippet": "DELETE FROM public.hse_org_unit WHERE id=$1",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "WHERE"
++    },
+     {
+       "table": "hse_org_unit",
+       "column": "id",
+@@ -30818,6 +31325,19 @@
+       "area": "routes",
+       "clause": "JOIN ON"
+     },
++    {
++      "table": "hse_org_unit",
++      "column": "id",
++      "file": "server/scripts/legacy-schema-upgrade-fixture.sql",
++      "line": 69,
++      "refType": "column",
++      "codeCategory": "test-only",
++      "attribution": "single-table-unqualified",
++      "sqlSnippet": "INSERT INTO public.hse_org_unit (id, org_name, org_type, org_code, org_path, level, status, is_deleted) VALUES (91001, '历史乡镇作业中心', 'town_center', 'LEGACY-ORG-91001', '/历史乡镇作业中心', 3, 'active', false)",
++      "sourceKind": "sql-file",
++      "area": "test",
++      "clause": "INSERT"
++    },
+     {
+       "table": "hse_org_unit",
+       "column": "id",
+@@ -33379,6 +33899,19 @@
+       "area": "other",
+       "clause": "RETURNING"
+     },
++    {
++      "table": "hse_org_unit",
++      "column": "is_deleted",
++      "file": "server/__tests__/firstReleaseE2E.pg.integration.test.js",
++      "line": 98,
++      "refType": "column",
++      "codeCategory": "test-only",
++      "attribution": "single-table-unqualified",
++      "sqlSnippet": "INSERT INTO public.hse_org_unit (org_name, org_type, org_code, org_path, level, status, is_deleted) VALUES ($1,'center',$2,$3,2,'active',false) RETURNING id",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "INSERT"
++    },
+     {
+       "table": "hse_org_unit",
+       "column": "is_deleted",
+@@ -33626,6 +34159,19 @@
+       "area": "routes",
+       "clause": "JOIN ON"
+     },
++    {
++      "table": "hse_org_unit",
++      "column": "is_deleted",
++      "file": "server/scripts/legacy-schema-upgrade-fixture.sql",
++      "line": 69,
++      "refType": "column",
++      "codeCategory": "test-only",
++      "attribution": "single-table-unqualified",
++      "sqlSnippet": "INSERT INTO public.hse_org_unit (id, org_name, org_type, org_code, org_path, level, status, is_deleted) VALUES (91001, '历史乡镇作业中心', 'town_center', 'LEGACY-ORG-91001', '/历史乡镇作业中心', 3, 'active', false)",
++      "sourceKind": "sql-file",
++      "area": "test",
++      "clause": "INSERT"
++    },
+     {
+       "table": "hse_org_unit",
+       "column": "is_deleted",
+@@ -34913,6 +35459,19 @@
+       "area": "test",
+       "clause": "INSERT"
+     },
++    {
++      "table": "hse_org_unit",
++      "column": "level",
++      "file": "server/__tests__/firstReleaseE2E.pg.integration.test.js",
++      "line": 98,
++      "refType": "column",
++      "codeCategory": "test-only",
++      "attribution": "single-table-unqualified",
++      "sqlSnippet": "INSERT INTO public.hse_org_unit (org_name, org_type, org_code, org_path, level, status, is_deleted) VALUES ($1,'center',$2,$3,2,'active',false) RETURNING id",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "INSERT"
++    },
+     {
+       "table": "hse_org_unit",
+       "column": "level",
+@@ -35056,6 +35615,19 @@
+       "area": "routes",
+       "clause": "INSERT"
+     },
++    {
++      "table": "hse_org_unit",
++      "column": "level",
++      "file": "server/scripts/legacy-schema-upgrade-fixture.sql",
++      "line": 69,
++      "refType": "column",
++      "codeCategory": "test-only",
++      "attribution": "single-table-unqualified",
++      "sqlSnippet": "INSERT INTO public.hse_org_unit (id, org_name, org_type, org_code, org_path, level, status, is_deleted) VALUES (91001, '历史乡镇作业中心', 'town_center', 'LEGACY-ORG-91001', '/历史乡镇作业中心', 3, 'active', false)",
++      "sourceKind": "sql-file",
++      "area": "test",
++      "clause": "INSERT"
++    },
+     {
+       "table": "hse_org_unit",
+       "column": "level",
+@@ -35407,6 +35979,19 @@
+       "area": "services",
+       "clause": "SELECT"
+     },
++    {
++      "table": "hse_org_unit",
++      "column": "org_code",
++      "file": "server/__tests__/firstReleaseE2E.pg.integration.test.js",
++      "line": 98,
++      "refType": "column",
++      "codeCategory": "test-only",
++      "attribution": "single-table-unqualified",
++      "sqlSnippet": "INSERT INTO public.hse_org_unit (org_name, org_type, org_code, org_path, level, status, is_deleted) VALUES ($1,'center',$2,$3,2,'active',false) RETURNING id",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "INSERT"
++    },
+     {
+       "table": "hse_org_unit",
+       "column": "org_code",
+@@ -35589,6 +36174,19 @@
+       "area": "routes",
+       "clause": "SELECT"
+     },
++    {
++      "table": "hse_org_unit",
++      "column": "org_code",
++      "file": "server/scripts/legacy-schema-upgrade-fixture.sql",
++      "line": 69,
++      "refType": "column",
++      "codeCategory": "test-only",
++      "attribution": "single-table-unqualified",
++      "sqlSnippet": "INSERT INTO public.hse_org_unit (id, org_name, org_type, org_code, org_path, level, status, is_deleted) VALUES (91001, '历史乡镇作业中心', 'town_center', 'LEGACY-ORG-91001', '/历史乡镇作业中心', 3, 'active', false)",
++      "sourceKind": "sql-file",
++      "area": "test",
++      "clause": "INSERT"
++    },
+     {
+       "table": "hse_org_unit",
+       "column": "org_code",
+@@ -36161,6 +36759,19 @@
+       "area": "other",
+       "clause": "WHERE"
+     },
++    {
++      "table": "hse_org_unit",
++      "column": "org_name",
++      "file": "server/__tests__/firstReleaseE2E.pg.integration.test.js",
++      "line": 98,
++      "refType": "column",
++      "codeCategory": "test-only",
++      "attribution": "single-table-unqualified",
++      "sqlSnippet": "INSERT INTO public.hse_org_unit (org_name, org_type, org_code, org_path, level, status, is_deleted) VALUES ($1,'center',$2,$3,2,'active',false) RETURNING id",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "INSERT"
++    },
+     {
+       "table": "hse_org_unit",
+       "column": "org_name",
+@@ -36473,6 +37084,19 @@
+       "area": "routes",
+       "clause": "SELECT"
+     },
++    {
++      "table": "hse_org_unit",
++      "column": "org_name",
++      "file": "server/scripts/legacy-schema-upgrade-fixture.sql",
++      "line": 69,
++      "refType": "column",
++      "codeCategory": "test-only",
++      "attribution": "single-table-unqualified",
++      "sqlSnippet": "INSERT INTO public.hse_org_unit (id, org_name, org_type, org_code, org_path, level, status, is_deleted) VALUES (91001, '历史乡镇作业中心', 'town_center', 'LEGACY-ORG-91001', '/历史乡镇作业中心', 3, 'active', false)",
++      "sourceKind": "sql-file",
++      "area": "test",
++      "clause": "INSERT"
++    },
+     {
+       "table": "hse_org_unit",
+       "column": "org_name",
+@@ -38384,6 +39008,19 @@
+       "area": "other",
+       "clause": "INSERT"
+     },
++    {
++      "table": "hse_org_unit",
++      "column": "org_path",
++      "file": "server/__tests__/firstReleaseE2E.pg.integration.test.js",
++      "line": 98,
++      "refType": "column",
++      "codeCategory": "test-only",
++      "attribution": "single-table-unqualified",
++      "sqlSnippet": "INSERT INTO public.hse_org_unit (org_name, org_type, org_code, org_path, level, status, is_deleted) VALUES ($1,'center',$2,$3,2,'active',false) RETURNING id",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "INSERT"
++    },
+     {
+       "table": "hse_org_unit",
+       "column": "org_path",
+@@ -38527,6 +39164,19 @@
+       "area": "routes",
+       "clause": "SELECT"
+     },
++    {
++      "table": "hse_org_unit",
++      "column": "org_path",
++      "file": "server/scripts/legacy-schema-upgrade-fixture.sql",
++      "line": 69,
++      "refType": "column",
++      "codeCategory": "test-only",
++      "attribution": "single-table-unqualified",
++      "sqlSnippet": "INSERT INTO public.hse_org_unit (id, org_name, org_type, org_code, org_path, level, status, is_deleted) VALUES (91001, '历史乡镇作业中心', 'town_center', 'LEGACY-ORG-91001', '/历史乡镇作业中心', 3, 'active', false)",
++      "sourceKind": "sql-file",
++      "area": "test",
++      "clause": "INSERT"
++    },
+     {
+       "table": "hse_org_unit",
+       "column": "org_path",
+@@ -39021,6 +39671,19 @@
+       "area": "other",
+       "clause": "INSERT"
+     },
++    {
++      "table": "hse_org_unit",
++      "column": "org_type",
++      "file": "server/__tests__/firstReleaseE2E.pg.integration.test.js",
++      "line": 98,
++      "refType": "column",
++      "codeCategory": "test-only",
++      "attribution": "single-table-unqualified",
++      "sqlSnippet": "INSERT INTO public.hse_org_unit (org_name, org_type, org_code, org_path, level, status, is_deleted) VALUES ($1,'center',$2,$3,2,'active',false) RETURNING id",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "INSERT"
++    },
+     {
+       "table": "hse_org_unit",
+       "column": "org_type",
+@@ -39164,6 +39827,19 @@
+       "area": "routes",
+       "clause": "SELECT"
+     },
++    {
++      "table": "hse_org_unit",
++      "column": "org_type",
++      "file": "server/scripts/legacy-schema-upgrade-fixture.sql",
++      "line": 69,
++      "refType": "column",
++      "codeCategory": "test-only",
++      "attribution": "single-table-unqualified",
++      "sqlSnippet": "INSERT INTO public.hse_org_unit (id, org_name, org_type, org_code, org_path, level, status, is_deleted) VALUES (91001, '历史乡镇作业中心', 'town_center', 'LEGACY-ORG-91001', '/历史乡镇作业中心', 3, 'active', false)",
++      "sourceKind": "sql-file",
++      "area": "test",
++      "clause": "INSERT"
++    },
+     {
+       "table": "hse_org_unit",
+       "column": "org_type",
+@@ -41049,6 +41725,19 @@
+       "area": "other",
+       "clause": "INSERT"
+     },
++    {
++      "table": "hse_org_unit",
++      "column": "status",
++      "file": "server/__tests__/firstReleaseE2E.pg.integration.test.js",
++      "line": 98,
++      "refType": "column",
++      "codeCategory": "test-only",
++      "attribution": "single-table-unqualified",
++      "sqlSnippet": "INSERT INTO public.hse_org_unit (org_name, org_type, org_code, org_path, level, status, is_deleted) VALUES ($1,'center',$2,$3,2,'active',false) RETURNING id",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "INSERT"
++    },
+     {
+       "table": "hse_org_unit",
+       "column": "status",
+@@ -41179,6 +41868,19 @@
+       "area": "routes",
+       "clause": "SELECT"
+     },
++    {
++      "table": "hse_org_unit",
++      "column": "status",
++      "file": "server/scripts/legacy-schema-upgrade-fixture.sql",
++      "line": 69,
++      "refType": "column",
++      "codeCategory": "test-only",
++      "attribution": "single-table-unqualified",
++      "sqlSnippet": "INSERT INTO public.hse_org_unit (id, org_name, org_type, org_code, org_path, level, status, is_deleted) VALUES (91001, '历史乡镇作业中心', 'town_center', 'LEGACY-ORG-91001', '/历史乡镇作业中心', 3, 'active', false)",
++      "sourceKind": "sql-file",
++      "area": "test",
++      "clause": "INSERT"
++    },
+     {
+       "table": "hse_org_unit",
+       "column": "status",
+@@ -41720,6 +42422,45 @@
+       "area": "test",
+       "clause": "FROM"
+     },
++    {
++      "table": "users",
++      "column": null,
++      "file": "server/__tests__/firstReleaseE2E.pg.integration.test.js",
++      "line": 114,
++      "refType": "table",
++      "codeCategory": "test-only",
++      "attribution": "explicit-qualified",
++      "sqlSnippet": "INSERT INTO public.users (username, password_hash, real_name, role, department, employee_id, is_active, is_deleted) VALUES ($1,$2,$3,'township_manager','第二组织',$4,true,false) RETURNING id",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "INSERT"
++    },
++    {
++      "table": "users",
++      "column": null,
++      "file": "server/__tests__/firstReleaseE2E.pg.integration.test.js",
++      "line": 133,
++      "refType": "table",
++      "codeCategory": "test-only",
++      "attribution": "explicit-qualified",
++      "sqlSnippet": "DELETE FROM public.users WHERE id=$1",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "FROM"
++    },
++    {
++      "table": "users",
++      "column": null,
++      "file": "server/__tests__/firstReleaseE2E.pg.integration.test.js",
++      "line": 138,
++      "refType": "table",
++      "codeCategory": "test-only",
++      "attribution": "explicit-qualified",
++      "sqlSnippet": "DELETE FROM public.users WHERE id=$1",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "FROM"
++    },
+     {
+       "table": "users",
+       "column": null,
+@@ -42647,7 +43388,7 @@
+       "table": "users",
+       "column": null,
+       "file": "server/__tests__/r04-t0b-pkg4-authz-and-routes.unit.test.js",
+-      "line": 449,
++      "line": 452,
+       "refType": "table",
+       "codeCategory": "test-only",
+       "attribution": "explicit-qualified",
+@@ -43180,7 +43921,7 @@
+       "table": "users",
+       "column": null,
+       "file": "server/middleware/auth.js",
+-      "line": 178,
++      "line": 181,
+       "refType": "table",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -44619,6 +45360,32 @@
+       "area": "scripts",
+       "clause": "FROM"
+     },
++    {
++      "table": "users",
++      "column": null,
++      "file": "server/scripts/r3-auth-lockout-production-probe.cjs",
++      "line": 29,
++      "refType": "table",
++      "codeCategory": "runtime-static",
++      "attribution": "explicit-qualified",
++      "sqlSnippet": "INSERT INTO public.users (username, password_hash, real_name, role, department, is_active, is_deleted) VALUES ($1,$2,$3,'viewer','锁定探针','true',false)",
++      "sourceKind": "js-string-literal",
++      "area": "scripts",
++      "clause": "INSERT"
++    },
++    {
++      "table": "users",
++      "column": null,
++      "file": "server/scripts/r3-auth-lockout-production-probe.cjs",
++      "line": 42,
++      "refType": "table",
++      "codeCategory": "runtime-static",
++      "attribution": "explicit-qualified",
++      "sqlSnippet": "DELETE FROM public.users WHERE username=$1",
++      "sourceKind": "js-string-literal",
++      "area": "scripts",
++      "clause": "FROM"
++    },
+     {
+       "table": "users",
+       "column": null,
+@@ -45232,6 +45999,19 @@
+       "area": "other",
+       "clause": "FROM"
+     },
++    {
++      "table": "users",
++      "column": "department",
++      "file": "server/__tests__/firstReleaseE2E.pg.integration.test.js",
++      "line": 114,
++      "refType": "column",
++      "codeCategory": "test-only",
++      "attribution": "single-table-unqualified",
++      "sqlSnippet": "INSERT INTO public.users (username, password_hash, real_name, role, department, employee_id, is_active, is_deleted) VALUES ($1,$2,$3,'township_manager','第二组织',$4,true,false) RETURNING id",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "INSERT"
++    },
+     {
+       "table": "users",
+       "column": "department",
+@@ -45548,7 +46328,7 @@
+       "table": "users",
+       "column": "department",
+       "file": "server/__tests__/r04-t0b-pkg4-authz-and-routes.unit.test.js",
+-      "line": 449,
++      "line": 452,
+       "refType": "column",
+       "codeCategory": "test-only",
+       "attribution": "single-table-unqualified",
+@@ -45973,6 +46753,19 @@
+       "area": "test",
+       "clause": "INSERT"
+     },
++    {
++      "table": "users",
++      "column": "department",
++      "file": "server/scripts/r3-auth-lockout-production-probe.cjs",
++      "line": 29,
++      "refType": "column",
++      "codeCategory": "runtime-static",
++      "attribution": "single-table-unqualified",
++      "sqlSnippet": "INSERT INTO public.users (username, password_hash, real_name, role, department, is_active, is_deleted) VALUES ($1,$2,$3,'viewer','锁定探针','true',false)",
++      "sourceKind": "js-string-literal",
++      "area": "scripts",
++      "clause": "INSERT"
++    },
+     {
+       "table": "users",
+       "column": "department",
+@@ -47069,7 +47862,7 @@
+       "server/sql",
+       "sql"
+     ],
+-    "scannedSqlFileCount": 176,
++    "scannedSqlFileCount": 178,
+     "scannedSqlFiles": [
+       "server/db/migrations/001_r03_core_tables.sql",
+       "server/db/migrations/005_r04_t0b_pkg4_attachment_gc.sql",
+@@ -47080,6 +47873,8 @@
+       "server/db/migrations/010_r04_mobile_v1_operations.sql",
+       "server/db/migrations/011_legacy_core_schema.sql",
+       "server/db/migrations/012_runtime_module_tables.sql",
++      "server/db/migrations/013_legacy_schema_upgrade_compat.sql",
++      "server/db/migrations/014_rule_engine_observability_columns.sql",
+       "server/db/migrations/rollback/001_r03_core_tables_down.sql",
+       "server/db/migrations/rollback/005_r04_t0b_pkg4_attachment_gc_down.sql",
+       "server/db/migrations/rollback/006_r04_dual_deploy_audit_table_down.sql",
+@@ -50525,9 +51320,9 @@
+       "inferredFromLocalTestDb": false
+     },
+     "usersDepartment": {
+-      "totalOccurrences": 63,
+-      "runtimeJsSqlOccurrences": 27,
+-      "testOnlyOccurrences": 35,
++      "totalOccurrences": 65,
++      "runtimeJsSqlOccurrences": 28,
++      "testOnlyOccurrences": 36,
+       "guaranteedByVersionedSql": true,
+       "creatingOrAlteringFiles": [
+         "sql/auth_schema.sql"
+diff --git a/server/db/migrations/run-production-migrations.cjs b/server/db/migrations/run-production-migrations.cjs
+index c093abaa..bb92edb0 100644
+--- a/server/db/migrations/run-production-migrations.cjs
++++ b/server/db/migrations/run-production-migrations.cjs
+@@ -2,7 +2,7 @@
+ 'use strict';
+ 
+ /**
+- * HSE-RELEASE-GATE-02：生产正式迁移包装器（独立于测试迁移执行器）。
++ * HSE-RELEASE-GATE-03：生产正式迁移包装器（在 RG02 基础上做安全加固）。
+  *
+  * 设计目标：
+  * - 复用 run-migrations.cjs 的正式账本 schema_migrations、SHA256 校验、正式迁移顺序、
+@@ -10,10 +10,13 @@
+  * - 默认拒绝执行（无参数、缺任一显式门禁都 exit 2 并输出 blockers）；
+  * - 强制同时具备：ALLOW_PRODUCTION_MIGRATION=1 开关、预期数据库名、预期数据库主机、
+  *   显式迁移版本范围（--from/--to）、备份完成校验文件、精确人工确认参数；
++ * - 有界 lock_timeout / statement_timeout 安全默认值与正整数上下限，并在迁移前确认 PG 实际会话参数；
++ * - 生产 TLS fail-closed：--db-ssl-mode require|verify-full（可选 --db-ssl-ca-file 仅 verify-full），
++ *   disable 仅允许 --synthetic-test-only + loopback + 非 5432 + test_*；
++ * - 备份校验必须重新计算实际文件 SHA256、实际文件大小、归档魔数、重新执行 pg_restore --list，
++ *   不能只凭 JSON 中 status=PASS 信任备份；
++ * - 生产模式不默认对业务表执行全表 COUNT，仅采集轻量 pg_class 估算并在审计中标 exact/estimated/not_collected；
+  * - 禁止 --force / --skip-sha / --ignore-backup 等绕过参数（未知参数一律拒绝）；
+- * - 非 synthetic 模式拒绝 loopback/本机测试库，避免把本机测试库伪称生产执行；
+- * - --synthetic-test-only 仅用于本机合成 test_* 库验证安全门禁，输出明确标记
+- *   syntheticTestOnly=true / productionExecution=false；
+  * - down migration 不在本包装器执行范围；不得把含 DROP 的 down 脚本作为自动生产回滚。
+  *
+  * 退出码：0 成功；1 执行失败（事务回滚并由审计记录）；2 参数/安全门禁拒绝（未连接数据库）。
+@@ -22,6 +25,9 @@
+ const fs = require('fs');
+ const path = require('path');
+ const crypto = require('crypto');
++const dns = require('dns');
++const net = require('net');
++const { spawnSync } = require('child_process');
+ const { Client } = require('pg');
+ const {
+   applyUpCore,
+@@ -29,11 +35,31 @@ const {
+   sha256,
+   MIGRATION_LOCK_KEY,
+ } = require('./run-migrations.cjs');
++const {
++  resolveTlsPolicy,
++  buildPgClientSsl,
++  describeTlsPolicy,
++  normalizeSslMode,
++  isLoopbackHost,
++} = require('../../scripts/lib/pg-tls-policy.cjs');
+ 
+ const DEFAULT_MAX_BACKUP_AGE_HOURS = 24;
+ const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1']);
+ const FORBIDDEN_ARGS = new Set(['--force', '--skip-sha', '--skip-lock', '--skip-backup', '--ignore-backup', '--yes', '--drop', '--down', '--password']);
+ 
++// 基于 RG02 实测耗时（006≈75ms、009≈6ms、013≈319ms、014≈12ms）留出充足余量；
++// 生产默认允许最多等待 30s 锁、单语句最长 5 分钟；synthetic 本机验证使用更短上限。
++const PRODUCTION_DEFAULT_LOCK_TIMEOUT_MS = 30000;
++const PRODUCTION_DEFAULT_STATEMENT_TIMEOUT_MS = 300000;
++const SYNTHETIC_DEFAULT_LOCK_TIMEOUT_MS = 5000;
++const SYNTHETIC_DEFAULT_STATEMENT_TIMEOUT_MS = 60000;
++const MIN_TIMEOUT_MS = 100;
++const MAX_LOCK_TIMEOUT_MS = 300000;
++const MAX_STATEMENT_TIMEOUT_MS = 3600000;
++const OPTIONAL_COUNT_TABLES = Object.freeze([
++  'sys_operation_log', 'legacy_migration_batches', 'file_records', 'import_logs', 'hse_assessment_rule', 'schema_migrations',
++]);
++
+ function parseArgs(argv) {
+   const opts = {
+     syntheticTestOnly: false,
+@@ -47,6 +73,9 @@ function parseArgs(argv) {
+     lockTimeoutMs: null,
+     statementTimeoutMs: null,
+     maxBackupAgeHours: DEFAULT_MAX_BACKUP_AGE_HOURS,
++    dbSslMode: null,
++    dbSslCaFile: null,
++    pgRestoreBin: null,
+     help: false,
+     unknownArgs: [],
+   };
+@@ -54,6 +83,7 @@ function parseArgs(argv) {
+     '--expected-db', '--expected-host', '--from', '--to',
+     '--backup-verification-file', '--confirm', '--audit-file',
+     '--lock-timeout-ms', '--statement-timeout-ms', '--max-backup-age-hours',
++    '--db-ssl-mode', '--db-ssl-ca-file', '--pg-restore-bin',
+   ]);
+   const assign = (key, value) => {
+     if (value === undefined || value === null || String(value).trim() === '') {
+@@ -93,22 +123,33 @@ function parseArgs(argv) {
+       '--lock-timeout-ms': 'lockTimeoutMs',
+       '--statement-timeout-ms': 'statementTimeoutMs',
+       '--max-backup-age-hours': 'maxBackupAgeHours',
++      '--db-ssl-mode': 'dbSslMode',
++      '--db-ssl-ca-file': 'dbSslCaFile',
++      '--pg-restore-bin': 'pgRestoreBin',
+     };
+     assign(map[key], val);
+   }
+   for (const k of ['lockTimeoutMs', 'statementTimeoutMs']) {
+     if (opts[k] !== null) {
+       const n = Number(opts[k]);
+-      if (!Number.isInteger(n) || n < 1 || n > 24 * 60 * 60 * 1000) {
+-        opts.unknownArgs.push(`invalid:${k}=${opts[k]}`);
++      const max = k === 'lockTimeoutMs' ? MAX_LOCK_TIMEOUT_MS : MAX_STATEMENT_TIMEOUT_MS;
++      if (!Number.isInteger(n) || n < MIN_TIMEOUT_MS || n > max) {
++        opts.unknownArgs.push(`invalid:${k}=${opts[k]}(allowed ${MIN_TIMEOUT_MS}..${max})`);
+       } else opts[k] = n;
+     }
+   }
++  if (opts.lockTimeoutMs === null) {
++    opts.lockTimeoutMs = opts.syntheticTestOnly ? SYNTHETIC_DEFAULT_LOCK_TIMEOUT_MS : PRODUCTION_DEFAULT_LOCK_TIMEOUT_MS;
++  }
++  if (opts.statementTimeoutMs === null) {
++    opts.statementTimeoutMs = opts.syntheticTestOnly ? SYNTHETIC_DEFAULT_STATEMENT_TIMEOUT_MS : PRODUCTION_DEFAULT_STATEMENT_TIMEOUT_MS;
++  }
+   {
+     const n = Number(opts.maxBackupAgeHours);
+     if (!Number.isFinite(n) || n <= 0 || n > 24 * 30) opts.unknownArgs.push(`invalid:maxBackupAgeHours=${opts.maxBackupAgeHours}`);
+     else opts.maxBackupAgeHours = n;
+   }
++  if (opts.dbSslMode !== null) opts.dbSslMode = normalizeSslMode(opts.dbSslMode);
+   return opts;
+ }
+ 
+@@ -120,7 +161,29 @@ function fileSha256(filePath) {
+   return crypto.createHash('sha256').update(fs.readFileSync(filePath)).digest('hex');
+ }
+ 
+-function validateBackupVerification({ filePath, expectedDb, expectedHost, maxAgeHours, now = Date.now() }) {
++function readArchiveMagic(filePath) {
++  let fd = null;
++  try {
++    fd = fs.openSync(filePath, 'r');
++    const buf = Buffer.alloc(5);
++    const n = fs.readSync(fd, buf, 0, 5, 0);
++    return n === 5 ? buf.toString('ascii') : null;
++  } catch (_) {
++    return null;
++  } finally {
++    if (fd !== null) { try { fs.closeSync(fd); } catch (_) {} }
++  }
++}
++
++function validateBackupVerification({
++  filePath,
++  expectedDb,
++  expectedHost,
++  maxAgeHours,
++  now = Date.now(),
++  expectedTlsMode = null,
++  pgRestoreBin = null,
++}) {
+   const blockers = [];
+   if (!filePath) {
+     blockers.push('BACKUP_VERIFICATION_FILE_MISSING');
+@@ -138,48 +201,113 @@ function validateBackupVerification({ filePath, expectedDb, expectedHost, maxAge
+     blockers.push('BACKUP_VERIFICATION_FILE_INVALID_JSON');
+     return { blockers, verification: null };
+   }
+-  if (!meta || typeof meta !== 'object') blockers.push('BACKUP_VERIFICATION_FILE_INVALID_OBJECT');
+-  else {
+-    if (meta.status !== 'PASS') blockers.push(`BACKUP_STATUS_NOT_PASS:${String(meta.status)}`);
+-    if (meta.database !== expectedDb) blockers.push(`BACKUP_DATABASE_MISMATCH:${String(meta.database)}`);
+-    if (meta.host !== expectedHost) blockers.push(`BACKUP_HOST_MISMATCH:${String(meta.host)}`);
+-    if (meta.pgRestoreListVerified !== true) blockers.push('BACKUP_PG_RESTORE_LIST_NOT_VERIFIED');
+-    if (!/^[0-9a-f]{64}$/i.test(String(meta.dumpSha256 || ''))) blockers.push('BACKUP_DUMP_SHA256_MISSING_OR_INVALID');
+-    if (!meta.backupFile || !String(meta.backupFile).trim()) blockers.push('BACKUP_FILE_PATH_MISSING');
+-    if (!meta.completedAt || Number.isNaN(Date.parse(meta.completedAt))) blockers.push('BACKUP_COMPLETED_AT_INVALID');
+-    if (meta.completedAt && !Number.isNaN(Date.parse(meta.completedAt))) {
+-      const ageHours = (now - Date.parse(meta.completedAt)) / 3600000;
+-      if (ageHours < -0.05) blockers.push('BACKUP_COMPLETED_AT_IN_FUTURE');
+-      if (ageHours > maxAgeHours) blockers.push(`BACKUP_TOO_OLD_HOURS:${ageHours.toFixed(2)}>${maxAgeHours}`);
++  const verification = {
++    verificationFile: abs,
++    verificationFileSha256: fileSha256(abs),
++    database: meta && meta.database,
++    host: meta && meta.host,
++    dumpSha256: meta && meta.dumpSha256,
++    backupFile: meta && meta.backupFile,
++    completedAt: meta && meta.completedAt,
++    pgRestoreListVerified: meta && meta.pgRestoreListVerified,
++    actualSha256: null,
++    actualSize: null,
++    archiveMagic: null,
++    pgRestoreListReverified: false,
++    pgRestoreListEntriesActual: null,
++    tlsMode: meta && meta.tlsMode ? meta.tlsMode : null,
++  };
++  if (!meta || typeof meta !== 'object' || Array.isArray(meta)) {
++    blockers.push('BACKUP_VERIFICATION_FILE_INVALID_OBJECT');
++    return { blockers, verification };
++  }
++  if (meta.status !== 'PASS') blockers.push(`BACKUP_STATUS_NOT_PASS:${String(meta.status)}`);
++  if (meta.backupKind !== 'self-managed-pg_dump-custom-format') blockers.push(`BACKUP_KIND_INVALID:${String(meta.backupKind)}`);
++  if (meta.database !== expectedDb) blockers.push(`BACKUP_DATABASE_MISMATCH:${String(meta.database)}`);
++  if (meta.host !== expectedHost) blockers.push(`BACKUP_HOST_MISMATCH:${String(meta.host)}`);
++  if (meta.pgRestoreListVerified !== true) blockers.push('BACKUP_PG_RESTORE_LIST_NOT_VERIFIED');
++  if (!/^[0-9a-f]{64}$/i.test(String(meta.dumpSha256 || ''))) blockers.push('BACKUP_DUMP_SHA256_MISSING_OR_INVALID');
++  if (typeof meta.backupFile !== 'string' || !meta.backupFile.trim()) blockers.push('BACKUP_FILE_PATH_MISSING');
++  if (!meta.completedAt || Number.isNaN(Date.parse(meta.completedAt))) blockers.push('BACKUP_COMPLETED_AT_INVALID');
++  if (meta.metaFile !== undefined && meta.metaFile !== null) {
++    if (typeof meta.metaFile !== 'string' || path.resolve(String(meta.metaFile)) !== abs) {
++      blockers.push('BACKUP_META_FILE_PATH_MISMATCH');
+     }
+-    if (meta.backupFile) {
+-      const backupAbs = path.isAbsolute(String(meta.backupFile))
+-        ? String(meta.backupFile)
+-        : path.resolve(path.dirname(abs), String(meta.backupFile));
+-      if (!fs.existsSync(backupAbs)) {
+-        blockers.push(`BACKUP_FILE_NOT_FOUND:${backupAbs}`);
++  }
++  const metaSize = Number(meta.size);
++  if (!Number.isInteger(metaSize) || metaSize <= 0) blockers.push('BACKUP_SIZE_MISSING_OR_INVALID');
++  const metaListEntries = Number(meta.pgRestoreListEntries);
++  if (!Number.isInteger(metaListEntries) || metaListEntries <= 0) blockers.push('BACKUP_PG_RESTORE_LIST_ENTRIES_MISSING_OR_INVALID');
++  if (expectedTlsMode && meta.tlsMode && meta.tlsMode !== expectedTlsMode) {
++    blockers.push(`BACKUP_TLS_MODE_MISMATCH:${String(meta.tlsMode)}!=${expectedTlsMode}`);
++  }
++  if (meta.completedAt && !Number.isNaN(Date.parse(meta.completedAt))) {
++    const ageHours = (now - Date.parse(meta.completedAt)) / 3600000;
++    if (ageHours < -0.05) blockers.push('BACKUP_COMPLETED_AT_IN_FUTURE');
++    if (ageHours > maxAgeHours) blockers.push(`BACKUP_TOO_OLD_HOURS:${ageHours.toFixed(2)}>${maxAgeHours}`);
++  }
++  if (typeof meta.backupFile === 'string' && meta.backupFile.trim()) {
++    const backupAbs = path.isAbsolute(meta.backupFile)
++      ? meta.backupFile
++      : path.resolve(path.dirname(abs), meta.backupFile);
++    if (!fs.existsSync(backupAbs)) {
++      blockers.push(`BACKUP_FILE_NOT_FOUND:${backupAbs}`);
++    } else {
++      const stat = fs.statSync(backupAbs);
++      verification.actualSize = stat.size;
++      if (!stat.isFile()) blockers.push('BACKUP_FILE_NOT_REGULAR_FILE');
++      if (stat.size <= 0) blockers.push('BACKUP_FILE_EMPTY');
++      if (Number.isInteger(metaSize) && metaSize > 0 && metaSize !== stat.size) {
++        blockers.push(`BACKUP_SIZE_MISMATCH:${metaSize}!={stat.size}`);
++      }
++      const actualSha = fileSha256(backupAbs);
++      verification.actualSha256 = actualSha;
++      if (actualSha.toLowerCase() !== String(meta.dumpSha256 || '').toLowerCase()) blockers.push('BACKUP_DUMP_SHA256_MISMATCH');
++      const magic = readArchiveMagic(backupAbs);
++      verification.archiveMagic = magic;
++      if (magic !== 'PGDMP') blockers.push('BACKUP_ARCHIVE_MAGIC_INVALID_NOT_CUSTOM_FORMAT');
++
++      // 不信任 JSON 中的 pgRestoreListVerified：必须重新执行 pg_restore --list 校验归档可读性。
++      const candidateBin = pgRestoreBin
++        || (typeof meta.pgRestorePath === 'string' && meta.pgRestorePath && fs.existsSync(meta.pgRestorePath) ? meta.pgRestorePath : null)
++        || process.env.PG_RESTORE_BIN
++        || 'pg_restore';
++      const listRes = spawnSync(candidateBin, ['--list', backupAbs], {
++        encoding: 'utf8',
++        timeout: 120000,
++        maxBuffer: 64 * 1024 * 1024,
++        windowsHide: true,
++      });
++      if (listRes.error || listRes.status !== 0) {
++        const code = listRes.error && listRes.error.code ? listRes.error.code : `exit_${listRes.status}`;
++        blockers.push(`BACKUP_PG_RESTORE_LIST_REVERIFY_FAILED:${code}`);
+       } else {
+-        const stat = fs.statSync(backupAbs);
+-        if (stat.size <= 0) blockers.push('BACKUP_FILE_EMPTY');
+-        if (Number(meta.size) && Number(meta.size) !== stat.size) blockers.push(`BACKUP_SIZE_MISMATCH:${meta.size}!={stat.size}`);
+-        const actualSha = fileSha256(backupAbs);
+-        if (actualSha.toLowerCase() !== String(meta.dumpSha256 || '').toLowerCase()) blockers.push('BACKUP_DUMP_SHA256_MISMATCH');
++        const entries = String(listRes.stdout || '').split(/\r?\n/).filter((l) => /^\d+;/.test(l)).length;
++        verification.pgRestoreListEntriesActual = entries;
++        if (entries <= 0) {
++          blockers.push('BACKUP_PG_RESTORE_LIST_REVERIFY_EMPTY');
++        } else {
++          verification.pgRestoreListReverified = true;
++          if (Number.isInteger(metaListEntries) && metaListEntries > 0 && entries !== metaListEntries) {
++            blockers.push(`BACKUP_PG_RESTORE_LIST_ENTRIES_MISMATCH:${metaListEntries}!={entries}`);
++          }
++        }
+       }
+     }
+   }
+-  return {
+-    blockers,
+-    verification: {
+-      verificationFile: abs,
+-      verificationFileSha256: fileSha256(abs),
+-      database: meta && meta.database,
+-      host: meta && meta.host,
+-      dumpSha256: meta && meta.dumpSha256,
+-      backupFile: meta && meta.backupFile,
+-      completedAt: meta && meta.completedAt,
+-      pgRestoreListVerified: meta && meta.pgRestoreListVerified,
+-    },
+-  };
++  return { blockers, verification };
++}
++
++function resolveWrapperTlsPolicy(opts, env) {
++  const port = Number(env.DB_PORT || 5432);
++  return resolveTlsPolicy({
++    mode: opts.dbSslMode || env.DB_SSL_MODE || null,
++    caFile: opts.dbSslCaFile || env.DB_SSL_CA_FILE || null,
++    syntheticTestOnly: opts.syntheticTestOnly,
++    host: opts.expectedHost || env.DB_HOST,
++    port,
++    database: opts.expectedDb || env.DB_NAME,
++  });
+ }
+ 
+ function collectBlockers(opts, env) {
+@@ -207,6 +335,8 @@ function collectBlockers(opts, env) {
+     if (LOOPBACK_HOSTS.has(String(opts.expectedHost || '').toLowerCase())) blockers.push('NON_SYNTHETIC_MODE_REFUSES_LOOPBACK_HOST');
+     if (['postgres', 'template0', 'template1'].includes(String(opts.expectedDb || '').toLowerCase())) blockers.push('RESERVED_DATABASE_NAME_REFUSED');
+   }
++  const tls = resolveWrapperTlsPolicy(opts, env);
++  blockers.push(...tls.blockers);
+   if (opts.fromVersion && opts.toVersion) {
+     if (!/^\d{3}$/.test(opts.fromVersion) || !/^\d{3}$/.test(opts.toVersion)) {
+       blockers.push('VERSION_FORMAT_MUST_BE_3_DIGITS');
+@@ -232,21 +362,87 @@ function writeAudit(auditFile, record) {
+   fs.appendFileSync(abs, `${JSON.stringify(record)}\n`, 'utf8');
+ }
+ 
+-async function queryOptionalCounts(client) {
+-  const tables = ['sys_operation_log', 'legacy_migration_batches', 'file_records', 'import_logs', 'hse_assessment_rule', 'schema_migrations'];
++/**
++ * 轻量行数采集：
++ * - exact（仅 synthetic）：对白名单表执行精确 count(*)；
++ * - estimated（production 默认）：只读 pg_class.reltuples，不扫业务表；
++ * - not_collected：表不存在/无统计/查询失败时明确标记并保留错误码，不静默伪装为正常 null。
++ */
++async function queryOptionalCounts(client, { mode = 'estimated' } = {}) {
+   const out = {};
+-  for (const t of tables) {
+-    try {
+-      const r = await client.query(`SELECT to_regclass('public.${t}') AS reg`);
+-      if (r.rows[0] && r.rows[0].reg) {
++  if (mode === 'exact') {
++    for (const t of OPTIONAL_COUNT_TABLES) {
++      try {
++        const reg = (await client.query('SELECT to_regclass($1) AS reg', [`public.${t}`])).rows[0].reg;
++        if (!reg) {
++          out[t] = { status: 'not_collected', value: null, reason: 'TABLE_NOT_PRESENT' };
++          continue;
++        }
+         const c = await client.query(`SELECT count(*)::int AS n FROM public.${t}`);
+-        out[t] = c.rows[0].n;
+-      } else out[t] = null;
+-    } catch (_) { out[t] = null; }
++        out[t] = { status: 'exact', value: c.rows[0].n, method: 'count_star' };
++      } catch (err) {
++        out[t] = { status: 'not_collected', value: null, reason: 'QUERY_ERROR', errorCode: err && err.code ? String(err.code) : 'CLIENT_ERROR' };
++      }
++    }
++    return out;
++  }
++  for (const t of OPTIONAL_COUNT_TABLES) {
++    try {
++      const r = await client.query(
++        'SELECT c.reltuples::float8 AS reltuples, c.relkind FROM pg_class c WHERE c.oid = to_regclass($1)',
++        [`public.${t}`],
++      );
++      if (!r.rows || r.rows.length === 0) {
++        out[t] = { status: 'not_collected', value: null, reason: 'TABLE_NOT_PRESENT' };
++        continue;
++      }
++      const reltuples = r.rows[0].reltuples;
++      if (reltuples === null || reltuples === undefined || Number(reltuples) < 0) {
++        out[t] = { status: 'not_collected', value: null, reason: 'NO_STATISTICS' };
++      } else {
++        out[t] = { status: 'estimated', value: Math.max(0, Math.round(Number(reltuples))), method: 'pg_class.reltuples' };
++      }
++    } catch (err) {
++      out[t] = { status: 'not_collected', value: null, reason: 'QUERY_ERROR', errorCode: err && err.code ? String(err.code) : 'CLIENT_ERROR' };
++    }
+   }
+   return out;
+ }
+ 
++async function applyAndConfirmSessionTimeouts(client, { lockTimeoutMs, statementTimeoutMs }) {
++  await client.query(
++    "SELECT set_config('lock_timeout', $1, false) AS lock_timeout, set_config('statement_timeout', $2, false) AS statement_timeout",
++    [`${lockTimeoutMs}ms`, `${statementTimeoutMs}ms`],
++  );
++  const r = (await client.query(
++    "SELECT round(extract(epoch from current_setting('lock_timeout')::interval) * 1000)::bigint AS lock_timeout_ms, round(extract(epoch from current_setting('statement_timeout')::interval) * 1000)::bigint AS statement_timeout_ms",
++  )).rows[0];
++  const actualLock = Number(r.lock_timeout_ms);
++  const actualStatement = Number(r.statement_timeout_ms);
++  if (actualLock !== lockTimeoutMs || actualStatement !== statementTimeoutMs) {
++    const err = new Error(`SESSION_TIMEOUT_CONFIRMATION_FAILED:lock=${actualLock}/${lockTimeoutMs},statement=${actualStatement}/${statementTimeoutMs}`);
++    err.code = 'SESSION_TIMEOUT_CONFIRMATION_FAILED';
++    throw err;
++  }
++  return { lockTimeoutMs: actualLock, statementTimeoutMs: actualStatement };
++}
++
++async function resolveExpectedHostAddresses(host) {
++  const expected = String(host || '').trim().toLowerCase();
++  if (!expected) return [];
++  if (net.isIP(expected)) return [expected];
++  try {
++    const res = await dns.promises.lookup(expected, { all: true });
++    return res.map((r) => String(r.address || '').toLowerCase()).filter(Boolean);
++  } catch (_) {
++    return [];
++  }
++}
++
++function normalizeIp(ip) {
++  return String(ip || '').trim().toLowerCase().replace(/^::ffff:/, '');
++}
++
+ function sanitizeError(err) {
+   return {
+     message: String((err && err.message) || err || 'unknown').slice(0, 500),
+@@ -263,12 +459,18 @@ async function main() {
+   if (opts.help) {
+     console.log(JSON.stringify({
+       wrapper: 'hse-production-migration-wrapper',
+-      usage: 'ALLOW_PRODUCTION_MIGRATION=1 DB_HOST=... DB_PORT=... DB_USER=... DB_NAME=... node scripts/../../db/migrations/run-production-migrations.cjs --synthetic-test-only|--expected-db <db> --expected-host <host> --from <NNN> --to <NNN> --backup-verification-file <meta.json> --confirm "MIGRATE <db> ON <host> VERSIONS <from>-<to>" [--audit-file <jsonl>] [--lock-timeout-ms N] [--statement-timeout-ms N]',
++      usage: 'ALLOW_PRODUCTION_MIGRATION=1 DB_HOST=... DB_PORT=... DB_USER=... DB_NAME=... node scripts/../../db/migrations/run-production-migrations.cjs --synthetic-test-only|--expected-db <db> --expected-host <host> --from <NNN> --to <NNN> --backup-verification-file <meta.json> --confirm "MIGRATE <db> ON <host> VERSIONS <from>-<to>" [--db-ssl-mode require|verify-full|disable] [--db-ssl-ca-file <ca.pem>] [--audit-file <jsonl>] [--lock-timeout-ms N] [--statement-timeout-ms N] [--pg-restore-bin <pg_restore>]',
+       forbiddenArgs: [...FORBIDDEN_ARGS],
+-      note: '缺任一显式门禁 exit 2；非 synthetic 模式拒绝 test_* 数据库与 loopback 主机；本包装器不执行任何 down migration。',
++      defaults: {
++        production: { lockTimeoutMs: PRODUCTION_DEFAULT_LOCK_TIMEOUT_MS, statementTimeoutMs: PRODUCTION_DEFAULT_STATEMENT_TIMEOUT_MS, tlsModeRequired: true },
++        syntheticTestOnly: { lockTimeoutMs: SYNTHETIC_DEFAULT_LOCK_TIMEOUT_MS, statementTimeoutMs: SYNTHETIC_DEFAULT_STATEMENT_TIMEOUT_MS, defaultTlsMode: 'disable' },
++        allowedRanges: { lockTimeoutMs: [MIN_TIMEOUT_MS, MAX_LOCK_TIMEOUT_MS], statementTimeoutMs: [MIN_TIMEOUT_MS, MAX_STATEMENT_TIMEOUT_MS] },
++      },
++      note: '缺任一显式门禁 exit 2；非 synthetic 模式拒绝 test_* 数据库、loopback 主机与无 TLS 配置；备份校验会重算 SHA256/大小/魔数并重新执行 pg_restore --list；本包装器不执行任何 down migration。',
+     }, null, 2));
+     return 0;
+   }
++  const tlsResolved = resolveWrapperTlsPolicy(opts, env);
+   const baseAudit = {
+     wrapper: 'hse-production-migration-wrapper',
+     startedAt: new Date().toISOString(),
+@@ -279,6 +481,10 @@ async function main() {
+     expectedHost: opts.expectedHost || null,
+     versionRange: opts.fromVersion && opts.toVersion ? `${opts.fromVersion}-${opts.toVersion}` : null,
+     auditFile: opts.auditFile ? path.resolve(opts.auditFile) : null,
++    lockTimeoutMs: opts.lockTimeoutMs,
++    statementTimeoutMs: opts.statementTimeoutMs,
++    tls: describeTlsPolicy(tlsResolved.policy),
++    rowCountMode: opts.syntheticTestOnly ? 'exact' : 'estimated',
+   };
+   const blockers = collectBlockers(opts, env);
+   if (opts.backupVerificationFile && !opts.help) {
+@@ -287,6 +493,8 @@ async function main() {
+       expectedDb: opts.expectedDb,
+       expectedHost: opts.expectedHost,
+       maxAgeHours: opts.maxBackupAgeHours,
++      expectedTlsMode: tlsResolved.policy.mode || null,
++      pgRestoreBin: opts.pgRestoreBin || null,
+     });
+     blockers.push(...backupCheck.blockers);
+     baseAudit.backupVerification = backupCheck.verification;
+@@ -301,25 +509,38 @@ async function main() {
+   let client = null;
+   const audit = {
+     ...baseAudit,
+-    lockTimeoutMs: opts.lockTimeoutMs,
+-    statementTimeoutMs: opts.statementTimeoutMs,
+     advisoryLockKey: MIGRATION_LOCK_KEY,
+   };
+   try {
++    const port = Number(env.DB_PORT || 5432);
+     client = new Client({
+       host: env.DB_HOST,
+-      port: Number(env.DB_PORT || 5432),
++      port,
+       user: env.DB_USER,
+       database: env.DB_NAME,
+       ...(env.DB_PASSWORD ? { password: env.DB_PASSWORD } : {}),
++      ...(buildPgClientSsl(tlsResolved.policy, opts.expectedHost || env.DB_HOST) ? { ssl: buildPgClientSsl(tlsResolved.policy, opts.expectedHost || env.DB_HOST) } : {}),
+       max: 1,
+       connectionTimeoutMillis: 10000,
+       application_name: 'hse-production-migration-wrapper',
+     });
+     await client.connect();
+     const ident = (await client.query(
+-      "SELECT current_database() AS db_name, current_user AS db_user, inet_server_addr()::text AS server_addr, inet_server_port() AS server_port, current_setting('server_version') AS server_version, current_setting('server_version_num') AS server_version_num, pg_is_in_recovery() AS in_recovery",
++      "SELECT current_database() AS db_name, current_user AS db_user, host(inet_server_addr()) AS server_addr, inet_server_port() AS server_port, current_setting('server_version') AS server_version, current_setting('server_version_num') AS server_version_num, pg_is_in_recovery() AS in_recovery",
+     )).rows[0];
++    let systemIdentifier = null;
++    try {
++      const sys = (await client.query('SELECT system_identifier::text AS system_identifier FROM pg_control_system()')).rows[0];
++      systemIdentifier = sys ? sys.system_identifier : null;
++    } catch (sysErr) {
++      audit.systemIdentifierReadErrorCode = sysErr && sysErr.code ? String(sysErr.code) : null;
++    }
++    const expectedAddresses = await resolveExpectedHostAddresses(opts.expectedHost || env.DB_HOST);
++    const actualServerAddr = normalizeIp(ident.server_addr);
++    const hostMatched = Boolean(actualServerAddr) && expectedAddresses.map(normalizeIp).includes(actualServerAddr);
++    const portMatched = Number(ident.server_port) === port;
++    const dbMatched = ident.db_name === opts.expectedDb;
++    const userMatched = String(ident.db_user) === String(env.DB_USER);
+     audit.connectedIdentity = {
+       dbName: ident.db_name,
+       user: ident.db_user,
+@@ -328,23 +549,37 @@ async function main() {
+       serverVersion: ident.server_version,
+       serverVersionNum: ident.server_version_num,
+       inRecovery: ident.in_recovery,
++      systemIdentifier,
+     };
+-    if (ident.db_name !== opts.expectedDb) {
+-      const record = { ...audit, endedAt: new Date().toISOString(), status: 'REJECTED', exitCode: 2, blockers: [`CONNECTED_DB_MISMATCH:${ident.db_name}!=${opts.expectedDb}`] };
+-      writeAudit(opts.auditFile, record);
+-      console.log(JSON.stringify(record, null, 2));
+-      return 2;
++    audit.identityChecks = {
++      envExpectedDbEqual: String(env.DB_NAME) === String(opts.expectedDb),
++      envExpectedHostEqual: String(env.DB_HOST).toLowerCase() === String(opts.expectedHost).toLowerCase(),
++      connectedDbMatched: dbMatched,
++      connectedUserMatched: userMatched,
++      connectedServerPortMatched: portMatched,
++      connectedServerHostMatched: hostMatched,
++      tlsHostnameVerificationEnabled: tlsResolved.policy.hostnameVerification,
++    };
++    const identityBlockers = [];
++    if (!dbMatched) identityBlockers.push(`CONNECTED_DB_MISMATCH:${ident.db_name}!=${opts.expectedDb}`);
++    if (!userMatched) identityBlockers.push(`CONNECTED_USER_MISMATCH:${ident.db_user}!=${env.DB_USER}`);
++    if (!portMatched) identityBlockers.push(`CONNECTED_SERVER_PORT_MISMATCH:${ident.server_port}!=${port}`);
++    if (!hostMatched) identityBlockers.push(`CONNECTED_SERVER_HOST_MISMATCH:${String(opts.expectedHost || env.DB_HOST)}`);
++    if (ident.in_recovery === true) identityBlockers.push('DB_IN_RECOVERY_READ_ONLY');
++    if (opts.syntheticTestOnly && !/^test_[A-Za-z0-9_]+$/.test(ident.db_name)) {
++      identityBlockers.push('SYNTHETIC_MODE_CONNECTED_NON_TEST_DB');
+     }
+-    if (ident.in_recovery === true) {
+-      const record = { ...audit, endedAt: new Date().toISOString(), status: 'REJECTED', exitCode: 2, blockers: ['DB_IN_RECOVERY_READ_ONLY'] };
++    if (identityBlockers.length > 0) {
++      const record = { ...audit, endedAt: new Date().toISOString(), status: 'REJECTED', exitCode: 2, blockers: identityBlockers };
+       writeAudit(opts.auditFile, record);
+       console.log(JSON.stringify(record, null, 2));
+       return 2;
+     }
+-    if (opts.syntheticTestOnly && !/^test_[A-Za-z0-9_]+$/.test(ident.db_name)) {
+-      throw new Error('SYNTHETIC_MODE_CONNECTED_NON_TEST_DB');
+-    }
+-    audit.rowCountsBefore = await queryOptionalCounts(client);
++    audit.sessionSettingsConfirmed = await applyAndConfirmSessionTimeouts(client, {
++      lockTimeoutMs: opts.lockTimeoutMs,
++      statementTimeoutMs: opts.statementTimeoutMs,
++    });
++    audit.rowCountsBefore = await queryOptionalCounts(client, { mode: opts.syntheticTestOnly ? 'exact' : 'estimated' });
+     const ledgerBefore = (await client.query("SELECT to_regclass('public.schema_migrations') AS reg")).rows[0].reg
+       ? (await client.query('SELECT version, name, sha256, execution_ms, applied_at FROM public.schema_migrations ORDER BY version')).rows
+       : [];
+@@ -353,8 +588,8 @@ async function main() {
+       expectedDbName: opts.expectedDb,
+       fromVersion: opts.fromVersion,
+       toVersion: opts.toVersion,
+-      lockTimeoutMs: opts.lockTimeoutMs || undefined,
+-      statementTimeoutMs: opts.statementTimeoutMs || undefined,
++      lockTimeoutMs: opts.lockTimeoutMs,
++      statementTimeoutMs: opts.statementTimeoutMs,
+       onMigrationStart: (m) => {
+         console.error(`[production-migration] applying ${m.version} ${m.name}`);
+       },
+@@ -365,7 +600,7 @@ async function main() {
+     audit.ledgerAfter = ledgerAfter;
+     audit.applied = applied;
+     audit.alreadyAppliedInRange = alreadyApplied;
+-    audit.rowCountsAfter = await queryOptionalCounts(client);
++    audit.rowCountsAfter = await queryOptionalCounts(client, { mode: opts.syntheticTestOnly ? 'exact' : 'estimated' });
+     try {
+       const lingeringAdvisory = (await client.query(
+         'SELECT count(*)::int AS n FROM pg_locks WHERE locktype = $1 AND objid = $2 AND pid <> pg_backend_pid()',
+@@ -404,4 +639,19 @@ if (require.main === module) {
+   });
+ }
+ 
+-module.exports = { parseArgs, collectBlockers, validateBackupVerification, expectedConfirmToken, DEFAULT_MAX_BACKUP_AGE_HOURS };
++module.exports = {
++  parseArgs,
++  collectBlockers,
++  validateBackupVerification,
++  expectedConfirmToken,
++  queryOptionalCounts,
++  resolveWrapperTlsPolicy,
++  DEFAULT_MAX_BACKUP_AGE_HOURS,
++  PRODUCTION_DEFAULT_LOCK_TIMEOUT_MS,
++  PRODUCTION_DEFAULT_STATEMENT_TIMEOUT_MS,
++  SYNTHETIC_DEFAULT_LOCK_TIMEOUT_MS,
++  SYNTHETIC_DEFAULT_STATEMENT_TIMEOUT_MS,
++  MIN_TIMEOUT_MS,
++  MAX_LOCK_TIMEOUT_MS,
++  MAX_STATEMENT_TIMEOUT_MS,
++};
+diff --git a/server/scripts/lib/pg-tls-policy.cjs b/server/scripts/lib/pg-tls-policy.cjs
+new file mode 100644
+index 00000000..51878483
+--- /dev/null
++++ b/server/scripts/lib/pg-tls-policy.cjs
+@@ -0,0 +1,151 @@
++'use strict';
++
++/**
++ * HSE-RELEASE-GATE-03：Node pg 预检连接与 libpq 子进程（pg_dump/pg_restore）统一的 TLS 策略。
++ *
++ * 规则：
++ * - 支持 require（链路加密，不验证 CA）、verify-full（验证 CA 与主机名）与仅限本机合成环境的 disable；
++ * - 生产/外部连接缺 TLS 配置必须 fail-closed；disable 只在显式 synthetic-only + loopback + 非 5432 + test_* 下允许；
++ * - CA 证书只用于 verify-full，证书内容/路径/密码不写入日志或公开证据（仅记录布尔标记）；
++ * - Node pg 与 libpq 使用相同模式：PGSSLMODE / PGSSLROOTCERT 与 pg.Client ssl 选项保持一致。
++ */
++
++const fs = require('fs');
++const path = require('path');
++
++const VALID_SSL_MODES = Object.freeze(['require', 'verify-full', 'disable']);
++const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1']);
++
++function normalizeSslMode(value) {
++  if (value === undefined || value === null) return null;
++  const s = String(value).trim().toLowerCase();
++  return s || null;
++}
++
++function isLoopbackHost(host) {
++  return LOOPBACK_HOSTS.has(String(host || '').trim().toLowerCase());
++}
++
++function loadCaFile(caFile) {
++  if (!caFile) return { ok: true, ca: null, caFileAbs: null };
++  const abs = path.resolve(String(caFile));
++  try {
++    const st = fs.statSync(abs);
++    if (!st.isFile() || st.size <= 0) {
++      return { ok: false, code: 'DB_SSL_CA_FILE_NOT_REGULAR_OR_EMPTY', ca: null, caFileAbs: null };
++    }
++    const ca = fs.readFileSync(abs);
++    if (!ca || ca.length === 0) {
++      return { ok: false, code: 'DB_SSL_CA_FILE_EMPTY', ca: null, caFileAbs: null };
++    }
++    return { ok: true, ca, caFileAbs: abs };
++  } catch (err) {
++    // 不返回文件路径/原始异常细节，避免敏感路径进入日志
++    return { ok: false, code: `DB_SSL_CA_FILE_UNREADABLE:${err && err.code ? err.code : 'ERROR'}`, ca: null, caFileAbs: null };
++  }
++}
++
++/**
++ * 校验 TLS 策略。
++ * @param {Object} input
++ * @param {string|null} input.mode 原始模式（CLI 或 env）
++ * @param {string|null} input.caFile CA 文件路径（CLI 或 env）
++ * @param {boolean} input.syntheticTestOnly 是否显式 synthetic 测试模式
++ * @param {string} input.host 目标主机
++ * @param {number} input.port 目标端口
++ * @param {string} input.database 目标库名
++ * @param {boolean} [input.requireExplicitMode=true] 缺模式是否阻断（生产默认 true）
++ * @param {boolean} [input.allowDefaultDisableForLocalRestore=false] 仅恢复验证脚本可显式声明本机受限环境默认 disable
++ */
++function resolveTlsPolicy(input = {}) {
++  const blockers = [];
++  const syntheticTestOnly = Boolean(input.syntheticTestOnly);
++  const port = Number(input.port);
++  let mode = normalizeSslMode(input.mode);
++  if (!mode && syntheticTestOnly) mode = 'disable';
++  if (!mode && input.allowDefaultDisableForLocalRestore) mode = 'disable';
++
++  if (!mode) {
++    blockers.push('DB_TLS_MODE_REQUIRED');
++  } else if (!VALID_SSL_MODES.includes(mode)) {
++    blockers.push(`DB_TLS_MODE_INVALID:${mode}`);
++  }
++
++  let ca = null;
++  let caFileAbs = null;
++  if (mode === 'disable') {
++    const localOnly = syntheticTestOnly || Boolean(input.allowDefaultDisableForLocalRestore);
++    const dbOk = /^test_[A-Za-z0-9_]+$/.test(String(input.database || ''));
++    if (!localOnly) blockers.push('DB_TLS_DISABLE_REQUIRES_SYNTHETIC_TEST_ONLY');
++    if (!isLoopbackHost(input.host)) blockers.push('DB_TLS_DISABLE_REQUIRES_LOOPBACK_HOST');
++    if (port === 5432) blockers.push('DB_TLS_DISABLE_FORBIDS_PORT_5432');
++    if (!dbOk) blockers.push('DB_TLS_DISABLE_REQUIRES_TEST_DATABASE');
++    if (input.caFile) blockers.push('DB_SSL_CA_FILE_NOT_ALLOWED_WITH_DISABLE');
++  } else if (mode === 'require') {
++    if (input.caFile) blockers.push('DB_SSL_CA_FILE_REQUIRES_VERIFY_FULL');
++  } else if (mode === 'verify-full') {
++    if (input.caFile) {
++      const loaded = loadCaFile(input.caFile);
++      if (!loaded.ok) blockers.push(loaded.code);
++      else { ca = loaded.ca; caFileAbs = loaded.caFileAbs; }
++    }
++  }
++
++  return {
++    blockers,
++    policy: {
++      mode,
++      ca,
++      caFile: caFileAbs,
++      caFileUsed: Boolean(caFileAbs),
++      hostnameVerification: mode === 'verify-full',
++    },
++  };
++}
++
++/** 构造 node-postgres Client/Pool 的 ssl 选项；disable 返回 undefined。 */
++function buildPgClientSsl(policy, host) {
++  if (!policy || !policy.mode || policy.mode === 'disable') return undefined;
++  if (policy.mode === 'require') return { rejectUnauthorized: false };
++  if (policy.mode === 'verify-full') {
++    const ssl = { rejectUnauthorized: true };
++    if (policy.ca) ssl.ca = policy.ca;
++    if (host) ssl.servername = String(host);
++    return ssl;
++  }
++  throw new Error(`UNSUPPORTED_DB_TLS_MODE:${policy.mode}`);
++}
++
++/** 构造 libpq 子进程环境：与 Node pg 保持相同 sslmode 与 CA 文件。 */
++function buildLibpqEnv(baseEnv, policy) {
++  const env = { ...(baseEnv || {}) };
++  if (!policy) return env;
++  if (policy.mode === 'require' || policy.mode === 'verify-full' || policy.mode === 'disable') {
++    env.PGSSLMODE = policy.mode;
++  }
++  if (policy.mode === 'verify-full' && policy.caFile) {
++    env.PGSSLROOTCERT = policy.caFile;
++  } else {
++    delete env.PGSSLROOTCERT;
++  }
++  return env;
++}
++
++function describeTlsPolicy(policy) {
++  return {
++    mode: policy && policy.mode ? policy.mode : null,
++    caFileUsed: Boolean(policy && policy.caFileUsed),
++    hostnameVerification: Boolean(policy && policy.hostnameVerification),
++  };
++}
++
++module.exports = {
++  VALID_SSL_MODES,
++  normalizeSslMode,
++  isLoopbackHost,
++  loadCaFile,
++  resolveTlsPolicy,
++  buildPgClientSsl,
++  buildLibpqEnv,
++  describeTlsPolicy,
++};
+diff --git a/server/scripts/native-pg-backup.cjs b/server/scripts/native-pg-backup.cjs
+index 45d66cee..9a81c5c9 100644
+--- a/server/scripts/native-pg-backup.cjs
++++ b/server/scripts/native-pg-backup.cjs
+@@ -2,15 +2,17 @@
+ 'use strict';
+ 
+ /**
+- * HSE-RELEASE-GATE-02：原生 PostgreSQL 逻辑备份脚本（用于腾讯云 PostgreSQL 等外部实例，
+- * 不绑定 Docker 内的 hse-db 容器）。
++ * HSE-RELEASE-GATE-03：原生 PostgreSQL 逻辑备份脚本（用于腾讯云 PostgreSQL 等外部实例，
++ * 不绑定 Docker 内的 hse-db 容器；在 RG02 基础上统一 TLS 策略并加强完整性重校验）。
+  *
+  * 安全约束：
+- * - 密码绝不接受命令行参数，只从 PGPASSWORD 或 PGPASSFILE 环境变量注入；
++ * - 密码绝不接受命令行参数，只从 PGPASSWORD 或 PGPASSFILE 受保护通道注入；
+  * - 禁止 --password/--pgpassword 等参数；不读取/不输出任何 secret；
++ * - TLS 与生产迁移包装器统一：--db-ssl-mode require|verify-full|disable（disable 仅限
++ *   --synthetic-test-only + loopback + 非 5432 + test_*）；pg.Client 与 pg_dump/pg_restore 使用同一策略；
+  * - 默认只读源库（连接后仅 SELECT 会话信息/统计，随后调用 pg_dump）；
+- * - 生成自定义格式归档（-Fc）、时间戳+库标识+PG 主版本文件名、SHA256、pg_restore --list 校验；
+- * - 产出 .meta.json（供生产迁移包装器 --backup-verification-file 校验）。
++ * - 生成自定义格式归档（-Fc）、时间戳+库标识+PG 主版本文件名、SHA256、pg_restore --list 校验、
++ *   归档魔数/大小/SHA 二次复核；产出 .meta.json（供生产迁移包装器 --backup-verification-file 校验）。
+  *
+  * 说明：这是自建 pg_dump 备份，不等同于腾讯云自动备份/PITR；两者不能互相冒充。
+  * 退出码：0 PASS；1 备份/校验失败；2 参数错误。
+@@ -21,18 +23,27 @@ const path = require('path');
+ const crypto = require('crypto');
+ const { spawnSync } = require('child_process');
+ const { Client } = require('pg');
++const {
++  resolveTlsPolicy,
++  buildPgClientSsl,
++  buildLibpqEnv,
++  describeTlsPolicy,
++} = require('./lib/pg-tls-policy.cjs');
+ 
+ const FORBIDDEN_ARGS = ['--password', '--pgpassword', '--pass', '-W'];
+ 
+ function parseArgs(argv) {
+-  const opts = { help: false, unknown: [], missing: [] };
++  const opts = { help: false, unknown: [], missing: [], keyTables: [], syntheticTestOnly: false };
+   const map = {
+     '--host': 'host', '--port': 'port', '--database': 'database', '--user': 'user',
+     '--output-dir': 'outputDir', '--pg-bin-dir': 'pgBinDir', '--label': 'label',
++    '--db-ssl-mode': 'dbSslMode', '--db-ssl-ca-file': 'dbSslCaFile',
++    '--key-table': 'keyTable',
+   };
+   for (let i = 0; i < argv.length; i += 1) {
+     const arg = argv[i];
+     if (arg === '--help' || arg === '-h') { opts.help = true; continue; }
++    if (arg === '--synthetic-test-only') { opts.syntheticTestOnly = true; continue; }
+     if (FORBIDDEN_ARGS.some((f) => arg === f || arg.startsWith(`${f}=`))) {
+       const flag = arg.includes('=') ? arg.slice(0, arg.indexOf('=')) : arg;
+       if (!arg.includes('=') && i + 1 < argv.length && !argv[i + 1].startsWith('--')) i += 1;
+@@ -45,7 +56,8 @@ function parseArgs(argv) {
+     if (!map[key]) { opts.unknown.push(arg); continue; }
+     if (val === undefined) val = argv[++i];
+     if (val === undefined || String(val).trim() === '') { opts.missing.push(key); continue; }
+-    opts[map[key]] = String(val);
++    if (map[key] === 'keyTable') opts.keyTables.push(String(val));
++    else opts[map[key]] = String(val);
+   }
+   return opts;
+ }
+@@ -66,10 +78,48 @@ function sha256File(file) {
+   return h.digest('hex');
+ }
+ 
+-function sanitize(text, env) {
++function readArchiveMagic(file) {
++  let fd = null;
++  try {
++    fd = fs.openSync(file, 'r');
++    const b = Buffer.alloc(5);
++    return fs.readSync(fd, b, 0, 5, 0) === 5 ? b.toString('ascii') : null;
++  } catch (_) {
++    return null;
++  } finally {
++    if (fd !== null) { try { fs.closeSync(fd); } catch (_) {} }
++  }
++}
++
++/** 从 PGPASSFILE 读取匹配凭据（仅内存使用，不落日志/证据）；Node pg 不自动解析 .pgpass。 */
++function readPgpassPassword(pgpassfile, { host, port, database, user }) {
++  if (!pgpassfile) return null;
++  try {
++    const raw = fs.readFileSync(pgpassfile, 'utf8');
++    for (const line of raw.split(/\r?\n/)) {
++      if (!line || line.startsWith('#')) continue;
++      const fields = [];
++      let cur = '';
++      for (let i = 0; i < line.length; i += 1) {
++        const ch = line[i];
++        if (ch === '\\' && i + 1 < line.length) { cur += line[i + 1]; i += 1; continue; }
++        if (ch === ':') { fields.push(cur); cur = ''; continue; }
++        cur += ch;
++      }
++      fields.push(cur);
++      if (fields.length < 5) continue;
++      const [h, p, d, u, pw] = fields;
++      const match = (pattern, value) => pattern === '*' || String(pattern) === String(value);
++      if (match(h, host) && match(p, String(port)) && match(d, database) && match(u, user)) return pw;
++    }
++  } catch (_) { /* 凭据文件不可读时由连接失败侧 fail-closed */ }
++  return null;
++}
++
++function sanitize(text, env, extraSecret = null) {
+   let s = String(text || '');
+-  const secret = env.PGPASSWORD;
+-  if (secret && secret.length >= 4) s = s.split(secret).join('***');
++  const secrets = [env.PGPASSWORD, extraSecret].filter((x) => typeof x === 'string' && x.length >= 4);
++  for (const secret of secrets) s = s.split(secret).join('***');
+   return s.replace(/(password\s*[=:]\s*)(\S+)/gi, '$1***').slice(0, 2000);
+ }
+ 
+@@ -104,9 +154,11 @@ async function main() {
+   if (opts.help) {
+     console.log(JSON.stringify({
+       tool: 'native-pg-backup',
+-      usage: 'PGPASSWORD=... (or PGPASSFILE=...) node scripts/native-pg-backup.cjs --host <host> --port <port> --database <db> --user <user> --output-dir <dir> [--pg-bin-dir <dir>] [--label <safe-label>]',
++      usage: 'PGPASSWORD=... (or PGPASSFILE=...) node scripts/native-pg-backup.cjs --host <host> --port <port> --database <db> --user <user> --output-dir <dir> --db-ssl-mode require|verify-full|disable [--db-ssl-ca-file <ca.pem>] [--pg-bin-dir <dir>] [--label <safe-label>] [--key-table <table>] [--synthetic-test-only]',
+       passwordPolicy: '禁止 --password/--pgpassword 参数；密码仅通过 PGPASSWORD 或 PGPASSFILE 注入；不会写入仓库/日志/证据。',
+-      archive: 'pg_dump -Fc --no-owner --no-privileges; pg_restore --list 校验；输出 <backup>.meta.json',
++      tlsPolicy: '生产必须显式 require 或 verify-full（verify-full 可带独立 CA 文件）；disable 仅允许 --synthetic-test-only + loopback + 非 5432 + test_*；pg.Client 与 pg_dump/pg_restore 使用相同 TLS 策略。',
++      archive: 'pg_dump -Fc --no-owner --no-privileges; 归档魔数 PGDMP + pg_restore --list + 大小/SHA256 二次复核；输出 <backup>.meta.json',
++      backupKindNote: '自建 pg_dump 逻辑备份，不等同于腾讯云自动备份/PITR。',
+     }, null, 2));
+     return 0;
+   }
+@@ -118,6 +170,19 @@ async function main() {
+   if (!Number.isInteger(port) || port < 1 || port > 65535) argErrors.push('INVALID_PORT');
+   if (opts.database && !/^[A-Za-z0-9_]+$/.test(opts.database)) argErrors.push('INVALID_DATABASE_IDENTIFIER');
+   if (opts.label && !/^[A-Za-z0-9_.-]+$/.test(opts.label)) argErrors.push('INVALID_LABEL');
++  for (const t of opts.keyTables) {
++    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(t)) argErrors.push(`INVALID_KEY_TABLE:${t}`);
++  }
++  if (new Set(opts.keyTables).size !== opts.keyTables.length) argErrors.push('DUPLICATE_KEY_TABLE');
++  const tlsResolved = resolveTlsPolicy({
++    mode: opts.dbSslMode || env.DB_SSL_MODE || null,
++    caFile: opts.dbSslCaFile || env.DB_SSL_CA_FILE || null,
++    syntheticTestOnly: opts.syntheticTestOnly,
++    host: opts.host,
++    port,
++    database: opts.database,
++  });
++  argErrors.push(...tlsResolved.blockers);
+   if (argErrors.length) {
+     console.log(JSON.stringify({ tool: 'native-pg-backup', status: 'ARG_ERROR', exitCode: 2, errors: argErrors }, null, 2));
+     return 2;
+@@ -126,6 +191,12 @@ async function main() {
+     console.log(JSON.stringify({ tool: 'native-pg-backup', status: 'ARG_ERROR', exitCode: 2, errors: ['NO_PASSWORD_CHANNEL: require PGPASSWORD or PGPASSFILE env'] }, null, 2));
+     return 2;
+   }
++  const tlsPolicy = tlsResolved.policy;
++  const libpqEnv = buildLibpqEnv(env, tlsPolicy);
++  const nodePassword = env.PGPASSWORD || readPgpassPassword(env.PGPASSFILE, {
++    host: opts.host, port, database: opts.database, user: opts.user,
++  });
++  const safe = (text) => sanitize(text, env, nodePassword);
+ 
+   const outputDir = path.resolve(opts.outputDir);
+   fs.mkdirSync(outputDir, { recursive: true });
+@@ -143,6 +214,9 @@ async function main() {
+     database: opts.database,
+     user: opts.user,
+     label: opts.label || null,
++    tlsMode: tlsPolicy.mode,
++    tlsCaFileUsed: tlsPolicy.caFileUsed,
++    tlsHostnameVerification: tlsPolicy.hostnameVerification,
+     startedAt: startedAt.toISOString(),
+     completedAt: null,
+     durationMs: null,
+@@ -154,38 +228,43 @@ async function main() {
+     serverVersion: null,
+     serverVersionNum: null,
+     sourcePublicTableCount: null,
++    keyTableRowCounts: null,
+     backupFile: null,
+     size: null,
+     dumpSha256: null,
++    archiveMagicVerified: false,
++    fileIntegrityReverified: false,
+     pgRestoreListVerified: false,
+     pgRestoreListEntries: 0,
+     errors: [],
+-    commandArgsSanitized: ['-h <host>', '-p <port>', '-U <user>', '-d <database>', '-Fc', '--no-owner', '--no-privileges', '--no-password'],
++    commandArgsSanitized: ['-h <host>', '-p <port>', '-U <user>', '-d <database>', '-Fc', '--no-owner', '--no-privileges', '--no-password', '--db-ssl-mode <mode>'],
+   };
+ 
+   let client = null;
+   let partialFile = null;
+   try {
+-    const dumpVer = runTool(pgDump, ['--version'], env, 15000);
+-    if (dumpVer.exitCode !== 0) throw new Error(`PG_DUMP_VERSION_CHECK_FAILED:${sanitize(dumpVer.stderr, env)}`);
++    const dumpVer = runTool(pgDump, ['--version'], libpqEnv, 15000);
++    if (dumpVer.exitCode !== 0) throw new Error(`PG_DUMP_VERSION_CHECK_FAILED:${safe(dumpVer.stderr)}`);
+     meta.pgDumpVersion = dumpVer.stdout.trim();
+-    const restoreVer = runTool(pgRestore, ['--version'], env, 15000);
+-    if (restoreVer.exitCode !== 0) throw new Error(`PG_RESTORE_VERSION_CHECK_FAILED:${sanitize(restoreVer.stderr, env)}`);
++    const restoreVer = runTool(pgRestore, ['--version'], libpqEnv, 15000);
++    if (restoreVer.exitCode !== 0) throw new Error(`PG_RESTORE_VERSION_CHECK_FAILED:${safe(restoreVer.stderr)}`);
+     meta.pgRestoreVersion = restoreVer.stdout.trim();
+     const dumpMajor = versionMajorFromOutput(meta.pgDumpVersion);
+ 
++    const sslOptions = buildPgClientSsl(tlsPolicy, opts.host);
+     client = new Client({
+       host: opts.host,
+       port,
+       user: opts.user,
+       database: opts.database,
+-      ...(env.PGPASSWORD ? { password: env.PGPASSWORD } : {}),
++      ...(nodePassword ? { password: nodePassword } : {}),
++      ...(sslOptions ? { ssl: sslOptions } : {}),
+       connectionTimeoutMillis: 15000,
+       application_name: 'hse-native-pg-backup',
+     });
+     await client.connect();
+     const ident = (await client.query(
+-      "SELECT current_database() AS db_name, current_user AS db_user, current_setting('server_version') AS server_version, current_setting('server_version_num') AS server_version_num, inet_server_addr()::text AS server_addr, inet_server_port() AS server_port",
++      "SELECT current_database() AS db_name, current_user AS db_user, current_setting('server_version') AS server_version, current_setting('server_version_num') AS server_version_num, host(inet_server_addr()) AS server_addr, inet_server_port() AS server_port",
+     )).rows[0];
+     if (ident.db_name !== opts.database) throw new Error(`CONNECTED_DB_MISMATCH:${ident.db_name}!=${opts.database}`);
+     meta.serverVersion = ident.server_version;
+@@ -208,6 +287,19 @@ async function main() {
+         ? (await client.query('SELECT count(*)::int AS n FROM public.schema_migrations')).rows[0].n
+         : null;
+     } catch (_) { meta.sourceSchemaMigrationsCount = null; }
++    if (opts.keyTables.length > 0) {
++      const counts = {};
++      for (const t of opts.keyTables) {
++        const reg = (await client.query('SELECT to_regclass($1) AS reg', [`public.${t}`])).rows[0].reg;
++        if (!reg) throw new Error(`KEY_TABLE_NOT_FOUND:${t}`);
++        if (t === 'schema_migrations' && meta.sourceSchemaMigrationsCount !== null) {
++          counts[t] = meta.sourceSchemaMigrationsCount;
++        } else {
++          counts[t] = (await client.query(`SELECT count(*)::int AS n FROM public.${t}`)).rows[0].n;
++        }
++      }
++      meta.keyTableRowCounts = counts;
++    }
+     await client.end();
+     client = null;
+ 
+@@ -220,28 +312,40 @@ async function main() {
+       '-h', opts.host, '-p', String(port), '-U', opts.user, '-d', opts.database,
+       '-Fc', '--no-owner', '--no-privileges', '--no-password', '-f', partialFile,
+     ];
+-    const dumpRes = runTool(pgDump, dumpArgs, env);
++    const dumpRes = runTool(pgDump, dumpArgs, libpqEnv);
+     meta.dumpExitCode = dumpRes.exitCode;
+     meta.dumpElapsedMs = dumpRes.elapsedMs;
+-    meta.dumpStderrTail = sanitize(dumpRes.stderr, env).slice(-1000);
+-    if (dumpRes.exitCode !== 0) throw new Error(`PG_DUMP_FAILED:exit=${dumpRes.exitCode}:${sanitize(dumpRes.stderr, env)}`);
++    meta.dumpStderrTail = safe(dumpRes.stderr).slice(-1000);
++    if (dumpRes.exitCode !== 0) throw new Error(`PG_DUMP_FAILED:exit=${dumpRes.exitCode}:${safe(dumpRes.stderr)}`);
+     if (!fs.existsSync(partialFile)) throw new Error('PG_DUMP_OUTPUT_MISSING');
+     const stat = fs.statSync(partialFile);
+-    if (stat.size <= 0) throw new Error('PG_DUMP_OUTPUT_EMPTY');
++    if (!stat.isFile() || stat.size <= 0) throw new Error('PG_DUMP_OUTPUT_EMPTY');
++    const partialMagic = readArchiveMagic(partialFile);
++    if (partialMagic !== 'PGDMP') throw new Error(`PG_DUMP_ARCHIVE_MAGIC_INVALID:${String(partialMagic)}`);
+     fs.renameSync(partialFile, backupFile);
+     partialFile = null;
+     meta.backupFile = backupFile;
+-    meta.size = stat.size;
++    meta.size = fs.statSync(backupFile).size;
+     meta.dumpSha256 = sha256File(backupFile);
+ 
+-    const listRes = runTool(pgRestore, ['--list', backupFile], env, 120000);
++    const listRes = runTool(pgRestore, ['--list', backupFile], libpqEnv, 120000);
+     meta.pgRestoreListExitCode = listRes.exitCode;
+-    meta.pgRestoreListStderrTail = sanitize(listRes.stderr, env).slice(-600);
++    meta.pgRestoreListStderrTail = safe(listRes.stderr).slice(-600);
+     if (listRes.exitCode !== 0) throw new Error(`PG_RESTORE_LIST_FAILED:exit=${listRes.exitCode}`);
+     const listLines = listRes.stdout.split(/\r?\n/).filter((l) => /^\d+;/.test(l));
+     meta.pgRestoreListEntries = listLines.length;
+     if (listLines.length === 0) throw new Error('PG_RESTORE_LIST_EMPTY');
++    meta.archiveMagicVerified = true;
+     meta.pgRestoreListVerified = true;
++
++    // 归档落盘后二次复核实际文件大小/SHA/魔数，防止写入/列表校验期间文件被替换或截断。
++    const finalStat = fs.statSync(backupFile);
++    const finalSha = sha256File(backupFile);
++    const finalMagic = readArchiveMagic(backupFile);
++    if (finalStat.size !== meta.size) throw new Error(`BACKUP_FINAL_SIZE_MISMATCH:${finalStat.size}!=${meta.size}`);
++    if (finalSha !== meta.dumpSha256) throw new Error('BACKUP_FINAL_SHA256_MISMATCH');
++    if (finalMagic !== 'PGDMP') throw new Error(`BACKUP_FINAL_MAGIC_INVALID:${String(finalMagic)}`);
++    meta.fileIntegrityReverified = true;
+     meta.status = 'PASS';
+     meta.completedAt = new Date().toISOString();
+     meta.durationMs = Date.now() - startedMs;
+@@ -252,7 +356,7 @@ async function main() {
+     return 0;
+   } catch (err) {
+     meta.status = 'FAIL';
+-    meta.errors.push(sanitize(err && err.message ? err.message : err, env));
++    meta.errors.push(safe(err && err.message ? err.message : err));
+     meta.completedAt = new Date().toISOString();
+     meta.durationMs = Date.now() - startedMs;
+     if (partialFile && fs.existsSync(partialFile)) {
+@@ -272,4 +376,4 @@ if (require.main === module) {
+   });
+ }
+ 
+-module.exports = { parseArgs, pgTool, sanitize, sha256File };
++module.exports = { parseArgs, pgTool, sanitize, sha256File, readArchiveMagic, readPgpassPassword };
+diff --git a/server/scripts/native-pg-restore-verify.cjs b/server/scripts/native-pg-restore-verify.cjs
+index 0852ab98..1c8014da 100644
+--- a/server/scripts/native-pg-restore-verify.cjs
++++ b/server/scripts/native-pg-restore-verify.cjs
+@@ -2,15 +2,19 @@
+ 'use strict';
+ 
+ /**
+- * HSE-RELEASE-GATE-02：独立备份恢复验证脚本（只允许恢复到本机隔离 test_* 数据库）。
++ * HSE-RELEASE-GATE-03：独立备份恢复验证脚本（只允许恢复到本机隔离 test_* 数据库）。
+  *
+  * 安全约束：
+  * - 目标库名必须匹配 ^test_[A-Za-z0-9_]+$，host 必须 loopback，port 必须非 5432；
+  * - 恢复前检查目标库是否已存在：存在则拒绝，绝不 DROP DATABASE / DROP SCHEMA / 覆盖已有库；
+  * - 密码只能从 PGPASSWORD 或 PGPASSFILE 注入，禁止命令行密码参数；
++ * - 备份文件必须在创建目标库前重新核验：实际大小、实际 SHA256、PGDMP 魔数、meta.json 必需字段、
++ *   重新执行 pg_restore --list 并比对条目数；
++ * - TLS 与迁移包装器/备份脚本统一：默认本机合成 disable 仅因脚本目标受限 loopback+非5432+test_*；
++ *   支持 --db-ssl-mode require|verify-full 与独立 CA 文件；
+  * - 使用 pg_restore --exit-on-error --no-owner --no-privileges --single-transaction 恢复到新建的空 test 库；
+- * - 校验对象与数据：public 表数量、schema_migrations 账本数量、pg_restore --list 中的 public 表全部存在；
+- * - 默认不清理目标库（失败现场保留供核查；清理由人工显式处理，脚本不提供 DROP）。
++ * - 恢复后校验 public 表、schema_migrations 结构/账本、keyTableRowCounts 关键合成数据行数；
++ * - 默认不清理目标库（成功/失败现场均保留供核查；脚本不提供自动 DROP，清理须人工显式处理）。
+  *
+  * 退出码：0 恢复验证 PASS；1 恢复/校验失败；2 参数/安全门禁拒绝（未创建任何对象）。
+  */
+@@ -19,16 +23,29 @@ const fs = require('fs');
+ const path = require('path');
+ const { spawnSync } = require('child_process');
+ const { Client } = require('pg');
++const {
++  resolveTlsPolicy,
++  buildPgClientSsl,
++  buildLibpqEnv,
++  describeTlsPolicy,
++  isLoopbackHost,
++} = require('./lib/pg-tls-policy.cjs');
++const {
++  sha256File,
++  readArchiveMagic,
++  readPgpassPassword,
++} = require('./native-pg-backup.cjs');
+ 
+ const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1']);
+ const FORBIDDEN_ARGS = ['--password', '--pgpassword', '--pass', '-W'];
++const REQUIRED_SCHEMA_MIGRATIONS_COLUMNS = ['version', 'name', 'sha256', 'execution_ms', 'applied_at'];
+ 
+ function parseArgs(argv) {
+   const opts = { help: false, unknown: [], missing: [] };
+   const map = {
+     '--backup-file': 'backupFile', '--host': 'host', '--port': 'port', '--target-db': 'targetDb',
+     '--user': 'user', '--maintenance-db': 'maintenanceDb', '--pg-bin-dir': 'pgBinDir',
+-    '--report-file': 'reportFile',
++    '--report-file': 'reportFile', '--db-ssl-mode': 'dbSslMode', '--db-ssl-ca-file': 'dbSslCaFile',
+   };
+   for (let i = 0; i < argv.length; i += 1) {
+     const arg = argv[i];
+@@ -58,10 +75,11 @@ function quoteIdent(name) {
+   return `"${String(name).replace(/"/g, '""')}"`;
+ }
+ 
+-function sanitize(text, env) {
++function sanitize(text, env, extraSecret = null) {
+   let s = String(text || '');
+-  if (env.PGPASSWORD && env.PGPASSWORD.length >= 4) s = s.split(env.PGPASSWORD).join('***');
+-  return s.replace(/(password\s*[=:]\s*)(\S+)/gi, '$1***').slice(0, 2000);
++  const secrets = [env.PGPASSWORD, extraSecret].filter((x) => typeof x === 'string' && x.length >= 4);
++  for (const secret of secrets) s = s.split(secret).join('***');
++  return s.replace(/(password\s*[=:]\s*)(\S+)/g, '$1***').slice(0, 2000);
+ }
+ 
+ function runTool(bin, args, env, timeoutMs = 30 * 60 * 1000) {
+@@ -69,7 +87,19 @@ function runTool(bin, args, env, timeoutMs = 30 * 60 * 1000) {
+   return { exitCode: res.status, signal: res.signal || null, error: res.error ? String(res.error.message || res.error) : null, stdout: res.stdout || '', stderr: res.stderr || '' };
+ }
+ 
+-function validateGate(opts, env) {
++function resolveRestoreTlsPolicy(opts, env) {
++  return resolveTlsPolicy({
++    mode: opts.dbSslMode || env.DB_SSL_MODE || null,
++    caFile: opts.dbSslCaFile || env.DB_SSL_CA_FILE || null,
++    syntheticTestOnly: false,
++    allowDefaultDisableForLocalRestore: true,
++    host: opts.host,
++    port: Number(opts.port),
++    database: opts.targetDb,
++  });
++}
++
++function validateGate(opts, env, tlsResolved) {
+   const blockers = [];
+   if (opts.unknown.length) blockers.push(`UNKNOWN_OR_FORBIDDEN_ARG:${opts.unknown.join(',')}`);
+   if (opts.missing.length) blockers.push(`MISSING_ARG:${opts.missing.join(',')}`);
+@@ -82,25 +112,154 @@ function validateGate(opts, env) {
+   if (opts.backupFile) {
+     const abs = path.resolve(opts.backupFile);
+     if (!fs.existsSync(abs)) blockers.push(`BACKUP_FILE_NOT_FOUND:${abs}`);
+-    else if (fs.statSync(abs).size <= 0) blockers.push('BACKUP_FILE_EMPTY');
++    else {
++      const st = fs.statSync(abs);
++      if (!st.isFile()) blockers.push('BACKUP_FILE_NOT_REGULAR_FILE');
++      else if (st.size <= 0) blockers.push('BACKUP_FILE_EMPTY');
++    }
+     opts.__backupAbs = abs;
+   }
+   if (!env.PGPASSWORD && !env.PGPASSFILE) blockers.push('NO_PASSWORD_CHANNEL: require PGPASSWORD or PGPASSFILE env');
++  if (tlsResolved) blockers.push(...tlsResolved.blockers);
+   return blockers;
+ }
+ 
++function parseTableList(stdout) {
++  const tables = [];
++  let entries = 0;
++  for (const line of String(stdout || '').split(/\r?\n/)) {
++    if (/^\d+;/.test(line)) entries += 1;
++    const m = line.match(/^\d+;\s+\d+\s+\d+\s+TABLE\s+public\s+([^\s]+)/);
++    if (m) tables.push(m[1].replace(/^"|"$/g, ''));
++  }
++  return { entries, tables };
++}
++
++/** 在创建目标库之前重新核验备份文件与 meta.json；不信任 meta.status=PASS。 */
++function verifyBackupForRestore({ backupAbs, pgRestore, libpqEnv, safe }) {
++  const blockers = [];
++  const info = {
++    backupFile: backupAbs,
++    metaFile: null,
++    metaStatus: null,
++    backupKind: null,
++    sourceDatabase: null,
++    sourceHost: null,
++    completedAt: null,
++    actualSize: null,
++    actualSha256: null,
++    archiveMagic: null,
++    pgRestoreListReverified: false,
++    pgRestoreListEntries: null,
++    expectedPublicTables: [],
++  };
++  const metaPath = `${backupAbs}.meta.json`;
++  info.metaFile = metaPath;
++  if (!fs.existsSync(metaPath)) {
++    blockers.push(`BACKUP_META_MISSING:${metaPath}`);
++    return { blockers, info };
++  }
++  let meta;
++  try {
++    meta = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
++  } catch (_) {
++    blockers.push('BACKUP_META_INVALID_JSON');
++    return { blockers, info };
++  }
++  if (!meta || typeof meta !== 'object' || Array.isArray(meta)) {
++    blockers.push('BACKUP_META_INVALID_OBJECT');
++    return { blockers, info };
++  }
++  info.metaStatus = meta.status;
++  info.backupKind = meta.backupKind || null;
++  info.sourceDatabase = meta.database || null;
++  info.sourceHost = meta.host || null;
++  info.completedAt = meta.completedAt || null;
++  if (meta.status !== 'PASS') blockers.push(`BACKUP_META_STATUS_NOT_PASS:${String(meta.status)}`);
++  if (meta.backupKind !== 'self-managed-pg_dump-custom-format') blockers.push('BACKUP_META_KIND_INVALID');
++  if (typeof meta.database !== 'string' || !meta.database.trim()) blockers.push('BACKUP_META_DATABASE_MISSING');
++  if (typeof meta.host !== 'string' || !meta.host.trim()) blockers.push('BACKUP_META_HOST_MISSING');
++  if (!meta.completedAt || Number.isNaN(Date.parse(meta.completedAt))) blockers.push('BACKUP_META_COMPLETED_AT_INVALID');
++  if (!/^[0-9a-f]{64}$/i.test(String(meta.dumpSha256 || ''))) blockers.push('BACKUP_META_DUMP_SHA256_MISSING_OR_INVALID');
++  const metaSize = Number(meta.size);
++  if (!Number.isInteger(metaSize) || metaSize <= 0) blockers.push('BACKUP_META_SIZE_MISSING_OR_INVALID');
++  const metaEntries = Number(meta.pgRestoreListEntries);
++  if (!Number.isInteger(metaEntries) || metaEntries <= 0) blockers.push('BACKUP_META_PG_RESTORE_LIST_ENTRIES_INVALID');
++  if (meta.pgRestoreListVerified !== true) blockers.push('BACKUP_META_PG_RESTORE_LIST_NOT_VERIFIED');
++  if (meta.metaFile !== undefined && meta.metaFile !== null) {
++    if (typeof meta.metaFile !== 'string' || path.resolve(String(meta.metaFile)) !== path.resolve(metaPath)) {
++      blockers.push('BACKUP_META_SELF_PATH_MISMATCH');
++    }
++  }
++  const stat = fs.statSync(backupAbs);
++  info.actualSize = stat.size;
++  if (stat.size <= 0) blockers.push('BACKUP_FILE_EMPTY');
++  if (Number.isInteger(metaSize) && metaSize > 0 && metaSize !== stat.size) {
++    blockers.push(`BACKUP_FILE_SIZE_MISMATCH:${metaSize}!={stat.size}`);
++  }
++  const actualSha = sha256File(backupAbs);
++  info.actualSha256 = actualSha;
++  if (actualSha.toLowerCase() !== String(meta.dumpSha256 || '').toLowerCase()) {
++    blockers.push('BACKUP_FILE_SHA256_MISMATCH');
++  }
++  const magic = readArchiveMagic(backupAbs);
++  info.archiveMagic = magic;
++  if (magic !== 'PGDMP') blockers.push('BACKUP_ARCHIVE_MAGIC_INVALID_NOT_CUSTOM_FORMAT');
++  const listRes = runTool(pgRestore, ['--list', backupAbs], libpqEnv, 120000);
++  if (listRes.exitCode !== 0) {
++    blockers.push(`PG_RESTORE_LIST_FAILED:exit=${listRes.exitCode}:${safe(listRes.stderr)}`);
++  } else {
++    const parsed = parseTableList(listRes.stdout);
++    info.pgRestoreListEntries = parsed.entries;
++    info.expectedPublicTables = parsed.tables;
++    if (parsed.entries <= 0) blockers.push('PG_RESTORE_LIST_EMPTY');
++    else {
++      info.pgRestoreListReverified = true;
++      if (Number.isInteger(metaEntries) && metaEntries > 0 && parsed.entries !== metaEntries) {
++        blockers.push(`PG_RESTORE_LIST_ENTRIES_MISMATCH:${metaEntries}!={parsed.entries}`);
++      }
++    }
++  }
++  return { blockers, info };
++}
++
++function writeReport(opts, report) {
++  if (!opts.reportFile) return;
++  try {
++    const rf = path.resolve(opts.reportFile);
++    fs.mkdirSync(path.dirname(rf), { recursive: true });
++    fs.writeFileSync(rf, `${JSON.stringify(report, null, 2)}\n`, 'utf8');
++  } catch (_) { /* ignore report write failure */ }
++}
++
++function residualState(targetDb, targetCreated, phase) {
++  return {
++    targetDb: targetDb || null,
++    targetCreatedByThisRun: Boolean(targetCreated),
++    autoCleanupPerformed: false,
++    cleanupStatus: targetCreated ? 'RETAINED_FOR_MANUAL_REVIEW' : 'NO_TARGET_DATABASE_CREATED',
++    phase: phase || null,
++    note: targetCreated
++      ? '本脚本不自动执行 DROP DATABASE；测试库可能保留部分恢复现场，请人工核查后按需显式清理。'
++      : '未创建目标测试库。',
++    manualCleanupHint: targetCreated ? `仅在确认无需保留现场后，由人工显式执行 DROP DATABASE ${quoteIdent(targetDb)};` : null,
++  };
++}
++
+ async function main() {
+   const opts = parseArgs(process.argv.slice(2));
+   const env = process.env;
+   if (opts.help) {
+     console.log(JSON.stringify({
+       tool: 'native-pg-restore-verify',
+-      usage: 'PGPASSWORD=... node scripts/native-pg-restore-verify.cjs --backup-file <dump> --host 127.0.0.1 --port <non-5432> --target-db test_<name> --user <user> [--maintenance-db postgres] [--pg-bin-dir <dir>] [--report-file <json>]',
+-      policy: '仅允许 loopback + 非 5432 + 新建 test_* 库；目标库已存在则拒绝；绝不 DROP DATABASE/SCHEMA 或覆盖已有库；密码仅环境变量注入。',
++      usage: 'PGPASSWORD=... node scripts/native-pg-restore-verify.cjs --backup-file <dump> --host 127.0.0.1 --port <non-5432> --target-db test_<name> --user <user> [--maintenance-db postgres] [--pg-bin-dir <dir>] [--db-ssl-mode disable|require|verify-full] [--db-ssl-ca-file <ca.pem>] [--report-file <json>]',
++      policy: '仅允许 loopback + 非 5432 + 新建 test_* 库；目标库已存在则拒绝；绝不 DROP DATABASE/SCHEMA 或覆盖已有库；密码仅环境变量/凭据文件注入；恢复前重新校验备份 SHA256/大小/魔数/pg_restore --list；恢复后校验关键表结构与迁移账本/关键行数；失败保留测试库现场并记录残留状态。',
++      tlsDefault: '本机受限恢复目标默认 disable；如显式传入 require/verify-full 则与迁移包装器统一策略。',
+     }, null, 2));
+     return 0;
+   }
+-  const blockers = validateGate(opts, env);
++  const tlsResolved = resolveRestoreTlsPolicy(opts, env);
++  const blockers = validateGate(opts, env, tlsResolved);
+   const report = {
+     tool: 'native-pg-restore-verify',
+     status: 'FAIL',
+@@ -110,45 +269,78 @@ async function main() {
+     port: opts.port ? Number(opts.port) : null,
+     targetDb: opts.targetDb || null,
+     user: opts.user || null,
++    tls: describeTlsPolicy(tlsResolved.policy),
+     blockers,
+     errors: [],
++    targetCreated: false,
+   };
+   if (blockers.length) {
+     report.status = 'ARG_REJECTED';
+     report.exitCode = 2;
++    report.residualState = residualState(opts.targetDb, false, 'precheck');
+     report.endedAt = new Date().toISOString();
+-    if (opts.reportFile) {
+-      const rf = path.resolve(opts.reportFile);
+-      fs.mkdirSync(path.dirname(rf), { recursive: true });
+-      fs.writeFileSync(rf, `${JSON.stringify(report, null, 2)}\n`, 'utf8');
+-    }
++    writeReport(opts, report);
+     console.log(JSON.stringify(report, null, 2));
+     return 2;
+   }
++
+   const port = Number(opts.port);
+   const maintenanceDb = opts.maintenanceDb || 'postgres';
+   const pgRestore = pgTool(opts.pgBinDir, 'pg_restore');
++  const libpqEnv = buildLibpqEnv(env, tlsResolved.policy);
++  const nodePassword = env.PGPASSWORD || readPgpassPassword(env.PGPASSFILE, {
++    host: opts.host, port, database: opts.targetDb, user: opts.user,
++  });
++  const safe = (text) => sanitize(text, env, nodePassword);
++  const sslOptions = buildPgClientSsl(tlsResolved.policy, opts.host);
++
++  // 1) 创建任何目标对象之前重新核验备份文件与元数据。
++  const backupCheck = verifyBackupForRestore({ backupAbs: opts.__backupAbs, pgRestore, libpqEnv, safe });
++  report.backupIntegrity = backupCheck.info;
++  if (backupCheck.blockers.length > 0) {
++    report.status = 'ARG_REJECTED';
++    report.exitCode = 2;
++    report.blockers = backupCheck.blockers;
++    report.residualState = residualState(opts.targetDb, false, 'backup-integrity-precheck');
++    report.endedAt = new Date().toISOString();
++    writeReport(opts, report);
++    console.log(JSON.stringify(report, null, 2));
++    return 2;
++  }
++
+   let maintenance = null;
+   let target = null;
+   let targetCreated = false;
+   try {
+     maintenance = new Client({
+       host: opts.host, port, user: opts.user, database: maintenanceDb,
+-      ...(env.PGPASSWORD ? { password: env.PGPASSWORD } : {}),
++      ...(nodePassword ? { password: nodePassword } : {}),
++      ...(sslOptions ? { ssl: sslOptions } : {}),
+       connectionTimeoutMillis: 15000, application_name: 'hse-restore-verify-maintenance',
+     });
+     await maintenance.connect();
+     const mid = (await maintenance.query(
+-      "SELECT current_database() AS db, current_user AS usr, inet_server_addr()::text AS addr, inet_server_port() AS sport, current_setting('server_version') AS ver",
++      "SELECT current_database() AS db, current_user AS usr, host(inet_server_addr()) AS addr, inet_server_port() AS sport, current_setting('server_version') AS ver",
+     )).rows[0];
+     report.maintenanceIdentity = { db: mid.db, user: mid.usr, serverAddr: mid.addr, serverPort: mid.sport, serverVersion: mid.ver };
++    if (!isLoopbackHost(mid.addr) || Number(mid.sport) !== port) {
++      report.status = 'ARG_REJECTED';
++      report.exitCode = 2;
++      report.blockers = [`CONNECTED_SERVER_IDENTITY_NOT_LOOPBACK_OR_PORT_MISMATCH:addr=${mid.addr},port=${mid.sport}`];
++      report.residualState = residualState(opts.targetDb, false, 'maintenance-identity');
++      report.endedAt = new Date().toISOString();
++      writeReport(opts, report);
++      console.log(JSON.stringify(report, null, 2));
++      return 2;
++    }
+     const exists = (await maintenance.query('SELECT 1 FROM pg_database WHERE datname = $1', [opts.targetDb])).rows.length > 0;
+     if (exists) {
+       report.status = 'ARG_REJECTED';
+       report.exitCode = 2;
+       report.blockers = [`TARGET_DB_ALREADY_EXISTS_REFUSE_OVERWRITE:${opts.targetDb}`];
++      report.residualState = residualState(opts.targetDb, false, 'target-exists-refuse');
+       report.endedAt = new Date().toISOString();
+-      if (opts.reportFile) fs.writeFileSync(path.resolve(opts.reportFile), `${JSON.stringify(report, null, 2)}\n`, 'utf8');
++      writeReport(opts, report);
+       console.log(JSON.stringify(report, null, 2));
+       return 2;
+     }
+@@ -163,7 +355,8 @@ async function main() {
+ 
+     target = new Client({
+       host: opts.host, port, user: opts.user, database: opts.targetDb,
+-      ...(env.PGPASSWORD ? { password: env.PGPASSWORD } : {}),
++      ...(nodePassword ? { password: nodePassword } : {}),
++      ...(sslOptions ? { ssl: sslOptions } : {}),
+       connectionTimeoutMillis: 15000, application_name: 'hse-restore-verify-target',
+     });
+     await target.connect();
+@@ -171,22 +364,16 @@ async function main() {
+     report.targetIdentity = tid;
+     if (tid.db !== opts.targetDb) throw new Error(`TARGET_DB_IDENTITY_MISMATCH:${tid.db}!=${opts.targetDb}`);
+ 
+-    const listRes = runTool(pgRestore, ['--list', opts.__backupAbs], env, 120000);
+-    if (listRes.exitCode !== 0) throw new Error(`PG_RESTORE_LIST_FAILED:exit=${listRes.exitCode}:${sanitize(listRes.stderr, env)}`);
+-    const expectedTables = [];
+-    for (const line of listRes.stdout.split(/\r?\n/)) {
+-      const m = line.match(/^\d+;\s+\d+\s+\d+\s+TABLE\s+public\s+([^\s]+)/);
+-      if (m) expectedTables.push(m[1].replace(/^"|"$/g, ''));
+-    }
++    const expectedTables = backupCheck.info.expectedPublicTables || [];
+     report.expectedPublicTables = expectedTables.length;
+ 
+     const restoreRes = runTool(pgRestore, [
+       '-h', opts.host, '-p', String(port), '-U', opts.user, '-d', opts.targetDb,
+       '--no-password', '--no-owner', '--no-privileges', '--exit-on-error', '--single-transaction', opts.__backupAbs,
+-    ], env);
++    ], libpqEnv);
+     report.pgRestoreExitCode = restoreRes.exitCode;
+-    report.pgRestoreStderrTail = sanitize(restoreRes.stderr, env).slice(-1200);
+-    if (restoreRes.exitCode !== 0) throw new Error(`PG_RESTORE_FAILED:exit=${restoreRes.exitCode}:${sanitize(restoreRes.stderr, env)}`);
++    report.pgRestoreStderrTail = safe(restoreRes.stderr).slice(-1200);
++    if (restoreRes.exitCode !== 0) throw new Error(`PG_RESTORE_FAILED:exit=${restoreRes.exitCode}:${safe(restoreRes.stderr)}`);
+ 
+     const tables = (await target.query(
+       "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE' ORDER BY table_name",
+@@ -194,77 +381,110 @@ async function main() {
+     report.restoredPublicTableCount = tables.length;
+     const tableSet = new Set(tables);
+     report.missingExpectedTables = expectedTables.filter((t) => !tableSet.has(t));
+-    try {
+-      const sm = (await target.query("SELECT to_regclass('public.schema_migrations') AS reg, to_regclass('public.sys_operation_log') AS log_reg")).rows[0];
+-      report.schemaMigrationsRestored = sm
+-        ? { present: Boolean(sm.reg) || undefined, logPresent: Boolean(sm.log_reg) || undefined }
+-        : null;
+-      report.schemaMigrationsRestored = {
+-        schemaMigrationsTablePresent: Boolean(sm && sm.reg),
+-        sysOperationLogTablePresent: Boolean(sm && sm.log_reg),
+-      };
+-      if (sm && sm.reg) {
+-        report.restoredSchemaMigrationsCount = (await target.query('SELECT count(*)::int AS n FROM public.schema_migrations')).rows[0].n;
+-      }
+-      if (sm && sm.log_reg) {
+-        report.restoredSysOperationLogCount = (await target.query('SELECT count(*)::int AS n FROM public.sys_operation_log')).rows[0].n;
+-      }
+-    } catch (e) {
+-      report.errors.push(`POST_CHECK_ERROR:${sanitize(e.message, env)}`);
++
++    let meta = null;
++    try { meta = JSON.parse(fs.readFileSync(`${opts.__backupAbs}.meta.json`, 'utf8')); } catch (_) { meta = null; }
++    report.backupMeta = meta ? {
++      status: meta.status,
++      dumpSha256: meta.dumpSha256,
++      sourcePublicTableCount: meta.sourcePublicTableCount,
++      sourceSchemaMigrationsCount: meta.sourceSchemaMigrationsCount,
++      keyTableRowCounts: meta.keyTableRowCounts || null,
++      pgMajorVersion: meta.pgMajorVersion,
++      serverVersion: meta.serverVersion,
++      completedAt: meta.completedAt,
++      tlsMode: meta.tlsMode || null,
++    } : null;
++
++    if (meta && meta.sourcePublicTableCount !== null && meta.sourcePublicTableCount !== undefined && Number(meta.sourcePublicTableCount) !== tables.length) {
++      throw new Error(`PUBLIC_TABLE_COUNT_MISMATCH:source=${meta.sourcePublicTableCount},restored=${tables.length}`);
++    }
++    if (report.missingExpectedTables.length > 0) throw new Error(`MISSING_EXPECTED_TABLES:${report.missingExpectedTables.join(',')}`);
++
++    // 结构核验：重点核验正式迁移账本列结构，以及 keyTableRowCounts 指定表的存在/列信息。
++    const structureChecks = { schema_migrations: null, keyTables: {} };
++    const smPresent = tableSet.has('schema_migrations');
++    if (smPresent) {
++      const cols = (await target.query(
++        "SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'schema_migrations'",
++      )).rows.map((r) => r.column_name);
++      const missing = REQUIRED_SCHEMA_MIGRATIONS_COLUMNS.filter((c) => !cols.includes(c));
++      structureChecks.schema_migrations = { present: true, columns: cols.sort(), requiredColumnsPresent: missing.length === 0, missingRequiredColumns: missing };
++      if (missing.length > 0) throw new Error(`SCHEMA_MIGRATIONS_STRUCTURE_MISMATCH:missing=${missing.join(',')}`);
++    } else {
++      structureChecks.schema_migrations = { present: false, requiredColumnsPresent: false };
++    }
++    report.structureChecks = structureChecks;
++
++    // 迁移账本核验。
++    const metaSmCount = meta && meta.sourceSchemaMigrationsCount !== null && meta.sourceSchemaMigrationsCount !== undefined
++      ? Number(meta.sourceSchemaMigrationsCount) : null;
++    if (smPresent) {
++      report.restoredSchemaMigrationsCount = (await target.query('SELECT count(*)::int AS n FROM public.schema_migrations')).rows[0].n;
++    }
++    report.migrationLedger = {
++      present: smPresent,
++      requiredColumnsPresent: Boolean(structureChecks.schema_migrations && structureChecks.schema_migrations.requiredColumnsPresent),
++      restoredCount: smPresent ? report.restoredSchemaMigrationsCount : null,
++      sourceCount: metaSmCount,
++      match: metaSmCount === null ? (smPresent || null) : (smPresent && report.restoredSchemaMigrationsCount === metaSmCount),
++    };
++    if (metaSmCount !== null && !smPresent) throw new Error('SCHEMA_MIGRATIONS_TABLE_MISSING');
++    if (metaSmCount !== null && report.restoredSchemaMigrationsCount !== metaSmCount) {
++      throw new Error(`SCHEMA_MIGRATIONS_COUNT_MISMATCH:source=${metaSmCount},restored=${report.restoredSchemaMigrationsCount}`);
+     }
+-    const metaPath = `${opts.__backupAbs}.meta.json`;
+-    if (fs.existsSync(metaPath)) {
+-      try {
+-        const meta = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+-        report.backupMeta = {
+-          metaPath,
+-          status: meta.status,
+-          dumpSha256: meta.dumpSha256,
+-          sourcePublicTableCount: meta.sourcePublicTableCount,
+-          sourceSchemaMigrationsCount: meta.sourceSchemaMigrationsCount,
+-          pgMajorVersion: meta.pgMajorVersion,
+-          serverVersion: meta.serverVersion,
+-          completedAt: meta.completedAt,
+-        };
+-        if (meta.status !== 'PASS') throw new Error('BACKUP_META_STATUS_NOT_PASS');
+-        if (meta.sourcePublicTableCount !== null && meta.sourcePublicTableCount !== undefined && Number(meta.sourcePublicTableCount) !== tables.length) {
+-          throw new Error(`PUBLIC_TABLE_COUNT_MISMATCH:source=${meta.sourcePublicTableCount},restored=${tables.length}`);
+-        }
+-        if (meta.sourceSchemaMigrationsCount !== null && meta.sourceSchemaMigrationsCount !== undefined && report.restoredSchemaMigrationsCount !== meta.sourceSchemaMigrationsCount) {
+-          throw new Error(`SCHEMA_MIGRATIONS_COUNT_MISMATCH:source=${meta.sourceSchemaMigrationsCount},restored=${report.restoredSchemaMigrationsCount}`);
+-        }
+-      } catch (e) {
+-        if (String(e.message).startsWith('BACKUP_META') || String(e.message).includes('MISMATCH')) throw e;
+-        report.errors.push(`BACKUP_META_READ_ERROR:${sanitize(e.message, env)}`);
++
++    // 关键合成数据/关键表行数核验（由备份元数据 keyTableRowCounts 提供，未提供则明确记录未采集）。
++    const expectedKeyCounts = meta && meta.keyTableRowCounts && typeof meta.keyTableRowCounts === 'object' ? meta.keyTableRowCounts : null;
++    if (expectedKeyCounts) {
++      const verified = {};
++      for (const [t, expectedRaw] of Object.entries(expectedKeyCounts)) {
++        if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(t)) throw new Error(`KEY_TABLE_IDENTIFIER_INVALID:${t}`);
++        if (!tableSet.has(t)) throw new Error(`KEY_TABLE_MISSING:${t}`);
++        const cols = (await target.query(
++          'SELECT column_name FROM information_schema.columns WHERE table_schema = $1 AND table_name = $2',
++          ['public', t],
++        )).rows.map((r) => r.column_name);
++        structureChecks.keyTables[t] = { present: true, columnCount: cols.length, columns: cols };
++        if (cols.length === 0) throw new Error(`KEY_TABLE_STRUCTURE_EMPTY:${t}`);
++        const actual = (await target.query(`SELECT count(*)::int AS n FROM public.${t}`)).rows[0].n;
++        const expected = Number(expectedRaw);
++        const match = Number.isInteger(expected) && expected >= 0 && actual === expected;
++        verified[t] = { expected, actual, match };
++        if (!match) throw new Error(`KEY_TABLE_ROW_COUNT_MISMATCH:${t}:expected=${expected},actual=${actual}`);
+       }
++      report.keyTableRowCountsVerified = verified;
+     } else {
+-      report.backupMeta = null;
++      report.keyTableRowCountsVerified = null;
++      report.keyTableRowCountsNote = 'BACKUP_META_KEY_TABLE_ROW_COUNTS_NOT_PROVIDED';
+     }
+-    if (report.missingExpectedTables.length > 0) throw new Error(`MISSING_EXPECTED_TABLES:${report.missingExpectedTables.join(',')}`);
+-    if (report.errors.some((e) => e.startsWith('POST_CHECK_ERROR'))) throw new Error(report.errors.join(';'));
++
++    if (meta && meta.sourceSysOperationLogCount !== undefined && meta.sourceSysOperationLogCount !== null) {
++      if (!tableSet.has('sys_operation_log')) throw new Error('SYS_OPERATION_LOG_TABLE_MISSING');
++      report.restoredSysOperationLogCount = (await target.query('SELECT count(*)::int AS n FROM public.sys_operation_log')).rows[0].n;
++      if (report.restoredSysOperationLogCount !== meta.sourceSysOperationLogCount) {
++        throw new Error(`SYS_OPERATION_LOG_COUNT_MISMATCH:source=${meta.sourceSysOperationLogCount},restored=${report.restoredSysOperationLogCount}`);
++      }
++    }
++
++    report.backupIntegrityReverified = true;
++    report.backupSha256Reverified = true;
++    report.pgRestoreListReverified = true;
+     report.status = 'PASS';
+     report.exitCode = 0;
++    report.residualState = residualState(opts.targetDb, true, 'success');
+     report.endedAt = new Date().toISOString();
+-    if (opts.reportFile) {
+-      const rf = path.resolve(opts.reportFile);
+-      fs.mkdirSync(path.dirname(rf), { recursive: true });
+-      fs.writeFileSync(rf, `${JSON.stringify(report, null, 2)}\n`, 'utf8');
+-    }
++    writeReport(opts, report);
+     console.log(JSON.stringify(report, null, 2));
+     return 0;
+   } catch (err) {
+     report.status = 'FAIL';
+     report.exitCode = 1;
+-    report.errors.push(sanitize(err && err.message ? err.message : err, env));
++    report.errors.push(safe(err && err.message ? err.message : err));
+     report.targetCreated = targetCreated;
++    report.residualState = residualState(opts.targetDb, targetCreated, 'restore-or-postcheck');
+     report.endedAt = new Date().toISOString();
+-    if (opts.reportFile) {
+-      try {
+-        const rf = path.resolve(opts.reportFile);
+-        fs.mkdirSync(path.dirname(rf), { recursive: true });
+-        fs.writeFileSync(rf, `${JSON.stringify(report, null, 2)}\n`, 'utf8');
+-      } catch (_) {}
+-    }
++    writeReport(opts, report);
+     console.log(JSON.stringify(report, null, 2));
+     return 1;
+   } finally {
+@@ -280,4 +500,4 @@ if (require.main === module) {
+   });
+ }
+ 
+-module.exports = { parseArgs, validateGate, pgTool };
++module.exports = { parseArgs, validateGate, pgTool, verifyBackupForRestore, parseTableList };
+diff --git a/server/scripts/run-local-worker-runtime-test.cjs b/server/scripts/run-local-worker-runtime-test.cjs
+index ca5874fa..fb0319ff 100644
+--- a/server/scripts/run-local-worker-runtime-test.cjs
++++ b/server/scripts/run-local-worker-runtime-test.cjs
+@@ -1,7 +1,7 @@
+ 'use strict';
+ 
+ /**
+- * HSE-LOCAL-TEST-ENVIRONMENT-04 可重复本机 Outbox Worker 真实运行验证脚本（当前候选复验）。
++ * HSE-RELEASE-GATE-03 可重复本机 Outbox Worker 真实运行验证脚本（当前候选复验）。
+  *
+  * 安全边界：
+  * - 仅连接 127.0.0.1 且端口非 5432 的本机隔离 PostgreSQL；
+@@ -64,7 +64,7 @@ async function main() {
+   fs.mkdirSync(opts.outputDir, { recursive: true });
+ 
+   const result = {
+-    task: 'HSE-LOCAL-TEST-ENVIRONMENT-04',
++    task: 'HSE-RELEASE-GATE-03-WORKER-RUNTIME',
+     candidateHead: detectCandidateHead(),
+     dbName: opts.dbName,
+     template: opts.template,
+@@ -95,11 +95,13 @@ async function main() {
+   const stateFile = path.join(opts.outputDir, 'mock-feishu-state.json');
+   const controlFile = path.join(opts.outputDir, 'mock-feishu-control.json');
+   const heartbeatFile = path.join(opts.outputDir, 'worker-heartbeat.json');
++  const lockFile = path.join(opts.outputDir, 'worker-runtime.lock');
+   const emptyEnvFile = path.join(opts.outputDir, 'empty.env');
+   fs.writeFileSync(stateFile, JSON.stringify({ nextSeq: 1, records: [], calls: { searchRecords: 0, createRecord: 0, updateRecord: 0, failures: 0 } }, null, 2));
+   fs.writeFileSync(controlFile, JSON.stringify({ failNext: 0 }, null, 2));
+   fs.writeFileSync(emptyEnvFile, '# intentionally empty local test dotenv\n');
+   try { fs.unlinkSync(heartbeatFile); } catch (_) {}
++  try { fs.unlinkSync(lockFile); } catch (_) {}
+ 
+   const baseEnv = {};
+   for (const k of ['PATH', 'SystemRoot', 'SYSTEMROOT', 'WINDIR', 'TEMP', 'TMP', 'USERPROFILE', 'PATHEXT', 'COMSPEC']) {
+@@ -123,6 +125,7 @@ async function main() {
+     OUTBOX_BATCH_SIZE: '5',
+     OUTBOX_HEARTBEAT_INTERVAL_MS: '1000',
+     OUTBOX_HEARTBEAT_FILE: heartbeatFile,
++    OUTBOX_SINGLE_INSTANCE_LOCK_FILE: lockFile,
+     OUTBOX_MAX_ATTEMPTS: '3',
+     LOCAL_MOCK_FEISHU_STATE: stateFile,
+     LOCAL_MOCK_FEISHU_CONTROL: controlFile,
+diff --git a/server/scripts/run-outbox-worker.cjs b/server/scripts/run-outbox-worker.cjs
+index 428ff594..d0b2cff3 100644
+--- a/server/scripts/run-outbox-worker.cjs
++++ b/server/scripts/run-outbox-worker.cjs
+@@ -23,6 +23,7 @@ require('dotenv').config(
+ 
+ const fs = require('fs');
+ const path = require('path');
++const crypto = require('crypto');
+ const { Pool } = require('pg');
+ const {
+   createOutboxWorkerRuntime,
+@@ -42,45 +43,148 @@ function isPidAlive(pid) {
+ }
+ 
+ /**
+- * HSE-RELEASE-GATE-02：可选单实例锁（OUTBOX_SINGLE_INSTANCE_LOCK_FILE）。
++ * HSE-RELEASE-GATE-03：可选单实例锁（OUTBOX_SINGLE_INSTANCE_LOCK_FILE）。
+  * 未配置时保持原有行为；systemd 生产模板显式配置 RuntimeDirectory 下的锁文件。
+- * 若锁文件已存在且 PID 存活，拒绝启动（exit 1）而不启动第二个消费循环；
+- * 若旧 PID 已退出（例如被 SIGKILL），自动清除陈旧锁并接管。
++ * 并发安全改进：
++ * - 锁文件内容先写入同目录唯一临时文件，再通过 fs.linkSync 原子发布到锁路径（内容完整可见，
++ *   不会出现先 open wx 再 write 之间的空文件/损坏窗口）；
++ * - 已有锁且属主存活时立即拒绝启动（exit 1），不删除他人锁；
++ * - 陈旧锁/损坏锁回收由同目录独占 `.reclaim` 守卫串行化，只有持守卫者可在二次确认属主
++ *   不存活/损坏后 unlink；避免两个并发 Worker 同时误删对方刚创建的新锁产生双实例。
+  */
+-function acquireSingleInstanceLock(lockFile, log) {
+-  if (!lockFile) return { enabled: false, release() {} };
+-  const abs = path.resolve(String(lockFile));
+-  fs.mkdirSync(path.dirname(abs), { recursive: true });
+-  for (let attempt = 0; attempt < 2; attempt += 1) {
+-    try {
+-      const fd = fs.openSync(abs, 'wx', 0o600);
++function parseLockFile(file) {
++  try {
++    const raw = fs.readFileSync(file, 'utf8');
++    const parsed = JSON.parse(raw);
++    const pid = parsed && Number.isInteger(Number(parsed.pid)) ? Number(parsed.pid) : null;
++    const startedAt = parsed && typeof parsed.startedAt === 'string' ? parsed.startedAt : null;
++    return { exists: true, corrupt: !pid || pid <= 0, pid, startedAt, raw };
++  } catch (err) {
++    if (err && err.code === 'ENOENT') return { exists: false, corrupt: false, pid: null, startedAt: null, raw: null };
++    return { exists: true, corrupt: true, pid: null, startedAt: null, raw: null };
++  }
++}
++
++function sleepSync(ms) {
++  const sab = new SharedArrayBuffer(4);
++  Atomics.wait(new Int32Array(sab), 0, 0, ms);
++}
++
++function createLockContentFile(abs) {
++  const tmp = `${abs}.tmp.${process.pid}.${crypto.randomBytes(6).toString('hex')}`;
++  const fd = fs.openSync(tmp, 'wx', 0o600);
++  try {
++    fs.writeSync(fd, JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() }));
++  } finally {
++    fs.closeSync(fd);
++  }
++  return tmp;
++}
++
++function publishLockFile(abs) {
++  const tmp = createLockContentFile(abs);
++  try {
++    fs.linkSync(tmp, abs);
++    return true;
++  } catch (err) {
++    if (err && err.code === 'EEXIST') return false;
++    if (err && ['EPERM', 'ENOSYS', 'EOPNOTSUPP'].includes(err.code)) {
++      // 极少数不支持硬链接的文件系统回退：独占创建后再写入（尽力避免损坏窗口）。
++      let fd = null;
+       try {
++        fd = fs.openSync(abs, 'wx', 0o600);
+         fs.writeSync(fd, JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() }));
++        return true;
++      } catch (fallbackErr) {
++        if (fallbackErr && fallbackErr.code === 'EEXIST') return false;
++        throw fallbackErr;
++      } finally {
++        if (fd !== null) { try { fs.closeSync(fd); } catch (_) {} }
++      }
++    }
++    throw err;
++  } finally {
++    try { fs.unlinkSync(tmp); } catch (_) {}
++  }
++}
++
++function acquireReclaimGuard(abs) {
++  const guard = `${abs}.reclaim`;
++  const deadline = Date.now() + 3000;
++  while (Date.now() < deadline) {
++    try {
++      const fd = fs.openSync(guard, 'wx', 0o600);
++      try {
++        fs.writeSync(fd, JSON.stringify({ pid: process.pid, createdAt: Date.now(), purpose: 'stale-lock-reclaim' }));
+       } finally {
+         fs.closeSync(fd);
+       }
++      return { file: guard, release() {
++        try {
++          const cur = parseLockFile(guard);
++          if (cur.exists && cur.pid === process.pid) fs.unlinkSync(guard);
++        } catch (_) {}
++      } };
++    } catch (err) {
++      if (!err || err.code !== 'EEXIST') throw err;
++      const guardState = parseLockFile(guard);
++      if (!guardState.exists) continue;
++      const guardAlive = guardState.pid && guardState.pid !== process.pid && isPidAlive(guardState.pid);
++      if (!guardAlive) {
++        // 守卫属主已退出或守卫文件损坏：清理陈旧守卫后继续竞争（同样使用原子重命名后删除，避免删除新守卫）。
++        const tomb = `${guard}.stale.${process.pid}.${crypto.randomBytes(4).toString('hex')}`;
++        try {
++          fs.renameSync(guard, tomb);
++          try { fs.unlinkSync(tomb); } catch (_) {}
++        } catch (_) {}
++        continue;
++      }
++      sleepSync(10);
++    }
++  }
++  const err = new Error(`OUTBOX_WORKER_LOCK_RECLAIM_TIMEOUT lock=${abs}`);
++  err.code = 'OUTBOX_LOCK_RECLAIM_TIMEOUT';
++  throw err;
++}
++
++function acquireSingleInstanceLock(lockFile, log) {
++  if (!lockFile) return { enabled: false, release() {} };
++  const abs = path.resolve(String(lockFile));
++  fs.mkdirSync(path.dirname(abs), { recursive: true });
++  for (let attempt = 0; attempt < 5; attempt += 1) {
++    if (publishLockFile(abs)) {
+       return {
+         enabled: true,
+         file: abs,
+         release() {
+           try {
+-            const cur = JSON.parse(fs.readFileSync(abs, 'utf8'));
+-            if (Number(cur && cur.pid) === process.pid) fs.unlinkSync(abs);
++            const cur = parseLockFile(abs);
++            if (cur.exists && cur.pid === process.pid) fs.unlinkSync(abs);
+           } catch (_) { /* lock already removed or unreadable stale */ }
+         },
+       };
+-    } catch (err) {
+-      if (!err || err.code !== 'EEXIST') throw err;
+-      let existing = null;
+-      try { existing = JSON.parse(fs.readFileSync(abs, 'utf8')); } catch (_) { existing = null; }
+-      const ownerPid = existing && Number.isInteger(Number(existing.pid)) ? Number(existing.pid) : null;
+-      if (ownerPid && ownerPid !== process.pid && isPidAlive(ownerPid)) {
+-        const lockErr = new Error(`OUTBOX_WORKER_ALREADY_RUNNING pid=${ownerPid} lock=${abs}`);
++    }
++    const existing = parseLockFile(abs);
++    if (!existing.exists) continue; // 刚被释放，立即重试原子发布
++    if (!existing.corrupt && existing.pid && existing.pid !== process.pid && isPidAlive(existing.pid)) {
++      const lockErr = new Error(`OUTBOX_WORKER_ALREADY_RUNNING pid=${existing.pid} lock=${abs}`);
++      lockErr.code = 'OUTBOX_ALREADY_RUNNING';
++      throw lockErr;
++    }
++    // 只有持独占 reclaim 守卫、且二次确认属主仍不存在/损坏时，才允许删除陈旧锁。
++    const guard = acquireReclaimGuard(abs);
++    try {
++      const fresh = parseLockFile(abs);
++      if (!fresh.exists) continue;
++      const freshAlive = !fresh.corrupt && fresh.pid && fresh.pid !== process.pid && isPidAlive(fresh.pid);
++      if (freshAlive) {
++        const lockErr = new Error(`OUTBOX_WORKER_ALREADY_RUNNING pid=${fresh.pid} lock=${abs}`);
+         lockErr.code = 'OUTBOX_ALREADY_RUNNING';
+         throw lockErr;
+       }
+-      // 陈旧锁：owner 已退出或文件损坏且无法证明存活，清除后重试一次
+-      try { fs.unlinkSync(abs); } catch (_) {}
++      try { fs.unlinkSync(abs); } catch (unlinkErr) { if (!unlinkErr || unlinkErr.code !== 'ENOENT') throw unlinkErr; }
++    } finally {
++      guard.release();
+     }
+   }
+   const err = new Error(`OUTBOX_WORKER_LOCK_ACQUIRE_FAILED lock=${abs}`);

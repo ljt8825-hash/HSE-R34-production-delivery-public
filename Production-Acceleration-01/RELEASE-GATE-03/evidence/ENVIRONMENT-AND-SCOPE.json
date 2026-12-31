@@ -1,0 +1,165 @@
+{
+  "task": "HSE-RELEASE-GATE-03",
+  "generatedAt": "2026-12-31T17:46:27.0925104+08:00",
+  "repository": "ljt8825-hash/HSE",
+  "branch": "integration/hse-production-acceleration-01",
+  "fixedCodeBaseline": "84ebfeef978f4463885437c6ce66de6ab7103a31",
+  "fixedCodeBaselineTree": "b5c63053b449cbb63a306e8b552d52b61fd4d2fc",
+  "fixedCodeBaselineParent": "",
+  "rg01ReportCommit": "69eb16d8694d712f36d18fc03b82e2f058786485",
+  "rg02CodeCommit": "c423e1cd8a112aff8cb0a920c737fa6a5a2c595a",
+  "rg02EvidenceCommit": "d5b052c5e686ca9258afff025368296d25d9e016",
+  "rg03CodeCommit": "093b92a183bd9fcb93539f1bd8487f8f407f5db7",
+  "rg03CodeTree": "c14163fcb0e7d440322919bc209ce1df27a3fb48",
+  "rg03CodeParent": "c423e1cd8a112aff8cb0a920c737fa6a5a2c595a",
+  "rg03DocsCommit": "e7f634e9015f03c697f1bbe074bd2a5f5a66c5d4",
+  "rg03DocsTree": "c20cfecb1046a729f8a0f9d552242c252f8013a3",
+  "rg03DocsParent": "093b92a183bd9fcb93539f1bd8487f8f407f5db7",
+  "host": "Windows 11 local (no systemd, no Docker; Git Bash for deploy script control-flow tests only)",
+  "node": "v22.23.2",
+  "localPostgres": "17.10 at 127.0.0.1:55437 (isolated synthetic test_* only)",
+  "status": {
+    "final": "COMPLETED — WAITING FOR CHATGPT INDEPENDENT ACCEPTANCE",
+    "technical": "PASS_WITH_GAPS",
+    "production": "PRODUCTION_NOT_READY",
+    "releaseApprovalEligible": false
+  },
+  "securityTests": {
+    "total": 72,
+    "passed": 72,
+    "candidateHead": "093b92a183bd9fcb93539f1bd8487f8f407f5db7",
+    "failed": 0
+  },
+  "workerRuntime": {
+    "candidateHead": "093b92a183bd9fcb93539f1bd8487f8f407f5db7",
+    "steps": 8,
+    "task": "HSE-RELEASE-GATE-03-WORKER-RUNTIME",
+    "pass": true
+  },
+  "workerConcurrency": {
+    "total": 13,
+    "passed": 13,
+    "candidateHead": "093b92a183bd9fcb93539f1bd8487f8f407f5db7",
+    "task": "HSE-RELEASE-GATE-03-WORKER-CONCURRENCY",
+    "failed": 0
+  },
+  "apiReadiness": {
+    "total": null,
+    "passed": 11,
+    "candidateHead": "093b92a183bd9fcb93539f1bd8487f8f407f5db7",
+    "failed": 0
+  },
+  "nativeDeployValidator": {
+    "passed": 88,
+    "checkCount": 88,
+    "failed": 0,
+    "systemdRuntimeExecuted": false,
+    "systemdRuntimeStatus": "NOT_RUN_WINDOWS_HOST"
+  },
+  "deployBehavior": {
+    "total": 13,
+    "passed": 9,
+    "runtimeScope": "Windows Git Bash + NTFS junction shim + stub node/systemctl (script logic only; NOT Ubuntu systemd runtime)",
+    "failed": 4
+  },
+  "r03": {
+    "groups": 9,
+    "pass": true,
+    "totals": {
+      "groupsSelected": 9,
+      "groupsPassed": 9,
+      "groupsFailed": 0,
+      "filesExecuted": 13,
+      "expectedCases": 98,
+      "totalTests": 98,
+      "passedTests": 98,
+      "failedTests": 0,
+      "skippedLike": 0,
+      "xwp13FailureCount": 0,
+      "otherFailureCount": 0
+    }
+  },
+  "e2e": {
+    "total": 10,
+    "passed": 10,
+    "failed": 0,
+    "elapsedMs": 233810,
+    "exitCode": 0
+  },
+  "jestMain": {
+    "failedSuites": 0,
+    "time": "200.057 s",
+    "failedTests": 0,
+    "suites": "172 passed, 172 total",
+    "tests": "2850 passed, 2850 total",
+    "fixedFailures": [
+      "fix01-upload-resource test isolation (unique random temp filename + unlink spy; parallel full suite PASS)",
+      "wps-reverse-write-hard-ban / r04-t3-schema-compat-audit regenerated committed t3 audit snapshot via official generator (1118->1125 JS, 208->212 SQL, 3513->3574 occurrences; no exclusions/weakening)"
+    ]
+  },
+  "frontendBuild": {
+    "built": "7m20s",
+    "distBytes": 7825579,
+    "distFiles": 429,
+    "warnings": [
+      "%VITE_APP_TITLE% undefined",
+      "chunks >500kB"
+    ],
+    "exitCode": 0
+  },
+  "notExecuted": [
+    "Ubuntu 22.04 systemd runtime (systemctl start/stop/restart/crash/timer/logrotate/SIGTERM)",
+    "Node24 target runtime",
+    "production PostgreSQL read-only version/extension/privilege/schema/ledger",
+    "Tencent Cloud automatic backup/PITR/retention/cloud restore drill",
+    "production clone/pre-prod 001-014 migration rehearsal",
+    "production host/Nginx/TLS/ports/old H5/old Worker read-only baseline",
+    "real Feishu API (no independent test credentials; no production secrets read; local Mock only)",
+    "real WeChat mini-program/COS/Cloudflare integration",
+    "old H5/Feishu history data migration/reconciliation & business sign-off",
+    "production deploy/restart/traffic switch",
+    "production dashboard data readiness (marked blank/not enabled / NOT_CONFIRMED)"
+  ],
+  "protectedChecks": {
+    "productionDataNotRead": true,
+    "d1ToD6PermissionsDisabled": true,
+    "firstReleaseScopeNotExpanded": true,
+    "feishuSyncDefaultFalse": true,
+    "productionNotConnected": true,
+    "dWechatMiniProgramNotModified": true,
+    "noNewBusinessModules": true,
+    "hseBusinessCodeNotPushed": true,
+    "autoAssessmentDisabled": true,
+    "windowsSettingsUnchanged": true,
+    "productionConfigDataUnchanged": true,
+    "mainAndPr7NotModified": true,
+    "gDashboardNotModified": true,
+    "pgAuthoritativeFeishuAsyncReplicaUnchanged": true,
+    "productionDdlNotExecuted": true,
+    "dockerWslNotInstalled": true
+  },
+  "changeFilesCode": [
+    "M\tdeploy/native/scripts/deploy-release.sh",
+    "M\tdeploy/native/scripts/rollback-release.sh",
+    "M\tdeploy/native/scripts/validate-native-deploy.cjs",
+    "M\tdeploy/native/systemd/hse-outbox-worker.service",
+    "M\tserver/__tests__/r04-t0b-pkg4-authz-and-routes.unit.test.js",
+    "M\tserver/db/audit/t3-schema-compat-audit.json",
+    "M\tserver/db/migrations/run-production-migrations.cjs",
+    "A\tserver/scripts/lib/pg-tls-policy.cjs",
+    "M\tserver/scripts/native-pg-backup.cjs",
+    "M\tserver/scripts/native-pg-restore-verify.cjs",
+    "M\tserver/scripts/run-local-worker-runtime-test.cjs",
+    "M\tserver/scripts/run-outbox-worker.cjs"
+  ],
+  "changeFilesDocs": [
+    "A\tdocs/release-gate-03/RELEASE-GATE-03-TECHNICAL-REPORT.md",
+    "A\tdocs/release-gate-03/TASK-A-PRODUCTION-MIGRATION-HARDENING.md",
+    "A\tdocs/release-gate-03/TASK-B-NATIVE-BACKUP-RESTORE-HARDENING.md",
+    "A\tdocs/release-gate-03/TASK-C-NATIVE-DEPLOY-ROLLBACK.md",
+    "A\tdocs/release-gate-03/TASK-D-WORKER-CANDIDATE-CONCURRENCY.md",
+    "A\tdocs/release-gate-03/TASK-E-JEST-CLOSURE-AND-REGRESSION.md",
+    "A\tdocs/release-gate-03/TASK-FIRST-RELEASE-READONLY-DASHBOARD-CHECK.md",
+    "A\tdocs/release-gate-03/TASK-PRODUCTION-BLOCKER-MATRIX.md"
+  ]
+}

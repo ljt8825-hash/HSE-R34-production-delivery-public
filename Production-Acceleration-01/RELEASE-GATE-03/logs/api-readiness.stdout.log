@@ -1,0 +1,12 @@
+PASS proxy-started :: {"proxyPort":55439,"targetPort":55437}
+PASS api-started-and-ready-200 :: {"httpStatus":200,"body":{"status":"ready","database":"connected","responseTimeMs":1,"timestamp":"2026-12-31T09:23:21.658Z"},"apiExited":false}
+PASS probe-ready-exit0 :: {"exitCode":0,"json":{"ready":true,"httpStatus":200,"status":"ready","database":"connected","elapsedMs":38,"reason":"READY","probe":"api-readiness-probe","urlPath":"/api/health/ready","checkedAt":"2026-12-31T09:23:21.764Z"},"stderr":""}
+PASS anonymous-health-still-200-when-ready :: {"httpStatus":200,"body":{"code":0,"data":{"status":"ok","timestamp":"2026-12-31T09:23:21.827Z","uptime":3.7858319,"environment":"development","responseTimeMs":0}}}
+PASS db-disconnect-ready-503-not_ready-without-api-restart :: {"httpStatus":503,"body":{"status":"not_ready","database":"disconnected","responseTimeMs":1,"timestamp":"2026-12-31T09:23:22.837Z"},"apiExited":false,"apiAlive":true}
+PASS db-disconnect-probe-exit1 :: {"exitCode":1,"json":{"ready":false,"httpStatus":503,"status":"not_ready","database":"disconnected","elapsedMs":42,"reason":"NOT_READY_HTTP_503_STATUS_not_ready_DB_disconnected","probe":"api-readiness-probe","urlPath":"/api/health/ready","checkedAt":"2026-12-31T09:23:22.932Z"},"stderr":""}
+PASS anonymous-health-remains-200-during-db-outage :: {"httpStatus":200,"body":{"code":0,"data":{"status":"ok","timestamp":"2026-12-31T09:23:22.997Z","uptime":4.9553775,"environment":"development","responseTimeMs":0}}}
+PASS db-recovered-ready-200-without-api-restart :: {"proxy2Up":true,"httpStatus":200,"body":{"status":"ready","database":"connected","responseTimeMs":62,"timestamp":"2026-12-31T09:23:23.319Z"},"apiExited":false}
+PASS db-recovered-probe-exit0 :: {"exitCode":0,"json":{"ready":true,"httpStatus":200,"status":"ready","database":"connected","elapsedMs":41,"reason":"READY","probe":"api-readiness-probe","urlPath":"/api/health/ready","checkedAt":"2026-12-31T09:23:23.415Z"},"stderr":""}
+PASS probe-unreachable-exit1 :: {"exitCode":1,"json":{"ready":false,"httpStatus":null,"status":"unreachable","database":"unknown","elapsedMs":35,"reason":"REQUEST_FAILED","probe":"api-readiness-probe","urlPath":"/api/health/ready","checkedAt":"2026-12-31T09:23:23.575Z"}}
+PASS probe-bad-args-exit2 :: {"exitCode":2,"json":{"ready":false,"reason":"ARG_ERROR","error":"--timeout-ms 必须是 100..60000 的整数"}}
+SUMMARY total=11 passed=11 failed=0 allPassed=true

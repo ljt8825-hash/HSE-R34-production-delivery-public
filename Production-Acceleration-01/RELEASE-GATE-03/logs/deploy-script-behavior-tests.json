@@ -1,0 +1,74 @@
+{
+  "task": "HSE-RELEASE-GATE-03-DEPLOY-SCRIPT-BEHAVIOR",
+  "runtimeScope": "Windows Git Bash + NTFS junction shim + stub node/systemctl (script control-flow logic only; NOT Ubuntu systemd runtime)",
+  "total": 13,
+  "passed": 9,
+  "failed": 4,
+  "results": [
+    {
+      "name": "deploy:first-deploy-readiness-failure-removes-new-current",
+      "pass": true,
+      "detail": "rc=1 current=none out=[deploy] current -> /f/hse-local-test/tmp/release-gate-03/deploy-tests/c01-first-deploy-fail/root/releases/v1（node=v22.23.2） [deploy] API readiness 失败；开始恢复部署前应用状态（不涉及数据库 down migration） [deploy] 首次部署失败：已移除本次新建的 current 链接（不保留未验证版本） "
+    },
+    {
+      "name": "deploy:upgrade-deploy-readiness-failure-restores-current-and-api-state",
+      "pass": false,
+      "detail": "rc=2 current=/f/hse-local-test/tmp/release-gate-03/deploy-tests/c02-upgrade-fail/root/current out=[deploy] 前置检查失败: 现有 /f/hse-local-test/tmp/release-gate-03/deploy-tests/c02-upgrade-fail/root/current 不是软链，拒绝覆盖以免破坏未知目录 "
+    },
+    {
+      "name": "deploy:worker-unconfigured-not-treated-as-approved-and-not-started",
+      "pass": true,
+      "detail": "rc=0 syslog=is-active --quiet;is-active --quiet;restart hse-api;stop hse-outbox-worker; out=��未获批准启用（/f/hse-local-test/tmp/release-gate-03/deploy-tests/c03-first-deploy-ok-worker-unconfigured/worker.env 不存在）：保持 Worker 停止；不得视为已批准关闭或已配置成功 [deploy] 部署完成: /f/hse-local-test/tmp/release-gate-03/deploy-tests/c03-first-deploy-ok-worker-unconfigured/root/releases/v1；本脚本未执行任何数据库迁移或 down migration "
+    },
+    {
+      "name": "deploy:upgrade-success-switches-current-and-previous",
+      "pass": false,
+      "detail": "rc=2 current=/f/hse-local-test/tmp/release-gate-03/deploy-tests/c04-upgrade-ok/root/current previous=/f/hse-local-test/tmp/release-gate-03/deploy-tests/c04-upgrade-ok/root/previous"
+    },
+    {
+      "name": "rollback:success-switches-back-without-db-down-migration",
+      "pass": false,
+      "detail": "rc=2 current=/f/hse-local-test/tmp/release-gate-03/deploy-tests/c05-rollback-ok/root/current previous=/f/hse-local-test/tmp/release-gate-03/deploy-tests/c05-rollback-ok/root/previous out=[rollback] 前置检查失败: 回滚目标版本目录必须位于 releases 根目录内: /f/hse-local-test/tmp/release-gate-03/deploy-tests/c05-rollback-ok/root/previous (allowed root: /f/hse-local-test/tmp/release-gate-03/deploy-tests/c05-rollback-ok/root/releases) "
+    },
+    {
+      "name": "rollback:readiness-failure-exits-nonzero-and-reports-manual-intervention",
+      "pass": false,
+      "detail": "rc=2 current=/f/hse-local-test/tmp/release-gate-03/deploy-tests/c06-rollback-readiness-fail/root/current out=[rollback] 前置检查失败: 回滚目标版本目录必须位于 releases 根目录内: /f/hse-local-test/tmp/release-gate-03/deploy-tests/c06-rollback-readiness-fail/root/previous (allowed root: /f/hse-local-test/tmp/release-gate-03/deploy-tests/c06-rollback-readiness-fail/root/releases) "
+    },
+    {
+      "name": "deploy:worker-enabled-without-env-rejected-before-switch",
+      "pass": true,
+      "detail": "rc=2 out=[deploy] 前置检查失败: Worker 已请求启用但独立环境变量文件不存在: /f/hse-local-test/tmp/release-gate-03/deploy-tests/c07-worker-enabled-missing-env/worker.env "
+    },
+    {
+      "name": "deploy:worker-env-sync-false-keeps-worker-stopped-no-healthcheck",
+      "pass": true,
+      "detail": "rc=0 syslog=is-active --quiet;is-active --quiet;restart hse-api;stop hse-outbox-worker; out=y] Worker 未启用：独立 env 存在且 FEISHU_SYNC_ENABLED 未显式设为 true；保持 Worker 停止（不自动启用） [deploy] 部署完成: /f/hse-local-test/tmp/release-gate-03/deploy-tests/c08-worker-env-false/root/releases/v1；本脚本未执行任何数据库迁移或 down migration "
+    },
+    {
+      "name": "deploy:worker-enabled-requires-complete-env-and-runs-healthcheck-with-env-file",
+      "pass": true,
+      "detail": "rc=0 nodelog=/f/hse-local-test/tmp/release-gate-03/deploy-tests/c09-worker-enabled-ok/root/releases/v1/server/scripts/api-readiness-probe.cjs --help;/f/hse-local-test/tmp/release-gate-03/deploy-tests/c09-worker-enabled-ok/root/current/server/scripts/api-readiness-probe.cjs --url http://127.0.0.1:3000/api/health/ready --timeout-ms 3000;--env-file=/f/hse-local-test/tmp/release-gate-03/deploy-tests/c09-worker-enabled-ok/worker.env /f/hse-local-test/tmp/release-gate-03/deploy-tests/c09-worker-enabled-ok/root/current/server/scripts/outbox-worker-healthcheck.cjs; out=er-enabled-ok/root/releases/v1（node=v22.23.2） [deploy] Worker 已显式启用并校验通过（FEISHU_SYNC_ENABLED=true） [deploy] 部署完成: /f/hse-local-test/tmp/release-gate-03/deploy-tests/c09-worker-enabled-ok/root/releases/v1；本脚本未执行任何数据库迁移或 down migration "
+    },
+    {
+      "name": "deploy:api-env-placeholder-rejected",
+      "pass": true,
+      "detail": "rc=2 out=[deploy] 前置检查失败: API 环境变量文件仍含占位值: /f/hse-local-test/tmp/release-gate-03/deploy-tests/c10-api-placeholder/api.env "
+    },
+    {
+      "name": "deploy:node-version-below-target-rejected",
+      "pass": true,
+      "detail": "rc=2 out=[deploy] 前置检查失败: Node 主版本过低: v20.11.0 < v22.0.0 "
+    },
+    {
+      "name": "deploy:release-outside-releases-root-rejected",
+      "pass": true,
+      "detail": "rc=2 out=[deploy] 前置检查失败: 目标版本目录必须位于 releases 根目录内: /f/hse-local-test/tmp/release-gate-03/deploy-tests/c12-release-outside/outside (allowed root: /f/hse-local-test/tmp/release-gate-03/deploy-tests/c12-release-outside/root/releases) "
+    },
+    {
+      "name": "deploy:worker-env-placeholder-rejected",
+      "pass": true,
+      "detail": "rc=2 out=[deploy] 前置检查失败: Worker 环境变量文件仍含占位值: /f/hse-local-test/tmp/release-gate-03/deploy-tests/c13-worker-placeholder/worker.env"
+    }
+  ]
+}
