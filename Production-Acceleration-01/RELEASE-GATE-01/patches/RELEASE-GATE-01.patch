@@ -1,0 +1,1000 @@
+diff --git a/docs/release-gate/EVIDENCE-INDEX.md b/docs/release-gate/EVIDENCE-INDEX.md
+new file mode 100644
+index 00000000..bf2fffd2
+--- /dev/null
++++ b/docs/release-gate/EVIDENCE-INDEX.md
+@@ -0,0 +1,68 @@
++# 证据包索引与 Git 坐标说明（HSE-RELEASE-GATE-01）
++
++## 1. 固定基线与本轮坐标
++
++| 项目 | 值 |
++| --- | --- |
++| 仓库 | `ljt8825-hash/HSE` |
++| 分支 | `integration/hse-production-acceleration-01` |
++| 固定候选代码提交 | `84ebfeef978f4463885437c6ce66de6ab7103a31` |
++| 固定候选 Tree | `b5c63053b449cbb63a306e8b552d52b61fd4d2fc` |
++| 固定候选父提交 | `4b4bdbbd32a990c8dff01725fe0a3e0e0019f409` |
++| Task04 证据仓库提交 | `6b333c2031b82264870c35545fbf9739466c6777` |
++| 本轮业务代码差异 | **无**（0 个业务代码文件变更；`84ebfee..HEAD` 仅新增 `docs/release-gate/` 报告） |
++| 本轮报告文档提交 SHA / Tree / Parent | 见证据包 `git/GIT_COORDINATES.txt`（提交后生成） |
++| 本轮验证方式 | 只读审查 + 复用 Task04 已通过测试证据 + 本轮只读基线/语法检查；未重跑已通过测试、未连接生产、未部署 |
++
++## 2. 证据包目录结构（上传到 `ljt8825-hash/HSE-R34-production-delivery-public/Production-Acceleration-01/RELEASE-GATE-01/`）
++
++```
++Production-Acceleration-01/RELEASE-GATE-01/
++├── HSE-RELEASE-GATE-01.zip                 # 原始 ZIP（与解压文件同目录结构）
++├── SHA256SUMS                              # 除自身外全部文件的相对路径+SHA256
++├── README.md                               # 证据包说明
++├── docs/release-gate/
++│   ├── RELEASE-GATE-01-TECHNICAL-REVIEW.md
++│   ├── PG-VERSION-COMPATIBILITY-REPORT.md
++│   ├── FEISHU-REAL-API-VERIFICATION-PLAN.md
++│   ├── NATIVE-NODE-VS-DOCKER-DEPLOYMENT-REPORT.md
++│   ├── LEGACY-25-TEST-DISPOSITION.md
++│   ├── PRODUCTION-RELEASE-GATE-CHECKLIST.md
++│   └── EVIDENCE-INDEX.md
++├── git/
++│   ├── GIT_COORDINATES.txt                 # 分支、候选提交、报告提交、Tree、Parent、状态、protected 边界
++│   ├── GIT_LOG.txt                         # 相关提交历史
++│   └── GIT_DIFF_STAT.txt                   # 84ebfee..HEAD 文档差异统计
++├── patches/
++│   └── RELEASE-GATE-01.patch               # 84ebfee..HEAD 文档 diff（证明无业务代码改动）
++├── logs/
++│   └── gate-readonly-checks.log            # 本轮只读命令输出（Git 坐标、Node/psql、6 个脚本 node --check、边界存在性）
++└── evidence/
++    ├── ENVIRONMENT-AND-SCOPE.json          # 环境、时间、命令、只读声明、未执行项
++    └── TASK04-REUSE-MANIFEST.json          # 复用 Task04 证据清单与坐标（未重跑声明）
++```
++
++## 3. 各报告与任务对应关系
++
++| 任务 | 交付报告 | 核心结论 |
++| --- | --- | --- |
++| 当前候选技术审查 + 最终回执 | `RELEASE-GATE-01-TECHNICAL-REVIEW.md` | 技术 `PASS_WITH_GAPS`；生产 `PRODUCTION_NOT_READY`；不具备发布审批条件；最终 `COMPLETED — WAITING FOR CHATGPT INDEPENDENT ACCEPTANCE` |
++| 任务 A：PostgreSQL 生产版本兼容性 | `PG-VERSION-COMPATIBILITY-REPORT.md` | 候选最低 PG16+（`pg_input_is_valid`）；生产精确版本 `NOT_CONFIRMED`，历史证据倾向 17.10；缺只读查询；若 <16 给出 PL/pgSQL 最小兼容方案（未应用、未在 PG15 验证） |
++| 任务 B：真实飞书 API 验证方案 | `FEISHU-REAL-API-VERIFICATION-PLAN.md` | 真实 API `NOT_RUN` / `EXTERNAL_BLOCKED`；给出权限/接口/字段映射/同步链/限流/重试/幂等/对账/独立测试表/合成数据/凭据注入/验证矩阵；不伪造 PASS |
++| 任务 C：部署方式与回滚路径 | `NATIVE-NODE-VS-DOCKER-DEPLOYMENT-REPORT.md` | 推荐原生 Node24 + systemd 独立 API/Worker + 现有 Nginx；Docker Compose 现有本地 `hse-db` 配置与腾讯云 PG 单权威冲突，禁止按现状使用；给出 unit/备份/迁移/回滚设计，未部署生产 |
++| 任务 D：25 项旧测试债务最终处置 | `LEGACY-25-TEST-DISPOSITION.md` | 2 项真实缺陷已修复关闭；6 项新接口替代；2 项非首发；15 项仅历史债务；首发核心风险未关闭 0 项；不机械改绿 |
++| 任务 E：P0/P1/P2 发布门禁清单 | `PRODUCTION-RELEASE-GATE-CHECKLIST.md` | P0 4 项、P1 7 项、P2 7 项；逐项状态/证据/阻断/最小方案/本机可完成性/授权需求；不具备 `RELEASE_APPROVAL_ELIGIBLE` |
++
++## 4. 复用 Task04 原始证据坐标（不重复上传，指向既有公开证据）
++
++- Task04 证据仓库提交：`6b333c2031b82264870c35545fbf9739466c6777`，Tree `3cbd7565929fc5179313a41689e9ef066d05fafc`；远端前缀 `Production-Acceleration-01/LOCAL-TEST-ENVIRONMENT-04/`。
++- Task04 ZIP SHA256：`0e9a3b489e3e1c74c679324c43f0e284d81f991fbf4c77f2b42e47325794db2c`；SHA256SUMS 文件 SHA256：`5da67b555576f4c5f998759ef94de9159d34fd411bdb4b2e2edb05027eac1054`。
++- 复用要点：Worker 当前候选 8/8 PASS（`candidateHead=84ebfee...`，模板 `test_r4_worker_template_01`/运行库 `test_r4_worker_runtime_01`）；历史审计 JSONB 修复后完整链与 006 独立路径各 15 项断言 PASS、12/12 行保留、重复幂等；空白初始化 70 steps/199 tables/13 views/20 migrations；迁移重复指纹一致；历史升级 PASS；首发 E2E 10/10；R03 98/98；前端生产构建 PASS。
++- 本轮 **未重跑** 上述已通过测试；原因：任务要求“不重复已通过测试”，Release Gate 聚焦门禁审查；Task04 原始日志/JSON 已在该前缀可供 ChatGPT 对照。本轮新增只读检查输出见 `logs/gate-readonly-checks.log`。
++
++## 5. 上传与回读核验
++
++- 交付脚本：`F:\hse-local-test\scripts\package-release-gate-01.ps1`、`upload-release-gate-01.cjs`、`verify-remote-release-gate-01.cjs`。
++- 上传方式：ZIP 解压后按原目录结构上传 + 同时上传原始 `HSE-RELEASE-GATE-01.zip` 与 `SHA256SUMS`；上传后逐文件回读，比较本地原件与远端文件字节大小及 SHA256；核对目标前缀之外无任何新增/修改。
++- 上传 commit、Tree SHA、ZIP SHA256、回读一致数/不一致数及前缀外变更数：见本地交付回执 `F:\hse-local-test\deliverables\RELEASE-GATE-01-REMOTE-READBACK-VERIFICATION.md` 与 `remote-verify-release-gate-01.json`。
++- **上传成功 ≠ ChatGPT 独立验收通过；仍须等待独立验收。**
+diff --git a/docs/release-gate/FEISHU-REAL-API-VERIFICATION-PLAN.md b/docs/release-gate/FEISHU-REAL-API-VERIFICATION-PLAN.md
+new file mode 100644
+index 00000000..20f93c6a
+--- /dev/null
++++ b/docs/release-gate/FEISHU-REAL-API-VERIFICATION-PLAN.md
+@@ -0,0 +1,189 @@
++# 真实飞书 API 验证方案（HSE-RELEASE-GATE-01 / 任务 B）
++
++- 审查基线：`84ebfeef978f4463885437c6ce66de6ab7103a31`
++- 当前验证状态：**真实飞书 API `NOT_RUN` / `EXTERNAL_BLOCKED`**；仅有本机 Mock 客户端与隔离 PostgreSQL 的 Worker 验证，**没有真实 API PASS**。
++- 本轮动作：只读代码审查与方案设计；未读取/上传生产密钥、未调用真实飞书接口、未修改 `server/` 代码与生产配置。
++
++## 1. 结论先行
++
++1. 代码侧已具备真实飞书 Bitable 客户端与完整 Outbox 同步链设计：token 缓存/刷新、超时、429/5xx/408 重试、4xx 不重试、白名单与 test/prod 互斥、Search-Before-Create、`external_record_map` 幂等、租约/`SKIP LOCKED`、重试与死信审计、只读对账。
++2. **真实飞书开放平台的连通性、权限、字段类型/选项映射、限流、Token 失效、网络超时与真实写入幂等均尚未验证**；不能用 Mock 结果代替真实 API 验收，也不能把 `scripts/verify-feishu-test-tenant.cjs` 的只读预检当作完整同步 PASS。
++3. 建议验证隔离在**独立测试应用 + 独立测试 Bitable Base/表 + 合成数据 + 独立 `test_*` PostgreSQL 库**完成；所有生产凭据不得进入测试环境或公开证据仓库。
++4. **生产首发策略建议：**在真实 API 验证完成前保持 `FEISHU_SYNC_ENABLED=false`、`OUTBOX_IN_PROCESS_WORKER_ENABLED` 关闭；PostgreSQL 作为唯一业务权威正常写入，飞书异步副本暂不更新。若业务要求首发即同步飞书，则真实 API 验证升级为**发布阻断项**，未授权/未通过前不得宣称双端同步闭环。
++5. 现有部署模板/运维入口存在 3 个配套缺口：`deploy/.env.production.example` 未列 `FEISHU_CLIENT_MODULE` 与字段映射变量；`FEISHU_SYNC_ALLOWED_TARGETS` 注释格式与实际要求不一致；`check-outbox-reconciliation.cjs` 仅允许 `test_*` 库，生产开启同步后暂无生产只读对账入口。
++
++## 2. 真实飞书应用所需权限、接口与认证方式
++
++### 2.1 认证方式
++
++- 接口：`POST https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal`
++- 请求体：`{ app_id, app_secret }`（`server/services/feishuBitableClient.js:291-299,478-484`）
++- 响应：`tenant_access_token` + `expire`（秒）；客户端按 `expire*1000 - 120000ms` 缓存（`:504-510`）
++- 业务请求头：`Authorization: Bearer <tenant_access_token>`（`:596-600`）
++- 应用类型：企业自建应用（需用户/管理员在飞书开放平台创建独立测试应用并授权可用范围）
++- 凭据环境变量：`FEISHU_APP_ID`、`FEISHU_APP_SECRET`（`:291-292`）；**测试验证必须使用 `FEISHU_TEST_*` 专用凭据或隔离环境变量，不得复用生产应用凭据**。
++- `scripts/verify-feishu-test-tenant.cjs:75-104` 已内置安全门：只有 `ALLOW_REAL_FEISHU_TEST=1` 才发请求；测试 appToken 与 `FEISHU_BITABLE_APP_TOKEN` 相同、或测试 appId 与启用中的生产 `FEISHU_APP_ID` 相同则拒绝执行。
++
++### 2.2 接口与权限能力清单
++
++> 飞书开放平台 scope 名称会随应用类型/版本变化；下表按**能力**列出，具体 scope 字符串须在开发者后台实际开通并由接口探针验证，不在本报告中猜测为已开通。
++
++| 能力 | 客户端方法/路径（代码依据） | 必要权限/授权 |
++| --- | --- | --- |
++| 获取 tenant token | `POST /open-apis/auth/v3/tenant_access_token/internal`（`feishuBitableClient.js:479`） | 自建应用 `app_id/app_secret` 有效、应用未被停用 |
++| 读取表字段结构 | `GET /open-apis/bitable/v1/apps/{appToken}/tables/{tableId}/fields`（`:820-837`） | 多维表格元数据/字段读取权限；应用需能访问该 Base 与表 |
++| 搜索记录（幂等键查询） | `POST /open-apis/bitable/v1/apps/{appToken}/tables/{tableId}/records/search`，`page_size<=500`，默认 `maxPages=3`（`:702-738`） | 多维表格记录读取权限 |
++| 创建记录 | `POST /open-apis/bitable/v1/apps/{appToken}/tables/{tableId}/records`（`:740-764`） | 多维表格记录创建/编辑权限 |
++| 更新记录 | `PUT /open-apis/bitable/v1/apps/{appToken}/tables/{tableId}/records/{recordId}`（`:766-789`） | 多维表格记录编辑权限 |
++| 批量创建（客户端备用，Worker 默认单条） | `POST .../records/batch_create`（`:791-818`） | 同上，1~500 条/次 |
++| 附件上传/下载骨架（当前生产同步链未启用） | `POST /open-apis/drive/v1/medias/upload_all`；`GET /open-apis/drive/v1/medias/{fileToken}/download`（`:843-886`） | 云空间/素材上传下载权限与对应父节点权限；仅当后续启用附件同步时验证 |
++
++**应用访问授权提醒：** 仅有 tenant token 不代表可访问任意 Bitable Base；需要把测试应用加入测试 Base 的协作者/授权范围（可编辑），或在测试租户下由该应用拥有/被授予对应 Base 与表权限。生产目标 Base 的 `appToken`/`tableId` 不应出现在测试应用可见范围内。测试应用权限应遵循最小权限：先只读验证 `listFields`/`searchRecords`，确认后再开放 record 创建/编辑；不授予通讯录、审批、消息发送等无关权限。
++
++## 3. PostgreSQL → Outbox → Worker → 飞书完整同步链
++
++```
++业务事务（PG）
++  ├─ 写业务主表（hazards / grid_inspection_records / training_activity_records / employee_induction_records）
++  └─ 同事务 enqueueOutbox → public.pg_sync_outbox（status=pending，唯一约束防同聚合同版本重复）
++        │
++        ▼
++独立 Worker 进程（server/scripts/run-outbox-worker.cjs / server/workers/outboxWorkerRuntime.js）
++  ├─ 从 pg_sync_outbox 用 FOR UPDATE SKIP LOCKED 领取批次（默认 batch=5），写入 processing + locked_by + locked_at 租约（默认 lease=5min）
++  ├─ 读取业务聚合行（aggregate_type → 表：patrol/activity/hazard/induction_ledger）
++  ├─ targetResolver：仅从受控 targetMap 查目标 {appToken, tableId, searchField?, fieldMapping?}
++  │    ├─ activity 优先 activity:<activity_kind>，回退 activity
++  │    ├─ induction_ledger 依次查 induction_ledger / induction
++  │    └─ 未命中/配置缺失 → 配置退避 retry_wait（不盲目写、不轻易 dead）
++  ├─ assertFeishuTargetAllowed：显式 allowedTargets + test/prod 目标互斥（fail-closed）
++  ├─ 字段映射：仅通过显式 schema/resolver（FEISHU_SYNC_SCHEMA_JSON / OUTBOX_FIELD_RESOLVER_MODULE /
++  │   OUTBOX_FIELD_SCHEMA_MODULE）生成 fields；禁止内置/猜测生产字段名与裸字段拼装
++  ├─ 幂等短路：若 external_record_map 已有 record_id 且 last_synced_sync_revision >= syncRevision、sync_hash 一致 → done（skipped_duplicate）
++  ├─ 无 record_id：Search-Before-Create
++  │    ├─ 用 searchField（默认“幂等键”；induction_ledger 默认“员工工号”）+ searchValue 搜索
++  │    │    searchValue 默认 `PG:<biz_uuid>` 或 `PG:<aggregate_type>:<aggregate_id>`；induction 用 employee_code_snapshot
++  │    ├─ 0 条 → createRecord，create fields 中显式写入 [searchField]: searchValue
++  │    ├─ 1 条 → updateRecord（远端已存在则恢复/更新）
++  │    ├─ >1 条 → update 第一条并把 map 标 manual_review、outbox 标 done（不重复建卡）
++  │    └─ 搜索响应异常/缺 record_id → 可重试异常，不盲目 create
++  ├─ 成功：短事务写 external_record_map（biz_type, pg_table, pg_id, appToken, tableId, record_id,
++  │   sync_revision, sync_hash, sync_status=synced）+ outbox status=done
++  └─ 失败：可重试 → retry_wait（指数退避 5s 起、上限 30min、jitter 5s，attempts 递增，最大默认 20 次）；
++      不可重试或达到最大尝试 → dead + 同事务写审计；记录锁/租约丢失 → lease_lost 等待回收
++        │
++        ▼
++飞书多维表格（只读协作副本，绝不反向写 PG）
++        │
++        ▼
++只读对账（outboxReconciliationService / check-outbox-reconciliation.cjs）：扫描 done 缺 map、processing 滞留、重复映射、业务行缺 outbox 等；默认只读，纠错入队需显式授权
++```
++
++**架构边界：** PostgreSQL 是唯一正式业务权威源；飞书仅是异步协作副本；Worker 失败不影响 PG 业务事务；禁止 Feishu→PG 反向覆盖、禁止小程序直连 PG 或直写飞书、禁止旧 H5/旧 Worker 双写。
++
++## 4. 限流、Token、超时、重试、幂等与对账机制（代码现状）
++
++| 主题 | 代码机制（证据） | 真实环境仍需验证/注意 |
++| --- | --- | --- |
++| 真实接口限流 | 识别 HTTP 429 与飞书限流码 `99991400/99991402`，解析 `Retry-After`，标记 `rateLimit` 可重试（`feishuBitableClient.js:513-521` 及 `classifyHttpError`） | 代码无全局令牌桶/主动限速，仅请求级重试（`maxRetries=2`）+ Worker Outbox 退避；具体 QPS 配额以飞书控制台为准，需实测 429 与批量积压下的表现 |
++| Token 过期/失效 | token 按 `expire-120s` 提前刷新；并发单飞；401 或错误码 `99991661/99991663`（请求层还覆盖失效码集合）清缓存重取一次后重试（`:504-510,545-563,665-674`） | 真实 token 7200s 生命周期下无法短时自然过期；需通过测试环境/受控故障注入验证失效路径，不能在报告中伪称已实测 |
++| 网络超时 | 每次请求 `AbortController`，默认 `timeoutMs=15000`；超时/网络错误标记 `network` 且 `retryable=true`（`:276,430-456`） | 真实网络抖动/超时需在测试租户或受控网络条件下观测；不得在生产上人为断网 |
++| 可重试错误 | 408/5xx/429、网络/超时、非预期响应体等可重试；4xx 业务/参数错误不可重试；客户端请求级 `maxRetries` 默认 2（可配置 0~10）（`:651-695`、`:315-321`） | 重试次数与退避是否满足真实飞书限流窗口需调参与观测；禁止无限重试 |
++| Worker 重试/死信 | 不可重试错误首次 `dead`；可重试错误达到 `maxAttempts`（默认 20）后 `dead`；死信在事务内写审计；配置/映射缺失走 `retry_wait` 并且 attempts 不增长（`feishuOutboxWorker.js:744-769`） | 需验证真实 4xx（字段类型/权限/表不存在）是否正确不重试；真实 5xx/429 是否进入 retry_wait 而非死信 |
++| 幂等 | `pg_sync_outbox` 部分唯一索引去重；`external_record_map` 持久化映射；Search-Before-Create；同一聚合 advisory lock；重复事件幂等短路（`feishuOutboxWorker.js:1021-1034,1082-1216`） | 需真实验证“远端创建成功但本地 map 未提交/进程崩溃”后重启通过搜索键找回并更新，不重复建记录 |
++| 重复远端行 | 搜索返回 >1 条时仅更新第一条，标 `manual_review` 并保留 `DUPLICATE_REMOTE_ROWS` 审计，不自动删除远端记录（`:1109-1146`） | 需真实验证重复行检测与人工处置流程；不得自动删飞书数据 |
++| 对账 | `outboxReconciliationService.js` 只读扫描 done 缺 map、processing 滞留/租约过期、重复映射、业务行缺 outbox；`requeueMissingOutbox` 默认返回 `BUSINESS_DECISION_REQUIRED`，需显式 allowWrites+enqueueFn（`:1-16`） | `check-outbox-reconciliation.cjs` 仅允许 `test_*` 库（`:8-16,25`）；生产开启同步前需设计生产只读对账入口（只读账号/只读事务/审批），当前缺口未关闭 |
++| 租约与并发 | `FOR UPDATE SKIP LOCKED`、`locked_by/locked_at`、租约心跳、`OUTBOX_RETRY_SQL`、`advisory lock`、单实例 Worker 建议 | 真实 API 延迟 > 租约时可能发生回收重领；需用长延迟/超时场景验证租约回收与幂等；生产确保 Worker 单实例 |
++| 脱敏 | 错误信息脱敏 token/app_secret/Authorization 后入库（`feishuSyncClient.js:7-25`；客户端 `scrub`） | 真实日志/证据需再次扫描确认无凭据、无个人信息 |
++
++## 5. 独立测试表与合成测试数据设计
++
++### 5.1 测试隔离原则
++
++- 使用**独立测试应用**（建议名称 `HSE-Sync-Test-RG01`），不复用生产应用；若无独立测试应用/凭据，本轮只能保持 `EXTERNAL_BLOCKED`，不得用生产应用偷偷测试。
++- 使用**独立测试 Bitable Base**（或测试租户下的专用 Base），不指向 `PROD_FEISHU_TARGETS` 中的任何生产 appToken/tableId（代码内生产表包括 `WX9TbTqJKa7sywsgrU4cVoKdnXb` / `BDEZbeKIyamlzvso4Yhcv601nLg` 下多张表与 `TEST_FEISHU_TABLE_IDS` 历史测试表，均不应作为本轮新同步目标；）。
++- 使用独立 PostgreSQL 隔离库（例如 `test_rg_feishu_01`，仅本机 `127.0.0.1:55437` 或等价隔离实例），从 Task04 已验证模板克隆；不连接生产库。
++
++### 5.2 测试表与字段
++
++| 表（targetMap key） | 用途 | 最小字段（全部为合成/测试字段） |
++| --- | --- | --- |
++| `smoke`（或 `hazard`） | 冒烟/幂等主表 | 文本字段 `幂等键`（搜索键，唯一）、`标题`（文本）、`来源`（文本）、`记录状态`（单选或文本，若测试 void 则配置单选选项“已作废”） |
++| `patrol` | 巡查记录 | `幂等键`、`标题`、`来源`、`记录状态` |
++| `activity:daily_training`（回退 `activity`） | 培训活动（验证 `activity:<kind>` 优先解析） | `幂等键`、`标题`、`来源`、`记录状态` |
++| `induction_ledger` | 三级教育台账（验证 `员工工号` 搜索键） | `员工工号`（文本，唯一搜索键）、`姓名显示`（仅合成代号）、`来源`、`记录状态` |
++
++> 实际字段名/类型/选项必须显式写入测试环境 `FEISHU_SYNC_SCHEMA_JSON` 或测试专用 resolver 模块，并通过 `listFields` 读取结果核对；不得靠猜测字段名。若真实表字段类型为单选/日期/人员等，需先确认飞书写值格式（文本/选项/epochMs 等）并调整显式映射配置。字段映射采用 `feishuSyncSchemas.js` 的显式 schema（`type` 支持 text/number/datetime/datetime_ms/select/multi_select/bool/boolean，`optionMap/statusMap` 显式配置）。
++
++### 5.3 合成数据
++
++- 所有测试记录使用统一前缀 `RG01_TEST_<runId>_<seq>`；`runId` 取 UTC 时间戳+随机短码；`biz_uuid` 使用合成 UUID；姓名/部门等仅使用 `测试员工A` 等合成占位，不使用真实姓名、手机号、身份证号、工资、位置信息。
++- 在隔离 PG 库手工插入合成业务行与对应 `pg_sync_outbox`（或通过隔离环境 API 创建），记录 `outbox.id`、`aggregate_type`、`aggregate_id`、`sync_revision`、`searchField/searchValue`，便于逐项对账。
++- 测试结束清理顺序：停止 Worker → 仅在测试 Base 内按测试前缀/`幂等键` 清理测试记录（不得批量删除未知记录）→ 删除隔离库。测试 Base 中保留的合成记录必须在报告的测试清单中标注，不得混入生产表。
++
++## 6. 真实 API 验证步骤与通过标准
++
++> 执行前提：用户提供独立测试应用/测试 Base 与表 ID 凭据并明确授权真实网络调用；每一步输出 JSON（含时间戳、环境标识、脱敏摘要、PASS/FAIL/NOT_RUN/EXTERNAL_BLOCKED），不保存任何 token/app_secret。
++
++| 阶段 | 操作 | 通过标准 | 当前状态 |
++| --- | --- | --- | --- |
++| P0 只读预检 | 设置 `ALLOW_REAL_FEISHU_TEST=1 FEISHU_TEST_APP_ID=... FEISHU_TEST_APP_SECRET=... FEISHU_TEST_APP_TOKEN=... FEISHU_TEST_TABLE_ID=...` 运行 `node server/scripts/verify-feishu-test-tenant.cjs --out ...` | `tenant_access_token` code=0；`list_fields` code=0；`list_records` code=0；输出状态为预检通过（不冒充完整同步通过） | `EXTERNAL_BLOCKED`（无测试凭据） |
++| P1 Token 缓存与鉴权 | 连续两次只读请求；检查客户端日志/调用计数 | 只获取一次 token（安全窗口内命中缓存）；401/失效码路径通过受控测试或单元验证 | `NOT_RUN`（真实） |
++| P2 字段结构核对 | 对 4 张测试表运行 `listFields`，比对 schema 配置的 target 字段与真实类型/选项 | 所有映射 target 字段存在且类型兼容；无缺失/多余关键字段 | `NOT_RUN` |
++| P3 正常同步 | 启动隔离库 Worker（`FEISHU_SYNC_ENV=test`，allowedTargets 仅测试 `appToken:tableId`，`FEISHU_CLIENT_MODULE` 指向真实客户端模块，映射为测试 schema），插入 4 类合成 Outbox 事件 | Outbox→done；`external_record_map` 写入 synced + record_id；飞书 4 张表各出现 1 条对应记录且字段值匹配；日志脱敏无密钥 | `NOT_RUN` |
++| P4 重复事件幂等 | 对同一事件重放/重复入队；对已同步事件跑 `--once` | 不新增重复飞书记录；`skipped_duplicate` 或 update 原记录；map/outbox 状态一致 | `NOT_RUN`（真实；Mock/隔离库已有证据） |
++| P5 远端已有记录恢复 | 在测试表预先创建带同一 `幂等键` 记录（合成），本地无 map；运行 Worker | 通过 Search-Before-Create 找到并 update 同一 record_id；不 create 第二条 | `NOT_RUN`（真实） |
++| P6 远端重复行检测 | 测试表单表人为制造 2 条同 `幂等键` 合成记录；运行 Worker | 更新第一条；map=`manual_review`、outbox=`done`；审计含 `DUPLICATE_REMOTE_ROWS`；不自动删远端 | `NOT_RUN`（真实） |
++| P7 失败与重试（故障注入与真实边界分开记录） | 对真实接口制造 401/权限不足/字段不存在等 4xx（通过测试应用权限或测试表字段配置）；对 429/5xx/超时使用受控测试代理/本地故障注入（不伪造为真实接口限流）；验证客户端/Worker 分类 | 4xx 不重试并进入 dead/审计或配置退避；429/5xx/超时可重试进入 retry_wait 并退避；不无限重试 | `NOT_RUN`（真实/受控注入均未执行） |
++| P8 Token 失效/超时（真实） | 若测试应用支持，使用最小权限/可撤销配置或受控代理返回 401/失效码/超时 | 清缓存重取 token 一次并成功重试；超时被 AbortController 中断并进入可重试；不泄露 token | `NOT_RUN`（真实；token 自然过期 7200s 不宜等待） |
++| P9 Worker 崩溃/重启恢复（真实远端） | 隔离库+真实测试表，在领取后/远端创建后强制终止 Worker（`SIGKILL`），重启新 Worker | 租约过期回收；remote 搜索键找回，不重复建卡；最终 done；健康检查恢复 healthy | `NOT_RUN`（真实；隔离 Mock 版本已有 Task04 8/8 证据） |
++| P10 只读对账 | 对隔离 `test_rg_feishu_01` 运行 `node server/scripts/check-outbox-reconciliation.cjs --db test_rg_feishu_01 --port 55437`，并用只读查询核对飞书测试表 | 只读事务，无写操作；无未映射 done、无重复映射、无异常 processing；差异输出可审计 | `NOT_RUN`（真实远端对账）；隔离库服务逻辑已有测试证据 |
++| P11 生产启用前门禁 | 独立测试应用验证通过后，再由用户授权生产只读对账入口与生产应用最小权限审批；先在测试/预发完成演练 | 生产 `FEISHU_SYNC_ENABLED` 变更、目标表白名单、凭据注入与回滚开关均经单独审批；禁止把测试表写入生产模式 | `NOT_RUN` / 需单独授权 |
++
++**总体验收判定规则：** 只有真实测试租户完成 P0–P10 并保留原始 JSON/日志与调用计数，才可声明“真实飞书 API 测试通过（测试租户范围）”；生产切换仍需 P11 单独审批。任何一项未执行都必须标 `NOT_RUN`/`EXTERNAL_BLOCKED`，不能标 PASS。
++
++## 7. 测试应用凭据与安全注入方式
++
++1. **凭据来源**：由用户/管理员在飞书开放平台创建独立测试应用并下发测试 `FEISHU_TEST_APP_ID` / `FEISHU_TEST_APP_SECRET`；测试 Base/表由测试应用创建或加入协作者后提供 `FEISHU_TEST_APP_TOKEN` / 表 ID；**不得提供生产应用密钥或生产 Base**。
++2. **注入方式（任选其一，推荐 1/2）：**
++   - 临时进程环境变量（一次执行完毕即销毁；不写入仓库/文档/命令历史；PowerShell/Shell 使用一次性会话或秘密管理注入）；
++   - 生产原生部署使用 systemd `LoadCredential=` 或 root 拥有、`chmod 600` 的 `/etc/hse/feishu-test.env`，仅服务账号可读；`EnvironmentFile` 不得入库；测试结束后清理；
++   - CI/密钥管理服务（GitHub Actions Secrets/组织密钥库）仅在受控工作流注入。
++3. **禁止项：** 禁止把 `FEISHU_APP_SECRET`、`tenant_access_token`、真实 `appToken/tableId` 写入报告、日志、Git、证据 ZIP 或公开仓库；公开证据只保留布尔存在性、脱敏摘要和测试表别名。
++4. **防误写门禁：** `FEISHU_SYNC_ENV=test`；`FEISHU_SYNC_ALLOWED_TARGETS` 仅列测试 `appToken:tableId`；`FEISHU_OUTBOX_TARGET_MAP` 仅指向测试表；`feishuSyncClient.js` 中 `PROD_FEISHU_TARGETS` 与 `TEST_FEISHU_TABLE_IDS` 互斥校验保持开启；测试脚本前先检查测试 appId/appToken 不等于生产变量。
++5. **凭据缺失时的状态：** 若用户暂无独立测试应用/凭据，输出 `EXTERNAL_BLOCKED`（原因：缺少独立测试应用凭据/测试 Base），不得伪造 PASS，也不得读取生产密钥“借用测试”。
++
++## 8. 环境配置示例（测试环境，值为占位符）
++
++```dotenv
++# 仅测试环境；真实值一次性注入，不写入仓库/证据
++NODE_ENV=test
++DB_HOST=127.0.0.1
++DB_PORT=55437
++DB_NAME=test_rg_feishu_01
++DB_USER=postgres
++DB_PASSWORD=
++FEISHU_SYNC_ENABLED=true
++FEISHU_SYNC_ENV=test
++FEISHU_SYNC_ALLOWED_TARGETS=["<TEST_APP_TOKEN>:<SMOKE_TABLE_ID>","<TEST_APP_TOKEN>:<PATROL_TABLE_ID>","<TEST_APP_TOKEN>:<HAZARD_TABLE_ID>","<TEST_APP_TOKEN>:<ACTIVITY_TABLE_ID>","<TEST_APP_TOKEN>:<INDUCTION_TABLE_ID>"]
++FEISHU_OUTBOX_TARGET_MAP={"hazard":{"appToken":"<TEST_APP_TOKEN>","tableId":"<HAZARD_TABLE_ID>","searchField":"幂等键"},"patrol":{"appToken":"<TEST_APP_TOKEN>","tableId":"<PATROL_TABLE_ID>","searchField":"幂等键"},"activity":{"appToken":"<TEST_APP_TOKEN>","tableId":"<ACTIVITY_TABLE_ID>","searchField":"幂等键"},"activity:daily_training":{"appToken":"<TEST_APP_TOKEN>","tableId":"<ACTIVITY_TABLE_ID>","searchField":"幂等键"},"induction_ledger":{"appToken":"<TEST_APP_TOKEN>","tableId":"<INDUCTION_TABLE_ID>","searchField":"员工工号"}}
++FEISHU_CLIENT_MODULE=F:/hse-production-acceleration-01/worktrees/candidate/server/services/feishuBitableClient.js
++FEISHU_APP_ID=<TEST_APP_ID>
++FEISHU_APP_SECRET=<TEST_APP_SECRET>
++# 字段映射必须显式配置（FEISHU_SYNC_SCHEMA_JSON 或 OUTBOX_FIELD_RESOLVER_MODULE），不得使用猜测字段
++FEISHU_SYNC_SCHEMA_JSON=<按测试表实际字段和 feishuSyncSchemas 支持的 schema 结构显式配置，不在报告中伪造有效值>
++OUTBOX_HEARTBEAT_FILE=F:/hse-local-test/logs/release-gate-01/feishu-worker-heartbeat.json
++```
++
++> 上例仅说明变量形状，不是已通过验证的配置；字段 schema 必须以真实测试表字段为准补全并先通过 `listFields` 比对。`FEISHU_CLIENT_MODULE` 在原生部署时应使用绝对路径或已安装模块可解析路径；`deploy/.env.production.example` 当前缺少该项（P2 配置模板修复项，启用 Worker 前必须补全）。
++
++## 9. 当前缺口与发布判定
++
++| 缺口 | 状态 | 是否影响首发 |
++| --- | --- | --- |
++| 独立测试应用/测试 Base 凭据未提供、真实 API 未调用 | `EXTERNAL_BLOCKED` | 开启真实飞书同步前必须完成；若保持 `FEISHU_SYNC_ENABLED=false` 且业务接受飞书副本暂不更新，可作为已知缺口随首发记录，不得宣称同步闭环 |
++| 真实速率限制（429/Retry-After）、Token 自然过期/失效、网络超时未在真实接口验证 | `NOT_RUN` | 同上；仅 Mock/代码审查不足以证明真实环境 |
++| `.env.production.example` 缺 Worker 必需项且 allowed targets 注释错误 | 已发现，待补 | 开启 Worker 前必须修复配置模板；不阻断 PG-only 首发 |
++| 生产只读对账 CLI 仅允许 `test_*` | 已发现，待设计 | 开启真实同步后必须提供生产安全只读对账入口；当前不能拿测试脚本直接连生产 |
++| 生产应用凭据/生产表权限/最小权限审批未提供 | 未授权 | 生产调用前必须由用户单独授权；本轮禁止读取/上传生产密钥 |
++
++**最终状态：真实飞书 API 验证 `EXTERNAL_BLOCKED`，不伪造 PASS。生产状态仍为 `PRODUCTION_NOT_READY`；若业务要求首发即启用飞书同步，该项升级为 P1 发布阻断项。**
+diff --git a/docs/release-gate/LEGACY-25-TEST-DISPOSITION.md b/docs/release-gate/LEGACY-25-TEST-DISPOSITION.md
+new file mode 100644
+index 00000000..fa3aafd6
+--- /dev/null
++++ b/docs/release-gate/LEGACY-25-TEST-DISPOSITION.md
+@@ -0,0 +1,81 @@
++# 25 项旧测试债务最终处置表（HSE-RELEASE-GATE-01 / 任务 D）
++
++- 基线：`84ebfeef978f4463885437c6ce66de6ab7103a31`
++- 主要依据：`docs/local-test/PG-FAILURE-TRIAGE.md`（Task03 逐项分类，`UNRESOLVED=0`）、`docs/local-test/FIRST-RELEASE-BUSINESS-SCOPE.md`、`docs/local-test/FIRST-RELEASE-E2E-REPORT.md`、Task04 当前候选回归报告。
++- 处置原则：
++  1. 不为了“全绿”机械修改历史测试，也不删除失败用例来粉饰结果；
++  2. 只把 **真实首发业务缺陷** 列为“首发前必须修复”，并验证当前候选；
++  3. 当前首发前端仍在调用的接口，不得简单标 `legacy` 或“不属于首发”；必须由正式新测试/E2E 覆盖，或修复真实缺陷；
++  4. 历史测试债务保留可追溯分类与责任/时机，不混入首发阻断数字。
++
++## 1. 处置汇总
++
++| 最终处置类别 | 数量 | 编号 |
++| --- | ---: | --- |
++| 首发前必须修复（已修复并验证，可关闭） | 2 | #13、#19 |
++| 已由新接口/新契约替代（旧测试作废，保留历史债务） | 6 | #2、#8、#9、#15、#16、#20 |
++| 已确认不属于首发范围 | 2 | #18、#21 |
++| 仅保留历史测试债务（旧夹具/旧断言/收集问题） | 15 | #1、#3、#4、#5、#6、#7、#10、#11、#12、#14、#17、#22、#23、#24、#25 |
++| 仍存在风险不能关闭（就首发核心功能） | 0 | — |
++
++> 说明：`仅保留历史测试债务` 不等于“已修复/已通过”，也不等于首发功能无人验证——其中认证、隐患、事故等核心模块已由 `FIRST-RELEASE-E2E-REPORT.md`、R03 正式专项套件与生产模式探针覆盖。25 项旧测试文件本身在 PG 环境下仍可能失败，按债务留存，不纳入本轮发布通过率。不得将 25 项直接合并计算为“首发通过率”。Task04 未要求、也未进行 25 项批量改绿。
++
++## 2. 25 项逐项最终处置
++
++| # | 测试文件 | Task03 根因分类 | 最终处置 | 依据与复核结论 | 后续动作/时机 |
++| ---: | --- | --- | --- | --- | --- |
++| 1 | `server/__tests__/accidents.test.js` | 旧 fixture + API contract：事故关闭需走 `/close` 守卫，旧测试按旧接口/旧夹具断言 | **仅保留历史测试债务** | 核心事故模块由正式 `accidentBusinessClosure` 8/8 与首发 E2E C4 覆盖；`/close` 守卫是现行业务安全逻辑，不应为旧测试放宽 | P2：后续将旧测试迁移至现行契约；不阻断首发 |
++| 2 | `server/__tests__/alerts.test.js` | 旧 `/api/alerts` 404，已由 `/api/hse/alerts` 替代（DEPRECATED） | **已由新接口/新契约替代** | 旧路由已废弃，当前前端调用 `/api/hse/alerts`；新接口与首发 E2E/专项覆盖 | 保留历史债务；不恢复旧路由；P2 清理或迁移 |
++| 3 | `server/__tests__/auth.test.js` | 旧测试在 test 环境期望 401/423 差异、无 token logout 幂等 200；生产锁定行为不同 | **仅保留历史测试债务**（认证核心另有证据） | 生产登录锁定独立探针已 PASS（423）；Task03 明确 test 环境跳过锁定；当前认证正式 E2E/生产模式探针覆盖登录、刷新、登出与锁定；旧断言属测试环境契约不一致 | P2：将生产模式锁定探针纳入常规 CI；不改业务认证守卫 |
++| 4 | `server/__tests__/dashboard.test.js` | 旧 setup 内存降级，未接 PG | **仅保留历史测试债务** | 首发 E2E/空白库与真实 PG 环境验证已覆盖首发接口；旧测试基于内存降级路径，生产中禁止内存降级（`NODE_ENV=production` 必须显式失败） | P2：移除旧内存降级依赖或归档；保留首发 PG E2E 证据 |
++| 5 | `server/__tests__/e2e/accident-rca-flow.test.js` | 旧 fixture + 旧 API contract | **仅保留历史测试债务** | 事故 RCA/关闭链路由正式事故闭环与首发 E2E C4 覆盖；旧 fixture 不符合现行关闭守卫 | P2：按新契约重写或合并至正式 E2E；不阻断首发 |
++| 6 | `server/__tests__/e2e/auth-flow.test.js` | refresh 返回 `data` 字符串契约、锁定测试与 test 环境差异 | **仅保留历史测试债务** | 当前前端认证流程经正式认证 E2E 验证；旧断言未对齐新响应契约/测试环境锁定策略 | P2：按现行 `data` 契约与生产模式探针迁移；不阻断首发 |
++| 7 | `server/__tests__/e2e/hazard-alert-flow.test.js` | 旧 payload 缺 `measure/checkDate`；前端已补表单校验 | **仅保留历史测试债务**（隐患核心另有证据） | 当前前端表单已补必填校验；首发 E2E C2、`hazardProductionScope` 15/15、检查闭环 15/15 覆盖隐患报告/整改/复核；旧 payload 不应放宽后端校验 | P2：用现行 payload 重写旧 E2E；不阻断首发 |
++| 8 | `server/__tests__/e2e/notification-flow.test.js` | 旧 `/api/notifications` → `/api/hse/notifications` | **已由新接口/新契约替代** | 旧通知路由已被 `/api/hse/notifications` 替代；当前接口由正式路由与首发测试覆盖 | 保留历史债务；不恢复旧路由；P2 迁移 |
++| 9 | `server/__tests__/emergency.test.js` | 旧根 CRUD/统计契约；当前前端使用子路由 | **已由新接口/新契约替代** | 当前前端调用应急预案子路由而非旧根 CRUD；旧测试不应驱动放宽当前权限/路由 | 保留历史债务；P2 清理或按子路由补测 |
++| 10 | `server/__tests__/hazards.test.js` | 旧 stats 字段与 payload、旧 fixture | **仅保留历史测试债务**（隐患核心另有证据） | 隐患核心由现行正式专项 15/15、检查闭环 15/15、首发 E2E C2 覆盖；旧 stats 字段/旧 payload 不再代表当前契约 | P2：按现行 stats 契约迁移旧测试；不阻断首发 |
++| 11 | `server/__tests__/hse-employee.permissions.test.js` | 独立脚本 0/0 收集（已 ignore） | **仅保留历史测试债务** | 独立权限脚本不是首发 Jest 套件有效用例；人员权限/跨组织 D-1~D-6 保持关闭并按正式权限测试验证 | P2：决定迁移为 Jest 用例或归档；保留 D-1~D-6 关闭声明 |
++| 12 | `server/__tests__/hse-hazard-rectification.test.js` | 独立脚本 0/0 收集（已 ignore） | **仅保留历史测试债务** | 隐患整改由正式检查闭环/首发 E2E 覆盖；该 0/0 文件无有效断言，不应当作通过或失败计数 | P2：归档或迁移为正式 Jest；不阻断首发 |
++| 13 | `server/__tests__/import.test.js` | **真实业务缺陷**：`importQueryService.js` 列歧义 `l.module_type/l.status` | **首发前必须修复（已修复并已验证，可关闭）** | Task03 已修复 `importQueryService.js` 列别名歧义并完成回归；Task04 回归链保持 PASS；属于首发前必须修复项，已闭环 | 无需后续动作；保留修复提交与回归记录 |
++| 14 | `server/__tests__/insurance.test.js` | 旧 snake_case payload、batch ids 级联契约 | **仅保留历史测试债务** | 当前保险接口使用现行契约；旧测试夹具/字段命名与现行接口不匹配；首发业务范围与 E2E/R03 覆盖首发路径 | P2：按现行契约重写旧测试；不阻断首发 |
++| 15 | `server/__tests__/notifications.test.js` | 旧 `/api/notifications` 已被 `/api/hse/notifications` 替代 | **已由新接口/新契约替代** | 与 #8 同一替代关系；旧路由不恢复 | 保留历史债务；P2 清理 |
++| 16 | `server/__tests__/objectives.test.js` | 旧 `/api/objectives/contract` 已由 `/api/objectives/employees/responsibility` 等替代 | **已由新接口/新契约替代** | 当前目标责任接口为 employees/responsibility 等；旧 contract 路由废弃 | 保留历史债务；P2 迁移/删除旧测试 |
++| 17 | `server/__tests__/overview.test.js` | 旧 health 字段契约 | **仅保留历史测试债务** | 现行 `/api/health` 字段契约已变化（匿名 liveness + 认证后 DB 状态）；旧 overview 断言不适用；认证健康探针已有验证 | P2：按现行 health 契约更新；并推动就绪探针 P2 改进 |
++| 18 | `server/__tests__/site-mgmt.test.js` | `/api/site-mgmt/hazardous-work` 当前前端/后端无正式引用，非首发 | **已确认不属于首发范围** | Task03 前端/后端调用矩阵核对未发现当前首发调用；不将旧接口伪装成首发路径 | 保留为非首发历史债务；若未来纳入业务需先立项补测 |
++| 19 | `server/__tests__/training.test.js` | **真实业务缺陷**：`trainingRecordService.js` 空姓名拒绝；其余为旧 fixture/契约 | **首发前必须修复（已修复并已验证，可关闭）** | Task03 修复空姓名校验；空姓名拒绝符合数据质量要求（不降低校验迎合旧测试）；已回归 PASS | 无需后续动作；保留修复与回归记录 |
++| 20 | `server/__tests__/workflow.test.js` | 旧 `/api/workflow/*` 已由 `/api/hse/workflow/*` 替代 | **已由新接口/新契约替代** | 旧根路径废弃，现行 `/api/hse/workflow/*` 为正式路由 | 保留历史债务；P2 迁移 |
++| 21 | `tests/e2e/accident-rca-flow.test.js` | 旧 cleanup 依赖 `ai_generation_records`（非首发） | **已确认不属于首发范围** | AI 生成记录不在首发范围；事故核心闭环已由正式事故闭环与首发 E2E C4 覆盖，旧测试清理依赖不适用于首发 | 非首发；如未来启用 AI 记录再补端到端测试 |
++| 22 | `tests/e2e/auth-flow.test.js` | 锁定逻辑在 test 环境跳过 | **仅保留历史测试债务**（认证核心另有证据） | 与 #6 同源；生产锁定探针已 PASS；test 环境跳过不代表生产缺陷 | P2：迁移到生产模式/独立探针 CI；不阻断首发 |
++| 23 | `tests/e2e/hazard-alert-flow.test.js` | 旧 supertest helper `.set` 不兼容 + 旧 `/api/alerts` | **仅保留历史测试债务** | 旧 helper 不兼容 + 旧路由；现行隐患/预警接口与首发 E2E 已覆盖；不恢复旧 `/api/alerts` | P2：归档或改用现行 helper/路由；不阻断首发 |
++| 24 | `tests/e2e/import-flow.test.js` | 旧 helper 不兼容 | **仅保留历史测试债务** | 旧 helper 与现行实现不兼容；#13 导入真实缺陷已修复并回归；首发导入路径有现行验证 | P2：用现行 helper 重写；不阻断首发 |
++| 25 | `tests/hse-events.test.js` | `.js` 含 TS 类型标注导致解析失败（0/0 fixture） | **仅保留历史测试债务** | 文件本身含不可解析的 TS 类型标注，0/0 非有效测试；不应计入首发失败/通过率 | P2：决定改 `.ts`/补齐构建配置或归档；不阻断首发 |
++
++## 3. 重点核心模块复核结论
++
++### 3.1 认证（#3、#6、#22）
++
++- 当前正式认证路径（登录、刷新、登出、生产锁定）由 Task03 正式认证 E2E 与生产模式锁定探针覆盖；生产模式下账号锁定返回 423 的探针 PASS，证明未降低锁定安全策略。
++- 旧测试失败点：test 环境按设计跳过锁定逻辑、旧响应 `data` 契约断言未更新、无 token logout 期望与旧实现差异。**未发现首发认证接口被绕过或未验证的缺口；不将认证标 `legacy`。**
++- 残余测试治理：生产模式锁定探针目前不是默认 Jest 全部套件的一部分，列 P2 纳入 CI 门禁（不阻断本轮首发判定，但不得在发布后长期遗忘）。
++
++### 3.2 隐患（#7、#10、#12、#23）
++
++- 当前前端隐患上报表单已补 `measure/checkDate` 必填校验（Task03），旧测试 payload 缺字段属旧契约，**不应放宽后端校验来迎合旧测试**。
++- 当前隐患报告/整改/复核由 `hazardProductionScope` 15/15、检查闭环 15/15、首发 E2E C2 覆盖；旧 stats 字段断言属于旧契约。
++- #12 是 0/0 收集问题，不是隐患整改通过证据；正式检查闭环测试才是覆盖依据。**未发现首发隐患接口因旧测试而存在未验证核心路径。**
++
++### 3.3 事故（#1、#5、#21）
++
++- 事故关闭必须走 `/close` 守卫是现行安全业务规则；旧测试按旧接口直接关闭属于旧契约，不应绕过守卫。
++- 正式 `accidentBusinessClosure` 8/8 与首发 E2E C4 覆盖事故报告-调查-RCA-关闭闭环；#21 仅因旧 cleanup 依赖非首发 `ai_generation_records` 失败，不涉及首发事故路径。**不将事故模块标 `legacy`。**
++
++### 3.4 其他模块
++
++- #13 导入日志列歧义与 #19 培训空姓名是 25 项中仅有的两项**真实首发业务缺陷**，均已修复并回归验证，可关闭。
++- 其余通知/预警/工作流/目标/应急旧路由已被现行接口替代；site-mgmt 危险作业与 AI 生成记录确认非首发范围；其余为历史夹具/helper/收集问题，保留债务。
++
++## 4. 风险声明
++
++- **未通过项：** 25 项旧测试文件未批量改绿；其中 15 项仅保留历史测试债务、6 项由新接口替代、2 项非首发，共 23 项仍不会在旧文件中显示 PASS——这是**有意保留的债务分类**，不是本轮隐藏失败；2 项已修复并验证。
++- **未执行项：** 本轮 Release Gate 未重跑 25 项旧测试（按“不重复已通过测试/不机械改绿”要求），状态以 Task03 原始分类与 Task04 回归证据为准；如 ChatGPT 要求逐项复跑，可另立任务执行，但不得把旧测试失败直接当首发失败或把旧测试改绿当发布前提。
++- **剩余风险：** 旧测试文件长期失败会干扰开发者判断与 CI 信号，需按 P2 计划治理（迁移至新契约或归档）；不构成当前首发核心功能缺口，也不改变生产 `PRODUCTION_NOT_READY` 判定。
+diff --git a/docs/release-gate/NATIVE-NODE-VS-DOCKER-DEPLOYMENT-REPORT.md b/docs/release-gate/NATIVE-NODE-VS-DOCKER-DEPLOYMENT-REPORT.md
+new file mode 100644
+index 00000000..4cf718b0
+--- /dev/null
++++ b/docs/release-gate/NATIVE-NODE-VS-DOCKER-DEPLOYMENT-REPORT.md
+@@ -0,0 +1,242 @@
++# 部署方式与回滚路径比较报告（HSE-RELEASE-GATE-01 / 任务 C）
++
++- 审查基线：`84ebfeef978f4463885437c6ce66de6ab7103a31`
++- 目标环境假设：腾讯云 Ubuntu 22.04 主机；PostgreSQL 为腾讯云生产 PostgreSQL（唯一业务权威数据源）；Nginx/反向代理提供 HTTPS 与 API 转发；本轮不安装 Docker、不部署生产服务、不修改系统配置。
++- 本机可执行验证边界：本机为 Windows 11；Task04 已用当前候选原生 Node.js（v22.23.2）完成 Worker 真实子进程 8/8 与隔离 PG 验证（见 `docs/local-test/WORKER-CURRENT-CANDIDATE-REVERIFY-REPORT.md`）。**Ubuntu systemd、Nginx 生产配置与 Node 24 实际运行态尚未在本机验证，不能写成已完成运行态验收。**
++
++## 1. 结论摘要
++
++| 问题 | 结论 |
++| --- | --- |
++| 是否必须使用 Docker | **否**；原生 Node.js + systemd + 现有 Nginx 是可行且更符合最小依赖的路径 |
++| 推荐方案 | **方案 A：原生 Node.js 24 LTS + systemd 托管 `hse-api` 与独立 `hse-outbox-worker` 服务 + 宿主机 Nginx**（不使用 Docker 作为前置） |
++| 当前 Docker Compose 是否可直接用于生产 | **否**；现状 `deploy/docker-compose.production.yml` 启动本地 `hse-db`（`postgres:17-alpine`）并在 `x-backend-env` 中把 `DB_HOST` 固定为 `hse-db`，会连接 compose 内新库而非腾讯云生产 PG，且以旧 `scripts/import_schema.sql` 初始化，严重偏离单权威架构 |
++| PM2 是否可选 | 可选但不是最小依赖首选；若采用 PM2，必须新增独立 Worker app（现无）并修正根配置 cluster 2/占位 deploy、`server/` 配置端口 5666 等不一致 |
++| 原生路径还缺哪些代码/脚本 | systemd unit、独立 Worker 环境配置模板、DB/readiness 健康探针、原生 `pg_dump`/恢复校验/备份定时器、生产迁移入口、原生部署/回滚脚本；均需在预发或经授权后验证 |
++| 本轮是否完成生产部署 | **否**；本轮仅设计、静态审查与本机只读检查；未修改任何生产配置/服务/数据 |
++
++## 2. 现有部署资产只读审查
++
++### 2.1 Docker Compose 路径现状
++
++| 文件/位置 | 现状 | 生产适用性判断 |
++| --- | --- | --- |
++| `deploy/docker-compose.production.yml:38-52` | `x-backend-env` 固定 `NODE_ENV=production`、`DB_HOST: hse-db`、`DB_PORT: "5432"`、`DB_PASSWORD: ${POSTGRES_PASSWORD}` | **与腾讯云 PG 单权威冲突**：`environment` 覆盖 `env_file`，即使 `.env.production` 配了外部 PG，API/Worker 仍连本地 compose 内 `hse-db` |
++| `deploy/docker-compose.production.yml:184-220` | 定义 `hse-db`（`postgres:17-alpine`），挂 `scripts/import_schema.sql` 初始化，端口 `127.0.0.1:5432` | 本地新库+旧初始化脚本，不是当前 `unified_schema.sql` + `001..014` 正式链；不能替代腾讯云生产 PG |
++| `deploy/docker-compose.production.yml:98-134` | `hse-backend` 仅绑定 `127.0.0.1:3000`，使用 Node24 镜像 healthcheck（fetch `/api/health`） | 仅进程存活探活；匿名 `/api/health` 不查 DB（见 §3.4），不能独立证明 DB 就绪 |
++| `deploy/docker-compose.production.yml:136-182` | `hse-outbox-worker` 同镜像 `node scripts/run-outbox-worker.cjs`；无 HTTP；`outbox-worker-healthcheck.cjs`；read_only/tmpfs；单副本 | Worker 运行模型可复用；但受 `DB_HOST: hse-db` 影响，且环境模板缺 Worker 必需变量 |
++| `deploy/docker-compose.production.yml:222-258` | `backup` profile 用 `postgres:17-alpine` 对 `hse-db` 执行 `pg_dump` | 只适合 compose 本地库，不适用于腾讯云 PG |
++| `deploy/deploy.sh:59-85,116-152` | 强依赖 `docker`、`docker compose`、`deploy/docker-compose.production.yml` 和 `.env.production`，启动 `hse-db/hse-backend/hse-frontend` | Docker-only；若用于腾讯云 PG 需大改并验证，不能直接用 |
++| `deploy/rollback.sh:1-27,69-76` | 基于 Docker 镜像标签/容器状态回滚，引用 compose 与 worker-health-gate | 原生 Node 路径不可直接用；回滚需按 symlink/版本目录设计 |
++| `deploy/backup-db.sh:37-44,88-107,137-148` | 硬编码容器 `hse-db`，`docker exec pg_dump`，恢复提示也是 `docker exec` | 不适用于腾讯云 PG；需改宿主机 `pg_dump` 或云备份 |
++| `deploy/scripts/worker-health-gate.sh:15-58` | 用 `docker inspect --format ...` 与 `docker exec` 判定 Worker 健康 | Docker-only；原生路径需调用 `systemctl is-active` + `node scripts/outbox-worker-healthcheck.cjs` |
++| `scripts/health-check.sh:14-20,141+` | 检查 Docker 容器/后端/数据库等 | Docker-only 入口，不能作为原生部署健康检查 |
++
++### 2.2 原生 Node 路径现状
++
++| 文件/位置 | 现状 | 缺口 |
++| --- | --- | --- |
++| `server/package.json:6-21,32-70` | 原生 Node 入口 `node app.js`；无 `engines` 字段；依赖 `pg`、`express`、`jsonwebtoken`、`bcrypt` 等 | 生产应显式锁定 Node 24（Runbook 要求）；当前本机验证 Node 22.23.2，需目标节点验证 |
++| `server/scripts/run-outbox-worker.cjs:48-53,82-151` | 独立 Worker 入口；支持 `--once`、`--timeout-ms`；生产密钥强校验；优雅 SIGTERM/SIGINT；自建 pg Pool；不读进程内 `.env`（由 `DOTENV_CONFIG_PATH` 或外部环境注入） | 需 systemd 单独 unit、独立 env 文件、`FEISHU_CLIENT_MODULE`/映射配置 |
++| `server/scripts/outbox-worker-healthcheck.cjs:11-20,125-163` | 独立健康检查 CLI：heartbeat 新鲜 + running + DB SELECT 1 + Outbox 统计 + 连续错误可控 + 消费循环已证明；exit 0/1/2 | 需系统定时探活/告警接线；`OUTBOX_HEARTBEAT_FILE` 必须指向 Writer 写入位置 |
++| `ecosystem.config.js:26-99` | 仅 `hse-backend`；`instances: 2`、`exec_mode: cluster`、PORT 3000、PM2 日志；deploy 段为 `your-production-server.com` / `your-org` 占位 | **无 Worker app**；生产不应使用占位 deploy；cluster 2 与 Worker 单实例/资源预算需核对 |
++| `server/ecosystem.config.js` | 仅 `hse-backend`，fork 单实例，PORT 5666（历史端口） | 与根配置/现代生产端口不一致；无 Worker app |
++| `server/app.js:323-369` | `/api/health`：匿名仅返回 `status:'ok'`；有效 token 才查 DB，失败返回 503 `degraded` | 缺独立 readiness 探针；匿名探活不能检测 DB 断连 |
++| `server/db/migrations/run-migrations.cjs:5-18,38-55` | 迁移执行器（账本、SHA256 校验、advisory lock、单迁移事务、dry-run/down），但**强制仅 test_* 库且非 5432 端口** | 无生产迁移授权入口；生产 DDL 不能直接执行 |
++| `server/services/outboxReconciliationService.js`；`server/scripts/check-outbox-reconciliation.cjs:8-16,25,123-136` | 只读对账服务与 CLI；默认只读、写补偿需显式授权 | CLI 仅允许 `test_*`；生产只读对账入口缺失（飞书启用前需补） |
++
++## 3. 方案 A：原生 Node.js + systemd（推荐）
++
++### 3.1 组件与目录设计
++
++- 发布目录：`/opt/hse/releases/<git-sha>/`（后端源码/依赖与前端静态产物），当前版本软链 `/opt/hse/current`；回滚只需切换软链并重启服务。
++- 运行用户：专用非 root 用户 `hse`（`useradd --system --home /opt/hse --shell /usr/sbin/nologin hse`）；文件由 root 所有，运行用户只读；上传/临时目录仅授予必要写权限。
++- 环境文件：`/etc/hse/hse.env`（`root:hse 0640`），只存运行时变量；密钥值不写入 unit、命令行、日志或 Git。若使用 systemd `LoadCredential`，凭据文件放 `/etc/credstore` 或在 `hse.env` 中控制权限；无论哪种方式，均不得把真实密钥贴入报告。
++- Nginx：沿用腾讯云已有 Nginx/证书配置（只读核对后小步变更）；静态目录指向 `/opt/hse/current/frontend-dist`（或发布流水线产物路径）；`/api/` 反代 `http://127.0.0.1:3000`；WebSocket `/ws` 保持 Upgrade；上传大小/超时与现有 `deploy/nginx.conf` 对齐（需核对生产域名/TLS/转发 `/api/mobile/v1/` 和 `/api/wechat-auth/`）。
++- 日志：后端/Worker 交 systemd journald（`journalctl -u hse-api -u hse-outbox-worker`），配置 journald 持久化与轮转/保留；业务日志文件由 Winston 输出至 `/var/log/hse`（若启用文件日志，需 logrotate）。不要输出密钥/完整个人数据。
++- 上传/附件：若生产当前使用本地磁盘，需在 `hse-api.service` 中使用独立可写目录 `/var/lib/hse/uploads`；若按目标架构切 COS，则挂载/注入 COS 凭据，Nginx `/uploads/` 代理策略按现有配置核对。**未取得 COS 联调前不得声称 COS 已生效。**
++
++### 3.2 systemd unit 设计（示例，尚未在目标主机安装）
++
++**API 服务 `/etc/systemd/system/hse-api.service`：**
++
++```ini
++[Unit]
++Description=HSE API (Node.js)
++After=network-online.target
++Wants=network-online.target
++
++[Service]
++Type=simple
++User=hse
++Group=hse
++WorkingDirectory=/opt/hse/current/server
++Environment=NODE_ENV=production
++EnvironmentFile=/etc/hse/hse.env
++ExecStartPre=/usr/bin/node --check /opt/hse/current/server/app.js
++ExecStart=/usr/bin/node /opt/hse/current/server/app.js
++Restart=always
++RestartSec=5
++TimeoutStopSec=30
++KillSignal=SIGTERM
++NoNewPrivileges=true
++PrivateTmp=true
++ProtectSystem=strict
++ProtectHome=true
++ReadWritePaths=/var/log/hse /var/lib/hse/uploads
++LimitNOFILE=65535
++StandardOutput=journal
++StandardError=journal
++SyslogIdentifier=hse-api
++
++[Install]
++WantedBy=multi-user.target
++```
++
++**Outbox Worker 独立服务 `/etc/systemd/system/hse-outbox-worker.service`：**
++
++```ini
++[Unit]
++Description=HSE Outbox Worker (PG -> Feishu Bitable async replica)
++After=network-online.target
++Wants=network-online.target
++
++[Service]
++Type=simple
++User=hse
++Group=hse
++WorkingDirectory=/opt/hse/current/server
++Environment=NODE_ENV=production
++EnvironmentFile=/etc/hse/hse.env
++Environment=OUTBOX_HEARTBEAT_FILE=/run/hse-worker/outbox-worker-heartbeat.json
++RuntimeDirectory=hse-worker
++RuntimeDirectoryMode=0750
++ExecStart=/usr/bin/node /opt/hse/current/server/scripts/run-outbox-worker.cjs
++Restart=always
++RestartSec=5
++TimeoutStopSec=60
++KillSignal=SIGTERM
++NoNewPrivileges=true
++PrivateTmp=true
++ProtectSystem=strict
++ProtectHome=true
++ReadWritePaths=/var/log/hse
++LimitNOFILE=65535
++StandardOutput=journal
++StandardError=journal
++SyslogIdentifier=hse-outbox-worker
++
++[Install]
++WantedBy=multi-user.target
++```
++
++**部署注意：**
++- **不要同时启用 `hse-outbox-worker.service` 与 `app.js` 内嵌 Worker**：`OUTBOX_IN_PROCESS_WORKER_ENABLED` 保持未设置/非 `true`；生产只运行一个独立 Worker 实例。
++- 在真实飞书 API 未验收且业务未要求同步时，保持 `FEISHU_SYNC_ENABLED=false` 并**不启用/不启动** `hse-outbox-worker.service`（否则 Worker 会 fail-closed 退出/重启循环，属预期安全行为）。启用飞书需完成 `FEISHU-REAL-API-VERIFICATION-PLAN.md` 并单独授权。
++- `ExecStartPre=/usr/bin/node --check ...` 只检查语法，不代替运行态健康检查；若 Node 安装路径不是 `/usr/bin/node`，以 `command -v node` 为准（版本必须先验证为 Node 24 LTS）。
++- `ProtectSystem=strict` 下 `/opt/hse/current` 只读可运行，但软链切换后需确认 permissions；若上传目录/日志路径不同，按实际调整 `ReadWritePaths` 并在预发验证，避免因权限导致启动失败。
++- systemd 单元文件、用户、目录、Nginx 配置均需在预发环境先做 `systemd-analyze verify` / `nginx -t` 与启动冒烟，**本轮未在 Ubuntu 执行，不能标为已验收**。
++
++### 3.3 服务启动、守护与故障恢复
++
++| 场景 | 设计 | 验证要求 |
++| --- | --- | --- |
++| API 启动与异常退出 | `hse-api.service` `Restart=always`、`RestartSec=5`；`systemctl enable --now`；启动前检查 env/密钥/DB 连接 | 预发验证进程崩溃自动拉起；journald 可查日志 |
++| Worker 独立运行 | 单独 `hse-outbox-worker.service`，单实例；SIGTERM 触发 runtime graceful stop 归还租约（`TimeoutStopSec=60`） | 预发验证启停、崩溃重启、租约归还与恢复消费（Task04 已有本机子进程证据，但非 systemd 运行态） |
++| 数据库断连恢复 | API `pg.Pool` 报错由业务层失败返回；Worker `pool.on('error')` 保留进程等待恢复（`run-outbox-worker.cjs:70-75`），runtime 连续错误退避 | 预发/隔离环境模拟 DB 断开再恢复；健康探针须返回异常，不能仅看 API 200 |
++| 日志/进程异常监控 | journald + `systemctl is-active`/`is-failed` + 健康 CLI 定时探活；告警接入现有运维渠道（待确认） | 预发验证日志轮转、告警触发与静默恢复 |
++| 配置与密钥管理 | `/etc/hse/hse.env` 0600/0640；不提交 Git；`NODE_ENV=production`、强制密钥由启动校验（`productionEnvGuard.js`）；`ALLOW_INTEGRATION_TESTS` 不设置；`TRUST_PROXY=1`（Nginx 一层） | `systemd-analyze verify` + 启动日志无敏感值；检查 env 文件权限 |
++
++### 3.4 健康检查/就绪检查（必须修正的地方）
++
++- 现状：匿名 `GET /api/health` 永远返回 200 `status:"ok"`，**不查数据库**（`server/app.js:323-369`）；有效 token 才返回 `database.status=disconnected` 且 HTTP 503。
++- 生产建议（最小改动优先级）：
++  1. **短期不修改业务代码：** systemd `ExecStartPre` 只做静态检查；外部监控用两项组合——“API 匿名 liveness”+“独立 DB 探活”（`pg_isready` 或只读账号 `SELECT 1`），并人工/定时调用带有效 service token 的 `/api/health` 检查 503；禁止把匿名 `/api/health` 单独当就绪证明。
++  2. **建议的最小代码改进（P2，需另立任务）：** 增加仅限本机或受保护 token 的 `/api/health/ready`（或类似）执行 `SELECT 1` 并按 DB 状态返回 200/503；匿名 `/api/health` 保持最小信息不泄露 DB 细节。
++- Worker 健康检查直接使用现有 `server/scripts/outbox-worker-healthcheck.cjs`（`OUTBOX_HEARTBEAT_FILE=/run/hse-worker/outbox-worker-heartbeat.json`，`DB_NAME` 等 env 注入）；exit 0=healthy、1=unhealthy、2=配置/IO 错误；输出为不含密钥/业务 payload 的 JSON。systemd 可配合 `ExecStartPost` 轮询、或独立 timer 探活。注意该 CLI 会以 `DB_PORT`/`DB_NAME` 连接并 `SELECT 1`，需确认生产 DB 账号有该权限且遵守只读要求。
++
++### 3.5 备份、恢复与回滚
++
++- **备份：**宿主安装 PostgreSQL 客户端工具（`pg_dump` 版本应不低于生产服务器主版本，如生产 17 则使用 17 客户端），使用专用只读备份账号或受控凭据文件（`PGPASSFILE` 权限 600，不放在命令行/日志）；示例：
++  `pg_dump -h <tencent-pg-host> -p <port> -U <backup_user> -d safety_dashboard --format=custom --no-owner --no-privileges -f /var/backups/hse/hse_$(date +%Y%m%d_%H%M%S).dump`
++  随后执行 `pg_restore --list <dump>` 校验可读；加密/压缩后复制到与生产库隔离的异地存储（如同租户 COS 备份桶或另一可用区），设置保留策略。**不要使用 `deploy/backup-db.sh` 的 `docker exec hse-db` 路径。**
++- **恢复演练：**发布前/季度在独立恢复环境按备份恢复并核对关键表行数（`employee`、`personnel_insurance`、`violation_records`、`hse_target_contracts`、`grid_areas`、`pg_sync_outbox`）与抽样业务接口；记录实际 RTO/RPO。恢复演练只能针对隔离实例，禁止覆盖生产库。
++- **发布回滚：**发布前保留当前 release 软链目标与 Git SHA；新版本部署到新 `/opt/hse/releases/<sha>`，执行迁移（按 P0/P1 门禁）→ 切换 `/opt/hse/current` → `systemctl restart hse-api`（如启用 Worker 再重启 Worker）→ 验证健康/关键接口/数据对账。失败时先停新流量/Worker（Nginx 维护页或保留旧端口策略按运维审批），软链切回旧 release 并重启；保留日志与数据库现场。
++- **数据库迁移失败处理：**当前 `run-migrations.cjs` 每个迁移在单事务中、失败即 `ROLLBACK` 并停止后续迁移；不要自动执行 down 中 `DROP TABLE/COLUMN` 脚本。若已有部分迁移提交且与预期不一致，停止应用写入，评估使用发布前逻辑备份/PITR 恢复或人工审批的逆向 SQL；任何恢复生产库均需单独授权。`006` 的 down 仅 `SELECT 1`，不会自动删除审计数据。
++- **原生回滚脚本：**需新增 `deploy/native/deploy.sh`、`rollback.sh`、`backup-pg.sh`、`restore-verify.sh`、`health-gate.sh`（本轮仅设计，未创建/未执行）；与现有 Docker 脚本分开，避免混用。
++
++### 3.6 生产迁移入口设计（原生部署必须补齐）
++
++- 当前 `run-migrations.cjs` 仅 `test_*` + 非 5432，不能用于生产；需要在候选分支新增**显式授权的生产迁移包装器**（不改变测试守卫，不让测试脚本直接连生产）：
++  - 强门禁：`NODE_ENV=production`、`ALLOW_PRODUCTION_MIGRATION=1`（显式授权变量）、`MIGRATION_EXPECTED_DB_NAME`/`MIGRATION_EXPECTED_HOST` 与连接后 `current_database()`/`inet_server_addr()` 二次核对、维护窗口标记、拒绝交互式默认值；
++  - 复用同一迁移文件列表/SHA256 账本/单迁移事务/advisory lock；
++  - 执行前强制检查最近备份完成且 `pg_restore --list` 通过（失败即拒绝迁移）；
++  - 输出每迁移耗时、锁等待/警告与最终 `schema_migrations` 摘要；不包含任何自动 `DROP`/`CASCADE`；
++  - 先在**生产克隆/预发库**完成 20 个正式迁移、重复执行幂等、历史 JSONB 边界、历史 Schema 升级与数据对账，再经用户单独授权窗口执行生产。
++- 在未提供该入口与预发演练证据前，生产迁移状态为 `NOT_RUN`，详见门禁清单 P0-1/P1-2。
++
++### 3.7 PM2 备选方案（若团队更熟悉 PM2）
++
++- 需要执行 `npm i -g pm2`（额外全局依赖）并新增 Worker app（独立 fork、单实例），例如在 ecosystem 中增加 `hse-outbox-worker`（script `server/scripts/run-outbox-worker.cjs`、`instances:1`、`exec_mode:'fork'`、`autorestart:true`、独立日志、`kill_timeout:60000`）。
++- 必须修正：根 `ecosystem.config.js` 的 `deploy` 占位远端不得使用；cluster 2 需核对 DB 连接数/内存预算（512M×2）与 Worker 单实例；`server/ecosystem.config.js` 的 PORT 5666 与生产 3000/Nginx upstream 对齐或明确废弃。
++- PM2 自身需 `pm2 startup`/`pm2 save` 做开机自启；健康检查仍需外部 systemd timer/cron/监控调用健康 CLI。相对 systemd 多一层 Node 守护进程依赖，因此**推荐 systemd，PM2 作为可选替代**。
++
++## 4. 方案 B：Docker Compose（条件性可行，但非当前首选）
++
++### 4.1 若坚持使用 Docker Compose，必须完成的改造
++
++1. **删除或禁用 `hse-db` 本地数据库服务**，API/Worker 通过 env 注入 `DB_HOST=<腾讯云PG内网地址>`、`DB_PORT`、`DB_NAME`、`DB_USER`、`DB_PASSWORD`；不要再用 `x-backend-env` 固定 `DB_HOST: hse-db`；不得挂载/初始化新的本地 `postgres_data` 作为生产库。
++2. **移除旧 `scripts/import_schema.sql` 初始化**；迁移改为经审批的独立迁移任务/容器（使用生产迁移包装器，先备份/克隆演练），不得用旧 initdb 目录构建生产库。
++3. `backup` 服务不能以 `hse-db` 为目标；改为宿主机/独立备份任务对腾讯云 PG 执行 `pg_dump`，或使用云备份/PITR。
++4. 重新验证 `deploy.sh`、`rollback.sh`、`worker-health-gate.sh`、`scripts/health-check.sh` 的容器假设（镜像仓库、标签、healthcheck、日志、资源限制）；Worker 继续单副本；`/api/health` 仍是匿名探活，需组合 DB 就绪探针。
++5. 宿主机需安装并维护 Docker Engine/Compose（Ubuntu 22.04 可行，但非零依赖；Windows 本机 Docker Desktop 更不能作为生产前置）；镜像构建/推送/拉取、磁盘空间、日志轮转、安全补丁均需运维流程。
++
++### 4.2 比较结论
++
++| 维度 | 方案 A 原生 Node.js + systemd | 方案 B Docker Compose |
++| --- | --- | --- |
++| 额外运行时依赖 | 仅 Node 24 LTS（+ 现有 Nginx/systemd），最小依赖 | Docker Engine/Compose + 镜像仓库/构建/拉取流程 |
++| 与腾讯云 PG 单权威 | 直接 `DB_HOST` 连腾讯云 PG，天然匹配 | 现有 compose 自带本地 PG 且覆盖 DB_HOST，**必须大改后才可用**；否则有数据分叉风险 |
++| 启动/守护 | systemd 原生 `Restart=always`、开机自启、journald | 容器 restart policy + healthcheck；依赖 Docker daemon |
++| Worker 独立运行 | 独立 `hse-outbox-worker.service` 单实例 | 已有独立 `hse-outbox-worker` 服务定义（当前只作为 compose 内服务可用） |
++| 健康检查 | 需补 DB readiness/认证探针；Worker CLI 复用 | API healthcheck 仍匿名；Worker healthcheck 可复用 |
++| 部署/回滚运行态 | 需新建原生脚本；软链切换直观，DB 恢复依赖备份/PITR | 已有 Docker 脚本但绑定本地 hse-db，需改外部 PG 后重验；镜像回滚容易 |
++| 备份/恢复 | 宿主机 `pg_dump`/云备份；需新增脚本 | backup 服务当前绑定 hse-db；需改为外部 PG 或宿主机任务 |
++| 资源/复杂度 | 较低；单 Node 进程组 + Nginx | 较高；镜像构建/容器层/存储/网络/日志额外开销 |
++| 本机/预发验证现状 | 原生 Node Worker 已有 Task04 本机 8/8 证据；Ubuntu systemd 未跑 | 本机未安装 Docker；Compose 生产路径未运行态验证，且静态审查发现阻断性配置冲突 |
++| 推荐度 | **高（首选）**；补齐 §3.2–§3.6 产物后预发验证 | 条件性可选；必须先改造外部 PG 与备份/迁移，且不把 Docker 当必要前置 |
++
++## 5. 配置与密钥管理核对清单（原生部署）
++
++| 变量/项 | 要求 | 现状/备注 |
++| --- | --- | --- |
++| `NODE_ENV=production` | 关闭内存降级，DB 故障显式失败 | 必须；`validateEnv.js`/`productionEnvGuard.js` 强制密钥校验 |
++| `DB_HOST/DB_PORT/DB_NAME/DB_USER/DB_PASSWORD` | 指向腾讯云生产 PG；不写入仓库 | 需只读核对连接地址与权限；`DB_PASSWORD` 与 `POSTGRES_PASSWORD` 若同时存在需一致 |
++| `JWT_SECRET` / `JWT_REFRESH_SECRET` / `DATA_ENCRYPTION_KEY` | 随机强密钥，不入库/日志 | 生成与分发由独立流程；启动校验不做熵评分 |
++| `ALLOW_INTEGRATION_TESTS` | 必须未设置或非 `true` | 生产禁止集成测试入口 |
++| `OUTBOX_IN_PROCESS_WORKER_ENABLED` | 默认关闭；独立 Worker 模式不启用 | 避免与 systemd Worker 双消费 |
++| `FEISHU_SYNC_ENABLED` | 真实 API 未验收前 `false`；验收后单独授权开启 | 开启时还需 `FEISHU_CLIENT_MODULE`、`FEISHU_SYNC_ALLOWED_TARGETS`（`appToken:tableId`）、`FEISHU_OUTBOX_TARGET_MAP`、显式字段映射；模板待补 |
++| `TRUST_PROXY` | 按 Nginx 层数设置（通常 1） | 需核对 Nginx 实际拓扑 |
++| `PYTHON_PATH` | 智能 Excel 解析所需 Python 绝对路径 | 若生产使用该功能需验证；不得假定存在 |
++| `ATTACHMENT_STORAGE_DRIVER` / COS 变量 | 按目标 COS 架构配置 | 当前 `.env.production.example` 为空；真实 COS 联调未授权（P1/P2） |
++| `WX_MINIPROGRAM_*` | 小程序登录/绑定必需 | 未配置时接口 fail-closed 返回 503 `WECHAT_CONFIG_MISSING`；真实联调未授权 |
++| 生产 Nginx 路由 | 静态、`/api/`、`/uploads/`、`/ws`、`/api/mobile/v1/`、`/api/wechat-auth/` | 仓库 `deploy/nginx.conf` 仍写 `upstream backend { server hse-backend:3000; }`（Docker 服务名）与 `/usr/share/nginx/html`，原生部署需改写为 `127.0.0.1:3000` 与宿主机静态目录并核对腾讯云现有配置 |
++
++## 6. 本机可执行验证与本轮未执行项
++
++| 项 | 状态 | 说明 |
++| --- | --- | --- |
++| 当前候选原生 Node Worker 真实子进程（隔离 PG + Mock 飞书） | PASS（复用 Task04 8/8） | 非本轮重复测试；覆盖启动/心跳/Outbox 消费/幂等/重试/DB 断连/强杀恢复/健康检查 |
++| 当前候选关键入口 `node --check`（Node v22.23.2） | PASS（6/6 exit 0） | 本轮只读检查，原始输出 `logs/gate-readonly-checks.log`；不等于 Node24 运行态验证 |
++| Ubuntu 22.04 systemd unit 语法/启动/停止/重启 | `NOT_RUN` | 本机 Windows，无 systemd；需预发或授权目标主机验证 |
++| 原生 Nginx 配置改写与 TLS/域名/路由核对 | `NOT_RUN` | 需只读查看生产 Nginx 配置并经授权变更 |
++| 宿主机 `pg_dump`/恢复演练/腾讯云备份策略 | `NOT_RUN` | 需授权访问生产/云控制台与隔离恢复环境 |
++| Docker Compose 路径（改造后）运行态验证 | `NOT_RUN` | 本机未安装 Docker；本轮明确不安装；现有 compose 静态审查判定不可按现状用于腾讯云 PG |
++| 生产部署/重启/切流 | `NOT_RUN`（禁止） | 按严格安全边界，本轮不执行、不宣布生产 READY |
++
++## 7. 结论
++
++- **不强依赖 Docker**：推荐**方案 A 原生 Node.js 24 + systemd 独立 API/Worker 服务 + 现有 Nginx + 腾讯云 PostgreSQL**；它避免 Windows 本机/生产额外 Docker 依赖，同时天然符合腾讯云 PG 单权威。
++- **原生方案不是“现成可一键上线”**：必须先补齐 systemd unit、Worker 独立配置与环境模板、DB readiness 探针、原生备份/恢复、生产迁移入口、部署/回滚脚本，并在预发 Ubuntu 22.04 / Node24 环境完成运行态验收。
++- **Docker Compose 现有配置禁止直接用于腾讯云生产**：本地 `hse-db` 与旧 `import_schema.sql` 会引入数据分叉/旧 Schema 风险；只有在删除本地库、改为外部腾讯云 PG、更新迁移/备份/探针并重新验证后才可作为备选。
++- 在以上完成前，生产状态保持 **`PRODUCTION_NOT_READY`**，技术状态 **`PASS_WITH_GAPS`**。
+diff --git a/docs/release-gate/PG-VERSION-COMPATIBILITY-REPORT.md b/docs/release-gate/PG-VERSION-COMPATIBILITY-REPORT.md
+new file mode 100644
+index 00000000..b232c1e0
+--- /dev/null
++++ b/docs/release-gate/PG-VERSION-COMPATIBILITY-REPORT.md
+@@ -0,0 +1,196 @@
++# PostgreSQL 生产版本兼容性审查报告（HSE-RELEASE-GATE-01 / 任务 A）
++
++- 审查基线：`84ebfeef978f4463885437c6ce66de6ab7103a31`（Tree `b5c63053b449cbb63a306e8b552d52b61fd4d2fc`）
++- 审查方式：候选代码/SQL/部署文件与历史归档只读审查；未连接腾讯云生产库、未执行生产 DDL、未修改生产配置。
++- 重要声明：**本机 PostgreSQL 17.10 仅用于隔离验证，不能代替腾讯云生产版本兼容性证明。**
++
++## 1. 结论摘要
++
++| 审查问题 | 结论 |
++| --- | --- |
++| 当前候选代码的 PostgreSQL 最低版本 | **PostgreSQL 16+**（由 `pg_input_is_valid()` 决定） |
++| 是否仅依赖 PG17 专属语法 | 否；除 `pg_input_is_valid` 外未检出 PG17 专属语法 |
++| 当前腾讯云生产 PostgreSQL 精确版本 | **`NOT_CONFIRMED`**；仓库历史证据倾向 17.10，但旧文档存在 15 的矛盾，且无当前只读 `SHOW server_version` 证据 |
++| 若生产为 PG 16/17 | 当前候选语法兼容，但仍需核实 `pgcrypto` 扩展/权限、Schema、迁移执行窗口与备份恢复 |
++| 若生产低于 PG 16 | 当前候选 `006` 与 `unified_schema.sql` 会在 `pg_input_is_valid` 处失败；需先按第 4 节最小兼容方案在本机/目标等价版本验证后再谈发布 |
++| 本机 17.10 验证是否可代表生产 | **否**；只能证明候选在 PG17 上按测试路径可运行 |
++| 是否阻断生产发布 | **是（P1 外部验证阻断）**：必须取得用户授权的生产只读版本/扩展/权限/Schema 证据并完成生产兼容性确认 |
++
++## 2. 候选代码版本敏感特性清单
++
++### 2.1 PostgreSQL 16+ 硬依赖
++
++| 位置 | 语句/特性 | 版本要求 | 说明 |
++| --- | --- | --- | --- |
++| `server/db/migrations/006_r04_dual_deploy_audit_table.sql:69` | `pg_input_is_valid(btrim(detail::text), 'jsonb')` | **PG 16+** | 用于历史 `sys_operation_log.detail` TEXT→JSONB 转换边界校验；非法 JSON 以 `{"legacy_text": ...}` 保留 |
++| `sql/unified_schema.sql:708` | `pg_input_is_valid(btrim(detail::text), 'jsonb')` | **PG 16+** | 与 006 对齐的历史库兼容转换；同样是硬依赖 |
++
++> 结论：任何 PostgreSQL 15 及以下实例执行正式迁移链（或执行新版 `unified_schema.sql` 的兼容转换块）都会在函数不存在处报错；006 位于正式迁移第 6 个文件，迁移执行器会在该迁移事务内回滚并中止，不会自动降级或跳过。
++
++### 2.2 其他版本敏感特性
++
++| 位置 | 特性 | 最低版本 | 结论 |
++| --- | --- | --- | --- |
++| `server/db/migrations/001_r03_core_tables.sql:1,8`；`013_legacy_schema_upgrade_compat.sql:50`；`sql/unified_schema.sql:782,819` | `gen_random_uuid()` | PG 13+ 内置（001 注释明确写 PostgreSQL 13+） | 与 PG 16+ 当前最低要求不冲突；但旧 PG12 及以下需 pgcrypto 提供，非候选支持基线 |
++| `sql/unified_schema.sql:12` | `CREATE EXTENSION IF NOT EXISTS pgcrypto;` | 扩展可用性依赖实例/发行版 | 即使 PG16+ 已内置 `gen_random_uuid()`，`unified_schema.sql` 初始化仍会执行该校验/创建；若生产角色无权限且扩展未安装，会在此报错 |
++| `001`、`005`、`007`、`010`、`011`、`012`、`013`、`014` 等 | `ADD COLUMN IF NOT EXISTS` | PG 9.6+ | 兼容 PG13+ |
++| `001`、`005`、`010`、`011`、`012`、`013`、`014` 等 | `CREATE INDEX IF NOT EXISTS` | PG 9.5+ | 兼容 PG13+ |
++| `010_r04_mobile_v1_operations.sql:158,645` | `ON CONFLICT` | PG 9.5+ | 兼容 PG13+ |
++| `010_r04_mobile_v1_operations.sql:289,294,304` 等 | `WITH ORDINALITY` | PG 9.4+ | 兼容 PG13+ |
++| `server/workers/feishuOutboxWorker.js`（运行时 SQL） | `FOR UPDATE SKIP LOCKED`、`pg_advisory_xact_lock` | PG 9.5+ | 兼容 PG13+ |
++| `006/009/013`、`sql/unified_schema.sql` | `ALTER TABLE ... ALTER COLUMN ... TYPE ... USING`、`UPDATE ...` 回填、`SET NOT NULL` | 旧版本即支持 | 非版本语法问题，但存在表重写/锁与维护窗口风险（见断点清单 P0-1/P1-2） |
++
++**扫描范围说明：** 对 `server/db/migrations/*.sql` 与 `sql/unified_schema.sql` 检查了 `pg_input_is_valid`、`MERGE INTO`、`JSON_TABLE`、`IS JSON`、`jsonb_path_*`、`@?`、`pg_input_error_info`、`GENERATED ... AS IDENTITY`、`FILTER`、`SKIP LOCKED`、`ON CONFLICT`、`CREATE INDEX IF NOT EXISTS` 等版本敏感标记；`server/**/*.{js,cjs,sql}` 仅命中 `006` 中一处 `pg_input_is_valid`。未发现 PG17 专属语法；但仍应以目标生产实际版本和扩展清单为准。
++
++## 3. 生产 PostgreSQL 版本证据核对
++
++### 3.1 仓库内已有证据（均为历史/静态，不是当前实时生产查询）
++
++| 证据 | 记载版本/信息 | 性质与局限 |
++| --- | --- | --- |
++| `docs/191副/③决策结论/2026-10-01_花名册导入失效根因与修复（PG17.10类型推断）.md` | 标题与正文明确“PostgreSQL 17.10 升级后参数类型推断失败”，并记录生产补入库 | 历史生产事件归档，说明当时生产为 17.10；不能证明此后未被降级/迁移 |
++| `docs/191副/project_memory.md:174` | 记录“PostgreSQL 17.10 升级后参数类型推断更严格”及生产补入库事实 | 同一历史事件摘要 |
++| `deploy/docker-compose.production.yml:186` | `image: postgres:17-alpine` | 这是仓库 compose 的镜像声明；由于 compose 启动的是本地新库且与腾讯云生产 PG 单权威冲突，**不能当作腾讯云生产实例版本证据** |
++| 部分旧基线/交付文档（如 `项目公司HSE系统V1.0功能基线.md`、`项目交付说明.md`、`codebase_analysis_report_20260717.md:423`） | 写 PostgreSQL 15 | 旧文档口径，与 2026-10-01 归档冲突；不可据此判定当前生产为 15 |
++| 本机隔离测试 | PostgreSQL 17.10（`127.0.0.1:55437`，Task04 证据） | 仅本机验证环境；**不能代替生产版本兼容性证明** |
++| 生产实时证据 | 无（不允许未授权连接生产库） | 当前缺少 `SHOW server_version` 等只读结果 |
++
++### 3.2 当前判定
++
++- **无法从仓库现有证据确定腾讯云生产 PostgreSQL 当前精确版本。**
++- 历史证据（2026-10-01 生产 PG17.10 类型推断事件）比旧文档的“PostgreSQL 15”更接近当前生产事实，且 compose 也 pin 17；但仍必须以生产只读查询确认，不能把“倾向 17.10”写成“已确认 17.10”。
++- 若最终确认生产为 **PG 16 或 17**：当前候选的 `pg_input_is_valid` 可用；仍需确认 `pgcrypto` 是否已安装/可创建、迁移角色 DDL 权限、扩展与目标 Schema 情况。
++- 若最终确认生产为 **PG 15 或更低**：当前候选不满足最低版本要求，禁止直接发布；需先按第 4 节进行最小兼容修复并在 PG15 等价环境（预发/本地 PG15 容器或独立 PG15 实例，且不安装到生产）验证，再由用户单独授权生产变更。
++
++## 4. 若目标版本低于 PG 16 的最小兼容修复方案（仅方案，未应用、未在生产执行）
++
++> 本方案不改变业务逻辑、不删除/覆盖历史数据、不使用 `DROP TABLE`/`DROP COLUMN`/`CASCADE`；目标是移除对 PG16+ `pg_input_is_valid()` 的硬依赖，使 `006` 与 `unified_schema.sql` 在 PG13–17 均可幂等执行。**本轮未修改候选业务 SQL；未在 PG15 实机验证；应用前必须先在目标低版本等价环境验证 15+15 项 JSONB 断言与重复执行幂等。**
++
++### 4.1 最小补丁思路
++
++1. 在 `006_r04_dual_deploy_audit_table.sql` 与 `sql/unified_schema.sql` 的转换块之前，创建一个幂等、异常安全的 JSONB 转换辅助函数（PL/pgSQL 自 PostgreSQL 9.0+ 可用）：
++
++```sql
++CREATE OR REPLACE FUNCTION public.hse_try_jsonb(p_text text)
++RETURNS jsonb
++LANGUAGE plpgsql
++STABLE
++AS $fn$
++BEGIN
++  IF p_text IS NULL THEN
++    RETURN NULL;
++  END IF;
++  BEGIN
++    RETURN p_text::jsonb;
++  EXCEPTION WHEN others THEN
++    RETURN NULL;
++  END;
++END;
++$fn$;
++```
++
++2. 将 `006` 第 67–71 行与 `unified_schema.sql` 第 705–711 行的 `CASE` 改为仅调用辅助函数的安全表达式（保持“空串/NULL → NULL；合法对象/数组 → JSONB；普通文本/非法 `{`/`[` 文本 → `legacy_text` 原样保留”的现有语义）：
++
++```sql
++ALTER TABLE public.sys_operation_log
++  ALTER COLUMN detail TYPE JSONB
++  USING (
++    CASE
++      WHEN detail IS NULL OR btrim(detail::text) = '' THEN NULL
++      WHEN btrim(detail::text) ~ '^[\[{]' THEN
++        COALESCE(
++          public.hse_try_jsonb(btrim(detail::text)),
++          jsonb_build_object('legacy_text', detail::text)
++        )
++      ELSE jsonb_build_object('legacy_text', detail::text)
++    END
++  );
++```
++
++3. 保留现有 `information_schema.columns` 判断（只在旧列类型为 `text`/`character varying` 时转换），保留 `ALTER TABLE ... TYPE ... USING` 的整表转换语义，不新增 `DROP`/`CASCADE`，不删除旧列；重复执行时列已是 JSONB，不会再次进入转换分支，保持幂等。
++
++### 4.2 边界行为核对点（须在目标版本等价环境重新验证）
++
++| 输入 `detail` | 目标结果 |
++| --- | --- |
++| `NULL` | `NULL`（不生成 `legacy_text`） |
++| 空字符串/纯空白 | `NULL`（沿用当前 006 语义） |
++| `{"a":1}`、`[1,2]` | 正常转换 `jsonb` 对象/数组 |
++| `普通历史文本` | `{"legacy_text":"普通历史文本"}` |
++| `{not json`、`[broken`（以 `{`/`[` 开头但非法） | `{"legacy_text":"原文本完全一致"}`，迁移不失败 |
++| 重复执行迁移 | 无异常、无覆盖、行数与原文保留；`schema_migrations` 不重复记账 |
++
++### 4.3 版本分支选择建议
++
++- 若生产确认 PG16+：**不应用本补丁**，保留当前已验证的 `pg_input_is_valid` 路径即可，避免无必要 DDL 变化。
++- 若生产确认 PG15 或更低：在独立分支应用最小补丁，先在 PG15 等价环境（且不得连接生产）跑 Task04 的 `run-legacy-audit-jsonb-test.ps1` 完整断言与 `006` 独立路径，再生成候选提交；随后仍需经过生产克隆/预发演练与用户单独授权才能发布。**不得直接修改生产 SQL 或绕过迁移。**
++
++## 5. 必须取得的只读生产信息清单（需用户单独授权）
++
++> 以下均为只读 `SHOW`/`SELECT`，不得包含业务明细、个人信息或密钥；建议由有权限的只读账号执行并保存原始时间戳、执行人、连接目标（host/db）与输出。未取得前生产版本结论保持 `NOT_CONFIRMED`。
++
++```sql
++-- 1) 版本与实例身份
++SHOW server_version;
++SHOW server_version_num;
++SELECT version(), current_database(), current_user, session_user, pg_is_in_recovery();
++
++-- 2) 函数可用性（PG16+ 校验）
++SELECT n.nspname, p.proname, pg_get_function_identity_arguments(p.oid) AS args
++FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
++WHERE p.proname IN ('pg_input_is_valid', 'gen_random_uuid')
++ORDER BY 1,2;
++
++-- 3) pgcrypto 扩展：已安装版本与可用版本
++SELECT extname, extversion FROM pg_extension WHERE extname = 'pgcrypto';
++SELECT name, default_version, installed_version
++FROM pg_available_extensions WHERE name = 'pgcrypto';
++
++-- 4) 迁移账号权限（是否可建函数/表/索引/改列/装扩展）
++SELECT current_user, rolsuper, rolcreatedb, rolbypassrls
++FROM pg_roles WHERE rolname = current_user;
++SELECT has_database_privilege(current_user, current_database(), 'CREATE') AS can_create_in_db,
++       has_schema_privilege(current_user, 'public', 'CREATE') AS can_create_in_public;
++SELECT has_database_privilege(current_user, current_database(), 'TEMP') AS can_temp;
++
++-- 5) 关键对象现状（不读取业务内容）
++SELECT to_regclass('public.schema_migrations') AS migrations_ledger;
++SELECT to_regclass('public.sys_operation_log') AS sys_operation_log,
++       to_regclass('public.legacy_migration_batches') AS legacy_migration_batches,
++       to_regclass('public.import_logs') AS import_logs,
++       to_regclass('public.file_records') AS file_records;
++SELECT column_name, data_type, character_maximum_length, is_nullable
++FROM information_schema.columns
++WHERE table_schema = 'public' AND table_name = 'sys_operation_log'
++ORDER BY ordinal_position;
++SELECT version, name, sha256, applied_at
++FROM public.schema_migrations ORDER BY version;  -- 仅当 to_regclass 非空时执行
++
++-- 6) 运行时与数据库基础参数（只读）
++SHOW timezone;
++SELECT datname, pg_encoding_to_char(encoding) AS encoding, datcollate, datctype
++FROM pg_database WHERE datname = current_database();
++```
++
++### 5.1 需同时取得的非 SQL 只读信息
++
++- 腾讯云 PostgreSQL 实例规格、主备/高可用状态、自动备份策略、备份保留期、是否支持 PITR/按时间点恢复、最近一次可恢复备份时间。
++- 当前数据库连接方式（内网/SSL 模式、是否强制 SSL、连接白名单）、当前应用/Worker 使用的数据库账号角色与权限边界。
++- 当前生产 `safety_dashboard` 实际表清单与最近一次结构变更记录（只读导出，不包含业务行明细）。
++
++### 5.2 判定规则
++
++| 只读结果 | 判定 |
++| --- | --- |
++| `server_version_num >= 160000` 且 `pg_input_is_valid` 存在 | 当前候选语法兼容；继续检查 pgcrypto/权限/Schema/迁移演练 |
++| `server_version_num < 160000` 或 `pg_input_is_valid` 不存在 | 当前候选不兼容；必须先按第 4 节形成并验证最小兼容补丁，禁止直接发布 |
++| `pgcrypto` 未安装且当前账号无权限创建 | `unified_schema.sql` 初始化/兼容块可能失败；需 DBA 预装扩展或调整部署账号授权（授权变更） |
++| 无 `CREATE`/`ALTER` 权限 | 迁移无法执行；需 DBA 授权或由 DBA 在审批窗口执行正式迁移 |
++| `schema_migrations` 不存在/记录与候选迁移不一致 | 生产不是候选基线状态；必须先做 Schema 差异分析与生产克隆演练，不得直接跑迁移 |
++
++## 6. 对发布门禁的结论
++
++- 当前候选最低要求：**PostgreSQL 16+**；且依赖可用的 `pgcrypto` 扩展（至少 `unified_schema.sql` 初始化路径）。
++- 生产当前精确版本：**`NOT_CONFIRMED`**；历史证据倾向 17.10，但不能替代实时只读核验。
++- 生产发布前必须完成：第 5 节只读信息采集 → 版本/扩展/权限/Schema 兼容判定 → 如低于 16 则按第 4 节走最小兼容补丁及等价环境验证 → 生产克隆/预发迁移演练（另行授权）。
++- **未取得生产只读证据前，不得将本机 PG 17.10 的 PASS 写成生产兼容性 PASS，不得执行任何生产 DDL。**
+diff --git a/docs/release-gate/PRODUCTION-RELEASE-GATE-CHECKLIST.md b/docs/release-gate/PRODUCTION-RELEASE-GATE-CHECKLIST.md
+new file mode 100644
+index 00000000..2849eca0
+--- /dev/null
++++ b/docs/release-gate/PRODUCTION-RELEASE-GATE-CHECKLIST.md
+@@ -0,0 +1,75 @@
++# 正式生产发布门禁清单（HSE-RELEASE-GATE-01 / 任务 E）
++
++- 基线：`84ebfeef978f4463885437c6ce66de6ab7103a31`（Tree `b5c63053b449cbb63a306e8b552d52b61fd4d2fc`）
++- 判定规则：P0 = 数据丢失、权限绕过、系统不可恢复等重大风险；P1 = 生产发布必须完成的技术或外部验证；P2 = 发布后可受控处理但必须明确责任与期限。
++- **不得为通过率降低标准；不得把本机测试通过写成生产 READY。**
++- 当前门禁总判定：**`PRODUCTION_NOT_READY`；不具备进入正式生产发布审批（`RELEASE_APPROVAL_ELIGIBLE`）的条件。**
++
++## 1. P0（重大风险，生产发布硬阻断）
++
++| 编号 | 阻断项 | 当前状态 | 证据 | 阻断发布 | 最小解决方案 | 本机可完成 | 需用户单独授权 |
++| --- | --- | --- | --- | --- | --- | --- | --- |
++| P0-1 | 生产迁移执行链未闭环：当前迁移执行器拒绝生产库；旧初始化脚本不是候选正式基线；006/009/013 含表重写/回填，无生产备份前置/锁窗/回滚运行态 | **NOT_RUN / BLOCKED** | `server/db/migrations/run-migrations.cjs:38-45` 强制 `test_*` 且非 5432；`scripts/init-db.sh:80-87,125` 仅 5 个旧 SQL + 默认弱口令提示；`deploy/docker-compose.production.yml:204` 用旧 `scripts/import_schema.sql`；`006:61-83`、`009`、`013` 重写/回填；无生产迁移演练/回滚证据 | **是** | 新增显式授权的生产迁移包装器（复用同一迁移账本/SHA/单事务/advisory lock，强门禁 expected DB/host + `ALLOW_PRODUCTION_MIGRATION=1` + 备份校验）；先在**生产克隆/预发**演练 20 个正式迁移与重复幂等、历史 JSONB 边界、回滚，再经审批窗口执行生产；不改测试守卫、不使用旧 init 脚本 | 代码/脚本：**部分可**（可设计本地验证隔离库）；生产执行/克隆演练：**否** | **是**（生产读取/克隆/迁移执行/维护窗口） |
++| P0-2 | 生产备份/恢复与系统可恢复性未验证：备份脚本绑定 Docker 本地 `hse-db`，无腾讯云 PG 备份/PITR/恢复演练证据 | **NOT_VERIFIED** | `deploy/backup-db.sh:37-44,88-107,137-148` 硬编码 `docker exec hse-db`；`deploy/docker-compose.production.yml:222-258` backup 仅针对 compose `hse-db`；无云备份策略/PITR/恢复演练原始证据 | **是** | 核实腾讯云 PG 自动备份/PITR 保留与最近可恢复点；新增宿主机/独立节点 `pg_dump`（匹配主版本客户端）→ `pg_restore --list` 校验 → 加密异地存储 → 定期恢复演练；记录 RTO/RPO 与最近恢复时间；恢复演练只在隔离实例 | 备份/恢复脚本：**部分可**；云备份/PITR/实际恢复演练：**否** | **是**（云控制台/生产备份账号/隔离恢复环境） |
++| P0-3 | 旧 H5/飞书主台账历史数据向 PG 迁移与对账未完成端到端验证；旧小程序 `/api/mobile/*` 页面调用未完成迁移；若切换/停用旧入口存在历史数据未入 PG 或业务中断风险 | **NOT_DONE** | `deploy/PRODUCTION_READINESS_RUNBOOK.md` 第 7 节明确列首发阻断：小程序旧 `/api/mobile/*` 未迁完、H5/飞书历史数据迁移对账未完成端到端验证；`docs/191副/project_memory.md:207,210` 与 `2026-10-11_H5飞书主台账与PostgreSQL无自动同步链路风险.md` 记录旧 H5 只写飞书、旧 Worker 不连 PG、无自动同步 | **是（完整切流/停旧入口时）** | 首发阶段**不得切换/停用旧 H5 与旧小程序入口，不得删除旧数据**；保留旧链路只读/原运行模式；另立迁移与对账专项：先完成只读盘点、映射、幂等迁移、行数/SHA/抽样对账、回滚方案与业务签字；小程序逐页迁移到 Express `/api/mobile/v1/*` 并验收后才可切流 | 盘点/对账脚本设计：**部分可**；真实数据迁移/小程序联调/业务签字：**否** | **是**（生产/旧系统数据访问、旧入口变更、切流） |
++| P0-4 | 现有 Docker Compose 生产路径直接部署会造成数据分叉/误连本地新库：`x-backend-env` 硬编码 `DB_HOST: hse-db`，启动本地 `postgres:17-alpine` 且用旧 `scripts/import_schema.sql` 初始化，违背腾讯云 PostgreSQL 单权威架构 | **CODE_REVIEW_FINDING（路径级阻断，禁止按现状使用）** | `deploy/docker-compose.production.yml:38-52`（`DB_HOST: hse-db`、`DB_PORT: "5432"`）、`:184-220`（本地 `hse-db` + `import_schema.sql`）；`.env.production` 外部 DB 配置会被 `environment` 覆盖 | **是（若选择 Docker 路径）** | **禁止按现状使用该 compose 部署腾讯云生产**；采用原生 Node 方案 A（§3 报告）；若坚持 Docker，必须删除/禁用 `hse-db`、移除 `DB_HOST: hse-db` 硬编码改外部腾讯云 PG、改用经审批的生产迁移与外部备份，并在预发重新验证 | 方案/代码修改：**可**；实际部署/切换路径：**否** | **是**（部署路径决策、生产配置变更） |
++
++## 2. P1（生产发布必须完成的技术或外部验证）
++
++| 编号 | 阻断项 | 当前状态 | 证据 | 阻断发布 | 最小解决方案 | 本机可完成 | 需用户单独授权 |
++| --- | --- | --- | --- | --- | --- | --- | --- |
++| P1-1 | 生产 PostgreSQL 实际版本/扩展/权限/Schema 只读基线缺失；不能确认是否满足当前候选最低 PG16+，也不能确认 `pgcrypto` 与迁移角色权限 | **EXTERNAL_BLOCKED / NOT_CONFIRMED** | 候选 `006_r04_dual_deploy_audit_table.sql:69`、`sql/unified_schema.sql:708` 使用 `pg_input_is_valid`（PG16+）；历史 2026-10-01 归档与 `project_memory.md:174` 记录 PG17.10，但旧文档写 PG15，无实时只读结果；本机 PG17.10 不能代替 | **是** | 用授权只读账号执行 `PG-VERSION-COMPATIBILITY-REPORT.md` §5 的 `SHOW server_version/server_version_num`、`pg_proc`、`pg_extension/pg_available_extensions(pgcrypto)`、角色权限、关键对象与数据类型、`schema_migrations` 查询；若 `<16` 则按 §4 先做最小兼容补丁并在目标等价版本验证；若 ≥16 继续检查扩展/权限/Schema | 只读 SQL 清单：已提供；本机模拟：**部分**；生产实时只读查询：**否** | **是**（生产只读连接/账号授权） |
++| P1-2 | 未在生产克隆/预发环境完成 20 个正式迁移全链路、数据对账与回滚演练；正式迁移中 `006/009/013` 含表重写/回填，存在生产锁等待/耗时不确知风险 | **NOT_RUN** | Task04 只在隔离本机 PG17.10 验证；生产克隆/预发无证据；`006` 整表 `ALTER COLUMN TYPE`、`009` 列类型重写、`013` 批量回填+`SET NOT NULL`；无生产表规模/锁等待测量；无发布前回滚演练 | **是** | 从生产只读备份/克隆恢复出隔离预发库（含真实数据规模、脱敏/受控环境），按生产迁移包装器完整执行 001→014 全链；核对迁移前后关键表行数/`sys_operation_log` 原文保留/JSONB legacy_text/`schema_migrations`/重复执行幂等/Schema 指纹；记录锁等待与实际耗时；演练应用软链回滚和数据库恢复；输出由用户/Release 审批人签字 | 迁移测试方法/断言：已有隔离验证；生产克隆演练：**否** | **是**（生产备份/克隆、预发环境、生产数据访问审批） |
++| P1-3 | 原生 Node 部署产物缺失：无 systemd unit；无独立 Worker 守护配置（PM2 现有配置仅 `hse-backend`，根 cluster 2 + 占位 deploy，`server/` fork/5666）；匿名 `/api/health` 不检测 DB；环境模板缺 Worker 必需项；原生备份/部署/回滚脚本缺失 | **DESIGNED_NOT_IMPLEMENTED** | `ecosystem.config.js:26-99` 与 `server/ecosystem.config.js` 均无 Worker；`server/app.js:323-369` 匿名 health 恒 200；`outboxWorkerRuntime.js:123-127`、`run-outbox-worker.cjs:50` 需 `FEISHU_CLIENT_MODULE`，`.env.production.example:21-30` 未列且 `ALLOWED_TARGETS` 注释格式错误；`deploy/scripts/worker-health-gate.sh`、`deploy/deploy.sh`、`rollback.sh` 均 Docker-only | **是（原生路径）** | 按 `NATIVE-NODE-VS-DOCKER-DEPLOYMENT-REPORT.md` §3 增加 `hse-api.service`、`hse-outbox-worker.service`、`/etc/hse/hse.env` 模板（含 Worker 变量与正确 `appToken:tableId` 示例）、DB 就绪探针（认证 `/api/health` 或专用只读 readiness）、宿主机备份/部署/回滚脚本；在预发 Ubuntu 22.04 / Node24 做 `systemd-analyze verify`、启停、崩溃重启、DB 断连恢复、Worker 单实例与健康门禁验证；不启用内嵌 Worker | 设计/代码：**可**；Ubuntu systemd/预发运行态：**否** | **是**（预发/生产主机部署、systemd/Nginx/用户/目录变更） |
++| P1-4 | 生产主机与网关只读运行态基线缺失：OS/架构、Node 版本、systemd/Nginx 配置、端口/防火墙、域名/TLS、Nginx `/api/mobile/v1/` 与 `/api/wechat-auth/` 转发、旧进程/旧 Worker、磁盘/上传目录均未只读盘点 | **NOT_RUN** | `deploy/PRODUCTION_READINESS_RUNBOOK.md` 第 7 节与旧 Nginx/部署文档不足以证明腾讯云当前配置；`scripts/r03/scan-miniprogram-api-matrix.cjs` 记录腾讯云 `82.156.23.157` 的 Nginx 是否配置 `/api/mobile/v1/`、`/api/wechat-auth/` 转发须线下核实；仓库 `deploy/nginx.conf` 是 Docker upstream `hse-backend:3000` | **是** | 在授权只读窗口采集：`uname -a`、`cat /etc/os-release`、`node -v`、`systemctl list-units`、当前进程/端口、`nginx -T`（脱敏）、TLS/域名/证书到期、防火墙/安全组、磁盘与上传目录、旧服务/旧 Worker 启动项；形成主机基线并设计最小变更与回滚 | 采集清单/模板：**可**；生产只读采集：**否** | **是**（主机只读访问/命令授权） |
++| P1-5 | 真实飞书 API 未验证：仅本机 Mock；缺独立测试应用/测试 Base 凭据；真实限流、Token 失效/过期、网络超时、真实写入幂等未观测；生产只读对账 CLI 仅允许 `test_*`；环境模板缺项 | **EXTERNAL_BLOCKED / NOT_RUN** | `docs/local-test/WORKER-CURRENT-CANDIDATE-REVERIFY-REPORT.md` 为 Mock 客户端；本轮未调用真实 API；`verify-feishu-test-tenant.cjs` 仅预检且需 `ALLOW_REAL_FEISHU_TEST=1`；`check-outbox-reconciliation.cjs:8-16,25` 仅 `test_*`；`.env.production.example` 缺 `FEISHU_CLIENT_MODULE`/映射 | **条件性：开启真实飞同步时必须；若首发 `FEISHU_SYNC_ENABLED=false` 且业务接受飞书副本暂不更新，可不阻断 PG-only 首发** | 按 `FEISHU-REAL-API-VERIFICATION-PLAN.md` 准备独立测试应用/Base 凭据与合成数据，完成 P0–P10 实测并保留脱敏 JSON/日志；补全 Worker 环境模板；设计经授权的生产只读对账入口；未通过前保持 `FEISHU_SYNC_ENABLED=false`，不宣称双端同步闭环 | 测试方案/脚本：**可**；真实 API 调用与凭据：**否** | **是**（独立测试应用/凭据、真实 API 网络调用；如启用生产还需生产只读对账授权） |
++| P1-6 | 真实微信小程序/COS/Cloudflare 等外部服务联调未授权/未验证；首发若含小程序登录/附件上传/公网接入，存在配置缺失或附件存储偏离目标架构风险 | **NOT_RUN** | `deploy/PRODUCTION_READINESS_RUNBOOK.md` 第 7 节列真实飞书/微信/COS/Cloudflare 联调未获授权；`.env.production.example` 中 `WX_MINIPROGRAM_*`、COS 变量为空；未配置时接口 fail-closed（如微信配置缺失 503） | **条件性：首发范围包含小程序/附件/Cloudflare 入口时必须** | 明确首发最小范围：若仅 PC 内网/已有 Nginx，则逐项确认不依赖未验证外部服务；若包含小程序登录/COS 附件/Cloudflare，则完成独立测试/预发联调、证书/域名/回调校验、失败回退与审计验证，再经授权切换 | 范围/接口矩阵整理：**可**；真实联调：**否** | **是**（外部服务控制台/凭据/域名 DNS/Cloudflare/微信授权） |
++| P1-7 | 目标生产 Node 24 运行态未验证：本机验证为 Node `v22.23.2`，Runbook 要求 Node.js 24，Dockerfile 使用 node:24；原生宿主机 Node 版本/安装路径/依赖兼容未确认 | **NOT_VERIFIED** | 本轮只读记录 `node=v22.23.2`；`deploy/PRODUCTION_READINESS_RUNBOOK.md` 要求 Node 24 构建基线；`deploy/Dockerfile.backend` 使用 Node24；原生主机未盘点 | **是（原生路径）** | 在预发/目标 Ubuntu 22.04 安装并锁定 Node 24 LTS（经用户授权；不得本轮安装）；执行 `node -v`、`npm ci --omit=dev`/构建、`node --check`、启动 `app.js`/Worker 冒烟与现有回归；确认原生插件/依赖（如 bcrypt）在 Node24 正常；若业务决定改用 Node22 则需正式变更基线并重新验证，不得口头假定 | 本机无法安装到生产；Node24 预发验证：**否** | **是**（目标主机安装 Node24/变更运行时） |
++
++## 3. P2（发布后可受控处理，但必须有责任和期限）
++
++> 以下项不单独阻断首发，但必须登记负责人与完成期限（建议由发布负责人在上线前确认排期；未完成不得静默消失）。
++
++| 编号 | 事项 | 当前状态 | 证据/说明 | 阻断发布 | 最小方案/责任建议 | 本机可完成 | 需用户单独授权 |
++| --- | --- | --- | --- | --- | --- | --- | --- |
++| P2-1 | 25 项旧测试债务治理：15 项历史夹具/旧断言/收集问题、6 项新接口替代、2 项非首发；其中生产锁定探针未纳入默认 CI | 已分类，未批量改绿 | `LEGACY-25-TEST-DISPOSITION.md`；2 项真实缺陷 #13/#19 已修复关闭；核心认证/隐患/事故有正式新套件覆盖 | 否 | 责任：测试/后端负责人；期限：上线后 1~2 个迭代内把生产锁定探针、认证 refresh 契约与核心旧测试迁移至现行套件/CI；归档 0/0 与非首发用例；禁止再以旧测试失败掩盖真实回归 | 是 | 否 |
++| P2-2 | `/api/health` 匿名探活不检测 DB：可能造成监控误判进程健康即服务就绪 | 已记录，未改代码 | `server/app.js:323-369`；本轮采用外部 DB/认证探针作为临时补偿 | 否（部署时需按 P1-3 组合探针规避） | 责任：后端/运维负责人；上线后一个迭代增加受保护的本地就绪端点（DB SELECT 1，失败 503）并接入监控；保持匿名 liveness 最小信息；不泄露 DB 细节 | 是 | 否（若改代码并经发布流程） |
++| P2-3 | 配置/文档不一致：`ecosystem.config.js` 根 cluster 2 + 占位 deploy、`server/ecosystem.config.js` 5666；`deploy/.env.production.example` 缺 Worker 项且 allowedTargets 注释错误；`deploy/README.md`/`security-checklist.md` 仍写 Node22/Docker 必需；`server/scripts/prod-rollback.md` 为旧 Windows 5876 预案 | 已发现，未修改 | 本轮代码审查；原生部署前必须按 P1-3 修正实际使用模板，其余文档归档/统一 | 否（若生产误用旧模板则升级为 P1） | 责任：运维/后端负责人；上线前修订实际使用的 `/etc/hse/hse.env` 模板与原生部署文档，归档旧 Docker/Windows 预案并明确“非腾讯云生产流程”；上线后统一仓库文档 | 是 | 否 |
++| P2-4 | `check-outbox-reconciliation.cjs` 生产只读对账入口缺失（仅 `test_*`/非 5432）；生产启用飞书后运维只能依赖手工 SQL | 已发现 | `server/scripts/check-outbox-reconciliation.cjs:8-16,25,123-136` | 否（PG-only 首发且飞书关闭时）；开启飞书时升级 P1-5 | 责任：后端/运维负责人；若启用飞书，发布前实现生产只读对账（显式授权/只读账号/只读事务/无写补偿）并预发验证；若保持关闭，上线后一迭代补齐 | 部分（可开发） | 是（生产只读对账入口授权） |
++| P2-5 | 前端构建残留警告（`%VITE_APP_TITLE%` 未定义提示、chunk 体积提示）与旧测试/脚本清理；非功能阻断 | 已知，不阻断 | Task04 前端生产构建 PASS（5m24s，429 文件约 7.83MB）；警告不影响产物但影响可读性 | 否 | 责任：前端负责人；上线后迭代处理 Vite 环境变量定义与按需拆包；不要为清警告引入无目标重构 | 是 | 否 |
++| P2-6 | 生产运维可观测性增强：日志保留/轮转、告警阈值、备份恢复演练周期、发布记录/回滚演练留存、容量监控 | 待落实 | 本轮只设计原生方案；需上线后进入常态运维 | 否（但备份与监控基线已由 P0-2/P1-3 前置） | 责任：运维负责人；上线前明确监控告警接收人与备份责任人；上线后按季度恢复演练并保留记录 | 部分 | 部分（监控/云资源接入） |
++| P2-7 | 旧脚本/审批外 SQL 与文档退役：`server/sql/pending-approval/**`、`scripts/init-db.sh` 默认管理员提示、旧 `prod-rollback.md` 等易误导，需明确不可用于本次生产 | 已发现 | 仓库存在 `server/sql/pending-approval/` 与旧部署脚本；本轮未改动、未执行 | 否（若有操作员误用可升级 P1） | 责任：发布负责人/运维；在上线操作清单中明确仅使用经批准原生流程与生产迁移包装器；上线后归档/标注旧脚本，避免误执行 | 是 | 否 |
++
++## 4. 发布门禁结论与剩余阻断汇总
++
++### 4.1 当前是否具备进入正式生产发布审批条件？
++
++**不具备。** 原因：
++
++1. **P0 阻断 4 项未关闭**：生产迁移执行链/备份恢复未闭环、历史 H5/飞书数据与小程序旧接口迁移未完成、现有 Docker 路径与腾讯云 PG 单权威冲突。
++2. **P1 阻断 7 项未关闭**：生产 PG 版本/扩展/权限只读确认、生产克隆迁移演练、原生部署产物与运行态、生产主机/网关只读基线、真实飞书 API（条件性）、微信/COS/Cloudflare 外部联调（条件性）、目标主机 Node24 运行态。
++3. 目前可确认的只是：**当前候选代码在隔离本机环境的技术回归基础 `PASS_WITH_GAPS`**；Task04 的 8/8 Worker、JSONB 15+15、E2E 10/10、R03 98/98、前端构建 PASS 是重要候选证据，但**不能替代生产环境验证，不能改变 `PRODUCTION_NOT_READY`**。
++
++### 4.2 本机可完成 vs 必须外部授权
++
++| 类别 | 事项 |
++| --- | --- |
++| **本机可完成（若用户另立开发任务）** | 生产迁移包装器代码与本地隔离验证；systemd unit / 原生部署回滚脚本 / 环境模板 / 就绪探针 / 宿主备份脚本代码；飞书真实 API 测试脚本增强；25 项历史测试 P2 治理；文档与旧脚本归档 |
++| **必须用户单独授权/外部环境** | 生产 PostgreSQL 只读版本/扩展/权限/Schema 查询；腾讯云备份/PITR 与恢复演练；生产克隆/预发迁移演练；生产主机只读基线；目标主机 Node24 安装与 Ubuntu systemd 验证；独立飞书测试应用凭据与真实 API 调用；微信/COS/Cloudflare 真实联调；旧 H5/小程序入口切换与历史数据迁移；任何生产变更/部署/重启/切流 |
++
++### 4.3 进入 `RELEASE_APPROVAL_ELIGIBLE` 的最小前置条件（建议顺序）
++
++1. 用户授权完成 **P1-1 生产 PG 只读基线**；若版本 <16 先完成最小兼容补丁并在等价环境验证。
++2. 完成 **P0-1/P0-2/P1-2**：原生生产迁移包装器 + 腾讯云备份/PITR 确认 + 备份恢复演练 + 生产克隆/预发 20 迁移全链路与回滚演练。
++3. 完成 **P1-3/P1-4/P1-7**：原生 Node24 + systemd 产物、预发运行态验证、生产主机/Nginx 只读基线与配置核对。
++4. 完成 **P0-3** 的范围隔离/迁移对账与业务签字；明确首发不切流旧 H5/小程序或完成迁移验收。
++5. 明确首发范围与外部服务策略：若保持 `FEISHU_SYNC_ENABLED=false` 则记录飞书副本不更新并获得业务书面接受；若启用飞书则完成 **P1-5** 真实 API 验证。若含小程序/COS 则完成 **P1-6**。
++6. 禁止按现状使用 Docker Compose 本地 `hse-db` 路径（**P0-4**）。
++7. 由 ChatGPT 独立验收并完成用户发布审批；**本清单不授权任何生产变更，不宣布生产 READY。**
++
++## 5. 最终固定状态
++
++- 最终状态：**`COMPLETED — WAITING FOR CHATGPT INDEPENDENT ACCEPTANCE`**
++- 技术状态：**`PASS_WITH_GAPS`**
++- 生产状态：**`PRODUCTION_NOT_READY`**
++- 是否具备进入正式生产发布审批条件：**否（不具备 `RELEASE_APPROVAL_ELIGIBLE`）**
+diff --git a/docs/release-gate/RELEASE-GATE-01-TECHNICAL-REVIEW.md b/docs/release-gate/RELEASE-GATE-01-TECHNICAL-REVIEW.md
+new file mode 100644
+index 00000000..aad473a9
+--- /dev/null
++++ b/docs/release-gate/RELEASE-GATE-01-TECHNICAL-REVIEW.md
+@@ -0,0 +1,107 @@
++# HSE-RELEASE-GATE-01 正式生产发布门禁审查报告（当前候选技术审查与最终回执）
++
++- 任务：`HSE-RELEASE-GATE-01` 正式生产发布门禁收口
++- 审查日期：2026-12-31（Asia/Shanghai）
++- 候选仓库：`ljt8825-hash/HSE`；分支：`integration/hse-production-acceleration-01`
++- 固定候选代码提交：`84ebfeef978f4463885437c6ce66de6ab7103a31`
++- 固定候选 Tree：`b5c63053b449cbb63a306e8b552d52b61fd4d2fc`
++- 固定候选父提交：`4b4bdbbd32a990c8dff01725fe0a3e0e0019f409`
++- Task04 证据仓库提交：`6b333c2031b82264870c35545fbf9739466c6777`
++- 本轮工作树：`F:\hse-production-acceleration-01\worktrees\candidate`
++- 本轮性质：**只读审查、门禁设计与证据归档；不修改业务代码、不改 main、不合并/更新 PR #7、不连接生产库、不执行生产 DDL、不部署/重启/切流、不安装 Docker、不改 Windows 系统设置。**
++- 本轮报告文档提交：仅新增 `docs/release-gate/` 报告文件；提交 SHA/Tree/Parent 以证据包 `git/GIT_COORDINATES.txt` 为准（文档不能自引用自身 commit SHA）。候选业务代码坐标保持 `84ebfeef...` 不变。
++
++## 1. 最终结论（最高优先级）
++
++| 判定项 | 结论 |
++| --- | --- |
++| 最终状态固定口径 | **`COMPLETED — WAITING FOR CHATGPT INDEPENDENT ACCEPTANCE`** |
++| 技术状态 | **`PASS_WITH_GAPS`** |
++| 生产状态 | **`PRODUCTION_NOT_READY`** |
++| 是否具备进入正式生产发布审批的技术条件 | **否 — 不具备 `RELEASE_APPROVAL_ELIGIBLE` 条件** |
++| 是否可直接宣布生产 READY | **否；本机测试通过不等于生产 READY，本轮未触碰生产环境** |
++
++**一句话结论：** 当前候选的**应用代码与隔离环境验证基础较强**（Task04 已用当前候选重新验证 Worker 8/8、历史审计 JSONB 边界 15+15 项断言 PASS、空白库初始化、迁移重复、历史 Schema 升级、首发 E2E 10/10、R03 98/98、前端生产构建 PASS），但**生产发布门禁尚未闭合**：生产迁移执行入口与生产备份/回滚运行态未闭环、生产 PostgreSQL 实际版本/扩展/权限/Schema 未取得授权只读证据、现有 Docker Compose 路径与腾讯云 PostgreSQL 单权威架构冲突、原生 Node 部署/Worker 守护/就绪探针/备份脚本尚需补齐、旧 H5/飞书历史数据迁移及小程序旧接口迁移未完成端到端验证、真实飞书 API 未验证。**因此只能判定技术候选 `PASS_WITH_GAPS`、生产 `PRODUCTION_NOT_READY`，不能进入正式生产发布审批。**
++
++## 2. 本轮审查范围与复用证据
++
++本轮遵守“不扩展业务、不做无目标 FIX、不重复已通过测试”的要求，未重跑 Task04 已通过的测试；对以下已提交证据做一致性复用与交叉核对：
++
++| 证据 | 复用结论 | 原始坐标/路径 |
++| --- | --- | --- |
++| Task04 Worker 当前候选复验 | 8/8 PASS；`candidateHead=84ebfeef...`；模板 `test_r4_worker_template_01`、运行库 `test_r4_worker_runtime_01` | `docs/local-test/WORKER-CURRENT-CANDIDATE-REVERIFY-REPORT.md`；Task04 证据 `Production-Acceleration-01/LOCAL-TEST-ENVIRONMENT-04/` |
++| 历史审计 JSONB 边界修复 | 完整链与 006 独立路径各 15 项断言 PASS、12/12 行保留、重复执行幂等；使用 `pg_input_is_valid()` | `docs/local-test/LEGACY-AUDIT-JSONB-CONVERSION-REPORT.md` |
++| Task04 针对性回归 | 空白初始化 70 steps/199 tables/13 views/20 migrations；迁移重复指纹一致；历史升级 PASS；E2E 10/10；R03 98/98；前端构建 PASS | `docs/local-test/LOCAL-TEST-ENVIRONMENT-04-REGRESSION-REPORT.md` |
++| Task03 首发范围与 25 项失败分类 | 25 项逐项六类分类、`UNRESOLVED=0`；2 项真实业务缺陷已修复 | `docs/local-test/FIRST-RELEASE-BUSINESS-SCOPE.md`、`PG-FAILURE-TRIAGE.md` |
++| 部署/飞书/PG 代码与运行手册 | 只读审查，结果分别见本目录 5 份专项报告 | 本轮 `docs/release-gate/*.md` |
++| 本轮只读检查 | 候选分支/HEAD/Tree/Parent/工作区干净；Node `v22.23.2`；本机 psql `17.10`；6 个关键脚本 `node --check` 全部 exit 0；本机无 Docker | 证据包 `logs/gate-readonly-checks.log` |
++
++> 说明：本机 PostgreSQL `17.10` 仅用于隔离验证，**不能作为腾讯云生产版本兼容性证明**；本机 Node `v22.23.2` 与生产 Runbook 要求的 Node 24 也不等价，已列为生产验证缺口。
++
++## 3. 本轮机读代码审查关键发现
++
++### 3.1 PostgreSQL 版本与迁移
++
++1. `sql/unified_schema.sql:708` 与 `server/db/migrations/006_r04_dual_deploy_audit_table.sql:69` 使用 `pg_input_is_valid(btrim(detail::text), 'jsonb')`；该函数为 **PostgreSQL 16+** 提供。当前候选的硬最低版本因此是 **PostgreSQL 16+**，不是 `001_r03_core_tables.sql:1` 注释所称的 13+。
++2. 全量正式迁移（`server/db/migrations/001,005,006,007,008,009,010,011,012,013,014`）已扫描版本敏感语法：除 `pg_input_is_valid` 外，未发现 PG17 专属语法；其余 `gen_random_uuid()`（PG13+ 内置；`unified_schema.sql:12` 仍尝试 `CREATE EXTENSION IF NOT EXISTS pgcrypto`）、`ADD COLUMN IF NOT EXISTS`、`CREATE INDEX IF NOT EXISTS`、`ON CONFLICT`、`WITH ORDINALITY`、`SKIP LOCKED`、`pg_advisory_xact_lock` 等均为 PG13+ 可用的旧特性。
++3. 仓库历史证据冲突：`docs/191副/③决策结论/2026-10-01_花名册导入失效根因与修复（PG17.10类型推断）.md` 与 `docs/191副/project_memory.md:174` 明确记录 **PostgreSQL 17.10** 升级事实；`deploy/docker-compose.production.yml:186` pin `postgres:17-alpine`；但部分旧基线/交付文档写 PostgreSQL 15。仓库不含当前腾讯云生产库的实时只读 `SHOW server_version` 结果，**生产精确版本为 `NOT_CONFIRMED`，禁止猜测**。详见 `PG-VERSION-COMPATIBILITY-REPORT.md`。
++
++### 3.2 生产迁移入口/备份/回滚存在硬缺口
++
++1. **迁移执行器仅允许测试库**：`server/db/migrations/run-migrations.cjs:38-45` 的 `assertSafeTestDatabaseName()` 要求库名匹配 `^test_.+|.+_test$` 且不等于 `safety_dashboard`；CLI 还通过 `resolveTestPort()` 强制非默认测试端口。该脚本**会拒绝在生产库执行**，当前候选没有经批准的生产迁移入口。
++2. **旧初始化脚本不等于当前正式基线**：`scripts/init-db.sh:80-87,125` 只按顺序执行 5 个旧 SQL 文件，且会输出默认管理员 `admin / admin123` 提示；`deploy/docker-compose.production.yml:204` 挂载的是 `scripts/import_schema.sql`（旧式合并初始化文件），并非当前 `sql/unified_schema.sql` + `server/db/migrations/001..014` 正式链。若按该路径初始化新库，会与已验证的 199 表/13 视图基线不一致。
++3. **生产备份/回滚脚本绑定 Docker 本地库**：`deploy/backup-db.sh:37-44,88-107,137-148` 硬编码容器 `hse-db` 并通过 `docker exec pg_dump` 备份；`deploy/docker-compose.production.yml:222-257` 的 `backup` profile 同样只针对 compose 内 `hse-db`。对腾讯云生产 PostgreSQL 无可用备份/恢复演练证据。
++4. **迁移中存在表重写/回填与锁风险**：`006_r04_dual_deploy_audit_table.sql:61-83` 会 `ALTER COLUMN detail TYPE JSONB`（整表重写）并回填 `username/ip_address/module/action`；`009` 重写 `legacy_migration_batches.status` 列宽；`013` 对 `import_logs` 做批量 `UPDATE` 并 `SET NOT NULL`。这些在隔离库已验证，但生产大表执行时间、锁等待、维护窗口、备份前置条件均未验证。
++5. **回滚脚本不是生产安全回滚**：`deploy/rollback.sh` 是 Docker 镜像版本切换脚本；`server/scripts/prod-rollback.md` 是旧 Windows 计划任务/5876 端口预案，与腾讯云 Ubuntu 22.04 不一致。`006` 的 down 文件仅 `SELECT 1`（不删除审计数据，符合数据保留原则），但 `001/005/007/010` 的 down 脚本包含 `DROP TABLE/COLUMN`，不得作为生产自动回滚路径。
++
++### 3.3 部署方式：不能默认 Docker 为唯一方式
++
++1. **`deploy/docker-compose.production.yml` 现状与腾讯云生产 PG 单权威冲突**：`x-backend-env` 在 `deploy/docker-compose.production.yml:46-51` 硬编码 `DB_HOST: hse-db`、`DB_PORT: "5432"`，并在 `hse-db` 服务内启动 `postgres:17-alpine` 本地数据库（`:185-220`）。该配置会覆盖 `.env.production` 中的外部数据库设置，令 API/Worker 连接 compose 内新库，而非腾讯云生产 PostgreSQL；直接按现状部署会导致**数据分叉/误连空库**的严重风险。
++2. **原生 Node.js + systemd 可行且更符合最小依赖原则**：Ubuntu 22.04 自带 systemd，已有 Nginx 可继续承载静态站点/反向代理；无需在 Windows 本机安装 Docker Desktop，也无需把 Docker 安装当作生产前置。当前仓库已有原生 Node 入口（`server/app.js`、`server/scripts/run-outbox-worker.cjs`），但缺少原生部署产物：无 systemd unit、无独立 Worker 守护配置（`ecosystem.config.js` 与 `server/ecosystem.config.js` 仅有 `hse-backend`，且根配置为 cluster 2、`server/` 配置为 fork/5666，deploy 段是占位远端）、无原生备份/回滚/就绪探针脚本。详见 `NATIVE-NODE-VS-DOCKER-DEPLOYMENT-REPORT.md`。
++3. **匿名 `/api/health` 不能证明数据库可达**：`server/app.js:323-369` 中匿名请求只返回 `status:'ok'`、HTTP 200，不执行数据库查询；只有携带有效 token 才查询 `SELECT NOW()` 并在失败时返回 503 `degraded`。若用匿名 `/api/health` 作为系统健康门禁，DB 断连时仍会误判健康。原生部署必须补充“认证探针或专用本地 readiness 探针 + DB 检测”，Worker 则使用 `server/scripts/outbox-worker-healthcheck.cjs`（心跳+DB+Outbox 统计，fail-closed）。
++4. **环境变量模板与 Worker 实际要求不完整**：`deploy/.env.production.example:21-30` 未列出 Worker 启动必需的 `FEISHU_CLIENT_MODULE`（`outboxWorkerRuntime.js:123-127`、`run-outbox-worker.cjs:50`）与字段映射配置（`OUTBOX_FIELD_RESOLVER_MODULE` / `OUTBOX_FIELD_SCHEMA_MODULE` / `FEISHU_SYNC_SCHEMA_JSON`），且 `FEISHU_SYNC_ALLOWED_TARGETS` 注释写成表名列表，实际要求为 `appToken:tableId`（`feishuSyncClient.js:100-105`、`outboxWorkerRuntime.js:84-95`）。按模板启用 Worker 会 fail-closed 退出/配置退避。
++
++### 3.4 真实飞书 API 与外部联调
++
++1. 代码具备真实 Bitable 客户端与完整同步链：`server/services/feishuBitableClient.js`（tenant token、超时、429/5xx/408 重试、4xx 不重试、token 失效单次刷新、脱敏）、`server/services/feishuSyncClient.js`（生产/测试目标互斥白名单）、`server/workers/feishuOutboxWorker.js`（SKIP LOCKED/租约、Search-Before-Create、`external_record_map` 幂等、重试/死信审计、manual_review）、`server/services/outboxReconciliationService.js`（只读对账）。
++2. 但**当前仅通过本机 Mock 客户端验证，真实飞书 API 调用 0 次**；本轮没有测试租户凭据，未发起任何真实网络请求，未伪造真实 API PASS。`scripts/verify-feishu-test-tenant.cjs` 存在，但只有设置 `ALLOW_REAL_FEISHU_TEST=1` 并提供独立测试应用/表凭据才会执行，且仅做连通性预检，不等于完整同步矩阵。
++3. 生产只读对账 CLI `server/scripts/check-outbox-reconciliation.cjs:8-16,25,123-136` 也强制仅允许 `test_*` 库且端口非 5432；生产开启飞书同步后如何执行只读对账/重放审计还没有生产安全入口，需单独设计。
++4. 结论：**真实飞书 API 验证状态 `EXTERNAL_BLOCKED` / `NOT_RUN`**。在业务接受“先以 PG 为唯一权威上线、`FEISHU_SYNC_ENABLED=false`、飞书展示副本暂不更新”的前提下，可不阻断 PG 首发；但开启真实飞书同步前必须完成 `FEISHU-REAL-API-VERIFICATION-PLAN.md` 的验证与独立授权。
++
++### 3.5 25 项旧测试债务
++
++- Task03 `PG-FAILURE-TRIAGE.md` 已完成 25 项逐项分类，`UNRESOLVED=0`；本轮没有为数字好看批量改旧测试。
++- 最终处置：**2 项真实首发缺陷（#13 导入日志 SQL 歧义、#19 培训空姓名）已修复并回归，可关闭**；**6 项旧 API/旧契约已由新接口替代**（#2/#8/#9/#15/#16/#20）；**2 项确认不属于首发范围**（#18 site-mgmt 危险作业、#21 AI 生成记录）；**15 项仅保留历史测试债务**（旧夹具/旧断言/0-0 收集问题；核心认证、隐患、事故模块已由正式新测试套件与 E2E 覆盖）；**仍存在风险不能关闭：0 项（就首发核心功能而言）**。详见 `LEGACY-25-TEST-DISPOSITION.md`。
++
++## 4. 关键问题本机可完成性 / 外部授权矩阵
++
++| 问题 | 本机可完成部分 | 必须外部/授权完成部分 |
++| --- | --- | --- |
++| 生产 PG 版本/扩展/权限/Schema 确认 | 无（本机 17.10 不构成证明） | 对生产 PG 执行授权只读 SQL（`SHOW server_version` 等）；需用户单独授权只读连接 |
++| 生产迁移执行链 | 可设计/实现受控生产迁移 runner 并在隔离库验证 | 生产库备份、生产克隆/预发演练、生产迁移执行；需单独授权与维护窗口 |
++| 备份/恢复与回滚 | 可编写原生 `pg_dump`/恢复校验/回滚脚本 | 腾讯云备份/PITR 状态、实际恢复演练、生产主机切换；需授权 |
++| 原生 Node 部署 | 可补齐 systemd unit、环境变量模板、探针、部署/回滚方案并做本地静态/隔离验证 | 在腾讯云 Ubuntu 22.04 安装/验证 Node 24、systemd/Nginx 配置、端口/防火墙、实际进程启动；需授权 |
++| 真实飞书 API | 可编写测试脚本/合成数据/安全注入方案；Mock 验证已完成 | 独立测试应用凭据、测试 Bitable 表、真实 API 调用与限流/故障观测；需用户提供并授权 |
++| 微信/COS/Cloudflare/小程序旧接口/H5 历史数据迁移 | 可整理接口矩阵与核对 SQL | 真实外部联调、旧入口切换、历史数据迁移对账与业务签字；需授权 |
++| 25 项旧测试债务 | 可继续把历史测试迁移到新契约（P2，不阻断首发） | 无外部依赖 |
++
++## 5. 交付物索引
++
++| 文件 | 内容 |
++| --- | --- |
++| `RELEASE-GATE-01-TECHNICAL-REVIEW.md` | 本文件：当前候选技术审查、结论、关键发现、最终回执 |
++| `PG-VERSION-COMPATIBILITY-REPORT.md` | 任务 A：PostgreSQL 版本兼容性、只读检查清单、最小兼容修复方案 |
++| `FEISHU-REAL-API-VERIFICATION-PLAN.md` | 任务 B：真实飞书 API 权限/接口/字段映射/同步链/限流/重试/幂等/对账/测试表/凭据注入方案 |
++| `NATIVE-NODE-VS-DOCKER-DEPLOYMENT-REPORT.md` | 任务 C：原生 Node.js + systemd/PM2 与 Docker Compose 可行性、部署/回滚设计 |
++| `LEGACY-25-TEST-DISPOSITION.md` | 任务 D：25 项旧测试债务最终处置表 |
++| `PRODUCTION-RELEASE-GATE-CHECKLIST.md` | 任务 E：P0/P1/P2 生产发布阻断清单 |
++| `EVIDENCE-INDEX.md` | 证据包结构、Git 坐标、日志与本地检查索引 |
++
++## 6. 最终回执
++
++- 本轮唯一业务代码变更为 **0 个文件**（候选业务代码仍为 `84ebfeef978f4463885437c6ce66de6ab7103a31`）；本轮仅新增 `docs/release-gate/` 报告文档（提交坐标见证据包 `git/GIT_COORDINATES.txt`）。
++- 最终状态：**`COMPLETED — WAITING FOR CHATGPT INDEPENDENT ACCEPTANCE`**
++- 技术状态：**`PASS_WITH_GAPS`**
++- 生产状态：**`PRODUCTION_NOT_READY`**
++- 证据上传目标：`ljt8825-hash/HSE-R34-production-delivery-public` 的 `Production-Acceleration-01/RELEASE-GATE-01/`；上传 commit、Tree、ZIP SHA256、逐文件回读结果以本地交付回执 `F:\hse-local-test\deliverables\RELEASE-GATE-01-REMOTE-READBACK-VERIFICATION.md` 与证据包 `git/GIT_COORDINATES.txt` 为准。
++- 证据上传成功不等于 ChatGPT 独立验收通过；本报告未宣布生产 READY。
