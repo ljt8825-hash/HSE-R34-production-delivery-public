@@ -1,0 +1,48 @@
+  console.error
+    [Files] 上传处理异常: EEXIST: file already exists, mkdir 'C:\Users\honey\AppData\Local\Temp\fix01-upload-res-xlREbr\io-failure-base\documents'
+
+    [0m [90m 216 |[39m         [33m.[39mthen(() [33m=>[39m handler(err))
+     [90m 217 |[39m         [33m.[39m[36mcatch[39m((handlerErr) [33m=>[39m {
+    [31m[1m>[22m[39m[90m 218 |[39m           console[33m.[39merror([32m'[Files] 上传处理异常:'[39m[33m,[39m handlerErr [33m&&[39m handlerErr[33m.[39mmessage)[33m;[39m
+     [90m     |[39m                   [31m[1m^[22m[39m
+     [90m 219 |[39m           cleanupUploadContext(req[33m,[39m [32m'error'[39m[33m,[39m [32m'UPLOAD_INTERNAL_ERROR'[39m)[33m;[39m
+     [90m 220 |[39m           [36mif[39m ([33m![39mres[33m.[39mheadersSent [33m&&[39m [33m![39mres[33m.[39mwritableEnded [33m&&[39m [33m![39mres[33m.[39mdestroyed [33m&&[39m [33m![39mreq[33m.[39maborted) {
+     [90m 221 |[39m             sendUploadError(res[33m,[39m [35m500[39m[33m,[39m [32m'UPLOAD_INTERNAL_ERROR'[39m[33m,[39m [32m'文件上传失败'[39m[33m,[39m req)[33m;[39m[0m
+
+      at error (routes/files.js:218:19)
+
+PASS __tests__/fix01-upload-resource.unit.test.js
+  WP-B 常量默认值与统一安全约束
+    √ 默认限制常量符合规格：批次 32MB、余量 256KB、并发 4、队列 8、超时 10s，maxCount 硬上限 9 (3 ms)
+  B3-① 单文件恰好达到允许上限返回 200
+    √ 单文件恰好 5MB（图片上限）上传 /upload/image 成功且落盘字节一致 (53 ms)
+  B3-② 单文件超上限拒绝（413）且 busboy 流式截断不完整入内存
+    √ 发送 12MB 图片到 5MB 上限接口：413，进入存储缓冲的字节仅约 5MB（远低于完整文件） (268 ms)
+  B3-③ 多文件累计恰好等于批次上限成功
+    √ 4 个 25KB 文件累计恰好等于注入的 100KB batchMaxBytes：200 成功落盘 (19 ms)
+  B3-④ 多文件累计超批次上限 413 且后续文件未完整入内存
+    √ 10 文件累计远超批次上限：触发即 413，后续文件未完整进入内存缓冲 (28 ms)
+    √ 无 Content-Length（chunked）慢流 8MB：流式计数触发 413 且服务端提前停止收流 (767 ms)
+    √ Content-Length 超过 batchMaxBytes + 余量：multer 之前立即 413（未发送任何请求体也立即响应） (514 ms)
+    √ 直接存储引擎层证明：超限即 cb(err) 一次且停止接收后续 chunk，累计流字节 < batchMax + 单 chunk 大小 (4 ms)
+  B3-⑤ 文件数超上限拒绝（413 LIMIT_FILE_COUNT）且 maxCount 不可被客户端放大
+    √ 10 个文件超过硬上限 9：返回 413 且 code/errorCode 为 LIMIT_FILE_COUNT，零落盘 (17 ms)
+    √ 客户端 maxCount 放大被钳制在 ≤9，硬文件数上限注入参数生效 (7 ms)
+  B3-⑥ 非法类型拒绝
+    √ 非白名单扩展名 / 伪造魔数 / MIME 不符 / 非法 multi type 均拒绝且无路径泄露、无落盘 (39 ms)
+  B3-⑦ 上传失败后临时/内存资源与信号量彻底清理
+    √ 多种失败路径（批次超限/魔数非法/type非法/maxCount超限/落盘异常500）后 active、队列、缓冲与引用全部归零 (88 ms)
+  B3-⑧ 客户端中断后并发槽位与缓冲立即释放归零
+    √ 真实 HTTP 客户端上传中途断开 socket：active、processingActive、collector 与缓冲全部归零 (58 ms)
+    √ 合成 EventEmitter 多释放钩子并发触发：布尔 once 守卫保证不重复释放、不为负数 (45 ms)
+  B3-⑨ 并发上传保护：active ≤ maxConcurrentUploads，排队有界、满载与超时返回 429
+    √ 并发 N 个慢上传：同时在处理数不超上限，排队队列满立即 429 UPLOAD_CONCURRENCY_LIMIT，释放后队列顺利消化 (81 ms)
+    √ 排队超时机制：等待超过 queueTimeoutMs 的排队请求返回 429，不无限排队 (255 ms)
+  B3-⑩ 原合法单文件 /upload/image 与多文件 /upload/multi 默认常量流程继续通过
+    √ 默认未注入 options 的 router：单图片、多图片（type 在文件后）、多 PDF 全部成功且资源归零 (32 ms)
+
+Test Suites: 1 passed, 1 total
+Tests:       17 passed, 17 total
+Snapshots:   0 total
+Time:        2.817 s, estimated 17 s
+Ran all test suites matching __tests__/fix01-upload-resource.unit.test.js.

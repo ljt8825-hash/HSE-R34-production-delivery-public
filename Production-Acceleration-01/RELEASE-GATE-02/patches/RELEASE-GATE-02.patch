@@ -1,0 +1,2819 @@
+diff --git a/deploy/native/env/hse-api.env.example b/deploy/native/env/hse-api.env.example
+new file mode 100644
+index 00000000..c074565f
+--- /dev/null
++++ b/deploy/native/env/hse-api.env.example
+@@ -0,0 +1,31 @@
++# HSE-RELEASE-GATE-02：API 原生 Node.js 环境变量模板（部署到 /etc/hse/hse-api.env，权限 0640 root:hse）
++# 注意：所有 REPLACE_WITH_* 必须在生产部署前替换为真实强随机值/受控连接参数；
++# 本文件不包含真实密码；不得把真实 .env 提交到仓库或证据包。
++NODE_ENV=production
++PORT=3000
++# 反向代理（Nginx）在受信网络时启用；按实际拓扑调整
++TRUST_PROXY=1
++
++# PostgreSQL（唯一正式业务权威数据源；腾讯云 PostgreSQL）
++DB_HOST=REPLACE_WITH_PRODUCTION_PG_HOST
++DB_PORT=5432
++DB_NAME=REPLACE_WITH_PRODUCTION_DB_NAME
++DB_USER=hse_app
++DB_PASSWORD=__REQUIRED_STRONG_DB_PASSWORD_MIN_16__
++# 兼容校验：如保留 POSTGRES_PASSWORD 必须与 DB_PASSWORD 一致；建议不在 env 文件重复写
++# POSTGRES_PASSWORD=
++
++# JWT/会话密钥（validateProductionSecrets 要求长度>=12、非弱口令/占位值）
++JWT_SECRET=__REQUIRED_STRONG_RANDOM_JWT_SECRET_MIN_32__
++JWT_REFRESH_SECRET=__REQUIRED_STRONG_RANDOM_JWT_REFRESH_SECRET_MIN_32__
++JWT_EXPIRES_IN=8h
++JWT_REFRESH_EXPIRES_IN=7d
++
++# Outbox/飞书：API 进程不启动内嵌 Worker；Worker 由独立 hse-outbox-worker.service 管理
++OUTBOX_IN_PROCESS_WORKER_ENABLED=false
++FEISHU_SYNC_ENABLED=false
++FEISHU_SYNC_ENV=test
++FEISHU_SYNC_ALLOWED_TARGETS=REPLACE_WITH_FEISHU_APP_TOKEN:REPLACE_WITH_FEISHU_TABLE_ID
++
++# 业务开关：自动考核、D-1~D-6 跨组织权限保持关闭（除非单独授权审批）
++HSE_AUTO_ASSESSMENT_ENABLED=false
+diff --git a/deploy/native/env/hse-outbox-worker.env.example b/deploy/native/env/hse-outbox-worker.env.example
+new file mode 100644
+index 00000000..fd31eda5
+--- /dev/null
++++ b/deploy/native/env/hse-outbox-worker.env.example
+@@ -0,0 +1,59 @@
++# HSE-RELEASE-GATE-02：Outbox Worker 原生 Node.js 环境变量模板（部署到 /etc/hse/hse-outbox-worker.env，权限 0640 root:hse）
++# 与 API 独立：API 使用 /etc/hse/hse-api.env；Worker 使用本文件，各自独立启停/重启。
++# 所有 REPLACE_WITH_* 必须在生产部署前替换；本模板默认 FEISHU_SYNC_ENABLED=false（保持关闭），
++# 仅真实飞书测试应用/生产目标完成审批并显式开启后才可改为 true。
++NODE_ENV=production
++
++# PostgreSQL（唯一正式业务权威数据源；Worker 只异步消费 outbox 并向飞书副本同步）
++DB_HOST=REPLACE_WITH_PRODUCTION_PG_HOST
++DB_PORT=5432
++DB_NAME=REPLACE_WITH_PRODUCTION_DB_NAME
++DB_USER=hse_app
++DB_PASSWORD=__REQUIRED_STRONG_DB_PASSWORD_MIN_16__
++
++# run-outbox-worker.cjs 在 NODE_ENV=production 时与 API 共用 validateProductionSecrets 校验，
++# 因此必须提供非占位强值；Worker 自身不对外提供 JWT 签发服务。
++JWT_SECRET=__REQUIRED_STRONG_RANDOM_JWT_SECRET_MIN_32__
++JWT_REFRESH_SECRET=__REQUIRED_STRONG_RANDOM_JWT_REFRESH_SECRET_MIN_32__
++
++# 默认关闭同步；开启前必须完成真实飞书 API 验证与发布审批
++FEISHU_SYNC_ENABLED=false
++FEISHU_SYNC_ENV=test
++
++# 飞书客户端模块（绝对路径；由 feishuBitableClient.js 导出 createFeishuClient 工厂）
++FEISHU_CLIENT_MODULE=/opt/hse/current/server/services/feishuBitableClient.js
++# 字段映射来源：三者按优先级加载（OUTBOX_FIELD_RESOLVER_MODULE > OUTBOX_FIELD_SCHEMA_MODULE > FEISHU_SYNC_SCHEMA_JSON）
++OUTBOX_FIELD_RESOLVER_MODULE=
++OUTBOX_FIELD_SCHEMA_MODULE=
++FEISHU_SYNC_SCHEMA_JSON=
++
++# 受控目标白名单：严格使用 appToken:tableId 冒号格式（不是表名列表示例）；
++# 支持逗号分隔多个 appToken:tableId 或 JSON 数组；未配置/为空 fail-closed 拒绝启动。
++FEISHU_SYNC_ALLOWED_TARGETS=REPLACE_WITH_FEISHU_APP_TOKEN:REPLACE_WITH_FEISHU_TABLE_ID
++
++# Outbox 目标映射：JSON 对象，键为 outbox table_name，值必须含 appToken/tableId（可选 searchField/fieldMapping）
++# 示例结构（替换为真实受控测试表目标；与 FEISHU_SYNC_ALLOWED_TARGETS 白名单一致）：
++FEISHU_OUTBOX_TARGET_MAP={"hazards":{"appToken":"REPLACE_WITH_FEISHU_APP_TOKEN","tableId":"REPLACE_WITH_FEISHU_TABLE_ID"}}
++
++# 真实飞书客户端凭据：仅通过受保护 EnvironmentFile 注入，禁止写入仓库/命令行/日志/证据
++FEISHU_APP_ID=REPLACE_WITH_FEISHU_TEST_APP_ID
++FEISHU_APP_SECRET=REPLACE_WITH_FEISHU_TEST_APP_SECRET
++
++# Worker 单实例锁与心跳（systemd unit 会显式设置 /run/hse-worker 路径；此处保留供直接命令行验证）
++OUTBOX_SINGLE_INSTANCE_LOCK_FILE=/run/hse-worker/outbox-worker.lock
++OUTBOX_HEARTBEAT_FILE=/run/hse-worker/outbox-worker-heartbeat.json
++OUTBOX_HEARTBEAT_MAX_AGE_MS=90000
++OUTBOX_MAX_CONSECUTIVE_ERRORS=5
++
++# 消费节奏与重试参数（默认安全值）
++OUTBOX_POLL_MS=3000
++OUTBOX_LEASE_MS=300000
++OUTBOX_BATCH_SIZE=5
++OUTBOX_MAX_ATTEMPTS=20
++OUTBOX_HEARTBEAT_INTERVAL_MS=30000
++OUTBOX_CONFIG_RETRY_DELAY_MS=30000
++OUTBOX_LOCK_BUSY_RETRY_MS=2000
++
++# 禁止 API 内嵌 Worker 与本进程冲突；自动考核与 D-1~D-6 跨组织权限保持关闭
++OUTBOX_IN_PROCESS_WORKER_ENABLED=false
++HSE_AUTO_ASSESSMENT_ENABLED=false
+diff --git a/deploy/native/logrotate/hse-native.conf b/deploy/native/logrotate/hse-native.conf
+new file mode 100644
+index 00000000..83a5569f
+--- /dev/null
++++ b/deploy/native/logrotate/hse-native.conf
+@@ -0,0 +1,15 @@
++# HSE-RELEASE-GATE-02：原生 Node.js 部署可选的文件日志轮转配置
++# 默认 systemd unit 使用 StandardOutput=journal（由 systemd-journald 自动轮转/清理，见 README）；
++# 仅当运维把 journal 重定向到 /var/log/hse/*.log 或应用写文件日志时安装本文件到 /etc/logrotate.d/hse-native。
++/var/log/hse/*.log {
++    daily
++    rotate 14
++    missingok
++    notifempty
++    compress
++    delaycompress
++    copytruncate
++    su hse hse
++    create 0640 hse hse
++    maxsize 100M
++}
+diff --git a/deploy/native/scripts/deploy-release.sh b/deploy/native/scripts/deploy-release.sh
+new file mode 100644
+index 00000000..f7ad826c
+--- /dev/null
++++ b/deploy/native/scripts/deploy-release.sh
+@@ -0,0 +1,104 @@
++#!/usr/bin/env bash
++# HSE-RELEASE-GATE-02：原生 Node.js 版本目录切换部署脚本（Ubuntu 22.04 systemd 目标）
++# - 仅做应用版本目录切换 + systemd 服务重启 + 就绪/健康探针校验；
++# - 绝不执行数据库迁移/回滚/down migration，也不修改数据库、Nginx、防火墙或生产配置；
++# - 生产执行必须由具备授权的人员在目标主机上显式运行；本脚本未在 Windows 本机真实 systemd 上运行过。
++set -euo pipefail
++
++ROOT="/opt/hse"
++RELEASE=""
++API_UNIT="hse-api"
++WORKER_UNIT="hse-outbox-worker"
++API_ENV="/etc/hse/hse-api.env"
++WORKER_ENV="/etc/hse/hse-outbox-worker.env"
++HEALTH_RETRIES=30
++HEALTH_SLEEP=2
++
++usage() {
++  cat <<'USAGE'
++用法: deploy-release.sh --release <release-sha|目录名> [--root /opt/hse]
++说明:
++  --release 指向 <root>/releases/<release> 已构建完成的版本目录（必须含 server/app.js、
++            server/scripts/run-outbox-worker.cjs、server/scripts/api-readiness-probe.cjs）。
++  脚本只切换 <root>/current 软链并重启 hse-api；仅当 /etc/hse/hse-outbox-worker.env 显式
++  FEISHU_SYNC_ENABLED=true 时才重启并校验 hse-outbox-worker，否则保持 Worker 停用/关闭。
++  本脚本不执行任何数据库迁移；正式迁移必须走 run-production-migrations.cjs 并完成备份校验与授权。
++USAGE
++}
++
++while [[ $# -gt 0 ]]; do
++  case "$1" in
++    --release) RELEASE="${2:-}"; shift 2 ;;
++    --root) ROOT="${2:-}"; shift 2 ;;
++    -h|--help) usage; exit 0 ;;
++    *) echo "未知参数: $1" >&2; usage; exit 2 ;;
++  esac
++done
++
++if [[ -z "$RELEASE" ]]; then echo "缺少 --release" >&2; usage; exit 2; fi
++if [[ ! -d "$ROOT/releases" ]]; then echo "版本根目录不存在: $ROOT/releases" >&2; exit 2; fi
++if [[ -d "$RELEASE" ]]; then RELEASE_DIR="$RELEASE"; else RELEASE_DIR="$ROOT/releases/$RELEASE"; fi
++for f in server/app.js server/package.json server/scripts/run-outbox-worker.cjs server/scripts/api-readiness-probe.cjs server/scripts/outbox-worker-healthcheck.cjs; do
++  if [[ ! -f "$RELEASE_DIR/$f" ]]; then echo "版本目录缺少必需文件: $RELEASE_DIR/$f" >&2; exit 2; fi
++done
++for f in "$API_ENV"; do
++  if [[ ! -f "$f" ]]; then echo "缺少环境变量文件: $f" >&2; exit 2; fi
++done
++
++PREVIOUS="$(readlink -f "$ROOT/current" 2>/dev/null || true)"
++switch_link() {
++  local target="$1" link="$2" next="${2}.next.$$"
++  ln -sfn "$target" "$next"
++  mv -Tf "$next" "$link"
++}
++switch_link "$RELEASE_DIR" "$ROOT/current"
++if [[ -n "$PREVIOUS" && "$PREVIOUS" != "$RELEASE_DIR" && -d "$PREVIOUS" ]]; then
++  switch_link "$PREVIOUS" "$ROOT/previous"
++fi
++echo "[deploy] current -> $(readlink -f "$ROOT/current")"
++
++systemctl restart "$API_UNIT"
++api_ready=0
++for i in $(seq 1 "$HEALTH_RETRIES"); do
++  if /usr/bin/node "$ROOT/current/server/scripts/api-readiness-probe.cjs" --url "http://127.0.0.1:3000/api/health/ready" --timeout-ms 3000; then
++    api_ready=1; break
++  fi
++  sleep "$HEALTH_SLEEP"
++done
++if [[ "$api_ready" -ne 1 ]]; then
++  echo "[deploy] API readiness 失败；开始应用版本回滚（不涉及数据库 down migration）" >&2
++  if [[ -n "$PREVIOUS" && -d "$PREVIOUS" ]]; then
++    switch_link "$PREVIOUS" "$ROOT/current"
++    systemctl restart "$API_UNIT" || true
++  fi
++  exit 1
++fi
++
++worker_sync_enabled=0
++if [[ -f "$WORKER_ENV" ]] && grep -Eq '^[[:space:]]*FEISHU_SYNC_ENABLED=true[[:space:]]*$' "$WORKER_ENV"; then
++  worker_sync_enabled=1
++fi
++if [[ "$worker_sync_enabled" -eq 1 ]]; then
++  systemctl restart "$WORKER_UNIT"
++  worker_ok=0
++  for i in $(seq 1 "$HEALTH_RETRIES"); do
++    if /usr/bin/node "$ROOT/current/server/scripts/outbox-worker-healthcheck.cjs"; then
++      worker_ok=1; break
++    fi
++    sleep "$HEALTH_SLEEP"
++  done
++  if [[ "$worker_ok" -ne 1 ]]; then
++    echo "[deploy] Worker 健康门禁失败；回滚应用版本（不涉及数据库 down migration）" >&2
++    if [[ -n "$PREVIOUS" && -d "$PREVIOUS" ]]; then
++      switch_link "$PREVIOUS" "$ROOT/current"
++      systemctl restart "$API_UNIT" || true
++      systemctl restart "$WORKER_UNIT" || true
++    fi
++    exit 1
++  fi
++else
++  echo "[deploy] FEISHU_SYNC_ENABLED 未显式设为 true：保持 Outbox Worker 关闭（不启动/不重启），符合默认关闭边界"
++  systemctl stop "$WORKER_UNIT" 2>/dev/null || true
++fi
++
++echo "[deploy] 部署完成: $(readlink -f "$ROOT/current")；本脚本未执行任何数据库迁移或 down migration"
+diff --git a/deploy/native/scripts/rollback-release.sh b/deploy/native/scripts/rollback-release.sh
+new file mode 100644
+index 00000000..a8acff43
+--- /dev/null
++++ b/deploy/native/scripts/rollback-release.sh
+@@ -0,0 +1,70 @@
++#!/usr/bin/env bash
++# HSE-RELEASE-GATE-02：原生 Node.js 应用版本回滚脚本（Ubuntu 22.04 systemd 目标）
++# 严格边界：
++# - 只切换应用版本目录（/opt/hse/current -> 目标版本）并重启服务；
++# - 绝不自动执行任何数据库 down migration（rollback/*_down.sql 含 DROP TABLE/COLUMN，禁止作为自动回滚）；
++# - 数据库结构回退必须由人工评审 + 备份恢复演练 + 单独授权流程处理；本脚本不做任何数据库写操作；
++# - 本脚本未在 Windows 本机真实 systemd 上运行过。
++set -euo pipefail
++
++ROOT="/opt/hse"
++TO="previous"
++API_UNIT="hse-api"
++WORKER_UNIT="hse-outbox-worker"
++WORKER_ENV="/etc/hse/hse-outbox-worker.env"
++
++usage() {
++  cat <<'USAGE'
++用法: rollback-release.sh --to <previous|release-sha|目录名> [--root /opt/hse]
++说明:
++  仅切换应用版本软链并重启 hse-api（FEISHU_SYNC_ENABLED=true 时同时重启 hse-outbox-worker）。
++  不执行任何数据库 down migration / DDL / DML；数据库回滚需独立人工审批与备份恢复演练。
++USAGE
++}
++
++while [[ $# -gt 0 ]]; do
++  case "$1" in
++    --to) TO="${2:-}"; shift 2 ;;
++    --root) ROOT="${2:-}"; shift 2 ;;
++    -h|--help) usage; exit 0 ;;
++    *) echo "未知参数: $1" >&2; usage; exit 2 ;;
++  esac
++done
++
++CURRENT="$(readlink -f "$ROOT/current" 2>/dev/null || true)"
++if [[ "$TO" == "previous" ]]; then
++  TARGET="$(readlink -f "$ROOT/previous" 2>/dev/null || true)"
++elif [[ -d "$TO" ]]; then TARGET="$TO"; else TARGET="$ROOT/releases/$TO"; fi
++if [[ -z "$TARGET" || ! -d "$TARGET" ]]; then echo "回滚目标版本目录不存在: $TO" >&2; exit 2; fi
++for f in server/app.js server/scripts/api-readiness-probe.cjs; do
++  if [[ ! -f "$TARGET/$f" ]]; then echo "目标版本目录缺少必需文件: $TARGET/$f" >&2; exit 2; fi
++done
++if [[ "$TARGET" == "$CURRENT" ]]; then echo "目标版本与当前版本相同: $TARGET" >&2; exit 0; fi
++
++switch_link() {
++  local target="$1" link="$2" next="${2}.next.$$"
++  ln -sfn "$target" "$next"
++  mv -Tf "$next" "$link"
++}
++switch_link "$TARGET" "$ROOT/current"
++if [[ -n "$CURRENT" && -d "$CURRENT" ]]; then switch_link "$CURRENT" "$ROOT/previous"; fi
++echo "[rollback] current -> $(readlink -f "$ROOT/current")（application-only；未执行数据库 down migration）"
++
++systemctl restart "$API_UNIT"
++api_ready=0
++for i in $(seq 1 30); do
++  if /usr/bin/node "$ROOT/current/server/scripts/api-readiness-probe.cjs" --url "http://127.0.0.1:3000/api/health/ready" --timeout-ms 3000; then
++    api_ready=1; break
++  fi
++  sleep 2
++done
++if [[ "$api_ready" -ne 1 ]]; then echo "[rollback] 回滚后 API readiness 仍失败，请人工介入" >&2; exit 1; fi
++
++if [[ -f "$WORKER_ENV" ]] && grep -Eq '^[[:space:]]*FEISHU_SYNC_ENABLED=true[[:space:]]*$' "$WORKER_ENV"; then
++  systemctl restart "$WORKER_UNIT"
++  sleep 3
++  if ! /usr/bin/node "$ROOT/current/server/scripts/outbox-worker-healthcheck.cjs"; then
++    echo "[rollback] 回滚后 Worker 健康门禁失败，请人工介入" >&2; exit 1
++  fi
++fi
++echo "[rollback] 完成；数据库保持当前结构不变，未执行任何 down migration"
+diff --git a/deploy/native/scripts/validate-native-deploy.cjs b/deploy/native/scripts/validate-native-deploy.cjs
+new file mode 100644
+index 00000000..80469688
+--- /dev/null
++++ b/deploy/native/scripts/validate-native-deploy.cjs
+@@ -0,0 +1,134 @@
++#!/usr/bin/env node
++'use strict';
++
++/**
++ * HSE-RELEASE-GATE-02：原生部署静态校验器（跨平台 Node，可在 Windows/Ubuntu 运行）。
++ * 仅做静态文件检查；不启动 systemd、不改系统。Windows 上真实 systemd 运行态必须标 NOT_RUN。
++ */
++
++const fs = require('fs');
++const path = require('path');
++
++const ROOT = path.resolve(__dirname, '..');
++const failures = [];
++const checks = [];
++function check(name, cond, detail) {
++  checks.push({ name, pass: Boolean(cond), detail: detail || null });
++  if (!cond) failures.push(name);
++}
++function read(rel) { return fs.readFileSync(path.join(ROOT, rel), 'utf8'); }
++function parseUnit(text) {
++  const sections = {};
++  let cur = null;
++  for (const raw of text.split(/\r?\n/)) {
++    const line = raw.trim();
++    if (!line || line.startsWith('#') || line.startsWith(';')) continue;
++    const m = line.match(/^\[([^\]]+)\]$/);
++    if (m) { cur = m[1]; sections[cur] = sections[cur] || {}; continue; }
++    const kv = line.match(/^([A-Za-z0-9]+)\s*=\s*(.*)$/);
++    if (kv && cur) {
++      const key = kv[1];
++      sections[cur][key] = sections[cur][key] ? `${sections[cur][key]}\n${kv[2]}` : kv[2];
++    }
++  }
++  return sections;
++}
++function parseEnv(text) {
++  const out = {};
++  for (const raw of text.split(/\r?\n/)) {
++    const line = raw.trim();
++    if (!line || line.startsWith('#')) continue;
++    const eq = line.indexOf('=');
++    if (eq > 0) out[line.slice(0, eq)] = line.slice(eq + 1);
++  }
++  return out;
++}
++function hasKey(env, key) { return Object.prototype.hasOwnProperty.call(env, key); }
++
++const apiUnitText = read('systemd/hse-api.service');
++const workerUnitText = read('systemd/hse-outbox-worker.service');
++const apiUnit = parseUnit(apiUnitText);
++const workerUnit = parseUnit(workerUnitText);
++
++check('api.service exists and has [Unit]/[Service]/[Install]', Boolean(apiUnit.Unit && apiUnit.Service && apiUnit.Install));
++check('worker.service exists and has [Unit]/[Service]/[Install]', Boolean(workerUnit.Unit && workerUnit.Service && workerUnit.Install));
++check('api ExecStart points to server/app.js via node', /\/usr\/bin\/node\s+\/opt\/hse\/current\/server\/app\.js/.test(apiUnit.Service.ExecStart || ''));
++check('worker ExecStart points to server/scripts/run-outbox-worker.cjs via node', /\/usr\/bin\/node\s+\/opt\/hse\/current\/server\/scripts\/run-outbox-worker\.cjs/.test(workerUnit.Service.ExecStart || ''));
++check('api WorkingDirectory is /opt/hse/current/server', apiUnit.Service.WorkingDirectory === '/opt/hse/current/server');
++check('worker WorkingDirectory is /opt/hse/current/server', workerUnit.Service.WorkingDirectory === '/opt/hse/current/server');
++check('api runs as User=hse Group=hse', apiUnit.Service.User === 'hse' && apiUnit.Service.Group === 'hse');
++check('worker runs as User=hse Group=hse', workerUnit.Service.User === 'hse' && workerUnit.Service.Group === 'hse');
++check('api EnvironmentFile is /etc/hse/hse-api.env', apiUnit.Service.EnvironmentFile === '/etc/hse/hse-api.env');
++check('worker EnvironmentFile is /etc/hse/hse-outbox-worker.env', workerUnit.Service.EnvironmentFile === '/etc/hse/hse-outbox-worker.env');
++check('API and Worker EnvironmentFile are independent', apiUnit.Service.EnvironmentFile !== workerUnit.Service.EnvironmentFile);
++check('API and Worker service names/units are independent', apiUnit.Unit.Description !== workerUnit.Unit.Description);
++check('api Restart=always with RestartSec', apiUnit.Service.Restart === 'always' && Boolean(apiUnit.Service.RestartSec));
++check('worker Restart=always with RestartSec', workerUnit.Service.Restart === 'always' && Boolean(workerUnit.Service.RestartSec));
++check('worker unit has independent single-instance lock env', /OUTBOX_SINGLE_INSTANCE_LOCK_FILE=\/run\/hse-worker\/outbox-worker\.lock/.test(workerUnitText));
++check('worker unit has heartbeat file env', /OUTBOX_HEARTBEAT_FILE=\/run\/hse-worker\/outbox-worker-heartbeat\.json/.test(workerUnitText));
++check('worker unit has RuntimeDirectory=hse-worker', workerUnit.Service.RuntimeDirectory === 'hse-worker');
++check('api unit does NOT start worker script', !/run-outbox-worker\.cjs/.test(apiUnit.Service.ExecStart || ''));
++check('api unit does NOT enable in-process worker', !/OUTBOX_IN_PROCESS_WORKER_ENABLED\s*=\s*true/.test(apiUnitText));
++
++const apiEnv = parseEnv(read('env/hse-api.env.example'));
++const workerEnv = parseEnv(read('env/hse-outbox-worker.env.example'));
++const requiredApi = ['NODE_ENV', 'PORT', 'DB_HOST', 'DB_PORT', 'DB_NAME', 'DB_USER', 'DB_PASSWORD', 'JWT_SECRET', 'JWT_REFRESH_SECRET', 'OUTBOX_IN_PROCESS_WORKER_ENABLED', 'FEISHU_SYNC_ENABLED'];
++for (const k of requiredApi) check(`api env template has ${k}`, hasKey(apiEnv, k));
++check('api env default OUTBOX_IN_PROCESS_WORKER_ENABLED=false', apiEnv.OUTBOX_IN_PROCESS_WORKER_ENABLED === 'false');
++check('api env default FEISHU_SYNC_ENABLED=false', apiEnv.FEISHU_SYNC_ENABLED === 'false');
++check('api env default HSE_AUTO_ASSESSMENT_ENABLED=false', apiEnv.HSE_AUTO_ASSESSMENT_ENABLED === 'false');
++
++const requiredWorker = [
++  'NODE_ENV', 'DB_HOST', 'DB_PORT', 'DB_NAME', 'DB_USER', 'DB_PASSWORD', 'JWT_SECRET', 'JWT_REFRESH_SECRET',
++  'FEISHU_SYNC_ENABLED', 'FEISHU_SYNC_ENV', 'FEISHU_CLIENT_MODULE', 'OUTBOX_FIELD_RESOLVER_MODULE',
++  'OUTBOX_FIELD_SCHEMA_MODULE', 'FEISHU_SYNC_SCHEMA_JSON', 'FEISHU_SYNC_ALLOWED_TARGETS',
++  'FEISHU_OUTBOX_TARGET_MAP', 'OUTBOX_SINGLE_INSTANCE_LOCK_FILE', 'OUTBOX_HEARTBEAT_FILE',
++  'OUTBOX_IN_PROCESS_WORKER_ENABLED', 'HSE_AUTO_ASSESSMENT_ENABLED',
++];
++for (const k of requiredWorker) check(`worker env template has ${k}`, hasKey(workerEnv, k));
++check('worker env default FEISHU_SYNC_ENABLED=false', workerEnv.FEISHU_SYNC_ENABLED === 'false');
++check('worker env default HSE_AUTO_ASSESSMENT_ENABLED=false', workerEnv.HSE_AUTO_ASSESSMENT_ENABLED === 'false');
++check('worker env FEISHU_CLIENT_MODULE is absolute path under /opt/hse/current/server', /^\/opt\/hse\/current\/server\/services\//.test(workerEnv.FEISHU_CLIENT_MODULE || ''));
++const targets = String(workerEnv.FEISHU_SYNC_ALLOWED_TARGETS || '').split(',').map((s) => s.trim()).filter(Boolean);
++check('worker env FEISHU_SYNC_ALLOWED_TARGETS uses appToken:tableId format only', targets.length > 0 && targets.every((t) => /^[^:\s]+:[^:\s]+$/.test(t)), JSON.stringify(targets));
++check('worker env FEISHU_SYNC_ALLOWED_TARGETS is not table-name list', !/^\s*(hazards|grid_inspection_records)\s*(,|$)/i.test(workerEnv.FEISHU_SYNC_ALLOWED_TARGETS || ''));
++let targetMapOk = false; let targetMapError = null;
++try {
++  const tm = JSON.parse(workerEnv.FEISHU_OUTBOX_TARGET_MAP || '');
++  targetMapOk = Object.keys(tm).length > 0 && Object.values(tm).every((v) => v && v.appToken && v.tableId && targets.includes(`${v.appToken}:${v.tableId}`));
++} catch (e) { targetMapError = e.message; }
++check('worker env FEISHU_OUTBOX_TARGET_MAP is JSON and whitelisted', targetMapOk, targetMapError);
++check('API and Worker env templates do not contain obvious real secrets', !/(sk-|cli_[a-z0-9]{12,}|Bearer\s+[A-Za-z0-9._-]{20,})/i.test(read('env/hse-api.env.example') + read('env/hse-outbox-worker.env.example')));
++
++for (const p of [
++  '../../server/app.js',
++  '../../server/scripts/run-outbox-worker.cjs',
++  '../../server/scripts/api-readiness-probe.cjs',
++  '../../server/scripts/outbox-worker-healthcheck.cjs',
++  '../../server/db/migrations/run-production-migrations.cjs',
++  '../../server/scripts/native-pg-backup.cjs',
++  '../../server/scripts/native-pg-restore-verify.cjs',
++]) {
++  check(`referenced repo file exists: ${p}`, fs.existsSync(path.resolve(ROOT, p)));
++}
++check('readiness service uses api-readiness-probe.cjs', /api-readiness-probe\.cjs/.test(read('systemd/hse-api-readiness.service')));
++check('worker healthcheck service uses outbox-worker-healthcheck.cjs', /outbox-worker-healthcheck\.cjs/.test(read('systemd/hse-outbox-worker-healthcheck.service')));
++const deployCmd = read('scripts/deploy-release.sh').split(/\r?\n/).filter((l) => !/^\s*#/.test(l)).join('\n');
++const rollbackCmd = read('scripts/rollback-release.sh').split(/\r?\n/).filter((l) => !/^\s*#/.test(l)).join('\n');
++check('deploy script does not invoke migrations/psql/down', !/\bnode\s+[^\n]*run-production-migrations|\bpsql\b|_down\.sql\s*(?:["']|$)/m.test(deployCmd));
++check('rollback script does not invoke migrations/psql/drop', !/\bnode\s+[^\n]*run-production-migrations|\bpsql\b|_down\.sql\s*(?:["']|$)|DROP\s+(TABLE|COLUMN|DATABASE|SCHEMA)/im.test(rollbackCmd));
++
++const result = {
++  tool: 'validate-native-deploy',
++  checkedAt: new Date().toISOString(),
++  platform: process.platform,
++  systemdRuntimeExecuted: false,
++  systemdRuntimeStatus: process.platform === 'linux' ? 'NOT_RUN' : 'NOT_RUN_WINDOWS_HOST',
++  checkCount: checks.length,
++  passed: checks.filter((c) => c.pass).length,
++  failed: checks.filter((c) => !c.pass).length,
++  failures,
++  checks,
++};
++console.log(JSON.stringify(result, null, 2));
++process.exit(failures.length ? 1 : 0);
+diff --git a/deploy/native/systemd/hse-api-readiness.service b/deploy/native/systemd/hse-api-readiness.service
+new file mode 100644
+index 00000000..6cdeb31d
+--- /dev/null
++++ b/deploy/native/systemd/hse-api-readiness.service
+@@ -0,0 +1,12 @@
++[Unit]
++Description=HSE API readiness probe（真实检查 PostgreSQL 连通性）
++After=network-online.target
++
++[Service]
++Type=oneshot
++User=hse
++Group=hse
++WorkingDirectory=/opt/hse/current/server
++EnvironmentFile=/etc/hse/hse-api.env
++ExecStart=/usr/bin/node /opt/hse/current/server/scripts/api-readiness-probe.cjs --url http://127.0.0.1:3000/api/health/ready --timeout-ms 3000
++TimeoutStartSec=15
+diff --git a/deploy/native/systemd/hse-api-readiness.timer b/deploy/native/systemd/hse-api-readiness.timer
+new file mode 100644
+index 00000000..2f2d4b72
+--- /dev/null
++++ b/deploy/native/systemd/hse-api-readiness.timer
+@@ -0,0 +1,12 @@
++[Unit]
++Description=HSE API readiness probe timer
++
++[Timer]
++OnBootSec=60s
++OnUnitActiveSec=60s
++AccuracySec=5s
++Persistent=false
++Unit=hse-api-readiness.service
++
++[Install]
++WantedBy=timers.target
+diff --git a/deploy/native/systemd/hse-api.service b/deploy/native/systemd/hse-api.service
+new file mode 100644
+index 00000000..c612a2b4
+--- /dev/null
++++ b/deploy/native/systemd/hse-api.service
+@@ -0,0 +1,33 @@
++[Unit]
++Description=HSE API 服务（原生 Node.js，独立于 Worker）
++Documentation=file:/opt/hse/current/deploy/native/README.md
++After=network-online.target
++Wants=network-online.target
++
++[Service]
++Type=simple
++User=hse
++Group=hse
++WorkingDirectory=/opt/hse/current/server
++EnvironmentFile=/etc/hse/hse-api.env
++# API 入口只启动 HTTP/业务 API；不启动 Outbox Worker（OUTBOX_IN_PROCESS_WORKER_ENABLED=false）
++ExecStart=/usr/bin/node /opt/hse/current/server/app.js
++Restart=always
++RestartSec=5
++StartLimitIntervalSec=120
++StartLimitBurst=5
++TimeoutStopSec=30
++KillSignal=SIGTERM
++StandardOutput=journal
++StandardError=journal
++SyslogIdentifier=hse-api
++RuntimeDirectory=hse-api
++RuntimeDirectoryMode=0750
++NoNewPrivileges=true
++PrivateTmp=true
++ProtectSystem=full
++ProtectHome=true
++ReadWritePaths=/opt/hse /var/log/hse /run/hse-api
++
++[Install]
++WantedBy=multi-user.target
+diff --git a/deploy/native/systemd/hse-outbox-worker-healthcheck.service b/deploy/native/systemd/hse-outbox-worker-healthcheck.service
+new file mode 100644
+index 00000000..bbfe1e20
+--- /dev/null
++++ b/deploy/native/systemd/hse-outbox-worker-healthcheck.service
+@@ -0,0 +1,14 @@
++[Unit]
++Description=HSE Outbox Worker health gate（心跳/数据库/消费循环/错误状态）
++After=network-online.target
++
++[Service]
++Type=oneshot
++User=hse
++Group=hse
++WorkingDirectory=/opt/hse/current/server
++EnvironmentFile=/etc/hse/hse-outbox-worker.env
++Environment=OUTBOX_HEARTBEAT_FILE=/run/hse-worker/outbox-worker-heartbeat.json
++Environment=OUTBOX_SINGLE_INSTANCE_LOCK_FILE=/run/hse-worker/outbox-worker.lock
++ExecStart=/usr/bin/node /opt/hse/current/server/scripts/outbox-worker-healthcheck.cjs
++TimeoutStartSec=20
+diff --git a/deploy/native/systemd/hse-outbox-worker-healthcheck.timer b/deploy/native/systemd/hse-outbox-worker-healthcheck.timer
+new file mode 100644
+index 00000000..00ca5908
+--- /dev/null
++++ b/deploy/native/systemd/hse-outbox-worker-healthcheck.timer
+@@ -0,0 +1,12 @@
++[Unit]
++Description=HSE Outbox Worker health gate timer
++
++[Timer]
++OnBootSec=90s
++OnUnitActiveSec=60s
++AccuracySec=5s
++Persistent=false
++Unit=hse-outbox-worker-healthcheck.service
++
++[Install]
++WantedBy=timers.target
+diff --git a/deploy/native/systemd/hse-outbox-worker.service b/deploy/native/systemd/hse-outbox-worker.service
+new file mode 100644
+index 00000000..4adeb234
+--- /dev/null
++++ b/deploy/native/systemd/hse-outbox-worker.service
+@@ -0,0 +1,36 @@
++[Unit]
++Description=HSE Outbox Worker 服务（原生 Node.js，systemd 独立管理）
++Documentation=file:/opt/hse/current/deploy/native/README.md
++After=network-online.target
++Wants=network-online.target
++
++[Service]
++Type=simple
++User=hse
++Group=hse
++WorkingDirectory=/opt/hse/current/server
++EnvironmentFile=/etc/hse/hse-outbox-worker.env
++# 单实例约束：RuntimeDirectory 每次启动创建 /run/hse-worker；锁文件由 Worker 进程以 wx 独占创建，
++# 已有存活 PID 时第二次启动被拒绝（exit 1）；被强杀后陈旧锁由下次启动安全回收。
++Environment=OUTBOX_SINGLE_INSTANCE_LOCK_FILE=/run/hse-worker/outbox-worker.lock
++Environment=OUTBOX_HEARTBEAT_FILE=/run/hse-worker/outbox-worker-heartbeat.json
++ExecStart=/usr/bin/node /opt/hse/current/server/scripts/run-outbox-worker.cjs
++Restart=always
++RestartSec=5
++StartLimitIntervalSec=120
++StartLimitBurst=5
++TimeoutStopSec=60
++KillSignal=SIGTERM
++StandardOutput=journal
++StandardError=journal
++SyslogIdentifier=hse-outbox-worker
++RuntimeDirectory=hse-worker
++RuntimeDirectoryMode=0750
++NoNewPrivileges=true
++PrivateTmp=true
++ProtectSystem=full
++ProtectHome=true
++ReadWritePaths=/opt/hse /var/log/hse /run/hse-worker
++
++[Install]
++WantedBy=multi-user.target
+diff --git a/docs/release-gate-02/RELEASE-GATE-02-TECHNICAL-REPORT.md b/docs/release-gate-02/RELEASE-GATE-02-TECHNICAL-REPORT.md
+new file mode 100644
+index 00000000..e0a2be5a
+--- /dev/null
++++ b/docs/release-gate-02/RELEASE-GATE-02-TECHNICAL-REPORT.md
+@@ -0,0 +1,135 @@
++# HSE-RELEASE-GATE-02 技术审查与实施报告
++
++- 固定代码基线：`84ebfeef978f4463885437c6ce66de6ab7103a31`（Tree `b5c63053b449cbb63a306e8b552d52b61fd4d2fc`，Parent `4b4bdbbd32a990c8dff01725fe0a3e0e0019f409`）
++- 分支：`integration/hse-production-acceleration-01`
++- 候选工作树：`F:\hse-production-acceleration-01\worktrees\candidate`
++- 本轮前置 HEAD：`69eb16d8694d712f36d18fc03b82e2f058786485`（RG01 文档提交，Tree `4d9bc57bcc97d778f08c947671f74c4825a257d2`，Parent 固定基线 `84ebfeef...`）
++- 本轮唯一代码提交 SHA / Tree / Parent：见交付回执 `RELEASE-GATE-02-FINAL-RECEIPT.md` 与 `git/GIT_COORDINATES.txt`（提交后记录；本文件随该提交提交，无法在文件内自引用自身 SHA）
++- 最终状态：**`COMPLETED — WAITING FOR CHATGPT INDEPENDENT ACCEPTANCE`**
++- 技术状态：**`PASS_WITH_GAPS`**
++- 生产状态：**`PRODUCTION_NOT_READY`**
++- 是否具备进入正式生产发布审批条件：**否（不具备 `RELEASE_APPROVAL_ELIGIBLE`）**
++
++## 1. 本轮目标与完成度
++
++| 任务 | 状态 | 交付物 |
++| --- | --- | --- |
++| A 原生 Node.js + systemd 部署候选 | **COMPLETED（本机代码/静态/等价进程 PASS；Ubuntu systemd 运行态 `NOT_RUN`）** | `docs/release-gate-02/TASK-A-NATIVE-NODE-SYSTEMD-DEPLOYMENT.md`；`deploy/native/**`；API readiness 与 Worker 单实例健康门禁 |
++| B 正式迁移安全执行链 | **COMPLETED（本机合成库 38/38 PASS；生产克隆/生产执行 `NOT_RUN`）** | `server/db/migrations/run-production-migrations.cjs`；`docs/release-gate-02/TASK-B-PRODUCTION-MIGRATION-SAFETY.md`（含 down migration 逐项审查） |
++| C 腾讯云 PostgreSQL 备份恢复方案 | **COMPLETED（本机合成库脚本/恢复 PASS；腾讯云备份/PITR/云端恢复 `NOT_CONFIRMED`/`NOT_RUN`）** | `server/scripts/native-pg-backup.cjs`、`native-pg-restore-verify.cjs`；`docs/release-gate-02/TASK-C-TENCENT-POSTGRES-BACKUP-RESTORE.md` |
++| D 首发范围与旧 H5/飞书双写风险 | **COMPLETED（边界收口；业务签字/生产只读核对缺失，未确认业务全部标暂不进入首发）** | `docs/release-gate-02/TASK-D-FIRST-RELEASE-DOUBLE-WRITE-BOUNDARY.md` |
++| E 生产只读信息获取能力 | **COMPLETED（无已授权生产只读通道；全部 `NOT_CONFIRMED` + 最小只读命令清单）** | `docs/release-gate-02/TASK-E-PRODUCTION-READ-ONLY-CAPABILITY.md` |
++| F 本机隔离回归 | **COMPLETED_WITH_FAILURES（详见第 3 节，未放宽断言）** | 本机日志/结果 JSON；前端构建日志 |
++| G 最终生产阻断矩阵 | **COMPLETED** | `docs/release-gate-02/TASK-G-PRODUCTION-BLOCKER-MATRIX.md` |
++
++## 2. 本轮变更文件清单
++
++### 2.1 修改（7 个既有文件）
++
++1. `server/app.js`：新增匿名 `GET /api/health/ready`（PG `SELECT 1` 2s 超时，200/503，`Cache-Control:no-store`，不暴露 DB 细节）。
++2. `server/middleware/auth.js`：`PUBLIC_ROUTES` 精确加入 `GET /health/ready`。
++3. `server/db/migrations/006_r04_dual_deploy_audit_table.sql`：`sys_operation_log.detail` TEXT→JSONB 改为 `pg_input_is_valid(btrim(detail::text),'jsonb')` 安全校验，非法文本保留 `jsonb_build_object('legacy_text', detail::text)`，不删除/覆盖历史记录。
++4. `server/db/migrations/014_rule_engine_observability_columns.sql`：删除顶层内层 `BEGIN/COMMIT`，避免在正式迁移外层事务中提前提交；补注释。
++5. `server/db/migrations/run-migrations.cjs`：抽取并导出 `applyUpCore`/`assertCurrentDatabase`/`validateMigrationFileContent`/`listMigrationFiles`/`LEDGER_DDL`/`MIGRATION_LOCK_KEY`/`sha256`；保留原 `applyUp` 的 `assertSafeTestDatabaseName` 测试库保护。
++6. `server/scripts/run-outbox-worker.cjs`：新增可选 `OUTBOX_SINGLE_INSTANCE_LOCK_FILE` 单实例文件锁（`wx` 创建、同 PID 存活拒绝、陈旧/损坏锁清理、`--once`/优雅关闭/异常路径释放）；未配置时行为不变。
++7. `server/scripts/outbox-worker-healthcheck.cjs`：新增可选锁属主 PID 存活检查，异常返回明确错误码并使 `healthy=false` exit 1；未配置时行为不变。
++
++### 2.2 新增（文件）
++
++- `server/db/migrations/run-production-migrations.cjs`
++- `server/scripts/api-readiness-probe.cjs`
++- `server/scripts/native-pg-backup.cjs`
++- `server/scripts/native-pg-restore-verify.cjs`
++- `deploy/native/systemd/hse-api.service`
++- `deploy/native/systemd/hse-outbox-worker.service`
++- `deploy/native/systemd/hse-api-readiness.service`
++- `deploy/native/systemd/hse-api-readiness.timer`
++- `deploy/native/systemd/hse-outbox-worker-healthcheck.service`
++- `deploy/native/systemd/hse-outbox-worker-healthcheck.timer`
++- `deploy/native/env/hse-api.env.example`
++- `deploy/native/env/hse-outbox-worker.env.example`
++- `deploy/native/scripts/deploy-release.sh`
++- `deploy/native/scripts/rollback-release.sh`
++- `deploy/native/scripts/validate-native-deploy.cjs`
++- `deploy/native/logrotate/hse-native.conf`
++- `docs/release-gate-02/TASK-A-NATIVE-NODE-SYSTEMD-DEPLOYMENT.md`
++- `docs/release-gate-02/TASK-B-PRODUCTION-MIGRATION-SAFETY.md`
++- `docs/release-gate-02/TASK-C-TENCENT-POSTGRES-BACKUP-RESTORE.md`
++- `docs/release-gate-02/TASK-D-FIRST-RELEASE-DOUBLE-WRITE-BOUNDARY.md`
++- `docs/release-gate-02/TASK-E-PRODUCTION-READ-ONLY-CAPABILITY.md`
++- `docs/release-gate-02/TASK-G-PRODUCTION-BLOCKER-MATRIX.md`
++- `docs/release-gate-02/RELEASE-GATE-02-TECHNICAL-REPORT.md`（本文件）
++
++未修改：Worker 业务逻辑（除可选单实例锁）、认证业务逻辑（除公开 readiness 路由精确白名单）、权限边界、自动考核开关（保持关闭）、D-1~D-6 跨组织权限（保持关闭）、PostgreSQL 权威/Feishu 异步副本架构、`G:\hse-dashboard`、`D:\WeChatProjects\miniprogram-1`、生产配置/数据、main/PR #7。Jest 运行副作用导致 `docs/AI智能分析/HSE-LEGACY-HAZARD-SAFE-CLOSURE-FIX-09/evidence/fix09-unit-evidence.json` 时间戳变化，已 `git restore` 恢复，未纳入提交。
++
++## 3. 本机隔离回归结果汇总（任务 F）
++
++> 全部为 2026-12-31 在本机 Windows + Node `v22.23.2` + 隔离 PG 17.10 `127.0.0.1:55437` 真实执行；未连接生产库、未安装 Docker/WSL、未部署。合成测试库均位于本机隔离实例。
++
++| 回归项 | 执行命令/脚本 | 结果 | 证据日志 |
++| --- | --- | --- | --- |
++| 原生部署静态校验 | `node deploy/native/scripts/validate-native-deploy.cjs` | **71/71 PASS**，`systemdRuntimeStatus=NOT_RUN_WINDOWS_HOST` | `F:\hse-local-test\logs\release-gate-02\native-deploy-static-validation.json` |
++| 正式迁移包装器 + 006/009/013/014 专项 | `F:\hse-local-test\scripts\release-gate-02\run-migration-gate-tests.cjs` | **38/38 PASS**（含 21 项门禁拒绝、锁冲突回滚、006 JSONB 14 行边界、009/013/014 幂等与历史保留） | `rg2-foundation-tests-result.json`、`rg2-foundation-tests.stdout.log`、`wrapper-audit-test_rg2_*.jsonl` |
++| 历史审计 JSONB 边界（独立夹具库 `test_rg2_jsonb_01`） | 同上 | **全部 PASS**（普通文本/合法对象/合法数组/非法 `{`/非法 `[`/空串/纯空白/NULL/标量等 14 类；历史行不删不覆盖；重复幂等） | 同上 |
++| 空白隔离库正式初始化 | `pwsh -NoProfile -ExecutionPolicy Bypass -File server/scripts/local-test-bootstrap.ps1 -DatabaseName test_rg2_blank_01 -Reset -Port 55437 -LogDirectory F:\hse-local-test\logs\release-gate-02\blank-init` | **PASS**：exit 0；70 steps；199 tables；13 views；84,179 ms；正式迁移 runner 执行 20/20（全部幂等）；新建独立测试库 `test_rg2_blank_01` | `blank-init.console.log`、`blank-init/` |
++| 正式迁移完整执行 + 连续重复执行 | 同上（完整执行）；随后 `DB_NAME=test_rg2_blank_01 DB_PORT=55437 node server/db/migrations/run-migrations.cjs --up` ×2 | **PASS**：两次重复迁移 exit 0，输出 `[]`（无待执行迁移，幂等）；`--status` 显示 11 个正式迁移文件全部已入账、ledgerCount=11；无错误回滚 | `blank-migration-repeat-1.log`、`blank-migration-repeat-2.log`、`blank-migration-status.json` |
++| 历史 Schema 升级 | `pwsh -File server/scripts/run-legacy-schema-upgrade-test.ps1 -DatabaseName test_rg2_legacy_upgrade_01 -Port 55437 -OutputDir F:\hse-local-test\logs\release-gate-02\legacy-upgrade` | **PASS**：`pass=true`，failures=0，56,186 ms；历史行保留（`sys_operation_log:7`、`employee:6`、`employee_assignment:7`、`hse_org_unit:22`、`file_records:1`、`import_logs:1`、`hazards:1`、`grid_inspection_records:1`）；列/索引/回填/重复执行数据保留；重复后 schema fingerprint 前后均 `32b73daeb4c18b54ede005adc448a503` | `legacy-upgrade/legacy-schema-upgrade-result.json`、`legacy-upgrade.console.log` |
++| Task03 首发 E2E 10 项 | `pwsh -File server/scripts/run-local-pg-integration.ps1 -TemplateDatabase test_rg2_blank_01 -Port 55437 -OutputDir F:\hse-local-test\logs\release-gate-02\e2e -Suite '__tests__/firstReleaseE2E.pg.integration.test.js'` | **PASS**：`10/10`，failed=0，411,146 ms；从本轮新模板 `test_rg2_blank_01` 克隆到 `test_r3_first_release_e2e_01`（仅合成数据）；无跳过/无降低断言 | `e2e/summary.json`、`e2e/raw/*.out.log`、`e2e.console.log` |
++| R03 PostgreSQL 专项 | `DB_PORT=55437 ALLOW_INTEGRATION_TESTS=true NODE_ENV=test node server/scripts/run-r03-pg-suite.cjs --out-dir F:\hse-local-test\logs\release-gate-02\r03` | **PASS**：`pass=true`；9/9 组、13 文件、98/98 用例，failed=0，skippedLike=0，xwp13FailureCount=0；556,609 ms；G8 行数快照前后精确不变 | `r03.console.log`、`r03/suite-summary.json` 及各组原始日志 |
++| 备份生成 | `server/scripts/native-pg-backup.cjs`（合成源库 `test_rg2_backup_source_01`） | **PASS**；dump size 5411，SHA256 `9ec2501e4cd25627c30885dc5f81696fdcc6dd34442577e4c02eac6709a97a58`，`pg_restore --list` 13 entries | `backup-generate.json`、`.meta.json` |
++| 备份恢复验证 | `server/scripts/native-pg-restore-verify.cjs` → `test_rg2_restore_01` | **PASS**；3 表、2 账本行、3 审计行、无 missing、targetCreated=true | `backup-restore-verify.json` |
++| 备份/恢复安全门禁拒绝 | 同上测试脚本 | **全部 exit 2 按预期拒绝**（密码参数不回显、无密码通道、缺参、非 test 目标、非 loopback、5432、已存在库拒绝覆盖） | `backup-restore-gate-tests.json` |
++| API readiness 真实进程 DB 断连/恢复 | `run-api-readiness-test.cjs` + `tcp-proxy.cjs`（API 连 `test_r4_worker_template_01`） | **11/11 PASS**（正常 200/probe 0；杀代理 API 不重启→503 `disconnected`/probe 1，旧 `/api/health` 仍 200；恢复代理→200/probe 0；不可达 probe 1；非法参数 2） | `api-readiness-result.json`、`api-readiness-api-process.log`、`api-readiness-proxy-1.log`/`2.log` |
++| Task04 Worker 当前候选真实子进程回归 | `run-local-worker-runtime-test.cjs --db-name test_rg2_worker_runtime_01 --template test_r4_worker_template_01 --port 55437` | **8/8 PASS**（新建运行库；真实 Node 子进程；启动心跳、Outbox 消费、幂等重放、5xx 重试、terminate backend 断连恢复、强杀检测、重启恢复、DB 不可达健康识别） | `worker-runtime-rg2.stdout.log`、`rg2-worker-runtime\worker-runtime-result.json` |
++| Worker 单实例与健康门禁 | `run-worker-single-instance-test.cjs`（克隆 `test_rg2_worker_single_01 ← test_r4_worker_template_01`） | **8/8 PASS**（持锁启动+心跳、健康识别存活锁主、第二实例 exit1 `OUTBOX_WORKER_ALREADY_RUNNING`、SIGKILL 后伪造心跳仍 `WORKER_LOCK_OWNER_NOT_ALIVE`、重启回收陈旧锁、DB 端口错 `DB_UNREACHABLE`、再次强杀失败、`--once` 正常退出锁释放） | `worker-single-instance.stdout.log`、`rg2-worker-single\worker-single-instance-result.json` |
++| Jest 主套件回归 | `NODE_ENV=test npm test`（`jest-main.log`） | **Test Suites: 3 failed, 169 passed (172)；Tests: 3 failed, 2847 passed (2850)**；240s。失败分类见 3.1 | `jest-main.log`、`jest-fix01-upload-isolated.log` |
++| 前端生产构建 | `pnpm --dir "安全看板vben/apps/web-naive" run build` | **PASS**：exit 0；`✓ built in 6m 16s`；dist 429 文件 / 7,825,579 bytes；存在非阻断警告（`%VITE_APP_TITLE%` 未定义、chunk >500kB、`:deep` pseudo-class 提示）；`git status` 无构建产物残留（dist 未纳入提交） | `F:\hse-local-test\logs\release-gate-02\frontend-build.log` |
++| Ubuntu 22.04 systemd 真实运行态 | — | **`NOT_RUN`**（Windows 无 systemd；未安装 WSL/Docker） | 无（不虚报） |
++| Docker 运行态 / 真实腾讯云 PG / 真实飞书 API / 云端备份恢复 / 生产部署重启切流 | — | **`NOT_RUN` / `NOT_CONFIRMED`**（未授权/禁止本轮执行） | 见任务 E/G |
++
++### 3.1 Jest 主套件 3 项失败分类（未跳过、未降断言、未删用例）
++
++1. `fix01-upload-resource.unit.test.js`：全量并行运行时因 `server/uploads` 出现临时文件 `pkg4-rollback-645f3530.pdf`（并发/残留临时文件干扰）导致快照失败；单独 `npx jest __tests__/fix01-upload-resource.unit.test.js --runInBand` **17/17 PASS**（`jest-fix01-upload-isolated.log`）；运行后 `server/uploads` 无该残留文件。判定：并行运行临时干扰，非 RG02 业务逻辑回归；保留全量结果如实列示，不把它写成全绿。
++2. `wps-reverse-write-hard-ban.unit.test.js`：`t3 SQL 零漂移核对` 失败。
++3. `r04-t3-schema-compat-audit.unit.test.js`：两条 committed audit JSON 对比失败。
++   - 失败 2/3 已核验为**固定基线已有审计快照漂移**：当前 `HEAD`（含上述基线）已包含 `firstReleaseE2E.pg.integration.test.js`、`013`、`014` 迁移，而 `HEAD:server/db/audit/t3-schema-compat-audit.json`（最后更新 commit `4bbf3940`，早于 Task03 代码提交 `02615c56`）不含这些文件；非本轮代码改动引入。按任务“不批量改绿历史测试债务、不删除/降低断言”未修改审计快照，保留为已知基线债务（P2-1 关联）。
++
++## 4. 未完成/未执行项及真实原因
++
++| 项 | 状态 | 真实原因 |
++| --- | --- | --- |
++| Ubuntu 22.04 systemd 真实启停/崩溃拉起/timer/日志轮转/SIGTERM 优雅退出 | `NOT_RUN` | 本机 Windows 无 systemd；禁止安装 WSL/Docker/系统软件；需用户授权预发或目标主机 |
++| Node24 目标运行态 | `NOT_VERIFIED` | 本机 Node v22.23.2；未安装/切换 Node24；需授权目标主机验证或正式变更基线 |
++| 生产 PG 只读版本/扩展/权限/Schema/迁移账本 | `NOT_CONFIRMED` | 无已授权生产只读通道；本轮禁止连接生产库；`ssh.exe` 存在但不等于授权，未连接 |
++| 腾讯云备份/PITR/保留期/云端恢复演练 | `NOT_CONFIRMED` / `NOT_RUN` | 无腾讯云控制台/API 只读授权；禁止连接生产/下载生产备份；本机 `pg_dump` 不冒充云备份 |
++| 生产克隆/预发 001→014 全链迁移、锁等待/耗时/回滚演练 | `NOT_RUN` | 需生产备份/克隆与授权预发环境；本轮只做本机合成库验证 |
++| 生产主机/Nginx/TLS/端口/旧 H5/旧 Worker 只读基线 | `NOT_CONFIRMED` | 无 SSH/控制台只读授权；未尝试连接 |
++| 真实飞书 API 验证 | `NOT_RUN` / `EXTERNAL_BLOCKED` | 无独立测试应用/凭据；禁止读取/上传生产密钥；`FEISHU_SYNC_ENABLED=false`；仅 Mock 验证 |
++| 真实微信小程序/COS/Cloudflare 联调 | `NOT_RUN` | 无授权/凭据；小程序未完成 `/api/mobile/v1/*` 迁移页面不进入首发，旧入口不切断 |
++| 旧 H5/飞书历史数据迁移对账、业务签字 | `NOT_RUN` | 需业务负责人确认与生产/旧系统只读数据访问授权；不能用技术推测替代业务确认 |
++| 生产部署/重启/切流/生产变更 | 未执行（安全边界） | 明确禁止；本轮只交付本机候选与验证证据 |
++| 25 项旧测试债务批量修复 | 未执行（按约定） | 保留分类历史债务，不要求批量改绿；首发核心模块由新套件/本轮验证覆盖并在任务 G 列明 |
++
++## 5. 生产阻断变化摘要
++
++- **P0-4 已关闭（部署路径选择规避）**：采用原生 Node.js + systemd + 腾讯云 PG 外部权威，不再使用 Docker Compose 本地 `hse-db` 路径；若未来改回 Docker 需重新评审。
++- **P0-1 部分进展但未关闭**：生产迁移包装器、门禁、本机合成库验证完成；生产克隆/预发全链演练与生产执行仍缺。
++- **P0-2 部分进展但未关闭**：原生备份/恢复脚本与合成库验证完成；腾讯云备份/PITR/云端恢复演练未确认。
++- **P0-3 未关闭（重新收窄、未用旧入口保留关闭）**：旧 H5 只写飞书主台账（三违+网格巡查），新 PG 首发不启用三违/网格巡查现场写入、不启用旧 H5 附件双写、不启用 Outbox→飞书；可安全判定最小首发仅新 HSE 登录/权限+只读看板；其余业务未取得业务确认/生产只读核对全部暂不进入首发；小程序未迁页面不得擅宣可用。
++- **P1-3 代码候选完成但运行态未关闭**：systemd units/env/探针/部署回滚/静态校验/本机等价进程验证完成；Ubuntu systemd 与 Node24 运行态 `NOT_RUN`。
++- P1-1/P1-2/P1-4/P1-7 未关闭；P1-5/P1-6 为条件性阻断（真实外部验证/业务范围确认）；详见 `TASK-G-PRODUCTION-BLOCKER-MATRIX.md`。
++
++## 6. 安全边界执行声明
++
++- 仅在 `integration/hse-production-acceleration-01` 分支与 `F:\hse-production-acceleration-01\worktrees\candidate`、本机隔离目录 `F:\hse-local-test` 及隔离 PostgreSQL 测试库操作。
++- 未改 `main`；未合并/更新 PR #7；未推送 HSE 业务代码到远端；未连接腾讯云生产库；未读取生产业务数据；未执行生产 DDL/DML；未部署/重启/切流；未改腾讯云/Nginx/防火墙/域名/生产配置；未安装 Docker/WSL/系统软件；未改 Windows 系统设置；未改 `G:\hse-dashboard`；未修改/覆盖 `D:\WeChatProjects\miniprogram-1`。
++- 自动考核保持关闭；D-1~D-6 跨组织权限保持关闭；`FEISHU_SYNC_ENABLED` 默认关闭；PostgreSQL 仍为唯一正式业务权威数据源，Feishu 仅为异步只读展示副本。
++- 未读取/上传生产密钥或生产备份；证据包不含生产密码、Token、真实个人信息或生产业务数据。
++- 本机测试 PASS 不代表生产 READY；证据上传成功不等于 ChatGPT 独立验收通过。
++
++## 7. 固定状态
++
++- 最终状态：**`COMPLETED — WAITING FOR CHATGPT INDEPENDENT ACCEPTANCE`**
++- 技术状态：**`PASS_WITH_GAPS`**
++- 生产状态：**`PRODUCTION_NOT_READY`**
++- 是否允许进入正式生产发布审批：**否**
+diff --git a/docs/release-gate-02/TASK-A-NATIVE-NODE-SYSTEMD-DEPLOYMENT.md b/docs/release-gate-02/TASK-A-NATIVE-NODE-SYSTEMD-DEPLOYMENT.md
+new file mode 100644
+index 00000000..d0857360
+--- /dev/null
++++ b/docs/release-gate-02/TASK-A-NATIVE-NODE-SYSTEMD-DEPLOYMENT.md
+@@ -0,0 +1,84 @@
++# HSE-RELEASE-GATE-02 任务 A：原生 Node.js + systemd 部署候选与验证报告
++
++- 固定代码基线：`84ebfeef978f4463885437c6ce66de6ab7103a31`（Tree `b5c63053b449cbb63a306e8b552d52b61fd4d2fc`，Parent `4b4bdbbd32a990c8dff01725fe0a3e0e0019f409`）
++- 工作分支：`integration/hse-production-acceleration-01`（候选工作树 `F:\hse-production-acceleration-01\worktrees\candidate`）
++- 验证宿主：Windows 11 本机 + Node `v22.23.2` + 隔离 PostgreSQL 17.10（`127.0.0.1:55437`）
++- Ubuntu 22.04 + systemd 真实运行态：**`NOT_RUN`**（本机为 Windows，无 systemd；未安装 WSL/Docker；未连接或修改任何生产主机）
++
++> 结论：原生 Node.js + systemd **部署候选文件已完整落盘并通过本机静态/等价进程验证**，作为 Docker Compose 路径的可替代方案；但 **不得把本机进程等价验证写成 Ubuntu systemd 运行态验证通过**。systemd 真实启动、崩溃拉起、timer 探针、日志轮转仍为 `NOT_RUN`，属于生产发布审批前的 P1 外部验证项。
++
++## 1. 新增/修改文件
++
++| 文件 | 作用 |
++| --- | --- |
++| `deploy/native/systemd/hse-api.service` | API 独立 unit；`WorkingDirectory=/opt/hse/current/server`；`EnvironmentFile=/etc/hse/hse-api.env`；`ExecStart=/usr/bin/node app.js`；`Restart=always`；`RestartSec=5`；运行用户 `hse`；仅监听本机由 Nginx 反代 |
++| `deploy/native/systemd/hse-outbox-worker.service` | Worker 独立 unit；不依赖 API 进程内启动；`WorkingDirectory=/opt/hse/current/server`；`EnvironmentFile=/etc/hse/hse-outbox-worker.env`；`ExecStart=/usr/bin/node scripts/run-outbox-worker.cjs`；`Restart=on-failure`；`RestartSec=10`；单实例约束由 `OUTBOX_SINGLE_INSTANCE_LOCK_FILE` + advisory lock 共同保证 |
++| `deploy/native/systemd/hse-api-readiness.service` | `Type=oneshot`；执行 `server/scripts/api-readiness-probe.cjs`（真实 PG `SELECT 1`），失败返回非 0 |
++| `deploy/native/systemd/hse-api-readiness.timer` | 周期执行 readiness 探针（`OnUnitActiveSec=30s` 级别，供监控/systemd 状态观察） |
++| `deploy/native/systemd/hse-outbox-worker-healthcheck.service` | `Type=oneshot`；执行 `server/scripts/outbox-worker-healthcheck.cjs`，检查心跳、DB 可达性、消费循环错误、单实例锁属主 PID |
++| `deploy/native/systemd/hse-outbox-worker-healthcheck.timer` | 周期执行 Worker 健康门禁 |
++| `deploy/native/env/hse-api.env.example` | API 独立环境模板；`DB_HOST/DB_PORT` 指腾讯云 PG；`OUTBOX_IN_PROCESS_WORKER_ENABLED=false`；`FEISHU_SYNC_ENABLED=false`；`HSE_AUTO_ASSESSMENT_ENABLED=false`；凭据占位为 `__REQUIRED_...__`（会被 `productionEnvGuard.js` 识别为占位而拒绝启动） |
++| `deploy/native/env/hse-outbox-worker.env.example` | Worker 独立环境模板；补全 `FEISHU_CLIENT_MODULE`、`OUTBOX_FIELD_RESOLVER_MODULE`、`OUTBOX_FIELD_SCHEMA_MODULE`、`FEISHU_SYNC_SCHEMA_JSON`、`FEISHU_SYNC_ALLOWED_TARGETS`（明确 `appToken:tableId` 格式）、`FEISHU_OUTBOX_TARGET_MAP`、`OUTBOX_SINGLE_INSTANCE_LOCK_FILE=/run/hse-worker/outbox-worker.lock`、心跳文件/间隔等；`FEISHU_SYNC_ENABLED=false` 默认关闭 |
++| `deploy/native/scripts/deploy-release.sh` | 版本目录准备与 `/opt/hse/current` 软链原子切换；可选 `systemctl restart hse-api`；仅当 `FEISHU_SYNC_ENABLED=true` 时重启 Worker；**绝不执行数据库迁移或 down migration**；切换前校验目标版本文件与 env 必需项 |
++| `deploy/native/scripts/rollback-release.sh` | 将 `/opt/hse/current` 软链切回上一版本并重启 API/（如启用）Worker；**不触碰数据库**，不执行破坏性 down migration |
++| `deploy/native/logrotate/hse-native.conf` | `/var/log/hse/*.log` 按日/大小轮转、压缩、保留份数与 `copytruncate`（或 `create`）建议 |
++| `deploy/native/scripts/validate-native-deploy.cjs` | 静态校验器：unit 指令、路径、用户、env 引用、API/Worker 独立配置、`appToken:tableId` 示例、Worker 必需变量、占位符、禁止 API 内嵌 Worker 等 |
++| `server/app.js` | 新增匿名 `GET /api/health/ready`：执行 `SELECT pg_sleep` 无关的 `SELECT 1 AS ok`（2s 超时），成功 200 `{status:'ready',database:'connected',responseTimeMs,timestamp}`，失败 503 `{status:'not_ready',database:'disconnected',...}`，`Cache-Control:no-store`，不返回主机/库名/错误细节 |
++| `server/middleware/auth.js` | `PUBLIC_ROUTES` 精确加入 `{method:'GET', path:'/health/ready'}`（仅该路径方法，不使用前缀白名单） |
++| `server/scripts/api-readiness-probe.cjs` | readiness CLI：默认 `http://127.0.0.1:3000/api/health/ready`；支持 `--url`、`--timeout-ms`、`--require-db`；exit 0 正常 / 1 不健康或不可达 / 2 参数错误；单行脱敏 JSON |
++| `server/scripts/run-outbox-worker.cjs` | 新增可选 `OUTBOX_SINGLE_INSTANCE_LOCK_FILE` 文件锁（`fs.openSync(..., 'wx')` 写 `{pid,startedAt}`；同 PID 存活则 exit 1 `OUTBOX_WORKER_ALREADY_RUNNING`；陈旧/损坏锁清理后重试；`--once`/优雅关闭/异常路径统一 `cleanupPool` 释放）；未配置该变量时行为不变 |
++| `server/scripts/outbox-worker-healthcheck.cjs` | 新增可选锁属主检查：配置锁文件时校验 PID 存活；锁缺失/不可读返回 `WORKER_LOCK_MISSING_OR_UNREADABLE`，属主死亡返回 `WORKER_LOCK_OWNER_NOT_ALIVE`，`healthy=false` exit 1；未配置时保持原行为 |
++
++## 2. 服务启动、守护与相互独立性
++
++- API 与 Worker 使用**两个独立 unit、两个独立 EnvironmentFile、两个独立进程**；API 环境模板显式 `OUTBOX_IN_PROCESS_WORKER_ENABLED=false`，避免 API 进程内拉起 Worker 造成重复消费者。
++- Worker 由 `hse-outbox-worker.service` 独立管理；API 停止/重启不影响 Worker；Worker 停止/异常不阻塞 API 的 PG 业务事务（Outbox 仍由 PG 事务写入）。
++- Worker 单实例：`OUTBOX_SINGLE_INSTANCE_LOCK_FILE` 文件锁阻止同一主机重复启动；Outbox 消费仍由 PG advisory lock 保证跨实例不重复消费。
++- 服务异常恢复：API `Restart=always`；Worker `Restart=on-failure`（正常 `--once`/退出不拉起）；systemd `StartLimitBurst` 需在 Ubuntu 实机验证时确认（当前静态模板已配置合理默认，未实机演练）。
++- 日志：`StandardOutput=journal`/`StandardError=journal`，`SyslogIdentifier` 区分 `hse-api`、`hse-outbox-worker`；宿主日志由 journald + `deploy/native/logrotate/hse-native.conf`（如另有文件日志）管理。
++
++## 3. 健康检查设计
++
++### 3.1 API readiness（检查 PostgreSQL 连通性，不以匿名 `/api/health` 200 代替 DB 就绪）
++
++- `GET /api/health/ready` 匿名只读、无认证依赖（仅允许 `GET` 精确路径）；内部对 PG 执行 `SELECT 1 AS ok`（2s 超时）。
++- DB 连通：HTTP 200 + `database:'connected'`；DB 断连/超时：HTTP 503 + `database:'disconnected'`。
++- 旧 `/api/health` 仍保持原 liveness 语义（仅证明进程响应），**不得作为 DB 就绪证明**；readiness 探针与监控应使用 `/api/health/ready` 或 `api-readiness-probe.cjs`。
++- 本机真实进程验证（非单元测试、非 Mock）：`F:\hse-local-test\logs\release-gate-02\api-readiness-result.json`，**11/11 PASS**。方法：本机 TCP 代理 `127.0.0.1:55439 → 55437` 模拟 DB 链路，API 进程监听 `127.0.0.1:57661` 连测试库 `test_r4_worker_template_01`：
++  1. 正常：ready 200 `ready/connected`；probe exit 0；旧 `/api/health` 200 `{code:0,data:{status:'ok'}}`。
++  2. 杀代理（API 进程不重启）：ready 503 `not_ready/disconnected`；probe exit 1；旧 `/api/health` 仍 200（证明旧 liveness 不能识别 DB 断连）。
++  3. 重启代理：ready 200；probe exit 0。
++  4. probe 不可达 exit 1；非法参数 exit 2。
++- 日志：`api-readiness-api-process.log`、`api-readiness-proxy-1.log`、`api-readiness-proxy-2.log`。
++
++### 3.2 Worker 健康门禁
++
++- 健康脚本检查：心跳文件更新时间（超时判定）、DB 查询、消费循环状态/最近错误、锁属主 PID 存活；异常返回非 0 并输出脱敏 JSON。
++- 本机真实子进程验证（`run-worker-single-instance-test.cjs`）：`F:\hse-local-test\logs\release-gate-02\rg2-worker-single\worker-single-instance-result.json`，**8/8 PASS**：
++  1. 主 Worker 持锁启动 + 心跳正常；健康检查识别存活锁主。
++  2. 第二 Worker 同锁启动被拒 exit 1 `OUTBOX_WORKER_ALREADY_RUNNING`，主进程仍存活。
++  3. `SIGKILL` 强杀主进程后，即使伪造新鲜心跳，健康检查仍因 `WORKER_LOCK_OWNER_NOT_ALIVE` exit 1。
++  4. 重启 Worker 回收陈旧锁、锁 PID 更新、健康检查恢复 exit 0。
++  5. DB 端口错误时健康检查 `DB_UNREACHABLE` exit 1。
++  6. 再次强杀后健康门禁失败。
++  7. `--once` 真实进程正常退出后锁文件释放、exit 0。
++- Windows 上 `child.kill('SIGTERM')` 为强制终止，**不能验证 SIGTERM 优雅退出**；优雅锁释放以 `--once` 正常退出路径验证；Ubuntu systemd `systemctl stop` 运行态标 `NOT_RUN`。
++- Worker 当前候选完整子进程回归：`run-local-worker-runtime-test.cjs --db-name test_rg2_worker_runtime_01 --template test_r4_worker_template_01 --port 55437 --output-dir F:\hse-local-test\logs\release-gate-02\rg2-worker-runtime`，**8/8 PASS**（新建运行库 `test_rg2_worker_runtime_01`，日志 `worker-runtime-rg2.stdout.log`、结果 `rg2-worker-runtime\worker-runtime-result.json`）：启动和心跳、Outbox 实际消费、重复事件幂等、外部 Mock 5xx 重试、PG 断连（terminate backend）恢复、Worker 异常退出检测、重启恢复消费、DB 不可达健康检测。
++
++## 4. 本机验证命令与结果
++
++| 验证项 | 命令/脚本 | 结果 |
++| --- | --- | --- |
++| 原生部署静态校验 | `node deploy/native/scripts/validate-native-deploy.cjs` | **71/71 PASS**，0 failed，`systemdRuntimeStatus: NOT_RUN_WINDOWS_HOST`；结果 `F:\hse-local-test\logs\release-gate-02\native-deploy-static-validation.json` |
++| API readiness 真实进程 | `F:\hse-local-test\scripts\release-gate-02\run-api-readiness-test.cjs` | **11/11 PASS**；`api-readiness-result.json` |
++| Worker 当前候选子进程 | `run-local-worker-runtime-test.cjs ...` | **8/8 PASS**；`rg2-worker-runtime\worker-runtime-result.json` |
++| Worker 单实例/健康门禁 | `F:\hse-local-test\scripts\release-gate-02\run-worker-single-instance-test.cjs` | **8/8 PASS**；`rg2-worker-single\worker-single-instance-result.json` |
++| `systemd-analyze verify` / systemd 启停 | — | **`NOT_RUN`**（Windows 无 systemd，未安装 WSL/Docker，不虚报） |
++| Ubuntu 22.04 Node24 运行态 | — | **`NOT_RUN`**（需用户授权预发/目标主机） |
++
++## 5. 未完成项与真实原因
++
++1. **Ubuntu systemd 运行态验证 `NOT_RUN`**：本机为 Windows，不能真实运行 systemd；禁止安装 WSL/systemd，需在授权预发主机执行，验证 unit 启动、独立重启、崩溃自动拉起、timer 探针、日志与轮转、Worker 单实例。
++2. **Node24 运行态未验证**：本机为 Node `v22.23.2`，本轮未安装/切换 Node24；目标主机 Node24 需在预发授权验证（或正式变更基线为 Node22 并重新验证）。
++3. **PM2 未作为本轮首选**：采用 systemd 原生守护，不新增 PM2 依赖；如需 PM2 需另行评估并验证。
++4. **生产配置/Nginx/域名/TLS**：本轮不改生产配置，只提供 native 模板与只读待确认项。
+diff --git a/docs/release-gate-02/TASK-B-PRODUCTION-MIGRATION-SAFETY.md b/docs/release-gate-02/TASK-B-PRODUCTION-MIGRATION-SAFETY.md
+new file mode 100644
+index 00000000..5b7375d4
+--- /dev/null
++++ b/docs/release-gate-02/TASK-B-PRODUCTION-MIGRATION-SAFETY.md
+@@ -0,0 +1,105 @@
++# HSE-RELEASE-GATE-02 任务 B：正式迁移安全执行链与 006/009/013 专项报告
++
++- 固定代码基线：`84ebfeef978f4463885437c6ce66de6ab7103a31`（Tree `b5c63053b449cbb63a306e8b552d52b61fd4d2fc`）
++- 本机验证数据库：隔离 PG 17.10 `127.0.0.1:55437`（仅本机合成 `test_*` 库；**未连接生产库、未执行任何生产 DDL/DML**）
++- 迁移执行器测试库保护：`run-migrations.cjs` 原 `assertSafeTestDatabaseName` 仍保留并调用 `applyUpCore`；**未删除、未放宽测试库保护**。
++
++## 1. 生产迁移包装器（`server/db/migrations/run-production-migrations.cjs`）
++
++包装器复用现有正式迁移链的同一套实现：`run-migrations.cjs` 导出的 `applyUpCore`、`assertCurrentDatabase`、`validateMigrationFileContent`、`listMigrationFiles`、`LEDGER_DDL`、`MIGRATION_LOCK_KEY`、`sha256`。复用内容包括：`public.schema_migrations` 正式账本、文件 SHA256 校验、版本顺序、单迁移单事务、PostgreSQL advisory lock（同一迁移锁）、行数前后统计。没有另起一套迁移逻辑，没有跳过任何失败迁移。
++
++### 1.1 安全门禁参数（全部为强制项，缺一即拒绝）
++
++| 门禁 | 参数/条件 | 拒绝行为 |
++| --- | --- | --- |
++| 显式生产开关 | `ALLOW_PRODUCTION_MIGRATION=1` | 缺失或非 `1` 直接 exit 2，不连接 DB |
++| 预期数据库名 | `--expected-db <name>`，且与实际 `current_database()` 及 `PGDATABASE`（如设置）一致 | 缺失或不一致 exit 2 |
++| 预期数据库主机 | `--expected-host <host>`，且与实际 `inet_server_addr()`/解析主机一致 | 缺失或不一致 exit 2 |
++| 版本范围 | `--from <version>`、`--to <version>`（允许 `onlyVersions` 列表）；要求范围内正式迁移存在且按序执行；之前的正式迁移必须已入账 | 缺失、倒置、未知版本、前置未入账 exit 2/1 |
++| 备份完成校验文件 | `--backup-verification-file <meta.json>`：`status=PASS`、`database`/`host` 匹配、`pgRestoreListVerified=true`、dump 文件 SHA256 与实际一致、文件大小匹配、完成时间不超过默认 24h | 缺失、伪造、失败、过旧、SHA/大小不符 exit 2，不连接 DB |
++| 人工确认 | 精确值 `--confirm "MIGRATE <db> ON <host> VERSIONS <from>-<to>"` | 缺失或不精确匹配 exit 2 |
++| 合成测试库模式 | `--synthetic-test-only` 仅在同时满足 loopback、端口非 5432、库名 `test_*` 时允许，并输出 `syntheticTestOnly=true, productionExecution=false`；非 synthetic 模式拒绝 `test_*`、loopback、保留库名 | 不满足即 exit 2 |
++| 禁止绕过参数 | 拒绝 `--force`、`--skip-sha`、`--ignore-backup`、`--drop`、`--down`、`--password` 等未知/危险参数，且不回显其值 | exit 2 |
++| 密码通道 | 不接受命令行密码；仅允许 `PGPASSWORD`/`PGPASSFILE` 由运行环境注入 | 传入密码参数即拒绝 |
++| 迁移文件内容 | 禁止迁移文件内顶层 `BEGIN`/`COMMIT`（防止提前提交外层事务）；禁止 `DROP TABLE`/`DROP COLUMN`/`CASCADE` 等模式（由既有 `validateMigrationFileContent` 保持） | exit 2 |
++
++包装器连接后执行只读会话核对：`current_database()`、`current_user`、`inet_server_addr()`、`port`、`server_version`、`pg_is_in_recovery()`；并写审计 JSONL（目标库/host/端口、执行用户、版本范围、每个迁移 applied/alreadyApplied、耗时、`rowCountsBefore/After`、残留 advisory lock 检查）。本轮修复了一个实际发现的问题：`014_rule_engine_observability_columns.sql` 原先包含内层顶层 `BEGIN`/`COMMIT`，在包装器外层事务下会提前提交并破坏事务原子性；已删除 014 顶层事务语句并加注释，重新验证通过。
++
++### 1.2 包装器门禁与迁移专项测试结果
++
++- 测试脚本：`F:\hse-local-test\scripts\release-gate-02\run-migration-gate-tests.cjs`
++- 结果：`F:\hse-local-test\logs\release-gate-02\rg2-foundation-tests-result.json`，**38/38 PASS**（exit 0）；原始 stdout `rg2-foundation-tests.stdout.log`。
++- 覆盖内容：
++  - 21 项门禁拒绝（无参数默认拒绝、缺开关、缺 DB/host/range/backup/confirm、禁止参数 `--force/--skip-sha/--password`、confirm 不匹配、env DB/host 不一致、synthetic 非 test/5432 拒绝、非 synthetic 拒绝 test+loopback、未知/倒置版本范围、备份不存在/status FAIL/过旧、006 备份篡改拒绝）。
++  - 006/009/013 锁冲突：另一会话持 advisory lock 时 `lockTimeoutMs=500ms` 返回 `55P03`，事务回滚、账本不写入、DDL 不生效；解锁后重试成功；包装器重复执行幂等；006 SQL 连续直接执行两次幂等。
++  - 006 JSONB 14 行边界断言全部通过（见第 2 节）。
++  - 009 `status` 宽度变更、历史行保留、可写入 `completed_with_errors`、重复幂等。
++  - 013 `file_records`/`import_logs` 历史行保留、补列/回填/NOT NULL/10 个索引、重复幂等。
++  - 014 删除顶层 `BEGIN/COMMIT` 后成功应用、列/部分索引/默认值正确、历史行保留、重复幂等。
++- 测试库：`test_rg2_jsonb_01`、`test_rg2_009_01`、`test_rg2_013_01`、`test_rg2_014_01`；包装器审计 JSONL：`F:\hse-local-test\logs\release-gate-02\wrapper-audit-test_rg2_*.jsonl`；历史夹具备份：`F:\hse-local-test\backups\release-gate-02-migration-fixtures\`。
++
++## 2. 历史审计日志 JSONB 转换边界（`006_r04_dual_deploy_audit_table.sql`）
++
++### 2.1 原逻辑问题
++
++原条件 `btrim(detail) ~ '^[\\[{]' AND pg_input_is_valid(...)` 只尝试把以 `{`/`[` 开头的文本当 JSONB；普通文本会直接保留为原始字符串（未转成 JSONB 值，或无法统一 JSONB 类型），且以 `{`/`[` 开头但非法 JSON 的文本在仅依赖校验时可能被遗漏/导致转换边界不清。本轮改为 PostgreSQL 17 兼容的安全校验表达式：
++
++```sql
++WHEN pg_input_is_valid(btrim(detail::text), 'jsonb') THEN btrim(detail::text)::jsonb
++ELSE jsonb_build_object('legacy_text', detail::text)
++```
++
++- 使用 `pg_input_is_valid(text, 'jsonb')`（PostgreSQL 16+ 原生函数），不依赖业务猜测前缀；合法性校验与 `::jsonb` 转换在同一 `CASE` 中且同事务执行。
++- 合法 JSON 对象/数组（含前后空白）→ 正常转换为 JSONB 对象/数组；合法 JSON 标量字符串/数字也被 `pg_input_is_valid` 判定合法并转换（保留合法 JSON 语义）。
++- 以 `{` 开头但非法 JSON 的普通文本 → 不抛异常，存入 `jsonb_build_object('legacy_text', 原文)`；以 `[` 开头但非法 JSON 同理。
++- 普通历史文本 → 存入 `legacy_text` 对象，原始字符串逐字保留在 `legacy_text` 值中。
++- 空字符串、纯空白、NULL → 按迁移预期归一为 `NULL`（原始 NULL/空语义不伪造业务内容；空串无业务信息可保留为 NULL，已在测试断言）。
++- 不删除、不覆盖任何历史记录；不 `DROP TABLE`/`DROP COLUMN`/`CASCADE`；迁移重复执行幂等（`detail` 已是 JSONB 时不再转换/不破坏 `legacy_text`）。
++- 兼容性提示：`pg_input_is_valid` 需要 PostgreSQL 16+；生产实际版本尚未取得只读证据，见任务 E/G 的 P1-1，不得以本机 PG17.10 代替生产版本兼容证明。
++
++### 2.2 历史夹具测试结果（独立测试库 `test_rg2_jsonb_01`）
++
++夹具 `F:\hse-local-test\scripts\release-gate-02\fixtures\jsonb-legacy-006-fixture.sql`，共 14 类历史行，全部 PASS：
++
++| 历史输入类型 | 期望/实测 |
++| --- | --- |
++| 普通历史文本（中文说明） | 保留为 `{"legacy_text": "..."}`，原文逐字存在 |
++| 合法 JSON 对象 `{"a":1}` | 转换为 JSONB 对象，键值保持 |
++| 合法 JSON 数组 `[1,2]` | 转换为 JSONB 数组，元素保持 |
++| `{` 开头但非合法 JSON | 保留为 `legacy_text`，原文完整 |
++| `[` 开头但非合法 JSON | 保留为 `legacy_text`，原文完整 |
++| 其他非法 `{bad...` | 保留为 `legacy_text` |
++| 空字符串 `''` | 归一为 `NULL`（迁移不报错） |
++| 纯空白 `'   '` | 归一为 `NULL`（迁移不报错） |
++| 单独 `'{'` / `'['` | 保留为 `legacy_text`，原文 `'{'`/`'['` |
++| 带前后空白合法对象 `' {"x":1} '` | 去空白后正常转 JSONB 对象 |
++| 合法 JSON 字符串标量 | 正常转换 JSONB 字符串标量 |
++| 合法 JSON 数字标量 | 正常转换 JSONB 数字标量 |
++| operator/ip 回填 | 既有列回填结果保持 |
++| created_at Asia/Shanghai | 时区换算断言通过 |
++| 重复执行 006 | 行数不减少、历史原文仍可查、幂等 |
++
++测试断言确认：迁移前后总行数一致（无删除/覆盖），每一条原始文本均可在转换后 JSONB 的 `legacy_text` 或合法 JSON 值中还原；历史记录主键/created_at/operator 等字段保留。
++
++## 3. down migration 逐项审查（不得作为自动生产回滚）
++
++审查目录：`server/db/migrations/rollback/`。结论：**所有 down 脚本均不得纳入生产发布自动回滚；`rollback-release.sh` 只回滚应用软链、不触碰数据库；已提交迁移只能经人工审批使用正向补偿或受控恢复**。
++
++| Down 脚本 | 破坏性内容 | 审查结论 |
++| --- | --- | --- |
++| `001_r03_core_tables_down.sql` | 6 处 `DROP TABLE` | **禁止自动生产回滚**（会删除核心业务表与数据） |
++| `005_r04_t0b_pkg4_attachment_gc_down.sql` | 2 处 `DROP TABLE` | **禁止自动生产回滚** |
++| `006_r04_dual_deploy_audit_table_down.sql` | 无 DROP/DELETE，仅 `SELECT 1` 注释说明不删审计数据 | 仅账本回退标记语义；不删除审计数据；不用于自动回滚 |
++| `007_r04_legacy_migration_ledger_down.sql` | 3 处 `DROP TABLE` | **禁止自动生产回滚** |
++| `008_r04_legacy_batch_partial_status_down.sql` | 1 处 `DROP CONSTRAINT` 并恢复旧 CHECK | 若存在 `completed_with_errors` 行会失败；**禁止自动生产回滚**，只能人工评估 |
++| `009_r04_legacy_batch_status_width_down.sql` | `ALTER COLUMN TYPE varchar(16)` | 若存在超长状态值会失败/截断风险；**禁止自动生产回滚** |
++| `010_r04_mobile_v1_operations_down.sql` | 10 处条件式 DROP INDEX/COLUMN/TABLE + 3 处 DELETE 账本对象记录（带数据校验保护） | 仍属不可逆对象删除，**禁止自动生产回滚**；不得用 `--down` 自动化 |
++
++## 4. 生产执行前置条件（均须显式授权，本轮均未执行）
++
++1. 取得生产 PG 只读版本/权限/Schema 基线（任务 E/P1-1），确认 `server_version_num >= 160000` 与 `pg_input_is_valid` 可用；若低于 16 需先做最小兼容补丁并在等价版本验证，不得直接改生产。
++2. 生产维护窗口与变更审批；由有权限人员执行独立原生备份并取得 `status=PASS` 的 meta 校验文件；确认 `pg_restore --list` 可读。
++3. 在从生产备份恢复的隔离预发库先用 `--synthetic-test-only` 之外的受控参数完整演练 001→014（含 006/009/013 数据规模、锁等待、耗时、重复幂等、历史数据保留），记录结果并签字。
++4. 生产执行时显式提供 `ALLOW_PRODUCTION_MIGRATION=1`、`--expected-db`、`--expected-host`、`--from/--to`、`--backup-verification-file`、精确 `--confirm`；密码只经环境/受保护凭据文件注入，不出现在命令行/日志/证据包。
++5. 包装器输出审计 JSONL 归档；出现锁超时/异常中断按事务回滚处理，不跳过失败迁移、不自动删对象、不自动执行 down migration。
++6. 本机合成库验证通过**不等于**生产执行通过；本轮未连接生产库、未执行生产 DDL/DML。
+diff --git a/docs/release-gate-02/TASK-C-TENCENT-POSTGRES-BACKUP-RESTORE.md b/docs/release-gate-02/TASK-C-TENCENT-POSTGRES-BACKUP-RESTORE.md
+new file mode 100644
+index 00000000..307de7cb
+--- /dev/null
++++ b/docs/release-gate-02/TASK-C-TENCENT-POSTGRES-BACKUP-RESTORE.md
+@@ -0,0 +1,103 @@
++# HSE-RELEASE-GATE-02 任务 C：腾讯云 PostgreSQL 原生备份恢复方案与验证报告
++
++- 固定代码基线：`84ebfeef978f4463885437c6ce66de6ab7103a31`
++- 本机验证环境：Windows + Node `v22.23.2` + 隔离 PostgreSQL 17.10（`127.0.0.1:55437`，本地 trust 通道）；**仅使用合成测试数据，未下载/读取生产备份，未连接腾讯云生产库，未执行云端恢复**。
++
++> 结论：新增的原生 `pg_dump`/`pg_restore` 脚本已在本机合成库完成生成、SHA256、`pg_restore --list` 与隔离 `test_*` 库恢复验证，且默认拒绝非测试目标、拒绝密码命令行参数、拒绝覆盖已有库。真实腾讯云备份策略/PITR/云端恢复演练仍为 `NOT_RUN`（需授权），**不得把本机合成验证写成生产备份恢复可用**。
++
++## 1. 新增脚本
++
++### 1.1 `server/scripts/native-pg-backup.cjs`
++
++- 支持外部连接参数：`--host`、`--port`、`--database`、`--user`、`--output-dir`、`--pg-bin-dir`、`--label`；密码**禁止**通过 `--password`/`--pgpassword`/`--pass`/`-W` 传入且不回显 forbidden 参数值；仅接受 `PGPASSWORD` 或 `PGPASSFILE` 环境变量/受保护凭据文件注入。
++- 调用 `pg_dump -Fc --no-owner --no-privileges --no-password`；先写 `.partial`，成功后原子重命名 `pgdump_<db>_<UTC时间戳>_pg<major>.dump`。
++- 完成后校验：文件非空、计算 SHA256、执行 `pg_restore --list` 校验可读；输出 `<dump>.meta.json`，包含 `status`、`host`、`database`、`port`、`pgMajorVersion`、`serverVersion`、`sourcePublicTableCount`、`sourceSchemaMigrationsCount`、`dumpSha256`、`size`、`pgRestoreListVerified`、`metaFile` 等；只读访问源库，不改源库数据/结构。
++- 不依赖 Docker `hse-db`；面向腾讯云外部 PG（或本机测试库）连接参数注入。
++
++### 1.2 `server/scripts/native-pg-restore-verify.cjs`
++
++- 默认仅允许恢复到本机 `test_*` 数据库：强制目标主机为 loopback、端口非 5432、目标库名匹配 `^test_[A-Za-z0-9_]+$`、目标库不存在才创建。
++- 拒绝：非 test 库名、非 loopback 主机、5432 端口、已存在目标库（不覆盖）、密码命令行参数（不回显值）。
++- 恢复命令：`pg_restore --no-password --no-owner --no-privileges --exit-on-error --single-transaction`；**绝不执行 `DROP DATABASE`/`DROP SCHEMA`**。
++- 恢复后核对：public 表数量、`schema_migrations` 行数、`sys_operation_log` 行数、`pg_restore --list` 中 public 表均存在；输出恢复校验 JSON 报告；发现差异返回非 0。
++
++## 2. 本机合成验证结果
++
++### 2.1 合成源库与备份生成
++
++- 源库：`test_rg2_backup_source_01`（由 `F:\hse-local-test\scripts\release-gate-02\fixtures\backup-source.sql` 创建，含 `schema_migrations` 2 行、`sys_operation_log` 3 行、`rg2_backup_fixture_rows` 2 行）。
++- 命令结果：`F:\hse-local-test\logs\release-gate-02\backup-generate.json`，**PASS**。
++- 产出 dump：`F:\hse-local-test\backups\release-gate-02\pgdump_test_rg2_backup_source_01_20261231_041730Z_pg17.dump`
++  - size：`5411` bytes
++  - SHA256：`9ec2501e4cd25627c30885dc5f81696fdcc6dd34442577e4c02eac6709a97a58`
++  - `pgRestoreListVerified: true`（13 entries）
++  - meta：同目录 `pgdump_..._pg17.dump.meta.json`，`status=PASS`
++- 注：命令行中出现的 `PGPASSWORD=local-trust-placeholder` 仅用于本机 trust 通道的占位环境变量，不是真实密钥，也未写入仓库/证据包为可用凭据。
++
++### 2.2 恢复到隔离测试库
++
++- 目标库：`test_rg2_restore_01`（不存在 → 由脚本创建）
++- 结果：`F:\hse-local-test\logs\release-gate-02\backup-restore-verify.json`，**PASS**
++  - `targetCreated=true`
++  - public 表 3 张、`schema_migrations` 2 行、`sys_operation_log` 3 行
++  - `pg_restore --list` 中 public 表无缺失
++- 源库未被修改（仅只读统计与 `pg_dump`）。
++
++### 2.3 安全门禁拒绝测试
++
++结果：`F:\hse-local-test\logs\release-gate-02\backup-restore-gate-tests.json`，全部按预期 exit 2：
++
++| 用例 | 预期/结果 |
++| --- | --- |
++| 传 `--password`/`--pgpassword` 等 | 拒绝且不回显密码值 |
++| 无密码通道（不提供 PGPASSWORD/PGPASSFILE） | 拒绝 |
++| 缺必填参数 | 拒绝 |
++| 目标库名非 `test_*` | 拒绝，且未创建该库 |
++| 目标主机非 loopback | 拒绝 |
++| 目标端口 5432 | 拒绝 |
++| 目标库已存在 | 拒绝覆盖；现有库数据保持（2 行测试数据未被破坏） |
++
++## 3. 保留策略、异地加密存储、RPO/RTO 模板
++
++### 3.1 保留策略（建议，需结合腾讯云实例备份能力最终确认）
++
++| 备份类型 | 建议频率 | 建议保留 | 说明 |
++| --- | --- | --- | --- |
++| 腾讯云自动备份 | 按腾讯云支持的最短周期/每日 | 至少 14–30 天（以业务与合规确认为准） | 由腾讯云控制台配置与监控；不得用本脚本替代云备份策略 |
++| 腾讯云 PITR（如实例支持） | 连续 WAL 归档 | 至少 7–14 天 | 需在腾讯云只读核验实际开启状态与可恢复时间点；不得假设已开启 |
++| 发布前人工逻辑备份（本脚本） | 每次生产发布/Schema 变更前 | 至少保留最近 3 次有效备份 + 上次季度恢复演练备份 | 与发布单一一对应；meta + SHA256 归档 |
++| 异地加密副本 | 每次人工备份后同步一份 | 与本地保留同周期 | 对象存储（COS 等）服务端加密 + 传输 TLS + 最小权限；凭据不落仓库/证据包 |
++
++### 3.2 异地加密与访问控制
++
++- 备份 dump 与 meta 写入独立备份目录；上传至独立加密存储桶/离线介质，开启服务端加密（KMS/SMM 等按腾讯云能力确认），禁用公网匿名访问；上传/下载凭据仅通过受保护凭据文件/环境变量注入，不进入命令行参数/日志/仓库/交付包。
++- 备份文件含业务数据，不得作为公开证据上传；公开证据仅上传脱敏的 meta/校验摘要与命令记录。
++- 恢复账号与备份账号分离最小权限；恢复仅在隔离测试/预发实例执行，生产恢复需单独审批与维护窗口。
++
++### 3.3 RPO/RTO 记录模板
++
++| 字段 | 生产实测值 | 目标值 | 证据/备注 |
++| --- | --- | --- | --- |
++| 最近云自动备份时间 | `NOT_CONFIRMED` | 每日至少 1 次 | 需腾讯云控制台只读证据 |
++| 最近可恢复时间点（PITR） | `NOT_CONFIRMED` | 建议 ≤ 15 分钟（待业务确认） | 需腾讯云 PITR 状态与保留期只读证据 |
++| 人工发布前备份时间 | `NOT_CONFIRMED` | 每次变更前 ≤ 1 小时 | 发布单记录 |
++| RPO（数据丢失容忍） | `NOT_CONFIRMED` | 待业务确认 | 不能以本机测试替代 |
++| 最近一次恢复演练时间 | `NOT_CONFIRMED` | 建议每季度至少 1 次 | 隔离实例恢复 + 业务校验签字 |
++| RTO（恢复耗时目标） | `NOT_CONFIRMED` | 待业务确认 | 由生产克隆/隔离恢复实测后填写 |
++| 备份完整性校验结果 | `NOT_CONFIRMED`（生产）；本机合成 PASS | 100% | `pg_restore --list` + SHA256 |
++
++## 4. 腾讯云自动备份/PITR 与自行 `pg_dump` 的区别（禁止互相冒充）
++
++| 维度 | 腾讯云 PostgreSQL 自动备份/PITR | 本脚本 `native-pg-backup.cjs`（自行 `pg_dump`） |
++| --- | --- | --- |
++| 能力来源 | 云数据库控制面/WAL 归档 | 客户端工具逻辑导出 |
++| 恢复粒度 | 云实例时间点恢复（按实例支持能力） | 逻辑 dump 恢复到新库/实例 |
++| 本轮状态 | **`NOT_CONFIRMED` / `NOT_RUN`**（未连接腾讯云、未读取控制台、未执行云端恢复） | 本机合成库验证 **PASS** |
++| 用途 | 云侧兜底、PITR、实例级恢复 | 变更前快照、独立校验、跨实例/隔离恢复、发布前备份门禁 |
++| 结论 | 必须单独取得腾讯云只读证据与恢复演练；**不得用本机 `pg_dump` 验证冒充云备份/PITR 可用** | 不得被写为云自动备份的替代证明 |
++
++## 5. 未完成项及真实原因
++
++1. 真实腾讯云 PG 连接、版本/Bin 匹配、备份权限、云备份策略/PITR 保留期与云端恢复演练：**`NOT_CONFIRMED` / `NOT_RUN`**，本轮无生产只读通道授权，且明确禁止连接生产库/下载生产备份。
++2. 生产规模备份耗时、锁影响、存储容量/保留周期、COS 加密与跨地域副本：需在授权窗口/隔离预发实测。
++3. 本轮未提供真实生产凭据，所有生产凭据注入与保管方式仅作设计与脚本门禁验证。
+diff --git a/docs/release-gate-02/TASK-D-FIRST-RELEASE-DOUBLE-WRITE-BOUNDARY.md b/docs/release-gate-02/TASK-D-FIRST-RELEASE-DOUBLE-WRITE-BOUNDARY.md
+new file mode 100644
+index 00000000..eab8d49c
+--- /dev/null
++++ b/docs/release-gate-02/TASK-D-FIRST-RELEASE-DOUBLE-WRITE-BOUNDARY.md
+@@ -0,0 +1,52 @@
++# HSE-RELEASE-GATE-02 任务 D：首发业务范围与旧 H5/飞书双写风险收口
++
++- 固定代码基线：`84ebfeef978f4463885437c6ce66de6ab7103a31`
++- 事实依据：
++  - `docs/191副/project_memory.md:207-210`：旧 H5（grid-mobile-cloudflare）自 2026-09-18 只写**飞书多维表格主台账**「H5员工日常不安全行为台账」（base `WX9TbTqJKa7sywsgrU4cVoKdnXb`，表 `tbl5QiCv5Qbal044`，17 列），覆盖**三违/网格巡查现场采集**；飞书与 PostgreSQL 无任何自动同步代码（旧 Worker 不连 PG、旧 server 零飞书依赖）；H5 飞书数据仅靠人工导出/导入或 WPS 单向 Pull 进入系统台账。
++  - `docs/local-test/FIRST-RELEASE-BUSINESS-SCOPE.md`：以当前前端页面真实调用确认的候选首发业务域（登录/权限、隐患、三违、事故、检查、培训、附件、导入日志、Outbox/Feishu、看板、告警、通知、工作流、应急子模块等）。
++  - `deploy/PRODUCTION_READINESS_RUNBOOK.md` 第 7 节：小程序旧 `/api/mobile/*` 页面调用未完成迁移，Express `/api/mobile/v1/*` 仅覆盖 me/menus/activities/attachments；历史 H5/飞书数据迁移与对账未完成端到端验证。
++
++## 1. 双写风险判断
++
++1. **旧 H5 当前仍是三违/网格巡查现场采集的独立写入源**：旧 H5 提交直接写飞书主台账，不写新 PG；新 HSE 若同时开放同一业务（三违/网格巡查移动端或 PC 写入），会形成 **飞书主台账 + 新 PG 两个独立写入源**，可能出现同一现场行为在两套系统重复登记、状态不一致、月度考核取数口径不一致；且两套之间无自动同步、旧 Worker 不连 PG。
++2. **不能只用“旧入口保留”关闭风险**：若新 PG 同时允许写同一业务，旧入口保留只会扩大双写面。必须明确哪些业务首发**不启用新 PG 写入**、哪些业务可证明与旧 H5/飞书无重叠后才可进入新 PG。
++3. **业务确认不可由技术推测替代**：仓库文档和代码证据只能证明“旧 H5 冻结口径=三违+网格巡查主台账”；无法仅凭技术推断确认所有生产旧入口/旧 Worker 实际写入表集合，也不能替代业务负责人对“首发登记口径、旧入口是否停写、历史数据是否迁移”的签字。因此未取得业务确认的业务一律标为**暂不进入首发**。
++
++## 2. 首发业务范围表（业务｜首发是否启用｜数据权威源｜旧入口状态｜切换条件）
++
++> “首发是否启用”以**本轮可安全判定**为严格口径：未取得业务确认或无法证明与旧 H5/飞书无同业务写入的，均标“否（暂不进入首发）”。表中“候选启动条件”供业务负责人逐项签认后，再在受控发布单中决定是否纳入最小首发。
++
++| 业务 | 首发是否启用 | 数据权威源 | 旧入口状态 | 切换条件 |
++| --- | --- | --- | --- | --- |
++| 登录/身份认证（新 HSE PC） | **是** | PostgreSQL `users`/`login_attempts` | 旧 H5 使用其飞书身份表独立登录；旧 H5 不停用，不向 PG 回写 | 新 HSE 账号域与旧 H5 身份表分离；旧 H5 只读/原运行；无同业务数据登记；上线前确认无账号自动同步脚本 |
++| 角色与数据权限（新 HSE PC） | **是** | PostgreSQL（组织/角色/权限） | 旧 H5 三级角色仅在其身份表内使用；旧入口保持原运行 | 不将旧 H5 角色/身份写入 PG；D-1~D-6 跨组织权限保持关闭；不因新系统权限改动旧 H5 |
++| 首页/HSE 看板 | **是（只读）** | PostgreSQL（只读统计） | 旧 H5 无此看板；旧入口保持 | 只读展示新 PG 已存在数据，不产生业务登记；无数据时显示空态，不做旧飞书数据实时拼接 |
++| 三违管理（新 HSE PC/移动写入） | **否（暂不进入首发）** | 现场采集：**旧 H5→飞书主台账 `tbl5QiCv5Qbal044`**；新 PG 不作为三违写入权威 | 旧 H5 继续写飞书主台账；旧入口不切断、不删除历史 | 需业务确认停用/冻结旧 H5 对同一三违业务的写入；完成飞书主台账→PG 映射、幂等迁移、行数/SHA/抽样对账与回滚方案；业务签字；小程序对应页面迁到 `/api/mobile/v1/*` 并验收后方可切流 |
++| 网格巡查/检查计划/任务/记录 | **否（暂不进入首发）** | 现场网格巡查：旧 H5→飞书主台账历史口径；新 PG `inspection_*` 仅候选 | 旧 H5 网格巡查继续写飞书；旧 WPS→PG 单向链路保持原状 | 业务确认新 PG 检查中心与旧 H5 网格巡查是否同一登记口径；若同一业务，必须旧停写+历史迁移对账+业务签字；若确认不重叠，须书面签字并在发布单中逐项启用 |
++| 隐患管理 | **否（暂不进入首发）** | 新 PG（候选） | 旧 H5 冻结口径未含隐患；但生产旧入口/旧 Worker 实际写入表未只读核实 | 业务负责人书面确认旧 H5/旧 Worker 不写同一隐患业务 + 生产只读核对旧 Worker 目标表不包含隐患表；确认后方可纳入最小首发（仅新 PG 闭环，不向飞书回写） |
++| 事故管理 | **否（暂不进入首发）** | 新 PG（候选） | 旧 H5 冻结口径未含事故；生产旧入口写入集合未核实 | 同上：业务确认旧入口不写同一事故业务 + 生产只读核对后方可启用 |
++| 培训计划/记录/统计 | **否（暂不进入首发）** | 新 PG（候选） | 旧 H5 冻结口径未含培训；生产旧入口写入集合未核实 | 同上：业务确认 + 生产只读核对后方可启用 |
++| 附件上传/下载/权限 | **否（暂不进入首发）** | 新 PG `file_records` + 对象存储（候选） | 旧 H5 违章/整改照片直接落飞书主台账附件列；**同一三违照片不得双写** | 仅随已确认启用且与旧 H5 无重叠的新 PG 模块启用；三违/网格巡查照片首发继续留旧飞书，不迁入新 PG 首发写入；确认对象存储/权限/回退后启用 |
++| 数据导入日志 | **否（暂不进入首发）** | 新 PG `import_logs`（候选） | 旧 H5 数据人工导出/台账导入链路保持；旧入口不停 | 仅随导入业务经业务确认后启用；不得用新导入把旧 H5 未导数据自动写入冒充迁移；导出/导入/对账方案需业务签字 |
++| Outbox + Feishu 异步同步 | **否（首发默认关闭）** | PostgreSQL `pg_sync_outbox` 为事务来源；飞书仅只读展示副本 | `FEISHU_SYNC_ENABLED=false` 默认关闭；旧 H5/旧 Worker 保持原运行，不接 PG | 启用前必须：独立飞书测试应用/凭据真实 API 验证（P1-5）、生产只读对账入口、限流/Token/超时/重试/幂等/对账实测、目标表白名单 `appToken:tableId` 签认；未通过前禁止开启 |
++| 告警中心 | **否（暂不进入首发）** | 新 PG `hse_alerts`（候选） | 旧 H5 冻结口径未含告警；旧入口保持 | 业务确认旧入口不写同一业务 + 生产只读核对后方可启用 |
++| 通知中心 | **否（暂不进入首发）** | 新 PG（候选） | 旧 H5 冻结口径未含通知；旧入口保持 | 同上 |
++| 工作流 | **否（暂不进入首发）** | 新 PG（候选） | 旧 H5 冻结口径未含工作流；旧入口保持 | 同上 |
++| 应急管理（子模块） | **否（暂不进入首发）** | 新 PG（候选） | 旧 H5 冻结口径未含应急；旧入口保持 | 同上；旧 `/api/emergency` 根不再使用不影响旧 H5 |
++| 目标责任契约/责任书新接口 | **否（暂不进入首发）** | 新 PG（候选） | 旧 `/api/objectives/contract` 已被新接口替代；旧 H5 无该业务 | 业务确认 + 生产只读核对无旧入口同业务写入后启用 |
++| 风险地图/专项检查/外委记录等专项 | **否（暂不进入首发）** | 既有 PG 专项表（候选） | 旧入口保持现状 | 首发不开放新增强制电子流程；业务确认后另行纳入 |
++| 小程序 `/api/mobile/*`、`/api/mobile/v1/*` 页面 | **否（暂不进入首发）** | 未完成迁移页面仍属旧接口体系；Express 仅覆盖部分 v1 接口 | 旧小程序与旧 `/api/mobile/*` 继续原运行；不切断旧域名/旧 Worker | 逐页迁移到 Express `/api/mobile/v1/*`、鉴权/数据权限/PG 持久化/页面功能验收完成前，**不得宣称小程序可用或停用旧入口**；完成后再做小程序切流审批 |
++| site-mgmt 危险作业 | **否（非首发）** | 无当前正式路由 | 历史能力，旧入口不启用 | 不在首发范围；另行立项评审 |
++| AI 生成记录 | **否（非首发）** | 无首发表 | 历史辅助能力，旧入口不启用 | 不在首发范围；AI 仅辅助建议、人工确认 |
++| 旧 H5 现场采集（三违+网格巡查） | **继续留在旧 H5/飞书（不切断）** | 飞书主台账 `tbl5QiCv5Qbal044` 为现场采集当前权威 | 原运行模式；旧 Worker 不连 PG；不删除旧数据 | 只有在新 PG 对应业务完成迁移对账、业务签字、小程序迁移验收并明确切换窗口后才可变更；首发不切流 |
++
++## 3. 有限首发范围建议（不切断旧业务、不争抢同一业务数据）
++
++**可安全判定的最小首发范围**：仅新 HSE PC 的登录/身份认证、角色与数据权限，以及只读首页看板；它们不向飞书主台账写入、不与旧 H5 现场三违/网格巡查争抢同一业务登记。其余业务**当前暂不进入首发**，待业务负责人逐项确认“旧 H5/旧 Worker 无同业务写入 + 历史数据不丢失 + 对账方案 + 业务签字”后，才可在发布单中逐项纳入最小首发；三违/网格巡查移动端与小程序完整切流另行专项。
++
++**如何避免重复登记/状态不一致：**
++
++1. 首发新 PG **不启用三违/网格巡查现场写入**、不启用旧 H5 照片/附件双写、不启用 Outbox→飞书同步（`FEISHU_SYNC_ENABLED=false`）；旧 H5 保持唯一现场采集入口，不切断、不删旧数据。
++2. 新 PG 与飞书主台账之间不做双向自动同步；任何历史数据迁移采用只读盘点→字段映射→幂等键→导入→行数/SHA/抽样对账→业务签字→回滚预案，**不得以人工导入冒充已完成端到端迁移**。
++3. 对后续拟纳入首发的每个业务，必须在发布单逐项写明：业务名、数据权威源唯一、旧入口是否停写/冻结、切换时间窗、重复判定键、对账指标、回退方式、业务负责人签字；未签字即维持“暂不进入首发”。
++4. 若无法证明某业务可与旧 H5/飞书安全隔离，**一律标暂不进入首发**，不将旧入口保留作为技术关闭理由；不以技术推测替代业务确认。
+diff --git a/docs/release-gate-02/TASK-E-PRODUCTION-READ-ONLY-CAPABILITY.md b/docs/release-gate-02/TASK-E-PRODUCTION-READ-ONLY-CAPABILITY.md
+new file mode 100644
+index 00000000..6aebc243
+--- /dev/null
++++ b/docs/release-gate-02/TASK-E-PRODUCTION-READ-ONLY-CAPABILITY.md
+@@ -0,0 +1,78 @@
++# HSE-RELEASE-GATE-02 任务 E：生产只读信息获取能力核查与待确认清单
++
++- 固定代码基线：`84ebfeef978f4463885437c6ce66de6ab7103a31`
++- 本轮安全边界：**未连接生产数据库、未读取生产业务数据、未执行生产 DDL/DML、未修改任何腾讯云/Nginx/主机配置、未重启/部署/切流**。
++- 结论：本轮**没有可安全使用的已授权生产只读通道**；所有生产实时信息保持 **`NOT_CONFIRMED`**，不猜测、不绕过授权、不要求寻找 DBA/运维，仅输出准确待确认清单与最小只读命令，待用户单独授权后在只读窗口执行。
++
++## 1. 本机只读通道检查结果（仅检查工具存在性，未连接、未读凭据内容）
++
++| 检查项 | 结果 |
++| --- | --- |
++| `ssh` 客户端 | 存在（`C:\WINDOWS\System32\OpenSSH\ssh.exe`） |
++| `tccli` | 不存在 |
++| `cloudflared` | 不存在 |
++| `wrangler` | 不存在 |
++| `~/.ssh/config` | 文件存在，但本轮未读取其中主机/密钥内容，也未验证是否有腾讯云生产只读授权；**未尝试 SSH 连接** |
++| 腾讯云控制台/API 凭据或只读 CAM 通道 | 本轮未提供，不可假定可用 |
++| 生产数据库只读账号连接串/凭据 | 本轮未提供；不得读取或上传生产密钥 |
++
++> 判定：本机虽有 `ssh.exe`，但“工具存在”不等于“有授权、有目标确认、有只读账号”。在用户明确授权生产只读窗口并指定目标/账号前，不发起任何生产连接。所有下列项目状态：`NOT_CONFIRMED`。
++
++## 2. 待确认清单与最小只读命令
++
++> 以下命令仅为授权后由用户/有权限人员执行的**只读查询模板**；`<...>` 为待填写参数。禁止任何写操作、DDL、服务重启、配置修改。命令输出应脱敏（隐藏密码、连接串凭据、业务明细）。
++
++### 2.1 PostgreSQL 版本、扩展、Schema、迁移账本
++
++| 编号 | 待确认字段 | 当前状态 | 最小只读命令（需授权只读会话，建议 `SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY`） |
++| --- | --- | --- | --- |
++| E-1 | PostgreSQL `server_version` / `server_version_num` | `NOT_CONFIRMED` | `psql "$READONLY_DATABASE_URL" -X -c "SET default_transaction_read_only=on; SELECT current_setting('server_version') AS server_version, current_setting('server_version_num') AS server_version_num;"` |
++| E-2 | `pgcrypto` 扩展安装状态 | `NOT_CONFIRMED` | `psql "$READONLY_DATABASE_URL" -X -c "SET default_transaction_read_only=on; SELECT extname, extversion FROM pg_extension ORDER BY extname; SELECT name, default_version, installed_version FROM pg_available_extensions WHERE name='pgcrypto';"` |
++| E-3 | 当前数据库 Schema 对象与迁移账本 | `NOT_CONFIRMED` | `psql "$READONLY_DATABASE_URL" -X -c "SET default_transaction_read_only=on; SELECT current_database(), current_user, inet_server_addr(), inet_server_port(); SELECT table_name FROM information_schema.tables WHERE table_schema='public' ORDER BY table_name; SELECT version, name, sha256, applied_at FROM public.schema_migrations ORDER BY version;"`（若账本表名/列不同先只读查询 `information_schema.columns`） |
++| E-4 | 迁移角色权限与关键函数/类型 | `NOT_CONFIRMED` | `psql "$READONLY_DATABASE_URL" -X -c "SET default_transaction_read_only=on; SELECT current_user, session_user, rolsuper, rolcreatedb, rolcreaterole FROM pg_roles WHERE rolname=current_user; SELECT proname, pg_get_function_identity_arguments(oid) FROM pg_proc WHERE proname='pg_input_is_valid'; SELECT table_name, column_name, data_type FROM information_schema.columns WHERE table_schema='public' AND table_name IN ('sys_operation_log','schema_migrations') ORDER BY table_name, ordinal_position;"` |
++| E-5 | 生产数据规模/锁风险初判（只读统计，不读业务明细） | `NOT_CONFIRMED` | `psql "$READONLY_DATABASE_URL" -X -c "SET default_transaction_read_only=on; SELECT relname, n_live_tup FROM pg_stat_user_tables WHERE schemaname='public' AND relname IN ('sys_operation_log','file_records','import_logs','legacy_migration_batches') ORDER BY relname;"` |
++
++### 2.2 腾讯云备份策略、PITR 能力与保留期限
++
++| 编号 | 待确认字段 | 当前状态 | 最小只读采集方式 |
++| --- | --- | --- | --- |
++| E-6 | 实例自动备份策略、备份列表、保留天数 | `NOT_CONFIRMED` | 腾讯云控制台只读账号查看 PostgreSQL 实例「备份恢复」页面并导出运维记录；或授权后使用 `tccli postgres DescribeDBInstances` / 备份相关只读 API（**具体 API 名称/版本以腾讯云账号已开通区域的 CLI 文档为准，执行前先只读确认，不猜测参数**） |
++| E-7 | PITR 是否开启、WAL 保留/可恢复时间窗 | `NOT_CONFIRMED` | 腾讯云控制台只读查看实例「备份恢复/PITR」状态和最近可恢复点；或只读 API 查询；不执行恢复、不下载数据 |
++| E-8 | 最近备份时间、备份文件完整性/可恢复性验证结果 | `NOT_CONFIRMED` | 只读查看控制台备份列表与最近恢复演练记录；如需校验，仅允许在腾讯云/隔离恢复实例按另行授权执行，禁止在生产实例操作 |
++| E-9 | 备份账号/权限与异地加密存储现状 | `NOT_CONFIRMED` | 只读查看 CAM 策略、COS 备份桶加密/访问策略；不读取密钥明文 |
++
++### 2.3 Ubuntu 版本、Node 版本、systemd 状态
++
++| 编号 | 待确认字段 | 当前状态 | 最小只读命令（授权 SSH 后执行） |
++| --- | --- | --- | --- |
++| E-10 | Ubuntu 版本/内核/架构 | `NOT_CONFIRMED` | `cat /etc/os-release; uname -a; dpkg --print-architecture` |
++| E-11 | Node/npm/pnpm 版本与安装路径 | `NOT_CONFIRMED` | `command -v node; node -v; command -v npm; npm -v; command -v pnpm; pnpm -v 2>/dev/null || true` |
++| E-12 | systemd 版本与现有 HSE 相关 unit 状态 | `NOT_CONFIRMED` | `systemctl --version; systemctl list-units --type=service --all | grep -Ei 'hse|node|pm2' || true; systemctl list-timers --all || true` |
++| E-13 | 磁盘/上传目录/备份目录空间 | `NOT_CONFIRMED` | `df -h; ls -ld /opt/hse /var/log/hse /run/hse-worker 2>/dev/null || true` |
++
++### 2.4 Nginx 当前配置、API 路由、TLS 和端口
++
++| 编号 | 待确认字段 | 当前状态 | 最小只读命令（授权后执行，输出脱敏） |
++| --- | --- | --- | --- |
++| E-14 | Nginx 版本、server 配置、反向代理 upstream | `NOT_CONFIRMED` | `nginx -v; nginx -T 2>&1 | sed -E 's/(ssl_certificate_key|proxy_set_header Authorization|password|secret)[^;]*;/\1 [REDACTED];/Ig'`（先由有权限人员确认脱敏命令） |
++| E-15 | `/api/mobile/v1/`、`/api/wechat-auth/`、`/api/`、`/ws` 转发是否配置 | `NOT_CONFIRMED` | 从脱敏 `nginx -T` 输出中只读确认 `location` 与 `proxy_pass`；不修改配置 |
++| E-16 | TLS 证书域名、有效期、端口监听 | `NOT_CONFIRMED` | `ss -ltnp | grep -E ':(80|443|3000|5666)\b' || true; echo | openssl s_client -servername <domain> -connect <domain>:443 2>/dev/null | openssl x509 -noout -subject -issuer -dates`（只读探测） |
++| E-17 | 防火墙/安全组/旧服务进程 | `NOT_CONFIRMED` | `ps -ef | grep -Ei 'node|pm2|hse' | grep -v grep; systemctl status --no-pager <旧服务名> 2>/dev/null || true`；防火墙只读 `ufw status` 或云安全组只读页面 |
++
++### 2.5 当前旧 H5、旧 Worker 运行方式
++
++| 编号 | 待确认字段 | 当前状态 | 最小只读采集方式 |
++| --- | --- | --- | --- |
++| E-18 | 旧 H5 运行/托管方式（Pages/Worker/域名）、当前部署版本 | `NOT_CONFIRMED` | 腾讯云/Cloudflare 控制台只读查看；或授权后只读查看旧 H5 部署项目配置；不得修改、不得切断 |
++| E-19 | 旧 Worker 运行方式/进程/调度、是否连接 PG | `NOT_CONFIRMED` | 授权 SSH 后只读 `ps -ef | grep -Ei 'worker|grid|h5' | grep -v grep; systemctl list-units | grep -Ei 'worker|h5' || true`；只读查看其部署脚本/环境（**不得输出密钥**）；不重启、不停止 |
++| E-20 | 旧 H5 主台账/旧 Worker 实际写入的飞书表集合 | `NOT_CONFIRMED` | 只读核对旧 Worker 配置/代码目标表 ID 与飞书只读应用可访问范围；不修改飞书数据、不上传生产密钥 |
++
++## 3. 最小只读授权请求（供用户审批时使用）
++
++若用户决定开放只读窗口，最少需要以下三类授权（可分开授权）：
++
++1. **生产 PostgreSQL 只读会话**：只读账号/只读事务，仅执行 E-1~E-5 查询；输出脱敏，不导出业务明细。
++2. **生产主机只读 SSH**：限定只读命令（E-10~E-17、E-19），不修改配置、不重启服务、不读取/上传密钥明文、不部署。
++3. **腾讯云控制台只读查看**（或只读 CAM）：查看备份策略/PITR/保留期/CAM/COS 加密（E-6~E-9）；旧 H5/Worker 控制台只读查看（E-18）。
++
++在上述授权与证据取得前，任务 A/B/C/D/G 中所有依赖生产实时信息的字段均保持 `NOT_CONFIRMED`，**不得用本机 PG17.10、猜测版本或旧文档代替**；不得把本清单当作已采集证据。
+diff --git a/docs/release-gate-02/TASK-G-PRODUCTION-BLOCKER-MATRIX.md b/docs/release-gate-02/TASK-G-PRODUCTION-BLOCKER-MATRIX.md
+new file mode 100644
+index 00000000..39e27a16
+--- /dev/null
++++ b/docs/release-gate-02/TASK-G-PRODUCTION-BLOCKER-MATRIX.md
+@@ -0,0 +1,57 @@
++# HSE-RELEASE-GATE-02 任务 G：生产阻断矩阵与门禁结论
++
++- 固定代码基线：`84ebfeef978f4463885437c6ce66de6ab7103a31`（Tree `b5c63053b449cbb63a306e8b552d52b61fd4d2fc`）
++- 上轮状态（RELEASE-GATE-01）：技术 `PASS_WITH_GAPS`；生产 `PRODUCTION_NOT_READY`；不具备进入正式生产发布审批条件。
++- 本轮判定：**生产状态 `PRODUCTION_NOT_READY`；仍不具备进入正式生产发布审批（`RELEASE_APPROVAL_ELIGIBLE`）条件。**
++- 原因概要：本机可完成的原生部署候选、生产迁移包装器、备份恢复脚本、API readiness、Worker 单实例/健康门禁、JSONB 边界已实现并验证；但 **所有真实生产运行态/外部服务/云端备份/PITR/生产克隆迁移演练/旧入口业务范围确认均未取得授权证据**，P0 仍存在未关闭项（P0-1 生产执行演练、P0-2 云备份恢复闭环、P0-3 旧 H5/小程序范围确认与对账未关闭；P0-4 已通过原生部署路径选择规避）。
++
++## 1. 原 P0 阻断项变化矩阵
++
++| 编号 | 原阻断项 | 原阻断是否关闭 | 关闭依据/本轮变化 | 仅本机验证？ | 仍需真实生产只读证据？ | 仍需云端备份恢复演练？ | 仍需 Ubuntu systemd 运行态验证？ | 仍需真实飞书测试？ | 仍需旧 H5/小程序迁移对账？ | 允许进入正式生产发布审批？ |
++| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
++| P0-1 | 生产迁移执行链未闭环（006/009/013 重写/回填、无生产备份前置/锁窗/回滚运行态） | **未关闭（部分进展）** | 已新增独立 `run-production-migrations.cjs`：复用正式账本/SHA/顺序/事务/advisory lock；默认拒绝，强制生产开关、预期 DB/host、版本范围、备份 meta 校验、精确人工确认；禁止 `--force/--skip-sha/--ignore-backup/--drop/--down/--password`；本机合成库 38/38 PASS（含 21 项拒绝、锁冲突回滚、006/009/013/014 幂等与历史行保留）；014 顶层 BEGIN/COMMIT 已移除。**但包装器尚未在从生产备份克隆的预发库执行 001→014 全链，生产锁窗/耗时/回滚演练无证据，未执行任何生产迁移。** | 是（包装器/合成库仅本机） | 是（P1-1 版本/权限/Schema 只读基线） | 是（备份 meta 生产校验、恢复演练） | 否（迁移包装器可独立宿主执行；但部署回滚需 systemd/原生验证） | 否（不依赖飞书） | 否（但生产克隆迁移需历史数据核对） | **否** |
++| P0-2 | 生产备份/恢复与系统可恢复性未验证（旧脚本绑定 Docker `hse-db`，无腾讯云 PG 备份/PITR/恢复演练） | **未关闭（部分进展）** | 已新增 `native-pg-backup.cjs`（外部连接参数、密码仅环境/受保护文件、SHA256、`pg_restore --list`、meta）、`native-pg-restore-verify.cjs`（仅本机 loopback 非5432 `test_*`、拒绝覆盖/密码参数、不 DROP）；合成库备份/恢复 PASS，拒绝门禁全部 exit 2；已写保留策略/异地加密/RPO-RTO 模板。**但腾讯云自动备份策略、PITR 能力/保留期、真实生产备份与云端恢复演练均 `NOT_CONFIRMED`/`NOT_RUN`；不得用本机 `pg_dump` 冒充云备份/PITR。** | 是（脚本与合成库）；否（云侧） | 是（PG 只读版本/备份权限/账号） | 是（必须） | 否（备份脚本宿主执行，但生产发布流程需主机确认） | 否 | 否 | **否** |
++| P0-3 | 旧 H5/飞书主台账向 PG 迁移与对账未端到端验证；小程序 `/api/mobile/*` 未迁完；停旧入口有数据未入 PG/业务中断风险 | **未关闭（已重新收窄，不以旧入口保留关闭）** | 已新增 `TASK-D-FIRST-RELEASE-DOUBLE-WRITE-BOUNDARY.md`：确认旧 H5 只写飞书主台账（三违+网格巡查）、不自动同步 PG、旧 Worker 不连 PG；**重新判定**：新 PG 首发不启用三违/网格巡查现场写入、不启用旧 H5 照片/附件双写、不启用 Outbox→飞书；可安全判定的最小首发仅新 HSE 登录/权限+只读看板；其余业务（含隐患/事故/培训/检查/附件/告警/通知/工作流/应急等）未取得业务确认与生产只读核对，全部标**暂不进入首发**；小程序未迁页面不得擅宣可用。**P0-3 仍阻断“完整首发/切流/停旧入口”，不能关闭。** | 否（业务范围判定为文档/代码证据，非生产确认） | 是（生产只读核对旧 H5/旧 Worker 实际写入目标表） | 否 | 否 | 否（但启用飞书同步时需 P1-5） | 是（业务签字+迁移对账+小程序逐页迁移验收必须） | **否** |
++| P0-4 | Docker Compose 生产路径硬编码本地 `hse-db`/旧初始化，会造成数据分叉 | **已通过部署路径选择规避（关闭，不再阻断原生路径）** | 本轮选择**原生 Node.js + systemd + 腾讯云 PG 外部权威**路径，提供独立 `hse-api.service`/`hse-outbox-worker.service`、独立 env 模板、部署/回滚脚本与静态校验 71/71；不再使用 `docker-compose.production.yml` 的本地 `hse-db` 路径。**不得按现状使用旧 Docker Compose 路径部署生产**；若未来改回 Docker 需重新评审。 | 是（路径选择与静态校验本机；systemd 运行态另列 P1-3） | 否（部署路径已选；主机基线仍 P1-4） | 否 | 是（原生部署实际运行态见 P1-3） | 否 | 否 | **是（该项不再构成原生路径阻断）** |
++
++## 2. P1 阻断项矩阵
++
++| 编号 | P1 阻断项 | 是否关闭 | 本轮变化/依据 | 仅本机验证？ | 仍需真实生产只读证据？ | 仍需云端备份恢复演练？ | 仍需 Ubuntu systemd 运行态验证？ | 仍需真实飞书测试？ | 仍需旧 H5/小程序迁移对账？ | 允许进入正式生产发布审批？ |
++| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
++| P1-1 | 生产 PG 版本/扩展/权限/Schema 只读基线缺失（最低 PG16+ / `pg_input_is_valid`、pgcrypto） | **未关闭** | 006 继续使用 `pg_input_is_valid`（PG16+）；本机仅 PG17.10。任务 E 将 PG 版本/ext/pgcrypto/Schema/账本/权限全部列 `NOT_CONFIRMED` 并给出只读 SQL；无生产连接授权，不猜测。 | 否（本机 PG17.10 不能代替） | **是** | 否 | 否 | 否 | 否 | **否** |
++| P1-2 | 未在生产克隆/预发完成 20 个正式迁移全链路、数据对账、锁等待/耗时与回滚演练 | **未关闭** | 本机合成库 006/009/013/014 与包装器 38/38 PASS；生产克隆/预发、真实数据规模、锁等待/耗时、回滚演练仍 `NOT_RUN`；生产只读 DB 规模查询在 E-5。 | 是（合成库） | 是（生产版本/Schema/规模 + 备份） | 是（克隆源备份） | 否（需预发数据库/执行环境，可与 systemd 预发同机验证） | 否 | 是（历史数据保留核对） | **否** |
++| P1-3 | 原生 Node 部署产物缺失（systemd unit、Worker 守护、DB 就绪探针、Worker 环境模板、部署/回滚脚本） | **未关闭（代码候选已完成，运行态待验证）** | 已新增 6 个 systemd unit/timer、API/Worker 独立 env 模板（补全 Worker 必需变量、`appToken:tableId` 示例、占位改 `__REQUIRED_*`）、deploy/rollback/logrotate、静态校验 71/71 PASS；API `/api/health/ready` 真实进程断连/恢复 11/11 PASS；Worker 单实例/健康门禁 8/8 PASS、Worker current candidate 8/8 PASS。**Ubuntu systemd 真实启动/重启/崩溃拉起/timer/日志轮转/SIGTERM 优雅退出 `NOT_RUN`。** | 是（静态/Windows 等价进程） | 否（但 P1-4 主机基线相关） | 否 | **是** | 否 | 否 | **否** |
++| P1-4 | 生产主机与网关只读运行态基线缺失（OS/Node/systemd/Nginx/TLS/端口/旧进程/旧 Worker） | **未关闭** | 任务 E 已核查本机工具存在性（ssh 存在、tccli/cloudflared/wrangler 缺失、ssh 配置存在但未读内容未连接）；所有主机/Nginx/TLS/端口/旧进程/旧 Worker 项 `NOT_CONFIRMED`；给出最小只读命令与授权清单。 | 否 | **是** | 否 | 是（systemd 状态只读） | 否 | 是（旧 H5/Worker 运行方式只读） | **否** |
++| P1-5 | 真实飞书 API 未验证（仅本机 Mock，缺独立测试应用/凭据，限流/Token/超时/重试/幂等/对账未观测） | **未关闭（条件性阻断）** | 原生 Worker env 模板已补全 `FEISHU_CLIENT_MODULE`、`OUTBOX_FIELD_RESOLVER_MODULE`、`OUTBOX_FIELD_SCHEMA_MODULE`、`FEISHU_SYNC_SCHEMA_JSON`、`FEISHU_SYNC_ALLOWED_TARGETS`（`appToken:tableId`）等；`FEISHU_SYNC_ENABLED=false` 默认关闭；未调用真实 API、未读/上传生产密钥。若首发坚持 PG-only 且 `FEISHU_SYNC_ENABLED=false`，并取得业务书面接受飞书副本暂不更新，该项可作为条件性不阻断；**开启真实飞书同步前必须关闭**。 | 是（仅 Mock/静态/本机） | 条件性（生产只读对账授权） | 否 | 否 | **是**（真实 API 与独立测试凭据授权） | 是（对账/旧入口确认） | **否（开启飞书时）；若 PG-only 且业务签字可条件性不阻断，但整体仍受 P0/P1 阻断** |
++| P1-6 | 真实微信小程序/COS/Cloudflare 等外部服务联调未授权/未验证 | **未关闭（条件性阻断）** | 任务 D 已明确小程序 `/api/mobile/*` 未迁页面/接口不进入首发，不切断旧入口；首发若仅用新 HSE 登录/权限+只读看板且不启用小程序/COS 公网入口，则须取得业务确认并保持旧入口；否则仍必须完成联调。 | 否 | 是（生产只读核对旧入口/配置） | 否 | 否 | 否 | 是（小程序逐页迁移对账） | **否（整体）；首发范围明确排除并签字后条件性不阻断** |
++| P1-7 | 目标生产 Node 24 运行态未验证（本机 Node v22.23.2，Runbook 要求 Node24） | **未关闭** | 本机所有验证均在 Node v22.23.2；未安装/切换 Node24，未盘点目标主机；原生 unit 模板默认 `/usr/bin/node` 需与目标主机实际路径/版本核对。 | 否 | 是（主机 Node 版本只读） | 否 | **是**（目标 Ubuntu/Node24 运行态） | 否 | 否 | **否** |
++
++## 3. P2 事项矩阵（发布后可受控处理，须明确责任与期限）
++
++| 编号 | 事项 | 当前状态 | 本轮变化/证据 | 阻断发布 | 本机可完成 | 需用户单独授权 |
++| --- | --- | --- | --- | --- | --- | --- |
++| P2-1 | 25 项旧测试债务治理（15 历史夹具/断言/收集、6 新接口替代、2 非首发） | 已分类，未批量改绿 | 沿用 `docs/release-gate/LEGACY-25-TEST-DISPOSITION.md`；本轮 Jest 主套件 3 项失败：1 项并行上传临时文件冲突单跑 17/17 PASS，2 项为基线已有审计快照漂移（`t3-schema-compat-audit.json` 最后更新早于 Task03 新增文件/迁移）；未删除/降低断言、未批量改绿历史债务。 | 否 | 是 | 否 |
++| P2-2 | `/api/health` 匿名探活不检测 DB | **本机代码已提供 readiness 端点，生产未验证** | 新增匿名 `GET /api/health/ready`（PG `SELECT 1`，503/200），11/11 本机真实进程断连/恢复 PASS；旧 `/api/health` 仍保留 liveness；生产 Nginx/监控接入未做（P1-4）。 | 否（部署时须接入 readiness 探针） | 是 | 否（生产变更另授权） |
++| P2-3 | 配置/文档不一致（旧 ecosystem/旧 env/Docker/Windows 预案） | **部分处理** | 新增 native env/unit/deploy/rollback 候选模板；旧 `ecosystem.config.js`、`deploy/.env.production.example`、旧 Docker/Windows 文档未删除/未全面统一；发布清单须明确仅用原生候选模板，禁止误用旧 Docker 路径。 | 否（若误用旧模板可升级 P1） | 是 | 否 |
++| P2-4 | `check-outbox-reconciliation.cjs` 生产只读对账入口缺失（仅 `test_*`/非5432） | 未改 | 仍仅测试库；PG-only 且飞书关闭时非阻断；启用飞书时为 P1-5 前置。 | 否（关闭飞书时）；启用升级 P1 | 部分可 | 是（生产只读入口授权） |
++| P2-5 | 前端构建残留警告/旧测试脚本清理 | 本轮前端生产构建 PASS，非阻断警告保留 | `F:\hse-local-test\logs\release-gate-02\frontend-build.log`：exit 0，built in 6m16s，dist 429 文件/7,825,579 bytes；`%VITE_APP_TITLE%`/chunk >500kB/`:deep` 提示不影响产物；dist 未纳入提交。 | 否 | 是 | 否 |
++| P2-6 | 生产运维可观测性：日志轮转、告警阈值、备份恢复演练周期、发布/回滚记录 | 已提供原生 logrotate/health timer 模板与 RPO/RTO 模板；生产未接入 | systemd/timer/logrotate 运行态 `NOT_RUN`（P1-3/P1-4）。 | 否（监控基线由 P1-3/P0-2 前置） | 部分 | 部分（云资源/主机接入） |
++| P2-7 | 旧脚本/审批外 SQL/文档退役 | 未改 | `scripts/init-db.sh`、`server/sql/pending-approval/**` 等未用于本轮；发布操作清单须明确仅用正式迁移包装器与原生流程。 | 否（误用则升级 P1） | 是 | 否 |
++
++## 4. 明确结论
++
++1. **是否具备进入正式生产发布审批条件：否。** 本轮虽关闭了 P0-4（部署路径选择规避：采用原生 Node+systemd，不再使用 Docker 本地 `hse-db`），并补齐 P0-1/P0-2/P1-3 的本机代码候选与验证证据，但 P0-1（生产克隆迁移演练/生产执行）、P0-2（腾讯云备份/PITR 与云端恢复）、P0-3（旧 H5/小程序范围确认/历史迁移对账/业务签字）仍未关闭；P1-1/P1-2/P1-3 运行态/P1-4/P1-7 等真实生产与 Ubuntu 运行态验证均未取得授权证据。
++2. **可进入审批的最小路径（均需用户单独授权，本轮未执行）**：
++   - 取得 P1-1 生产 PG 只读版本/扩展/权限/Schema 基线；若版本 <16，先做最小兼容补丁并在等价版本验证，不改生产。
++   - 完成 P1-4 主机/Nginx/TLS/旧进程只读基线；在授权预发 Ubuntu 22.04 + Node24 验证 P1-3/P1-7 的原生 systemd 运行态。
++   - 在授权隔离预发用生产备份克隆执行 P0-1/P1-2 全链迁移演练、锁等待/耗时/回滚演练；完成 P0-2 腾讯云备份/PITR 确认与隔离恢复演练。
++   - 按任务 D 逐业务取得业务确认：首发若仅新 HSE 登录/权限+只读看板且不启用三违/网格巡查现场采集/旧入口切流，可显著缩小首发风险面；但 P0-3 仍需生产只读核对旧 H5/旧 Worker 写入表与业务签字，不能以“旧入口保留”关闭。
++   - 若启用飞书同步，先完成 P1-5 真实飞书 API 验证；若启用小程序/COS/Cloudflare，先完成 P1-6。
++   - 由 ChatGPT 独立验收并完成用户正式发布审批；本清单与任何本机测试 PASS 均**不授权生产变更，不宣布生产 READY**。
++
++## 5. 固定状态
++
++- 最终状态：**`COMPLETED — WAITING FOR CHATGPT INDEPENDENT ACCEPTANCE`**
++- 技术状态：**`PASS_WITH_GAPS`**
++- 生产状态：**`PRODUCTION_NOT_READY`**
++- 是否允许进入正式生产发布审批：**否**
+diff --git a/server/app.js b/server/app.js
+index c3f55561..88a1fed9 100644
+--- a/server/app.js
++++ b/server/app.js
+@@ -317,6 +317,39 @@ app.get('/metrics', authMiddleware, requireRole('system_admin', 'admin'), (req,
+   res.send(metrics.getMetricsString());
+ });
+ 
++// ========= 就绪探针（HSE-RELEASE-GATE-02） =========
++// 仅用于部署/监控判定"API 进程可接收且 PostgreSQL 当前可达"；必须真实查询 SELECT 1。
++// 返回最小非敏感字段：status/database/timestamp；失败返回 503，不暴露数据库主机、库名、账号或原始错误。
++app.get('/api/health/ready', async (req, res) => {
++  res.set('Cache-Control', 'no-store');
++  const started = Date.now();
++  let timer = null;
++  try {
++    await Promise.race([
++      pool.query('SELECT 1 AS ok'),
++      new Promise((_, reject) => {
++        timer = setTimeout(() => reject(new Error('READINESS_DB_TIMEOUT')), 2000);
++        if (timer && typeof timer.unref === 'function') timer.unref();
++      }),
++    ]);
++    clearTimeout(timer);
++    return res.status(200).json({
++      status: 'ready',
++      database: 'connected',
++      responseTimeMs: Date.now() - started,
++      timestamp: new Date().toISOString(),
++    });
++  } catch (_) {
++    clearTimeout(timer);
++    return res.status(503).json({
++      status: 'not_ready',
++      database: 'disconnected',
++      responseTimeMs: Date.now() - started,
++      timestamp: new Date().toISOString(),
++    });
++  }
++});
++
+ // ========= 健康检查接口（v4.1 增强版；匿名响应最小化） =========
+ // 匿名（无有效 token）只返回存活必需的最小字段；携带有效 access token 时
+ // 额外返回 database/memory/ai 详情。不向匿名暴露数据库版本/主机/库名/错误详情。
+diff --git a/server/db/migrations/006_r04_dual_deploy_audit_table.sql b/server/db/migrations/006_r04_dual_deploy_audit_table.sql
+index aa28fbe2..c5c02562 100644
+--- a/server/db/migrations/006_r04_dual_deploy_audit_table.sql
++++ b/server/db/migrations/006_r04_dual_deploy_audit_table.sql
+@@ -57,7 +57,8 @@ BEGIN
+     ALTER TABLE public.sys_operation_log ALTER COLUMN module TYPE VARCHAR(100);
+   END IF;
+ 
+-  -- detail：旧版为 TEXT 时无损转换为 JSONB（合法 JSON 对象/数组正常转换；其余文本含形似 JSON 的非法文本保留为 {"legacy_text": ...}，不丢历史日志）
++  -- detail：旧版为 TEXT 时无损转换为 JSONB（合法 JSON 对象/数组/标量均正常转换；其余普通文本或形似 JSON 的非法文本
++  -- 保留原始文本为 {"legacy_text": ...}，不丢历史日志；空字符串/纯空白转 NULL；不删除、不覆盖历史记录）
+   IF EXISTS (SELECT 1 FROM information_schema.columns
+               WHERE table_schema='public' AND table_name='sys_operation_log' AND column_name='detail'
+                 AND data_type IN ('text', 'character varying')) THEN
+@@ -66,7 +67,7 @@ BEGIN
+       USING (
+         CASE
+           WHEN detail IS NULL OR btrim(detail::text) = '' THEN NULL
+-          WHEN btrim(detail::text) ~ '^[\[{]' AND pg_input_is_valid(btrim(detail::text), 'jsonb') THEN btrim(detail::text)::jsonb
++          WHEN pg_input_is_valid(btrim(detail::text), 'jsonb') THEN btrim(detail::text)::jsonb
+           ELSE jsonb_build_object('legacy_text', detail::text)
+         END
+       );
+diff --git a/server/db/migrations/014_rule_engine_observability_columns.sql b/server/db/migrations/014_rule_engine_observability_columns.sql
+index 2da85a9e..21e328f1 100644
+--- a/server/db/migrations/014_rule_engine_observability_columns.sql
++++ b/server/db/migrations/014_rule_engine_observability_columns.sql
+@@ -13,8 +13,8 @@
+ --   不改变任何权限/扣分行为；全部语句幂等，可重复执行，不 DROP 任何对象。
+ -- ============================================================
+ 
+-BEGIN;
+-
++-- 说明：迁移执行器（run-migrations.cjs / 生产迁移包装器）统一托管 BEGIN/COMMIT 与账本写入；
++-- 本文件不得再包含顶层事务控制语句，否则会提前提交外层事务，破坏 DDL 与账本原子性。
+ ALTER TABLE public.hse_assessment_rule ADD COLUMN IF NOT EXISTS adapter_key VARCHAR(50);
+ ALTER TABLE public.hse_assessment_rule ADD COLUMN IF NOT EXISTS integration_status VARCHAR(20) NOT NULL DEFAULT 'manual';
+ ALTER TABLE public.hse_assessment_rule ADD COLUMN IF NOT EXISTS integration_note TEXT;
+@@ -36,5 +36,3 @@ COMMENT ON COLUMN public.hse_assessment_rule.last_run_summary IS '最近执行
+ CREATE INDEX IF NOT EXISTS idx_rule_integration
+   ON public.hse_assessment_rule (integration_status)
+   WHERE is_deleted = FALSE;
+-
+-COMMIT;
+diff --git a/server/db/migrations/run-migrations.cjs b/server/db/migrations/run-migrations.cjs
+index 2ce5268b..be3d2b05 100644
+--- a/server/db/migrations/run-migrations.cjs
++++ b/server/db/migrations/run-migrations.cjs
+@@ -44,16 +44,27 @@ function assertSafeTestDatabaseName(dbName) {
+   }
+ }
+ 
+-async function assertConnectedDatabase(client, expectedDbName) {
+-  assertSafeTestDatabaseName(expectedDbName);
++async function assertCurrentDatabase(client, expectedDbName) {
++  if (!expectedDbName || typeof expectedDbName !== 'string') {
++    throw new Error('[migration] 未显式指定预期数据库名，拒绝执行');
++  }
+   const r = await client.query('SELECT current_database() AS db_name, current_user AS db_user, inet_server_addr()::text AS server_addr, inet_server_port() AS server_port');
+   const actual = r.rows[0].db_name;
+   if (actual !== expectedDbName) {
+-    throw new Error(`[migration] 连接库名(${actual})与期望测试库(${expectedDbName})不一致，已中止`);
++    throw new Error(`[migration] 连接库名(${actual})与期望库名(${expectedDbName})不一致，已中止`);
+   }
+   return r.rows[0];
+ }
+ 
++async function assertConnectedDatabase(client, expectedDbName) {
++  assertSafeTestDatabaseName(expectedDbName);
++  const info = await assertCurrentDatabase(client, expectedDbName);
++  if (info.db_name !== expectedDbName) {
++    throw new Error(`[migration] 连接库名(${info.db_name})与期望测试库(${expectedDbName})不一致，已中止`);
++  }
++  return info;
++}
++
+ function listMigrationFiles() {
+   return fs.readdirSync(MIGRATION_DIR)
+     .filter((f) => /^\d{3}_[a-z0-9_]+\.sql$/.test(f))
+@@ -72,45 +83,124 @@ function findDownFile(version) {
+   return hit ? { name: hit, sql: fs.readFileSync(path.join(dir, hit), 'utf8') } : null;
+ }
+ 
+-async function applyUp(client, { expectedDbName, onlyVersions, dryRun = false } = {}) {
+-  await assertConnectedDatabase(client, expectedDbName);
++function validateMigrationFileContent(m) {
++  // 迁移执行器自己负责 BEGIN/COMMIT/advisory lock/账本写入；禁止迁移文件内再出现顶层事务控制，
++  // 否则内层 COMMIT 会提前提交外层事务，破坏 DDL 与 schema_migrations 账本写入的原子性。
++  if (/^\s*(BEGIN|COMMIT)\s*;/im.test(m.sql)) {
++    const err = new Error(`[migration] 迁移文件 ${m.name} 含顶层 BEGIN/COMMIT，拒绝在托管事务中执行`);
++    err.code = 'MIGRATION_FILE_CONTAINS_TRANSACTION_CONTROL';
++    throw err;
++  }
++}
++
++/**
++ * 可复用的正式迁移 core（HSE-RELEASE-GATE-02 生产包装器复用）：
++ * - 调用方必须已完成目标库/主机/授权门禁并完成 assertCurrentDatabase；
++ * - 复用正式账本 schema_migrations、SHA256 校验、版本顺序、单迁移事务与 advisory lock；
++ * - 支持显式版本范围（fromVersion/toVersion），要求范围之前的正式迁移均已入账（禁止跳序）；
++ * - 支持 lock_timeout/statement_timeout 供生产窗口和锁风险验证使用。
++ */
++async function applyUpCore(client, {
++  expectedDbName,
++  fromVersion,
++  toVersion,
++  onlyVersions,
++  dryRun = false,
++  lockTimeoutMs,
++  statementTimeoutMs,
++  onMigrationStart,
++} = {}) {
++  await assertCurrentDatabase(client, expectedDbName);
+   await client.query(LEDGER_DDL);
+   const appliedRows = (await client.query('SELECT version, sha256 FROM public.schema_migrations')).rows;
+   const appliedMap = new Map(appliedRows.map((r) => [r.version, r.sha256]));
+   const all = listMigrationFiles();
+   for (const m of all) {
++    validateMigrationFileContent(m);
+     if (appliedMap.has(m.version) && appliedMap.get(m.version) !== m.sha256) {
+       throw new Error(`[migration] 已应用迁移 ${m.version} 内容 SHA256 与账本不一致，拒绝执行`);
+     }
+   }
+ 
++  let candidates = all;
++  if (fromVersion || toVersion) {
++    if (!fromVersion || !toVersion) {
++      const err = new Error('[migration] 显式版本范围必须同时提供起始版本与结束版本');
++      err.code = 'MIGRATION_RANGE_INCOMPLETE';
++      throw err;
++    }
++    const fromFile = all.find((m) => m.version === fromVersion);
++    const toFile = all.find((m) => m.version === toVersion);
++    if (!fromFile || !toFile) {
++      const err = new Error(`[migration] 版本范围不在正式迁移清单中: ${fromVersion}..${toVersion}`);
++      err.code = 'MIGRATION_RANGE_UNKNOWN_VERSION';
++      throw err;
++    }
++    if (Number(fromVersion) > Number(toVersion)) {
++      const err = new Error(`[migration] 版本范围倒置: ${fromVersion} > ${toVersion}`);
++      err.code = 'MIGRATION_RANGE_INVERTED';
++      throw err;
++    }
++    const earlierUnapplied = all.filter((m) => Number(m.version) < Number(fromVersion) && !appliedMap.has(m.version));
++    if (earlierUnapplied.length > 0) {
++      const err = new Error(`[migration] 版本范围 ${fromVersion}..${toVersion} 之前存在未应用正式迁移，拒绝跳序: ${earlierUnapplied.map((m) => m.version).join(',')}`);
++      err.code = 'MIGRATION_PRECONDITION_EARLIER_UNAPPLIED';
++      err.earlierUnapplied = earlierUnapplied.map((m) => m.version);
++      throw err;
++    }
++    candidates = all.filter((m) => Number(m.version) >= Number(fromVersion) && Number(m.version) <= Number(toVersion));
++  }
++  if (onlyVersions) candidates = candidates.filter((m) => onlyVersions.includes(m.version));
++
+   const results = [];
+-  const targets = all.filter((m) => !appliedMap.has(m.version) && (!onlyVersions || onlyVersions.includes(m.version)));
++  const targets = candidates.filter((m) => !appliedMap.has(m.version));
+   for (const m of targets) {
++    if (typeof onMigrationStart === 'function') onMigrationStart(m);
+     const started = Date.now();
+     await client.query('BEGIN');
+     try {
++      if (Number.isInteger(lockTimeoutMs) && lockTimeoutMs > 0) {
++        await client.query(`SET LOCAL lock_timeout = '${lockTimeoutMs}ms'`);
++      }
++      if (Number.isInteger(statementTimeoutMs) && statementTimeoutMs > 0) {
++        await client.query(`SET LOCAL statement_timeout = '${statementTimeoutMs}ms'`);
++      }
+       await client.query(`SELECT pg_advisory_xact_lock(${MIGRATION_LOCK_KEY})`);
+       await client.query(m.sql);
++      const executionMs = Date.now() - started;
+       await client.query(
+         'INSERT INTO public.schema_migrations (version, name, sha256, execution_ms) VALUES ($1, $2, $3, $4)',
+-        [m.version, m.name, m.sha256, Date.now() - started]
++        [m.version, m.name, m.sha256, executionMs]
+       );
+       if (dryRun) {
+         await client.query('ROLLBACK');
+-        results.push({ version: m.version, name: m.name, status: 'dry_run_rolled_back' });
++        results.push({ version: m.version, name: m.name, status: 'dry_run_rolled_back', sha256: m.sha256, execution_ms: executionMs });
+       } else {
+         await client.query('COMMIT');
+-        results.push({ version: m.version, name: m.name, status: 'applied', sha256: m.sha256 });
++        results.push({ version: m.version, name: m.name, status: 'applied', sha256: m.sha256, execution_ms: executionMs });
+       }
+     } catch (err) {
+       await client.query('ROLLBACK').catch(() => {});
++      err.migrationVersion = m.version;
++      err.migrationName = m.name;
++      err.migrationElapsedMs = Date.now() - started;
+       throw err;
+     }
+   }
+   return results;
+ }
+ 
++async function applyUp(client, { expectedDbName, onlyVersions, dryRun = false } = {}) {
++  await assertConnectedDatabase(client, expectedDbName);
++  return applyUpCore(client, {
++    expectedDbName,
++    onlyVersions,
++    dryRun,
++    fromVersion: undefined,
++    toVersion: undefined,
++  });
++}
++
+ async function applyDown(client, { version, expectedDbName, dryRun = false } = {}) {
+   await assertConnectedDatabase(client, expectedDbName);
+   if (!version) throw new Error('[migration] --down 必须指定版本号（如 001）');
+@@ -182,4 +272,17 @@ if (require.main === module) {
+   });
+ }
+ 
+-module.exports = { applyUp, applyDown, getStatus, assertSafeTestDatabaseName, assertConnectedDatabase, listMigrationFiles };
++module.exports = {
++  applyUp,
++  applyUpCore,
++  applyDown,
++  getStatus,
++  assertSafeTestDatabaseName,
++  assertConnectedDatabase,
++  assertCurrentDatabase,
++  listMigrationFiles,
++  validateMigrationFileContent,
++  LEDGER_DDL,
++  MIGRATION_LOCK_KEY,
++  sha256,
++};
+diff --git a/server/db/migrations/run-production-migrations.cjs b/server/db/migrations/run-production-migrations.cjs
+new file mode 100644
+index 00000000..c093abaa
+--- /dev/null
++++ b/server/db/migrations/run-production-migrations.cjs
+@@ -0,0 +1,407 @@
++#!/usr/bin/env node
++'use strict';
++
++/**
++ * HSE-RELEASE-GATE-02：生产正式迁移包装器（独立于测试迁移执行器）。
++ *
++ * 设计目标：
++ * - 复用 run-migrations.cjs 的正式账本 schema_migrations、SHA256 校验、正式迁移顺序、
++ *   单迁移事务与 advisory lock（applyUpCore），不复制/改写迁移 SQL；
++ * - 默认拒绝执行（无参数、缺任一显式门禁都 exit 2 并输出 blockers）；
++ * - 强制同时具备：ALLOW_PRODUCTION_MIGRATION=1 开关、预期数据库名、预期数据库主机、
++ *   显式迁移版本范围（--from/--to）、备份完成校验文件、精确人工确认参数；
++ * - 禁止 --force / --skip-sha / --ignore-backup 等绕过参数（未知参数一律拒绝）；
++ * - 非 synthetic 模式拒绝 loopback/本机测试库，避免把本机测试库伪称生产执行；
++ * - --synthetic-test-only 仅用于本机合成 test_* 库验证安全门禁，输出明确标记
++ *   syntheticTestOnly=true / productionExecution=false；
++ * - down migration 不在本包装器执行范围；不得把含 DROP 的 down 脚本作为自动生产回滚。
++ *
++ * 退出码：0 成功；1 执行失败（事务回滚并由审计记录）；2 参数/安全门禁拒绝（未连接数据库）。
++ */
++
++const fs = require('fs');
++const path = require('path');
++const crypto = require('crypto');
++const { Client } = require('pg');
++const {
++  applyUpCore,
++  listMigrationFiles,
++  sha256,
++  MIGRATION_LOCK_KEY,
++} = require('./run-migrations.cjs');
++
++const DEFAULT_MAX_BACKUP_AGE_HOURS = 24;
++const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1']);
++const FORBIDDEN_ARGS = new Set(['--force', '--skip-sha', '--skip-lock', '--skip-backup', '--ignore-backup', '--yes', '--drop', '--down', '--password']);
++
++function parseArgs(argv) {
++  const opts = {
++    syntheticTestOnly: false,
++    expectedDb: null,
++    expectedHost: null,
++    fromVersion: null,
++    toVersion: null,
++    backupVerificationFile: null,
++    confirm: null,
++    auditFile: null,
++    lockTimeoutMs: null,
++    statementTimeoutMs: null,
++    maxBackupAgeHours: DEFAULT_MAX_BACKUP_AGE_HOURS,
++    help: false,
++    unknownArgs: [],
++  };
++  const valueArgs = new Set([
++    '--expected-db', '--expected-host', '--from', '--to',
++    '--backup-verification-file', '--confirm', '--audit-file',
++    '--lock-timeout-ms', '--statement-timeout-ms', '--max-backup-age-hours',
++  ]);
++  const assign = (key, value) => {
++    if (value === undefined || value === null || String(value).trim() === '') {
++      opts.__missingValue = opts.__missingValue || [];
++      opts.__missingValue.push(key);
++      return;
++    }
++    opts[key] = String(value);
++  };
++  for (let i = 0; i < argv.length; i += 1) {
++    const arg = argv[i];
++    if (arg === '--help' || arg === '-h') { opts.help = true; continue; }
++    if (arg === '--synthetic-test-only') { opts.syntheticTestOnly = true; continue; }
++    if (FORBIDDEN_ARGS.has(arg) || [...FORBIDDEN_ARGS].some((f) => arg.startsWith(`${f}=`))) {
++      // 绝不回显可能携带凭据的参数值（仅记录参数名）
++      opts.unknownArgs.push(arg.includes('=') ? arg.slice(0, arg.indexOf('=')) : arg);
++      if (!arg.includes('=') && i + 1 < argv.length && !argv[i + 1].startsWith('--')) i += 1;
++      continue;
++    }
++    let key = arg;
++    let val;
++    const eq = arg.indexOf('=');
++    if (eq > 0) { key = arg.slice(0, eq); val = arg.slice(eq + 1); }
++    if (!valueArgs.has(key)) {
++      opts.unknownArgs.push(arg);
++      continue;
++    }
++    if (val === undefined) val = argv[++i];
++    const map = {
++      '--expected-db': 'expectedDb',
++      '--expected-host': 'expectedHost',
++      '--from': 'fromVersion',
++      '--to': 'toVersion',
++      '--backup-verification-file': 'backupVerificationFile',
++      '--confirm': 'confirm',
++      '--audit-file': 'auditFile',
++      '--lock-timeout-ms': 'lockTimeoutMs',
++      '--statement-timeout-ms': 'statementTimeoutMs',
++      '--max-backup-age-hours': 'maxBackupAgeHours',
++    };
++    assign(map[key], val);
++  }
++  for (const k of ['lockTimeoutMs', 'statementTimeoutMs']) {
++    if (opts[k] !== null) {
++      const n = Number(opts[k]);
++      if (!Number.isInteger(n) || n < 1 || n > 24 * 60 * 60 * 1000) {
++        opts.unknownArgs.push(`invalid:${k}=${opts[k]}`);
++      } else opts[k] = n;
++    }
++  }
++  {
++    const n = Number(opts.maxBackupAgeHours);
++    if (!Number.isFinite(n) || n <= 0 || n > 24 * 30) opts.unknownArgs.push(`invalid:maxBackupAgeHours=${opts.maxBackupAgeHours}`);
++    else opts.maxBackupAgeHours = n;
++  }
++  return opts;
++}
++
++function expectedConfirmToken({ expectedDb, expectedHost, fromVersion, toVersion }) {
++  return `MIGRATE ${expectedDb} ON ${expectedHost} VERSIONS ${fromVersion}-${toVersion}`;
++}
++
++function fileSha256(filePath) {
++  return crypto.createHash('sha256').update(fs.readFileSync(filePath)).digest('hex');
++}
++
++function validateBackupVerification({ filePath, expectedDb, expectedHost, maxAgeHours, now = Date.now() }) {
++  const blockers = [];
++  if (!filePath) {
++    blockers.push('BACKUP_VERIFICATION_FILE_MISSING');
++    return { blockers, verification: null };
++  }
++  const abs = path.resolve(filePath);
++  if (!fs.existsSync(abs)) {
++    blockers.push(`BACKUP_VERIFICATION_FILE_NOT_FOUND:${abs}`);
++    return { blockers, verification: null };
++  }
++  let meta;
++  try {
++    meta = JSON.parse(fs.readFileSync(abs, 'utf8'));
++  } catch (_) {
++    blockers.push('BACKUP_VERIFICATION_FILE_INVALID_JSON');
++    return { blockers, verification: null };
++  }
++  if (!meta || typeof meta !== 'object') blockers.push('BACKUP_VERIFICATION_FILE_INVALID_OBJECT');
++  else {
++    if (meta.status !== 'PASS') blockers.push(`BACKUP_STATUS_NOT_PASS:${String(meta.status)}`);
++    if (meta.database !== expectedDb) blockers.push(`BACKUP_DATABASE_MISMATCH:${String(meta.database)}`);
++    if (meta.host !== expectedHost) blockers.push(`BACKUP_HOST_MISMATCH:${String(meta.host)}`);
++    if (meta.pgRestoreListVerified !== true) blockers.push('BACKUP_PG_RESTORE_LIST_NOT_VERIFIED');
++    if (!/^[0-9a-f]{64}$/i.test(String(meta.dumpSha256 || ''))) blockers.push('BACKUP_DUMP_SHA256_MISSING_OR_INVALID');
++    if (!meta.backupFile || !String(meta.backupFile).trim()) blockers.push('BACKUP_FILE_PATH_MISSING');
++    if (!meta.completedAt || Number.isNaN(Date.parse(meta.completedAt))) blockers.push('BACKUP_COMPLETED_AT_INVALID');
++    if (meta.completedAt && !Number.isNaN(Date.parse(meta.completedAt))) {
++      const ageHours = (now - Date.parse(meta.completedAt)) / 3600000;
++      if (ageHours < -0.05) blockers.push('BACKUP_COMPLETED_AT_IN_FUTURE');
++      if (ageHours > maxAgeHours) blockers.push(`BACKUP_TOO_OLD_HOURS:${ageHours.toFixed(2)}>${maxAgeHours}`);
++    }
++    if (meta.backupFile) {
++      const backupAbs = path.isAbsolute(String(meta.backupFile))
++        ? String(meta.backupFile)
++        : path.resolve(path.dirname(abs), String(meta.backupFile));
++      if (!fs.existsSync(backupAbs)) {
++        blockers.push(`BACKUP_FILE_NOT_FOUND:${backupAbs}`);
++      } else {
++        const stat = fs.statSync(backupAbs);
++        if (stat.size <= 0) blockers.push('BACKUP_FILE_EMPTY');
++        if (Number(meta.size) && Number(meta.size) !== stat.size) blockers.push(`BACKUP_SIZE_MISMATCH:${meta.size}!={stat.size}`);
++        const actualSha = fileSha256(backupAbs);
++        if (actualSha.toLowerCase() !== String(meta.dumpSha256 || '').toLowerCase()) blockers.push('BACKUP_DUMP_SHA256_MISMATCH');
++      }
++    }
++  }
++  return {
++    blockers,
++    verification: {
++      verificationFile: abs,
++      verificationFileSha256: fileSha256(abs),
++      database: meta && meta.database,
++      host: meta && meta.host,
++      dumpSha256: meta && meta.dumpSha256,
++      backupFile: meta && meta.backupFile,
++      completedAt: meta && meta.completedAt,
++      pgRestoreListVerified: meta && meta.pgRestoreListVerified,
++    },
++  };
++}
++
++function collectBlockers(opts, env) {
++  const blockers = [];
++  if (opts.help) return blockers;
++  if (opts.__missingValue && opts.__missingValue.length) blockers.push(`MISSING_ARG_VALUE:${opts.__missingValue.join(',')}`);
++  if (opts.unknownArgs && opts.unknownArgs.length) blockers.push(`UNKNOWN_OR_FORBIDDEN_ARG:${opts.unknownArgs.join(',')}`);
++  if (env.ALLOW_PRODUCTION_MIGRATION !== '1') blockers.push('ALLOW_PRODUCTION_MIGRATION_NOT_ENABLED');
++  if (!opts.expectedDb) blockers.push('EXPECTED_DB_MISSING');
++  if (!opts.expectedHost) blockers.push('EXPECTED_HOST_MISSING');
++  if (!opts.fromVersion || !opts.toVersion) blockers.push('VERSION_RANGE_MISSING');
++  if (!opts.backupVerificationFile) blockers.push('BACKUP_VERIFICATION_FILE_MISSING');
++  if (!opts.confirm) blockers.push('MANUAL_CONFIRM_MISSING');
++  if (!env.DB_HOST || !env.DB_NAME || !env.DB_USER) blockers.push('DB_CONNECTION_ENV_MISSING(DB_HOST/DB_NAME/DB_USER)');
++  if (opts.expectedDb && env.DB_NAME && String(env.DB_NAME) !== String(opts.expectedDb)) blockers.push('ENV_DB_NAME_NE_EXPECTED_DB');
++  if (opts.expectedHost && env.DB_HOST && String(env.DB_HOST).toLowerCase() !== String(opts.expectedHost).toLowerCase()) blockers.push('ENV_DB_HOST_NE_EXPECTED_HOST');
++  const port = Number(env.DB_PORT || 5432);
++  if (!Number.isInteger(port) || port < 1 || port > 65535) blockers.push('DB_PORT_INVALID');
++  if (opts.syntheticTestOnly) {
++    if (!/^test_[A-Za-z0-9_]+$/.test(String(opts.expectedDb || ''))) blockers.push('SYNTHETIC_TEST_DB_MUST_MATCH_test_*');
++    if (!LOOPBACK_HOSTS.has(String(opts.expectedHost || '').toLowerCase())) blockers.push('SYNTHETIC_TEST_HOST_MUST_BE_LOOPBACK');
++    if (port === 5432) blockers.push('SYNTHETIC_TEST_PORT_MUST_NOT_BE_5432');
++  } else {
++    if (/^test_/i.test(String(opts.expectedDb || ''))) blockers.push('NON_SYNTHETIC_MODE_REFUSES_TEST_DB');
++    if (LOOPBACK_HOSTS.has(String(opts.expectedHost || '').toLowerCase())) blockers.push('NON_SYNTHETIC_MODE_REFUSES_LOOPBACK_HOST');
++    if (['postgres', 'template0', 'template1'].includes(String(opts.expectedDb || '').toLowerCase())) blockers.push('RESERVED_DATABASE_NAME_REFUSED');
++  }
++  if (opts.fromVersion && opts.toVersion) {
++    if (!/^\d{3}$/.test(opts.fromVersion) || !/^\d{3}$/.test(opts.toVersion)) {
++      blockers.push('VERSION_FORMAT_MUST_BE_3_DIGITS');
++    } else if (Number(opts.fromVersion) > Number(opts.toVersion)) {
++      blockers.push('VERSION_RANGE_INVERTED');
++    } else {
++      const all = listMigrationFiles();
++      const known = new Set(all.map((m) => m.version));
++      if (!known.has(opts.fromVersion) || !known.has(opts.toVersion)) blockers.push('VERSION_RANGE_UNKNOWN_VERSION');
++    }
++  }
++  if (opts.expectedDb && opts.expectedHost && opts.fromVersion && opts.toVersion && opts.confirm) {
++    const expected = expectedConfirmToken(opts);
++    if (opts.confirm !== expected) blockers.push('MANUAL_CONFIRM_MISMATCH');
++  }
++  return blockers;
++}
++
++function writeAudit(auditFile, record) {
++  if (!auditFile) return;
++  const abs = path.resolve(auditFile);
++  fs.mkdirSync(path.dirname(abs), { recursive: true });
++  fs.appendFileSync(abs, `${JSON.stringify(record)}\n`, 'utf8');
++}
++
++async function queryOptionalCounts(client) {
++  const tables = ['sys_operation_log', 'legacy_migration_batches', 'file_records', 'import_logs', 'hse_assessment_rule', 'schema_migrations'];
++  const out = {};
++  for (const t of tables) {
++    try {
++      const r = await client.query(`SELECT to_regclass('public.${t}') AS reg`);
++      if (r.rows[0] && r.rows[0].reg) {
++        const c = await client.query(`SELECT count(*)::int AS n FROM public.${t}`);
++        out[t] = c.rows[0].n;
++      } else out[t] = null;
++    } catch (_) { out[t] = null; }
++  }
++  return out;
++}
++
++function sanitizeError(err) {
++  return {
++    message: String((err && err.message) || err || 'unknown').slice(0, 500),
++    code: err && err.code ? String(err.code).slice(0, 80) : null,
++    migrationVersion: err && err.migrationVersion ? err.migrationVersion : null,
++    migrationName: err && err.migrationName ? err.migrationName : null,
++    migrationElapsedMs: err && Number.isFinite(err.migrationElapsedMs) ? err.migrationElapsedMs : null,
++  };
++}
++
++async function main() {
++  const opts = parseArgs(process.argv.slice(2));
++  const env = process.env;
++  if (opts.help) {
++    console.log(JSON.stringify({
++      wrapper: 'hse-production-migration-wrapper',
++      usage: 'ALLOW_PRODUCTION_MIGRATION=1 DB_HOST=... DB_PORT=... DB_USER=... DB_NAME=... node scripts/../../db/migrations/run-production-migrations.cjs --synthetic-test-only|--expected-db <db> --expected-host <host> --from <NNN> --to <NNN> --backup-verification-file <meta.json> --confirm "MIGRATE <db> ON <host> VERSIONS <from>-<to>" [--audit-file <jsonl>] [--lock-timeout-ms N] [--statement-timeout-ms N]',
++      forbiddenArgs: [...FORBIDDEN_ARGS],
++      note: '缺任一显式门禁 exit 2；非 synthetic 模式拒绝 test_* 数据库与 loopback 主机；本包装器不执行任何 down migration。',
++    }, null, 2));
++    return 0;
++  }
++  const baseAudit = {
++    wrapper: 'hse-production-migration-wrapper',
++    startedAt: new Date().toISOString(),
++    syntheticTestOnly: opts.syntheticTestOnly,
++    productionExecution: !opts.syntheticTestOnly,
++    candidateHead: env.CANDIDATE_HEAD || null,
++    expectedDb: opts.expectedDb || null,
++    expectedHost: opts.expectedHost || null,
++    versionRange: opts.fromVersion && opts.toVersion ? `${opts.fromVersion}-${opts.toVersion}` : null,
++    auditFile: opts.auditFile ? path.resolve(opts.auditFile) : null,
++  };
++  const blockers = collectBlockers(opts, env);
++  if (opts.backupVerificationFile && !opts.help) {
++    const backupCheck = validateBackupVerification({
++      filePath: opts.backupVerificationFile,
++      expectedDb: opts.expectedDb,
++      expectedHost: opts.expectedHost,
++      maxAgeHours: opts.maxBackupAgeHours,
++    });
++    blockers.push(...backupCheck.blockers);
++    baseAudit.backupVerification = backupCheck.verification;
++  }
++  if (blockers.length > 0) {
++    const record = { ...baseAudit, endedAt: new Date().toISOString(), status: 'REJECTED', exitCode: 2, blockers };
++    writeAudit(opts.auditFile, record);
++    console.log(JSON.stringify(record, null, 2));
++    return 2;
++  }
++
++  let client = null;
++  const audit = {
++    ...baseAudit,
++    lockTimeoutMs: opts.lockTimeoutMs,
++    statementTimeoutMs: opts.statementTimeoutMs,
++    advisoryLockKey: MIGRATION_LOCK_KEY,
++  };
++  try {
++    client = new Client({
++      host: env.DB_HOST,
++      port: Number(env.DB_PORT || 5432),
++      user: env.DB_USER,
++      database: env.DB_NAME,
++      ...(env.DB_PASSWORD ? { password: env.DB_PASSWORD } : {}),
++      max: 1,
++      connectionTimeoutMillis: 10000,
++      application_name: 'hse-production-migration-wrapper',
++    });
++    await client.connect();
++    const ident = (await client.query(
++      "SELECT current_database() AS db_name, current_user AS db_user, inet_server_addr()::text AS server_addr, inet_server_port() AS server_port, current_setting('server_version') AS server_version, current_setting('server_version_num') AS server_version_num, pg_is_in_recovery() AS in_recovery",
++    )).rows[0];
++    audit.connectedIdentity = {
++      dbName: ident.db_name,
++      user: ident.db_user,
++      serverAddr: ident.server_addr,
++      serverPort: ident.server_port,
++      serverVersion: ident.server_version,
++      serverVersionNum: ident.server_version_num,
++      inRecovery: ident.in_recovery,
++    };
++    if (ident.db_name !== opts.expectedDb) {
++      const record = { ...audit, endedAt: new Date().toISOString(), status: 'REJECTED', exitCode: 2, blockers: [`CONNECTED_DB_MISMATCH:${ident.db_name}!=${opts.expectedDb}`] };
++      writeAudit(opts.auditFile, record);
++      console.log(JSON.stringify(record, null, 2));
++      return 2;
++    }
++    if (ident.in_recovery === true) {
++      const record = { ...audit, endedAt: new Date().toISOString(), status: 'REJECTED', exitCode: 2, blockers: ['DB_IN_RECOVERY_READ_ONLY'] };
++      writeAudit(opts.auditFile, record);
++      console.log(JSON.stringify(record, null, 2));
++      return 2;
++    }
++    if (opts.syntheticTestOnly && !/^test_[A-Za-z0-9_]+$/.test(ident.db_name)) {
++      throw new Error('SYNTHETIC_MODE_CONNECTED_NON_TEST_DB');
++    }
++    audit.rowCountsBefore = await queryOptionalCounts(client);
++    const ledgerBefore = (await client.query("SELECT to_regclass('public.schema_migrations') AS reg")).rows[0].reg
++      ? (await client.query('SELECT version, name, sha256, execution_ms, applied_at FROM public.schema_migrations ORDER BY version')).rows
++      : [];
++    audit.ledgerBefore = ledgerBefore;
++    const applied = await applyUpCore(client, {
++      expectedDbName: opts.expectedDb,
++      fromVersion: opts.fromVersion,
++      toVersion: opts.toVersion,
++      lockTimeoutMs: opts.lockTimeoutMs || undefined,
++      statementTimeoutMs: opts.statementTimeoutMs || undefined,
++      onMigrationStart: (m) => {
++        console.error(`[production-migration] applying ${m.version} ${m.name}`);
++      },
++    });
++    const ledgerAfter = (await client.query('SELECT version, name, sha256, execution_ms, applied_at FROM public.schema_migrations ORDER BY version')).rows;
++    const beforeSet = new Set(ledgerBefore.map((r) => r.version));
++    const alreadyApplied = ledgerAfter.filter((r) => Number(r.version) >= Number(opts.fromVersion) && Number(r.version) <= Number(opts.toVersion) && beforeSet.has(r.version)).map((r) => ({ version: r.version, name: r.name, sha256: r.sha256 }));
++    audit.ledgerAfter = ledgerAfter;
++    audit.applied = applied;
++    audit.alreadyAppliedInRange = alreadyApplied;
++    audit.rowCountsAfter = await queryOptionalCounts(client);
++    try {
++      const lingeringAdvisory = (await client.query(
++        'SELECT count(*)::int AS n FROM pg_locks WHERE locktype = $1 AND objid = $2 AND pid <> pg_backend_pid()',
++        ['advisory', MIGRATION_LOCK_KEY],
++      )).rows[0].n;
++      audit.lingeringAdvisoryLocksByOtherSessions = Number(lingeringAdvisory) || 0;
++    } catch (lockCheckErr) {
++      audit.lingeringAdvisoryLocksByOtherSessions = null;
++      audit.lingeringAdvisoryLockCheckError = sanitizeError(lockCheckErr).message;
++    }
++    const record = { ...audit, endedAt: new Date().toISOString(), status: 'SUCCESS', exitCode: 0, blockers: [] };
++    writeAudit(opts.auditFile, record);
++    console.log(JSON.stringify(record, null, 2));
++    return 0;
++  } catch (err) {
++    const record = {
++      ...audit,
++      endedAt: new Date().toISOString(),
++      status: 'FAILED',
++      exitCode: 1,
++      blockers: [err && err.code ? String(err.code) : 'MIGRATION_EXECUTION_FAILED'],
++      error: sanitizeError(err),
++    };
++    writeAudit(opts.auditFile, record);
++    console.log(JSON.stringify(record, null, 2));
++    return 1;
++  } finally {
++    if (client) await client.end().catch(() => {});
++  }
++}
++
++if (require.main === module) {
++  main().then((code) => process.exit(code)).catch((err) => {
++    console.error(JSON.stringify({ wrapper: 'hse-production-migration-wrapper', status: 'FAILED', exitCode: 1, error: sanitizeError(err) }));
++    process.exit(1);
++  });
++}
++
++module.exports = { parseArgs, collectBlockers, validateBackupVerification, expectedConfirmToken, DEFAULT_MAX_BACKUP_AGE_HOURS };
+diff --git a/server/middleware/auth.js b/server/middleware/auth.js
+index 58a7436a..f3c42f49 100644
+--- a/server/middleware/auth.js
++++ b/server/middleware/auth.js
+@@ -95,6 +95,8 @@ async function cleanupBlacklist() {
+  *   POST /auth/refresh —— 刷新访问令牌（匿名必需，携带 refreshToken）
+  *   POST /auth/logout  —— 注销（幂等、无敏感数据；无 token 时返回成功）
+  *   GET  /health       —— 脱敏存活检查（启动脚本/负载均衡依赖；匿名响应最小化，见 app.js）
++ *   GET  /health/ready —— 脱敏就绪探针（HSE-RELEASE-GATE-02：真实 SELECT 1 检查 PostgreSQL，
++ *                          仅返回 status/database/responseTimeMs/timestamp，不暴露主机/库名/账号/错误）
+  * 其余接口（含 /auth/register、/auth/debug-login、/import/*、/user/info、权限码、诊断端点）
+  * 一律要求认证；导入写操作额外要求管理员/安全管理角色（见 routes/import.js）。
+  */
+@@ -103,6 +105,7 @@ const PUBLIC_ROUTES = [
+   { method: 'POST', path: '/auth/refresh' },
+   { method: 'POST', path: '/auth/logout' },
+   { method: 'GET', path: '/health' },
++  { method: 'GET', path: '/health/ready' },
+   // H5-GRID-LOGIN-02: 移动端手机号+密码登录（独立入口，匿名必需；不改变 PC /auth/login 语义）
+   { method: 'POST', path: '/mobile/auth/login' },
+   // R03 WP2: 微信小程序登录/首次绑定/刷新令牌（精确 method+path 全等匹配，禁止 /wechat-auth/ 前缀白名单；
+diff --git a/server/scripts/api-readiness-probe.cjs b/server/scripts/api-readiness-probe.cjs
+new file mode 100644
+index 00000000..71fc067b
+--- /dev/null
++++ b/server/scripts/api-readiness-probe.cjs
+@@ -0,0 +1,107 @@
++#!/usr/bin/env node
++'use strict';
++
++/**
++ * HSE-RELEASE-GATE-02：API 就绪探针 CLI。
++ *
++ * 目的：部署/监控/回滚门禁不能只依赖匿名 GET /api/health 的 HTTP 200（那只能证明
++ * 进程存活，不检查 PostgreSQL）。本探针调用 /api/health/ready，该端点必须执行
++ * 真实 SELECT 1；仅当 HTTP 200 且 status=ready、database=connected 才 exit 0。
++ *
++ * 退出码：0 ready；1 not_ready/unreachable/unexpected；2 参数错误。
++ * 输出：单行 JSON，只包含非敏感字段（不输出 DB 主机/库名/账号/密码/原始异常）。
++ */
++
++const DEFAULTS = Object.freeze({
++  url: 'http://127.0.0.1:3000/api/health/ready',
++  timeoutMs: 3000,
++});
++
++function parseArgs(argv) {
++  const opts = { ...DEFAULTS, help: false };
++  for (let i = 0; i < argv.length; i += 1) {
++    const arg = argv[i];
++    if (arg === '--help' || arg === '-h') opts.help = true;
++    else if (arg === '--url') opts.url = argv[++i];
++    else if (arg.startsWith('--url=')) opts.url = arg.slice('--url='.length);
++    else if (arg === '--timeout-ms') opts.timeoutMs = Number(argv[++i]);
++    else if (arg.startsWith('--timeout-ms=')) opts.timeoutMs = Number(arg.slice('--timeout-ms='.length));
++    else if (arg === '--require-db') {
++      // 兼容显式意图参数；本探针始终要求 database=connected，不允许仅 HTTP 200 通过
++    } else {
++      throw new Error(`未知参数: ${arg}`);
++    }
++  }
++  if (!opts.url || !/^https?:\/\//i.test(opts.url)) throw new Error('--url 必须是 http(s) URL');
++  if (!Number.isInteger(opts.timeoutMs) || opts.timeoutMs < 100 || opts.timeoutMs > 60000) {
++    throw new Error('--timeout-ms 必须是 100..60000 的整数');
++  }
++  return opts;
++}
++
++async function probe(url, timeoutMs) {
++  const controller = new AbortController();
++  const timer = setTimeout(() => controller.abort(), timeoutMs);
++  const started = Date.now();
++  try {
++    const resp = await fetch(url, {
++      method: 'GET',
++      headers: { Accept: 'application/json' },
++      signal: controller.signal,
++    });
++    let body = null;
++    try { body = await resp.json(); } catch (_) { body = null; }
++    const status = body && typeof body === 'object' ? body.status : undefined;
++    const database = body && typeof body === 'object' ? body.database : undefined;
++    const ready = resp.status === 200 && status === 'ready' && database === 'connected';
++    return {
++      ready,
++      httpStatus: resp.status,
++      status: typeof status === 'string' ? status : 'unknown',
++      database: typeof database === 'string' ? database : 'unknown',
++      elapsedMs: Date.now() - started,
++      reason: ready ? 'READY' : `NOT_READY_HTTP_${resp.status}_STATUS_${String(status || 'UNKNOWN')}_DB_${String(database || 'UNKNOWN')}`,
++    };
++  } catch (err) {
++    const aborted = err && err.name === 'AbortError';
++    return {
++      ready: false,
++      httpStatus: null,
++      status: 'unreachable',
++      database: 'unknown',
++      elapsedMs: Date.now() - started,
++      reason: aborted ? 'TIMEOUT' : 'REQUEST_FAILED',
++    };
++  } finally {
++    clearTimeout(timer);
++  }
++}
++
++async function main() {
++  let opts;
++  try {
++    opts = parseArgs(process.argv.slice(2));
++  } catch (err) {
++    console.log(JSON.stringify({ ready: false, reason: 'ARG_ERROR', error: String(err.message || err).slice(0, 200) }));
++    process.exit(2);
++  }
++  if (opts.help) {
++    console.log('用法: node scripts/api-readiness-probe.cjs [--url http://127.0.0.1:3000/api/health/ready] [--timeout-ms 3000]');
++    process.exit(0);
++  }
++  const result = await probe(opts.url, opts.timeoutMs);
++  result.probe = 'api-readiness-probe';
++  result.urlPath = (() => { try { return new URL(opts.url).pathname; } catch (_) { return 'invalid'; } })();
++  result.checkedAt = new Date().toISOString();
++  console.log(JSON.stringify(result));
++  process.exit(result.ready ? 0 : 1);
++}
++
++if (require.main === module) {
++  main().catch((err) => {
++    console.log(JSON.stringify({ ready: false, reason: 'PROBE_EXCEPTION', error: String((err && err.message) || err).slice(0, 200) }));
++    process.exit(2);
++  });
++}
++
++module.exports = { parseArgs, probe, DEFAULTS };
+diff --git a/server/scripts/native-pg-backup.cjs b/server/scripts/native-pg-backup.cjs
+new file mode 100644
+index 00000000..45d66cee
+--- /dev/null
++++ b/server/scripts/native-pg-backup.cjs
+@@ -0,0 +1,275 @@
++#!/usr/bin/env node
++'use strict';
++
++/**
++ * HSE-RELEASE-GATE-02：原生 PostgreSQL 逻辑备份脚本（用于腾讯云 PostgreSQL 等外部实例，
++ * 不绑定 Docker 内的 hse-db 容器）。
++ *
++ * 安全约束：
++ * - 密码绝不接受命令行参数，只从 PGPASSWORD 或 PGPASSFILE 环境变量注入；
++ * - 禁止 --password/--pgpassword 等参数；不读取/不输出任何 secret；
++ * - 默认只读源库（连接后仅 SELECT 会话信息/统计，随后调用 pg_dump）；
++ * - 生成自定义格式归档（-Fc）、时间戳+库标识+PG 主版本文件名、SHA256、pg_restore --list 校验；
++ * - 产出 .meta.json（供生产迁移包装器 --backup-verification-file 校验）。
++ *
++ * 说明：这是自建 pg_dump 备份，不等同于腾讯云自动备份/PITR；两者不能互相冒充。
++ * 退出码：0 PASS；1 备份/校验失败；2 参数错误。
++ */
++
++const fs = require('fs');
++const path = require('path');
++const crypto = require('crypto');
++const { spawnSync } = require('child_process');
++const { Client } = require('pg');
++
++const FORBIDDEN_ARGS = ['--password', '--pgpassword', '--pass', '-W'];
++
++function parseArgs(argv) {
++  const opts = { help: false, unknown: [], missing: [] };
++  const map = {
++    '--host': 'host', '--port': 'port', '--database': 'database', '--user': 'user',
++    '--output-dir': 'outputDir', '--pg-bin-dir': 'pgBinDir', '--label': 'label',
++  };
++  for (let i = 0; i < argv.length; i += 1) {
++    const arg = argv[i];
++    if (arg === '--help' || arg === '-h') { opts.help = true; continue; }
++    if (FORBIDDEN_ARGS.some((f) => arg === f || arg.startsWith(`${f}=`))) {
++      const flag = arg.includes('=') ? arg.slice(0, arg.indexOf('=')) : arg;
++      if (!arg.includes('=') && i + 1 < argv.length && !argv[i + 1].startsWith('--')) i += 1;
++      opts.unknown.push(flag);
++      continue;
++    }
++    let key = arg; let val;
++    const eq = arg.indexOf('=');
++    if (eq > 0) { key = arg.slice(0, eq); val = arg.slice(eq + 1); }
++    if (!map[key]) { opts.unknown.push(arg); continue; }
++    if (val === undefined) val = argv[++i];
++    if (val === undefined || String(val).trim() === '') { opts.missing.push(key); continue; }
++    opts[map[key]] = String(val);
++  }
++  return opts;
++}
++
++function pgTool(pgBinDir, tool, platform = process.platform) {
++  const exe = platform === 'win32' ? `${tool}.exe` : tool;
++  return pgBinDir ? path.join(pgBinDir, exe) : exe;
++}
++
++function sha256File(file) {
++  const h = crypto.createHash('sha256');
++  const fd = fs.openSync(file, 'r');
++  try {
++    const buf = Buffer.alloc(1024 * 1024);
++    let n;
++    while ((n = fs.readSync(fd, buf, 0, buf.length, null)) > 0) h.update(buf.subarray(0, n));
++  } finally { fs.closeSync(fd); }
++  return h.digest('hex');
++}
++
++function sanitize(text, env) {
++  let s = String(text || '');
++  const secret = env.PGPASSWORD;
++  if (secret && secret.length >= 4) s = s.split(secret).join('***');
++  return s.replace(/(password\s*[=:]\s*)(\S+)/gi, '$1***').slice(0, 2000);
++}
++
++function runTool(bin, args, env, timeoutMs = 30 * 60 * 1000) {
++  const started = Date.now();
++  const res = spawnSync(bin, args, {
++    env,
++    encoding: 'utf8',
++    timeout: timeoutMs,
++    maxBuffer: 64 * 1024 * 1024,
++    windowsHide: true,
++  });
++  return {
++    bin,
++    exitCode: res.status,
++    signal: res.signal || null,
++    error: res.error ? String(res.error.message || res.error) : null,
++    stdout: res.stdout || '',
++    stderr: res.stderr || '',
++    elapsedMs: Date.now() - started,
++  };
++}
++
++function versionMajorFromOutput(text) {
++  const m = String(text || '').match(/(\d+)\.(\d+)/);
++  return m ? Number(m[1]) : null;
++}
++
++async function main() {
++  const opts = parseArgs(process.argv.slice(2));
++  const env = process.env;
++  if (opts.help) {
++    console.log(JSON.stringify({
++      tool: 'native-pg-backup',
++      usage: 'PGPASSWORD=... (or PGPASSFILE=...) node scripts/native-pg-backup.cjs --host <host> --port <port> --database <db> --user <user> --output-dir <dir> [--pg-bin-dir <dir>] [--label <safe-label>]',
++      passwordPolicy: '禁止 --password/--pgpassword 参数；密码仅通过 PGPASSWORD 或 PGPASSFILE 注入；不会写入仓库/日志/证据。',
++      archive: 'pg_dump -Fc --no-owner --no-privileges; pg_restore --list 校验；输出 <backup>.meta.json',
++    }, null, 2));
++    return 0;
++  }
++  const argErrors = [];
++  if (opts.unknown.length) argErrors.push(`UNKNOWN_OR_FORBIDDEN_ARG:${opts.unknown.join(',')}`);
++  if (opts.missing.length) argErrors.push(`MISSING_ARG:${opts.missing.join(',')}`);
++  for (const k of ['host', 'port', 'database', 'user', 'outputDir']) if (!opts[k]) argErrors.push(`MISSING_ARG:${k}`);
++  const port = Number(opts.port);
++  if (!Number.isInteger(port) || port < 1 || port > 65535) argErrors.push('INVALID_PORT');
++  if (opts.database && !/^[A-Za-z0-9_]+$/.test(opts.database)) argErrors.push('INVALID_DATABASE_IDENTIFIER');
++  if (opts.label && !/^[A-Za-z0-9_.-]+$/.test(opts.label)) argErrors.push('INVALID_LABEL');
++  if (argErrors.length) {
++    console.log(JSON.stringify({ tool: 'native-pg-backup', status: 'ARG_ERROR', exitCode: 2, errors: argErrors }, null, 2));
++    return 2;
++  }
++  if (!env.PGPASSWORD && !env.PGPASSFILE) {
++    console.log(JSON.stringify({ tool: 'native-pg-backup', status: 'ARG_ERROR', exitCode: 2, errors: ['NO_PASSWORD_CHANNEL: require PGPASSWORD or PGPASSFILE env'] }, null, 2));
++    return 2;
++  }
++
++  const outputDir = path.resolve(opts.outputDir);
++  fs.mkdirSync(outputDir, { recursive: true });
++  const pgDump = pgTool(opts.pgBinDir, 'pg_dump');
++  const pgRestore = pgTool(opts.pgBinDir, 'pg_restore');
++  const startedAt = new Date();
++  const startedMs = Date.now();
++  const meta = {
++    tool: 'native-pg-backup',
++    status: 'FAIL',
++    backupKind: 'self-managed-pg_dump-custom-format',
++    note: '自建 pg_dump 逻辑备份，不等同于腾讯云自动备份/PITR；不得互相冒充。',
++    host: opts.host,
++    port,
++    database: opts.database,
++    user: opts.user,
++    label: opts.label || null,
++    startedAt: startedAt.toISOString(),
++    completedAt: null,
++    durationMs: null,
++    pgDumpPath: pgDump,
++    pgRestorePath: pgRestore,
++    pgDumpVersion: null,
++    pgRestoreVersion: null,
++    pgMajorVersion: null,
++    serverVersion: null,
++    serverVersionNum: null,
++    sourcePublicTableCount: null,
++    backupFile: null,
++    size: null,
++    dumpSha256: null,
++    pgRestoreListVerified: false,
++    pgRestoreListEntries: 0,
++    errors: [],
++    commandArgsSanitized: ['-h <host>', '-p <port>', '-U <user>', '-d <database>', '-Fc', '--no-owner', '--no-privileges', '--no-password'],
++  };
++
++  let client = null;
++  let partialFile = null;
++  try {
++    const dumpVer = runTool(pgDump, ['--version'], env, 15000);
++    if (dumpVer.exitCode !== 0) throw new Error(`PG_DUMP_VERSION_CHECK_FAILED:${sanitize(dumpVer.stderr, env)}`);
++    meta.pgDumpVersion = dumpVer.stdout.trim();
++    const restoreVer = runTool(pgRestore, ['--version'], env, 15000);
++    if (restoreVer.exitCode !== 0) throw new Error(`PG_RESTORE_VERSION_CHECK_FAILED:${sanitize(restoreVer.stderr, env)}`);
++    meta.pgRestoreVersion = restoreVer.stdout.trim();
++    const dumpMajor = versionMajorFromOutput(meta.pgDumpVersion);
++
++    client = new Client({
++      host: opts.host,
++      port,
++      user: opts.user,
++      database: opts.database,
++      ...(env.PGPASSWORD ? { password: env.PGPASSWORD } : {}),
++      connectionTimeoutMillis: 15000,
++      application_name: 'hse-native-pg-backup',
++    });
++    await client.connect();
++    const ident = (await client.query(
++      "SELECT current_database() AS db_name, current_user AS db_user, current_setting('server_version') AS server_version, current_setting('server_version_num') AS server_version_num, inet_server_addr()::text AS server_addr, inet_server_port() AS server_port",
++    )).rows[0];
++    if (ident.db_name !== opts.database) throw new Error(`CONNECTED_DB_MISMATCH:${ident.db_name}!=${opts.database}`);
++    meta.serverVersion = ident.server_version;
++    meta.serverVersionNum = ident.server_version_num;
++    meta.serverAddr = ident.server_addr;
++    meta.serverPort = ident.server_port;
++    meta.verifiedUser = ident.db_user;
++    meta.pgMajorVersion = versionMajorFromOutput(ident.server_version);
++    meta.serverMajor = meta.pgMajorVersion;
++    if (dumpMajor !== null && meta.pgMajorVersion !== null && dumpMajor < meta.pgMajorVersion) {
++      throw new Error(`PG_DUMP_TOO_OLD:pg_dump_major=${dumpMajor}<server_major=${meta.pgMajorVersion}`);
++    }
++    const tableCount = (await client.query(
++      "SELECT count(*)::int AS n FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE'",
++    )).rows[0].n;
++    meta.sourcePublicTableCount = tableCount;
++    try {
++      const sm = (await client.query("SELECT to_regclass('public.schema_migrations') AS reg")).rows[0].reg;
++      meta.sourceSchemaMigrationsCount = sm
++        ? (await client.query('SELECT count(*)::int AS n FROM public.schema_migrations')).rows[0].n
++        : null;
++    } catch (_) { meta.sourceSchemaMigrationsCount = null; }
++    await client.end();
++    client = null;
++
++    const ts = startedAt.toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z').replace('T', '_');
++    const labelPart = opts.label ? `_${opts.label}` : '';
++    const fileName = `pgdump_${opts.database}_${ts}_pg${meta.pgMajorVersion}${labelPart}.dump`;
++    const backupFile = path.join(outputDir, fileName);
++    partialFile = `${backupFile}.partial`;
++    const dumpArgs = [
++      '-h', opts.host, '-p', String(port), '-U', opts.user, '-d', opts.database,
++      '-Fc', '--no-owner', '--no-privileges', '--no-password', '-f', partialFile,
++    ];
++    const dumpRes = runTool(pgDump, dumpArgs, env);
++    meta.dumpExitCode = dumpRes.exitCode;
++    meta.dumpElapsedMs = dumpRes.elapsedMs;
++    meta.dumpStderrTail = sanitize(dumpRes.stderr, env).slice(-1000);
++    if (dumpRes.exitCode !== 0) throw new Error(`PG_DUMP_FAILED:exit=${dumpRes.exitCode}:${sanitize(dumpRes.stderr, env)}`);
++    if (!fs.existsSync(partialFile)) throw new Error('PG_DUMP_OUTPUT_MISSING');
++    const stat = fs.statSync(partialFile);
++    if (stat.size <= 0) throw new Error('PG_DUMP_OUTPUT_EMPTY');
++    fs.renameSync(partialFile, backupFile);
++    partialFile = null;
++    meta.backupFile = backupFile;
++    meta.size = stat.size;
++    meta.dumpSha256 = sha256File(backupFile);
++
++    const listRes = runTool(pgRestore, ['--list', backupFile], env, 120000);
++    meta.pgRestoreListExitCode = listRes.exitCode;
++    meta.pgRestoreListStderrTail = sanitize(listRes.stderr, env).slice(-600);
++    if (listRes.exitCode !== 0) throw new Error(`PG_RESTORE_LIST_FAILED:exit=${listRes.exitCode}`);
++    const listLines = listRes.stdout.split(/\r?\n/).filter((l) => /^\d+;/.test(l));
++    meta.pgRestoreListEntries = listLines.length;
++    if (listLines.length === 0) throw new Error('PG_RESTORE_LIST_EMPTY');
++    meta.pgRestoreListVerified = true;
++    meta.status = 'PASS';
++    meta.completedAt = new Date().toISOString();
++    meta.durationMs = Date.now() - startedMs;
++    const metaFile = `${backupFile}.meta.json`;
++    meta.metaFile = metaFile;
++    fs.writeFileSync(metaFile, `${JSON.stringify(meta, null, 2)}\n`, 'utf8');
++    console.log(JSON.stringify(meta, null, 2));
++    return 0;
++  } catch (err) {
++    meta.status = 'FAIL';
++    meta.errors.push(sanitize(err && err.message ? err.message : err, env));
++    meta.completedAt = new Date().toISOString();
++    meta.durationMs = Date.now() - startedMs;
++    if (partialFile && fs.existsSync(partialFile)) {
++      try { fs.unlinkSync(partialFile); } catch (_) {}
++    }
++    console.log(JSON.stringify(meta, null, 2));
++    return 1;
++  } finally {
++    if (client) await client.end().catch(() => {});
++  }
++}
++
++if (require.main === module) {
++  main().then((code) => process.exit(code)).catch((err) => {
++    console.log(JSON.stringify({ tool: 'native-pg-backup', status: 'FAIL', exitCode: 1, error: String((err && err.message) || err).slice(0, 500) }));
++    process.exit(1);
++  });
++}
++
++module.exports = { parseArgs, pgTool, sanitize, sha256File };
+diff --git a/server/scripts/native-pg-restore-verify.cjs b/server/scripts/native-pg-restore-verify.cjs
+new file mode 100644
+index 00000000..0852ab98
+--- /dev/null
++++ b/server/scripts/native-pg-restore-verify.cjs
+@@ -0,0 +1,283 @@
++#!/usr/bin/env node
++'use strict';
++
++/**
++ * HSE-RELEASE-GATE-02：独立备份恢复验证脚本（只允许恢复到本机隔离 test_* 数据库）。
++ *
++ * 安全约束：
++ * - 目标库名必须匹配 ^test_[A-Za-z0-9_]+$，host 必须 loopback，port 必须非 5432；
++ * - 恢复前检查目标库是否已存在：存在则拒绝，绝不 DROP DATABASE / DROP SCHEMA / 覆盖已有库；
++ * - 密码只能从 PGPASSWORD 或 PGPASSFILE 注入，禁止命令行密码参数；
++ * - 使用 pg_restore --exit-on-error --no-owner --no-privileges --single-transaction 恢复到新建的空 test 库；
++ * - 校验对象与数据：public 表数量、schema_migrations 账本数量、pg_restore --list 中的 public 表全部存在；
++ * - 默认不清理目标库（失败现场保留供核查；清理由人工显式处理，脚本不提供 DROP）。
++ *
++ * 退出码：0 恢复验证 PASS；1 恢复/校验失败；2 参数/安全门禁拒绝（未创建任何对象）。
++ */
++
++const fs = require('fs');
++const path = require('path');
++const { spawnSync } = require('child_process');
++const { Client } = require('pg');
++
++const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1']);
++const FORBIDDEN_ARGS = ['--password', '--pgpassword', '--pass', '-W'];
++
++function parseArgs(argv) {
++  const opts = { help: false, unknown: [], missing: [] };
++  const map = {
++    '--backup-file': 'backupFile', '--host': 'host', '--port': 'port', '--target-db': 'targetDb',
++    '--user': 'user', '--maintenance-db': 'maintenanceDb', '--pg-bin-dir': 'pgBinDir',
++    '--report-file': 'reportFile',
++  };
++  for (let i = 0; i < argv.length; i += 1) {
++    const arg = argv[i];
++    if (arg === '--help' || arg === '-h') { opts.help = true; continue; }
++    if (FORBIDDEN_ARGS.some((f) => arg === f || arg.startsWith(`${f}=`))) {
++      const flag = arg.includes('=') ? arg.slice(0, arg.indexOf('=')) : arg;
++      if (!arg.includes('=') && i + 1 < argv.length && !argv[i + 1].startsWith('--')) i += 1;
++      opts.unknown.push(flag);
++      continue;
++    }
++    let key = arg; let val;
++    const eq = arg.indexOf('=');
++    if (eq > 0) { key = arg.slice(0, eq); val = arg.slice(eq + 1); }
++    if (!map[key]) { opts.unknown.push(arg); continue; }
++    if (val === undefined) val = argv[++i];
++    if (val === undefined || String(val).trim() === '') { opts.missing.push(key); continue; }
++    opts[map[key]] = String(val);
++  }
++  return opts;
++}
++
++function pgTool(pgBinDir, tool) {
++  return pgBinDir ? path.join(pgBinDir, process.platform === 'win32' ? `${tool}.exe` : tool) : tool;
++}
++
++function quoteIdent(name) {
++  return `"${String(name).replace(/"/g, '""')}"`;
++}
++
++function sanitize(text, env) {
++  let s = String(text || '');
++  if (env.PGPASSWORD && env.PGPASSWORD.length >= 4) s = s.split(env.PGPASSWORD).join('***');
++  return s.replace(/(password\s*[=:]\s*)(\S+)/gi, '$1***').slice(0, 2000);
++}
++
++function runTool(bin, args, env, timeoutMs = 30 * 60 * 1000) {
++  const res = spawnSync(bin, args, { env, encoding: 'utf8', timeout: timeoutMs, maxBuffer: 64 * 1024 * 1024, windowsHide: true });
++  return { exitCode: res.status, signal: res.signal || null, error: res.error ? String(res.error.message || res.error) : null, stdout: res.stdout || '', stderr: res.stderr || '' };
++}
++
++function validateGate(opts, env) {
++  const blockers = [];
++  if (opts.unknown.length) blockers.push(`UNKNOWN_OR_FORBIDDEN_ARG:${opts.unknown.join(',')}`);
++  if (opts.missing.length) blockers.push(`MISSING_ARG:${opts.missing.join(',')}`);
++  for (const k of ['backupFile', 'host', 'port', 'targetDb', 'user']) if (!opts[k]) blockers.push(`MISSING_ARG:${k}`);
++  const port = Number(opts.port);
++  if (!Number.isInteger(port) || port < 1 || port > 65535) blockers.push('INVALID_PORT');
++  if (opts.targetDb && !/^test_[A-Za-z0-9_]+$/.test(opts.targetDb)) blockers.push('TARGET_DB_MUST_MATCH_test_[A-Za-z0-9_]+');
++  if (opts.host && !LOOPBACK_HOSTS.has(String(opts.host).toLowerCase())) blockers.push('TARGET_HOST_MUST_BE_LOOPBACK');
++  if (port === 5432) blockers.push('TARGET_PORT_MUST_NOT_BE_5432');
++  if (opts.backupFile) {
++    const abs = path.resolve(opts.backupFile);
++    if (!fs.existsSync(abs)) blockers.push(`BACKUP_FILE_NOT_FOUND:${abs}`);
++    else if (fs.statSync(abs).size <= 0) blockers.push('BACKUP_FILE_EMPTY');
++    opts.__backupAbs = abs;
++  }
++  if (!env.PGPASSWORD && !env.PGPASSFILE) blockers.push('NO_PASSWORD_CHANNEL: require PGPASSWORD or PGPASSFILE env');
++  return blockers;
++}
++
++async function main() {
++  const opts = parseArgs(process.argv.slice(2));
++  const env = process.env;
++  if (opts.help) {
++    console.log(JSON.stringify({
++      tool: 'native-pg-restore-verify',
++      usage: 'PGPASSWORD=... node scripts/native-pg-restore-verify.cjs --backup-file <dump> --host 127.0.0.1 --port <non-5432> --target-db test_<name> --user <user> [--maintenance-db postgres] [--pg-bin-dir <dir>] [--report-file <json>]',
++      policy: '仅允许 loopback + 非 5432 + 新建 test_* 库；目标库已存在则拒绝；绝不 DROP DATABASE/SCHEMA 或覆盖已有库；密码仅环境变量注入。',
++    }, null, 2));
++    return 0;
++  }
++  const blockers = validateGate(opts, env);
++  const report = {
++    tool: 'native-pg-restore-verify',
++    status: 'FAIL',
++    startedAt: new Date().toISOString(),
++    backupFile: opts.__backupAbs || null,
++    host: opts.host || null,
++    port: opts.port ? Number(opts.port) : null,
++    targetDb: opts.targetDb || null,
++    user: opts.user || null,
++    blockers,
++    errors: [],
++  };
++  if (blockers.length) {
++    report.status = 'ARG_REJECTED';
++    report.exitCode = 2;
++    report.endedAt = new Date().toISOString();
++    if (opts.reportFile) {
++      const rf = path.resolve(opts.reportFile);
++      fs.mkdirSync(path.dirname(rf), { recursive: true });
++      fs.writeFileSync(rf, `${JSON.stringify(report, null, 2)}\n`, 'utf8');
++    }
++    console.log(JSON.stringify(report, null, 2));
++    return 2;
++  }
++  const port = Number(opts.port);
++  const maintenanceDb = opts.maintenanceDb || 'postgres';
++  const pgRestore = pgTool(opts.pgBinDir, 'pg_restore');
++  let maintenance = null;
++  let target = null;
++  let targetCreated = false;
++  try {
++    maintenance = new Client({
++      host: opts.host, port, user: opts.user, database: maintenanceDb,
++      ...(env.PGPASSWORD ? { password: env.PGPASSWORD } : {}),
++      connectionTimeoutMillis: 15000, application_name: 'hse-restore-verify-maintenance',
++    });
++    await maintenance.connect();
++    const mid = (await maintenance.query(
++      "SELECT current_database() AS db, current_user AS usr, inet_server_addr()::text AS addr, inet_server_port() AS sport, current_setting('server_version') AS ver",
++    )).rows[0];
++    report.maintenanceIdentity = { db: mid.db, user: mid.usr, serverAddr: mid.addr, serverPort: mid.sport, serverVersion: mid.ver };
++    const exists = (await maintenance.query('SELECT 1 FROM pg_database WHERE datname = $1', [opts.targetDb])).rows.length > 0;
++    if (exists) {
++      report.status = 'ARG_REJECTED';
++      report.exitCode = 2;
++      report.blockers = [`TARGET_DB_ALREADY_EXISTS_REFUSE_OVERWRITE:${opts.targetDb}`];
++      report.endedAt = new Date().toISOString();
++      if (opts.reportFile) fs.writeFileSync(path.resolve(opts.reportFile), `${JSON.stringify(report, null, 2)}\n`, 'utf8');
++      console.log(JSON.stringify(report, null, 2));
++      return 2;
++    }
++    if (opts.targetDb === maintenanceDb || ['postgres', 'template0', 'template1'].includes(opts.targetDb)) {
++      throw new Error('TARGET_DB_IS_SYSTEM_DATABASE');
++    }
++    await maintenance.query(`CREATE DATABASE ${quoteIdent(opts.targetDb)}`);
++    targetCreated = true;
++    report.targetCreated = true;
++    await maintenance.end();
++    maintenance = null;
++
++    target = new Client({
++      host: opts.host, port, user: opts.user, database: opts.targetDb,
++      ...(env.PGPASSWORD ? { password: env.PGPASSWORD } : {}),
++      connectionTimeoutMillis: 15000, application_name: 'hse-restore-verify-target',
++    });
++    await target.connect();
++    const tid = (await target.query('SELECT current_database() AS db, current_user AS usr')).rows[0];
++    report.targetIdentity = tid;
++    if (tid.db !== opts.targetDb) throw new Error(`TARGET_DB_IDENTITY_MISMATCH:${tid.db}!=${opts.targetDb}`);
++
++    const listRes = runTool(pgRestore, ['--list', opts.__backupAbs], env, 120000);
++    if (listRes.exitCode !== 0) throw new Error(`PG_RESTORE_LIST_FAILED:exit=${listRes.exitCode}:${sanitize(listRes.stderr, env)}`);
++    const expectedTables = [];
++    for (const line of listRes.stdout.split(/\r?\n/)) {
++      const m = line.match(/^\d+;\s+\d+\s+\d+\s+TABLE\s+public\s+([^\s]+)/);
++      if (m) expectedTables.push(m[1].replace(/^"|"$/g, ''));
++    }
++    report.expectedPublicTables = expectedTables.length;
++
++    const restoreRes = runTool(pgRestore, [
++      '-h', opts.host, '-p', String(port), '-U', opts.user, '-d', opts.targetDb,
++      '--no-password', '--no-owner', '--no-privileges', '--exit-on-error', '--single-transaction', opts.__backupAbs,
++    ], env);
++    report.pgRestoreExitCode = restoreRes.exitCode;
++    report.pgRestoreStderrTail = sanitize(restoreRes.stderr, env).slice(-1200);
++    if (restoreRes.exitCode !== 0) throw new Error(`PG_RESTORE_FAILED:exit=${restoreRes.exitCode}:${sanitize(restoreRes.stderr, env)}`);
++
++    const tables = (await target.query(
++      "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE' ORDER BY table_name",
++    )).rows.map((r) => r.table_name);
++    report.restoredPublicTableCount = tables.length;
++    const tableSet = new Set(tables);
++    report.missingExpectedTables = expectedTables.filter((t) => !tableSet.has(t));
++    try {
++      const sm = (await target.query("SELECT to_regclass('public.schema_migrations') AS reg, to_regclass('public.sys_operation_log') AS log_reg")).rows[0];
++      report.schemaMigrationsRestored = sm
++        ? { present: Boolean(sm.reg) || undefined, logPresent: Boolean(sm.log_reg) || undefined }
++        : null;
++      report.schemaMigrationsRestored = {
++        schemaMigrationsTablePresent: Boolean(sm && sm.reg),
++        sysOperationLogTablePresent: Boolean(sm && sm.log_reg),
++      };
++      if (sm && sm.reg) {
++        report.restoredSchemaMigrationsCount = (await target.query('SELECT count(*)::int AS n FROM public.schema_migrations')).rows[0].n;
++      }
++      if (sm && sm.log_reg) {
++        report.restoredSysOperationLogCount = (await target.query('SELECT count(*)::int AS n FROM public.sys_operation_log')).rows[0].n;
++      }
++    } catch (e) {
++      report.errors.push(`POST_CHECK_ERROR:${sanitize(e.message, env)}`);
++    }
++    const metaPath = `${opts.__backupAbs}.meta.json`;
++    if (fs.existsSync(metaPath)) {
++      try {
++        const meta = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
++        report.backupMeta = {
++          metaPath,
++          status: meta.status,
++          dumpSha256: meta.dumpSha256,
++          sourcePublicTableCount: meta.sourcePublicTableCount,
++          sourceSchemaMigrationsCount: meta.sourceSchemaMigrationsCount,
++          pgMajorVersion: meta.pgMajorVersion,
++          serverVersion: meta.serverVersion,
++          completedAt: meta.completedAt,
++        };
++        if (meta.status !== 'PASS') throw new Error('BACKUP_META_STATUS_NOT_PASS');
++        if (meta.sourcePublicTableCount !== null && meta.sourcePublicTableCount !== undefined && Number(meta.sourcePublicTableCount) !== tables.length) {
++          throw new Error(`PUBLIC_TABLE_COUNT_MISMATCH:source=${meta.sourcePublicTableCount},restored=${tables.length}`);
++        }
++        if (meta.sourceSchemaMigrationsCount !== null && meta.sourceSchemaMigrationsCount !== undefined && report.restoredSchemaMigrationsCount !== meta.sourceSchemaMigrationsCount) {
++          throw new Error(`SCHEMA_MIGRATIONS_COUNT_MISMATCH:source=${meta.sourceSchemaMigrationsCount},restored=${report.restoredSchemaMigrationsCount}`);
++        }
++      } catch (e) {
++        if (String(e.message).startsWith('BACKUP_META') || String(e.message).includes('MISMATCH')) throw e;
++        report.errors.push(`BACKUP_META_READ_ERROR:${sanitize(e.message, env)}`);
++      }
++    } else {
++      report.backupMeta = null;
++    }
++    if (report.missingExpectedTables.length > 0) throw new Error(`MISSING_EXPECTED_TABLES:${report.missingExpectedTables.join(',')}`);
++    if (report.errors.some((e) => e.startsWith('POST_CHECK_ERROR'))) throw new Error(report.errors.join(';'));
++    report.status = 'PASS';
++    report.exitCode = 0;
++    report.endedAt = new Date().toISOString();
++    if (opts.reportFile) {
++      const rf = path.resolve(opts.reportFile);
++      fs.mkdirSync(path.dirname(rf), { recursive: true });
++      fs.writeFileSync(rf, `${JSON.stringify(report, null, 2)}\n`, 'utf8');
++    }
++    console.log(JSON.stringify(report, null, 2));
++    return 0;
++  } catch (err) {
++    report.status = 'FAIL';
++    report.exitCode = 1;
++    report.errors.push(sanitize(err && err.message ? err.message : err, env));
++    report.targetCreated = targetCreated;
++    report.endedAt = new Date().toISOString();
++    if (opts.reportFile) {
++      try {
++        const rf = path.resolve(opts.reportFile);
++        fs.mkdirSync(path.dirname(rf), { recursive: true });
++        fs.writeFileSync(rf, `${JSON.stringify(report, null, 2)}\n`, 'utf8');
++      } catch (_) {}
++    }
++    console.log(JSON.stringify(report, null, 2));
++    return 1;
++  } finally {
++    if (target) await target.end().catch(() => {});
++    if (maintenance) await maintenance.end().catch(() => {});
++  }
++}
++
++if (require.main === module) {
++  main().then((c) => process.exit(c)).catch((err) => {
++    console.log(JSON.stringify({ tool: 'native-pg-restore-verify', status: 'FAIL', exitCode: 1, error: String((err && err.message) || err).slice(0, 500) }));
++    process.exit(1);
++  });
++}
++
++module.exports = { parseArgs, validateGate, pgTool };
+diff --git a/server/scripts/outbox-worker-healthcheck.cjs b/server/scripts/outbox-worker-healthcheck.cjs
+index b7bbd3d0..01679073 100644
+--- a/server/scripts/outbox-worker-healthcheck.cjs
++++ b/server/scripts/outbox-worker-healthcheck.cjs
+@@ -138,6 +138,29 @@ function buildPoolFromEnv(env) {
+   return new Pool(cfg);
+ }
+ 
++function isPidAlive(pid) {
++  if (!Number.isInteger(pid) || pid <= 0) return false;
++  try { process.kill(pid, 0); return true; } catch (err) { return Boolean(err && err.code === 'EPERM'); }
++}
++
++/**
++ * HSE-RELEASE-GATE-02：可选单实例锁归属检查（仅当 OUTBOX_SINGLE_INSTANCE_LOCK_FILE 显式配置时启用）。
++ * 心跳文件在进程被强杀后可能短暂保持“新鲜”，因此原生部署健康门禁额外确认锁文件属主 PID 仍存活。
++ * 默认未配置时不影响原有 Docker/单测行为。
++ */
++function evaluateSingleInstanceLock(lockFile) {
++  if (!lockFile) return null;
++  let ownerPid = null;
++  try {
++    const parsed = JSON.parse(fs.readFileSync(lockFile, 'utf8'));
++    ownerPid = Number.isInteger(Number(parsed && parsed.pid)) ? Number(parsed.pid) : null;
++  } catch (_) {
++    return { configured: true, file: lockFile, ownerPid: null, ownerAlive: false, reason: 'WORKER_LOCK_MISSING_OR_UNREADABLE' };
++  }
++  const alive = isPidAlive(ownerPid);
++  return { configured: true, file: lockFile, ownerPid, ownerAlive: alive, reason: alive ? null : 'WORKER_LOCK_OWNER_NOT_ALIVE' };
++}
++
+ async function main() {
+   const env = process.env;
+   const heartbeatFile = env.OUTBOX_HEARTBEAT_FILE || DEFAULTS.heartbeatFile;
+@@ -159,6 +182,16 @@ async function main() {
+     await pool.end().catch(() => undefined);
+   }
+ 
++  if (env.OUTBOX_SINGLE_INSTANCE_LOCK_FILE) {
++    const lockEval = evaluateSingleInstanceLock(env.OUTBOX_SINGLE_INSTANCE_LOCK_FILE);
++    result.singleInstanceLock = lockEval;
++    if (lockEval && !lockEval.ownerAlive) {
++      result.healthy = false;
++      result.reasons = Array.isArray(result.reasons) ? result.reasons : [];
++      if (!result.reasons.includes(lockEval.reason)) result.reasons.push(lockEval.reason);
++    }
++  }
++
+   console.log(JSON.stringify(result));
+   process.exit(result.healthy ? 0 : 1);
+ }
+@@ -172,4 +205,4 @@ if (require.main === module) {
+   });
+ }
+ 
+-module.exports = { evaluateWithPool, queryOutboxStats, readHeartbeat, buildPoolFromEnv };
++module.exports = { evaluateWithPool, queryOutboxStats, readHeartbeat, buildPoolFromEnv, evaluateSingleInstanceLock };
+diff --git a/server/scripts/run-outbox-worker.cjs b/server/scripts/run-outbox-worker.cjs
+index 88cc6d66..428ff594 100644
+--- a/server/scripts/run-outbox-worker.cjs
++++ b/server/scripts/run-outbox-worker.cjs
+@@ -21,6 +21,8 @@ require('dotenv').config(
+  *   第二次信号立即强制退出（码 1），超时兜底 timer unref 防止无限挂起。
+  */
+ 
++const fs = require('fs');
++const path = require('path');
+ const { Pool } = require('pg');
+ const {
+   createOutboxWorkerRuntime,
+@@ -29,6 +31,63 @@ const {
+ const { sanitizeErrorMessage } = require('../services/feishuSyncClient');
+ const { validateProductionSecrets } = require('../utils/productionEnvGuard');
+ 
++function isPidAlive(pid) {
++  if (!Number.isInteger(pid) || pid <= 0) return false;
++  try {
++    process.kill(pid, 0);
++    return true;
++  } catch (err) {
++    return Boolean(err && err.code === 'EPERM');
++  }
++}
++
++/**
++ * HSE-RELEASE-GATE-02：可选单实例锁（OUTBOX_SINGLE_INSTANCE_LOCK_FILE）。
++ * 未配置时保持原有行为；systemd 生产模板显式配置 RuntimeDirectory 下的锁文件。
++ * 若锁文件已存在且 PID 存活，拒绝启动（exit 1）而不启动第二个消费循环；
++ * 若旧 PID 已退出（例如被 SIGKILL），自动清除陈旧锁并接管。
++ */
++function acquireSingleInstanceLock(lockFile, log) {
++  if (!lockFile) return { enabled: false, release() {} };
++  const abs = path.resolve(String(lockFile));
++  fs.mkdirSync(path.dirname(abs), { recursive: true });
++  for (let attempt = 0; attempt < 2; attempt += 1) {
++    try {
++      const fd = fs.openSync(abs, 'wx', 0o600);
++      try {
++        fs.writeSync(fd, JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() }));
++      } finally {
++        fs.closeSync(fd);
++      }
++      return {
++        enabled: true,
++        file: abs,
++        release() {
++          try {
++            const cur = JSON.parse(fs.readFileSync(abs, 'utf8'));
++            if (Number(cur && cur.pid) === process.pid) fs.unlinkSync(abs);
++          } catch (_) { /* lock already removed or unreadable stale */ }
++        },
++      };
++    } catch (err) {
++      if (!err || err.code !== 'EEXIST') throw err;
++      let existing = null;
++      try { existing = JSON.parse(fs.readFileSync(abs, 'utf8')); } catch (_) { existing = null; }
++      const ownerPid = existing && Number.isInteger(Number(existing.pid)) ? Number(existing.pid) : null;
++      if (ownerPid && ownerPid !== process.pid && isPidAlive(ownerPid)) {
++        const lockErr = new Error(`OUTBOX_WORKER_ALREADY_RUNNING pid=${ownerPid} lock=${abs}`);
++        lockErr.code = 'OUTBOX_ALREADY_RUNNING';
++        throw lockErr;
++      }
++      // 陈旧锁：owner 已退出或文件损坏且无法证明存活，清除后重试一次
++      try { fs.unlinkSync(abs); } catch (_) {}
++    }
++  }
++  const err = new Error(`OUTBOX_WORKER_LOCK_ACQUIRE_FAILED lock=${abs}`);
++  err.code = 'OUTBOX_LOCK_ACQUIRE_FAILED';
++  throw err;
++}
++
+ function parseArgs(argv = []) {
+   const out = { once: false, help: false, timeoutMs: null };
+   for (let i = 0; i < argv.length; i += 1) {
+@@ -113,6 +172,15 @@ async function main(injected = {}) {
+   const ownsPool = !injected.dbPool;
+   let dbPool = injected.dbPool || null;
+   let worker = null;
++  let instanceLock = { enabled: false, release() {} };
++  try {
++    instanceLock = acquireSingleInstanceLock(env.OUTBOX_SINGLE_INSTANCE_LOCK_FILE, log);
++    if (instanceLock.enabled) log(`[run-outbox-worker] 单实例锁已获取: ${instanceLock.file}`);
++  } catch (err) {
++    errorLog(`[run-outbox-worker] 单实例门禁拒绝启动: ${sanitizeErrorMessage(err && err.message)}`);
++    exitFn(1);
++    return { exitCode: 1, error: String(err && err.code ? err.code : err.message || err) };
++  }
+ 
+   const cleanupPool = async () => {
+     if (ownsPool && dbPool && typeof dbPool.end === 'function') {
+@@ -122,6 +190,9 @@ async function main(injected = {}) {
+         errorLog(`[run-outbox-worker] 关闭 Pool 异常: ${sanitizeErrorMessage(err && err.message)}`);
+       });
+     }
++    if (instanceLock && typeof instanceLock.release === 'function') {
++      instanceLock.release();
++    }
+   };
+ 
+   try {
+@@ -199,6 +270,8 @@ async function main(injected = {}) {
+       } catch (err) {
+         if (forceTimer) clearTimeout(forceTimer);
+         errorLog(`[run-outbox-worker] 优雅停机异常: ${sanitizeErrorMessage(err && err.message)}`);
++        await cleanupPool();
++        removeSignalListeners();
+         if (exitProcess) exitFn(1);
+         return { exitCode: 1, error: err };
+       }

@@ -1,0 +1,265 @@
+{
+  "task": "HSE-LOCAL-TEST-ENVIRONMENT-04",
+  "candidateHead": "69eb16d8694d712f36d18fc03b82e2f058786485",
+  "dbName": "test_rg2_worker_runtime_01",
+  "template": "test_r4_worker_template_01",
+  "host": "127.0.0.1",
+  "port": 55437,
+  "startedAt": "2026-12-31T04:24:45.294Z",
+  "steps": [
+    {
+      "name": "clone_fresh_database",
+      "at": "2026-12-31T04:25:47.404Z",
+      "summary": "test_rg2_worker_runtime_01 <- test_r4_worker_template_01"
+    },
+    {
+      "name": "worker_start_heartbeat_and_loop_proven",
+      "at": "2026-12-31T04:25:48.747Z",
+      "heartbeat": {
+        "schemaVersion": 1,
+        "writtenAt": 1798691148600,
+        "workerId": "worker-37216-34a00dd2",
+        "status": "running",
+        "running": true,
+        "runsCompleted": 1,
+        "consecutiveErrors": 0,
+        "lastRunAt": 1798691148257,
+        "lastSuccessAt": 1798691148600,
+        "lastError": null,
+        "lastSummary": {
+          "claimed": 0,
+          "done": 0,
+          "retry_wait": 0,
+          "dead": 0,
+          "skipped_duplicate": 0,
+          "manual_review": 0
+        }
+      },
+      "freshAgeMs": 490,
+      "log": "F:\\hse-local-test\\logs\\release-gate-02\\rg2-worker-runtime\\worker-1-initial.out.log"
+    },
+    {
+      "name": "worker_real_consume_and_healthcheck",
+      "at": "2026-12-31T04:25:49.818Z",
+      "outboxId": 1,
+      "recordId": "local_rec_1",
+      "healthcheck": {
+        "healthy": true,
+        "reasons": [],
+        "checks": {
+          "heartbeatPresent": true,
+          "heartbeatFresh": true,
+          "heartbeatRunning": true,
+          "dbReachable": true,
+          "consecutiveErrorsControlled": true,
+          "loopProven": true,
+          "lastRunFresh": true
+        },
+        "outbox": {
+          "pending": 0,
+          "retryWait": 0,
+          "dead": 0,
+          "oldestPendingAgeSeconds": 0
+        },
+        "worker": {
+          "workerId": "worker-37216-34a00dd2",
+          "status": "running",
+          "runsCompleted": 2,
+          "consecutiveErrors": 0,
+          "lastRunAt": 1798691149103,
+          "lastSuccessAt": 1798691149392,
+          "lastError": null
+        },
+        "dbConnected": true
+      },
+      "log": "F:\\hse-local-test\\logs\\release-gate-02\\rg2-worker-runtime\\worker-1-initial.out.log"
+    },
+    {
+      "name": "worker_idempotent_replay_no_duplicate_business_effect",
+      "at": "2026-12-31T04:25:50.097Z",
+      "outboxId": 3,
+      "createRecordCalls": 1,
+      "updateRecordCalls": 1,
+      "recordId": "local_rec_1"
+    },
+    {
+      "name": "worker_failure_retry_recovers",
+      "at": "2026-12-31T04:25:51.154Z",
+      "outboxId": 4,
+      "attempts": 1,
+      "failureCount": 1,
+      "recordCount": 2
+    },
+    {
+      "name": "worker_db_disconnect_and_reconnect_recovery",
+      "at": "2026-12-31T04:25:54.694Z",
+      "terminatedBackends": 2,
+      "outboxId": 5,
+      "healthcheck": {
+        "healthy": true,
+        "reasons": [],
+        "checks": {
+          "heartbeatPresent": true,
+          "heartbeatFresh": true,
+          "heartbeatRunning": true,
+          "dbReachable": true,
+          "consecutiveErrorsControlled": true,
+          "loopProven": true,
+          "lastRunFresh": true
+        },
+        "outbox": {
+          "pending": 0,
+          "retryWait": 0,
+          "dead": 0,
+          "oldestPendingAgeSeconds": 0
+        },
+        "worker": {
+          "workerId": "worker-37216-34a00dd2",
+          "status": "running",
+          "runsCompleted": 11,
+          "consecutiveErrors": 0,
+          "lastRunAt": 1798691154056,
+          "lastSuccessAt": 1798691154088,
+          "lastError": null
+        },
+        "dbConnected": true
+      },
+      "log": "F:\\hse-local-test\\logs\\release-gate-02\\rg2-worker-runtime\\worker-1-initial.err.log"
+    },
+    {
+      "name": "worker_abnormal_exit_healthcheck_detection_and_restart_recovery",
+      "at": "2026-12-31T04:25:57.878Z",
+      "staleHealthcheck": {
+        "healthy": false,
+        "reasons": [
+          "HEARTBEAT_STALE",
+          "LAST_RUN_STALE"
+        ],
+        "checks": {
+          "heartbeatPresent": true,
+          "heartbeatFresh": false,
+          "heartbeatRunning": true,
+          "dbReachable": true,
+          "consecutiveErrorsControlled": true,
+          "loopProven": true,
+          "lastRunFresh": false
+        },
+        "outbox": {
+          "pending": 0,
+          "retryWait": 0,
+          "dead": 0,
+          "oldestPendingAgeSeconds": 0
+        },
+        "worker": {
+          "workerId": "worker-37216-34a00dd2",
+          "status": "running",
+          "runsCompleted": 12,
+          "consecutiveErrors": 0,
+          "lastRunAt": 1798691154598,
+          "lastSuccessAt": 1798691154599,
+          "lastError": null
+        },
+        "dbConnected": true
+      },
+      "newWorkerId": "worker-16656-f5c6700e",
+      "outboxId": 6,
+      "healthcheckAfterRestart": {
+        "healthy": true,
+        "reasons": [],
+        "checks": {
+          "heartbeatPresent": true,
+          "heartbeatFresh": true,
+          "heartbeatRunning": true,
+          "dbReachable": true,
+          "consecutiveErrorsControlled": true,
+          "loopProven": true,
+          "lastRunFresh": true
+        },
+        "outbox": {
+          "pending": 0,
+          "retryWait": 0,
+          "dead": 0,
+          "oldestPendingAgeSeconds": 0
+        },
+        "worker": {
+          "workerId": "worker-16656-f5c6700e",
+          "status": "running",
+          "runsCompleted": 1,
+          "consecutiveErrors": 0,
+          "lastRunAt": 1798691157512,
+          "lastSuccessAt": 1798691157628,
+          "lastError": null
+        },
+        "dbConnected": true
+      },
+      "log": "F:\\hse-local-test\\logs\\release-gate-02\\rg2-worker-runtime\\worker-2-restarted.out.log"
+    },
+    {
+      "name": "healthcheck_detects_database_unavailable",
+      "at": "2026-12-31T04:25:58.017Z",
+      "healthcheck": {
+        "healthy": false,
+        "reasons": [
+          "DB_UNREACHABLE"
+        ],
+        "checks": {
+          "heartbeatPresent": true,
+          "heartbeatFresh": true,
+          "heartbeatRunning": true,
+          "dbReachable": false,
+          "consecutiveErrorsControlled": true,
+          "loopProven": true,
+          "lastRunFresh": true
+        },
+        "outbox": {
+          "pending": 0,
+          "retryWait": 0,
+          "dead": 0,
+          "oldestPendingAgeSeconds": 0
+        },
+        "worker": {
+          "workerId": "worker-16656-f5c6700e",
+          "status": "running",
+          "runsCompleted": 1,
+          "consecutiveErrors": 0,
+          "lastRunAt": 1798691157512,
+          "lastSuccessAt": 1798691157628,
+          "lastError": null
+        },
+        "dbConnected": false,
+        "dbError": "connect ECONNREFUSED 127.0.0.1:56437"
+      }
+    }
+  ],
+  "pass": true,
+  "finalMockState": {
+    "records": 4,
+    "calls": {
+      "searchRecords": 5,
+      "createRecord": 4,
+      "updateRecord": 1,
+      "failures": 1
+    }
+  },
+  "finalHeartbeat": {
+    "schemaVersion": 1,
+    "writtenAt": 1798691157628,
+    "workerId": "worker-16656-f5c6700e",
+    "status": "running",
+    "running": true,
+    "runsCompleted": 1,
+    "consecutiveErrors": 0,
+    "lastRunAt": 1798691157512,
+    "lastSuccessAt": 1798691157628,
+    "lastError": null,
+    "lastSummary": {
+      "claimed": 1,
+      "done": 1,
+      "retry_wait": 0,
+      "dead": 0,
+      "skipped_duplicate": 0,
+      "manual_review": 0
+    }
+  },
+  "endedAt": "2026-12-31T04:25:58.530Z"
+}

@@ -1,0 +1,98 @@
+Task: HSE-RELEASE-GATE-02
+GeneratedAt: 2026-12-31T13:20:57.5873899+08:00
+Repository: ljt8825-hash/HSE
+Branch: integration/hse-production-acceleration-01
+FixedCodeBaseline: 84ebfeef978f4463885437c6ce66de6ab7103a31
+FixedCodeBaselineTree: b5c63053b449cbb63a306e8b552d52b61fd4d2fc
+FixedCodeBaselineParent: 4b4bdbbd32a990c8dff01725fe0a3e0e0019f409
+PreviousHead (RG01 docs commit): 69eb16d8694d712f36d18fc03b82e2f058786485
+CandidateCodeCommit: c423e1cd8a112aff8cb0a920c737fa6a5a2c595a
+CandidateCodeTree: 62d62d8c5695185df505a6fbe49d67f12ee3cf5e
+CandidateCodeParent: 69eb16d8694d712f36d18fc03b82e2f058786485
+ParentNote: candidate parent is RG01 docs-only commit 69eb16d8 whose parent is fixed baseline 84ebfeef; no other code baseline substituted
+UploadPrefix: Production-Acceleration-01/RELEASE-GATE-02
+BusinessCodeChangedInThisRound: yes (candidate branch only; not pushed to HSE repo)
+WorkingTreeStatusAtPacking: clean
+
+Recent commits (newest first):
+c423e1cd8a112aff8cb0a920c737fa6a5a2c595a|62d62d8c5695185df505a6fbe49d67f12ee3cf5e|69eb16d8694d712f36d18fc03b82e2f058786485|feat(release-gate-02): native node/systemd deploy, production migration gate, native PG backup/restore, readiness and worker single-instance, JSONB boundary, release-scope/blocker docs
+69eb16d8694d712f36d18fc03b82e2f058786485|4d9bc57bcc97d778f08c947671f74c4825a257d2|84ebfeef978f4463885437c6ce66de6ab7103a31|docs(hse-release-gate-01): add production release gate review and evidence reports
+84ebfeef978f4463885437c6ce66de6ab7103a31|b5c63053b449cbb63a306e8b552d52b61fd4d2fc|4b4bdbbd32a990c8dff01725fe0a3e0e0019f409|fix(hse-local-test-04): reverify worker on current candidate and harden legacy audit JSONB conversion
+4b4bdbbd32a990c8dff01725fe0a3e0e0019f409|1a422745091fcd151e518a50bd7647ff1469d892|02615c566e7c5dc425a8cc36d6f6f4a64c538857|docs(hse-local-test-03): record frontend production build result
+02615c566e7c5dc425a8cc36d6f6f4a64c538857|40f6f808058ca83a66188b685c8ae1b8312b9d34|a254a6e2a2fa1ddacaf0471f72941ebabab5cfc7|fix(hse-local-test-03): close first-release defects, classify PG failures, verify E2E and legacy upgrade
+a254a6e2a2fa1ddacaf0471f72941ebabab5cfc7|16b522bb333513120d4fe46c9da980583c4475a3|4bbf3940ca604d1cca34247ec62e2d77c87a8cf0|docs(hse-local-test-02): add schema audit, data model decision, migration fix and final local test reports
+
+Diff stat RG02 (69eb16d8694d712f36d18fc03b82e2f058786485..HEAD):
+ deploy/native/env/hse-api.env.example              |  31 ++
+ deploy/native/env/hse-outbox-worker.env.example    |  59 +++
+ deploy/native/logrotate/hse-native.conf            |  15 +
+ deploy/native/scripts/deploy-release.sh            | 104 ++++++
+ deploy/native/scripts/rollback-release.sh          |  70 ++++
+ deploy/native/scripts/validate-native-deploy.cjs   | 134 +++++++
+ deploy/native/systemd/hse-api-readiness.service    |  12 +
+ deploy/native/systemd/hse-api-readiness.timer      |  12 +
+ deploy/native/systemd/hse-api.service              |  33 ++
+ .../systemd/hse-outbox-worker-healthcheck.service  |  14 +
+ .../systemd/hse-outbox-worker-healthcheck.timer    |  12 +
+ deploy/native/systemd/hse-outbox-worker.service    |  36 ++
+ .../RELEASE-GATE-02-TECHNICAL-REPORT.md            | 135 +++++++
+ .../TASK-A-NATIVE-NODE-SYSTEMD-DEPLOYMENT.md       |  84 +++++
+ .../TASK-B-PRODUCTION-MIGRATION-SAFETY.md          | 105 ++++++
+ .../TASK-C-TENCENT-POSTGRES-BACKUP-RESTORE.md      | 103 ++++++
+ .../TASK-D-FIRST-RELEASE-DOUBLE-WRITE-BOUNDARY.md  |  52 +++
+ .../TASK-E-PRODUCTION-READ-ONLY-CAPABILITY.md      |  78 ++++
+ .../TASK-G-PRODUCTION-BLOCKER-MATRIX.md            |  57 +++
+ server/app.js                                      |  33 ++
+ .../migrations/006_r04_dual_deploy_audit_table.sql |   5 +-
+ .../014_rule_engine_observability_columns.sql      |   6 +-
+ server/db/migrations/run-migrations.cjs            | 123 ++++++-
+ server/db/migrations/run-production-migrations.cjs | 407 +++++++++++++++++++++
+ server/middleware/auth.js                          |   3 +
+ server/scripts/api-readiness-probe.cjs             | 107 ++++++
+ server/scripts/native-pg-backup.cjs                | 275 ++++++++++++++
+ server/scripts/native-pg-restore-verify.cjs        | 283 ++++++++++++++
+ server/scripts/outbox-worker-healthcheck.cjs       |  35 +-
+ server/scripts/run-outbox-worker.cjs               |  73 ++++
+ 30 files changed, 2479 insertions(+), 17 deletions(-)
+
+Diff stat overall fixed baseline..HEAD (84ebfeef978f4463885437c6ce66de6ab7103a31..HEAD):
+ deploy/native/env/hse-api.env.example              |  31 ++
+ deploy/native/env/hse-outbox-worker.env.example    |  59 +++
+ deploy/native/logrotate/hse-native.conf            |  15 +
+ deploy/native/scripts/deploy-release.sh            | 104 ++++++
+ deploy/native/scripts/rollback-release.sh          |  70 ++++
+ deploy/native/scripts/validate-native-deploy.cjs   | 134 +++++++
+ deploy/native/systemd/hse-api-readiness.service    |  12 +
+ deploy/native/systemd/hse-api-readiness.timer      |  12 +
+ deploy/native/systemd/hse-api.service              |  33 ++
+ .../systemd/hse-outbox-worker-healthcheck.service  |  14 +
+ .../systemd/hse-outbox-worker-healthcheck.timer    |  12 +
+ deploy/native/systemd/hse-outbox-worker.service    |  36 ++
+ .../RELEASE-GATE-02-TECHNICAL-REPORT.md            | 135 +++++++
+ .../TASK-A-NATIVE-NODE-SYSTEMD-DEPLOYMENT.md       |  84 +++++
+ .../TASK-B-PRODUCTION-MIGRATION-SAFETY.md          | 105 ++++++
+ .../TASK-C-TENCENT-POSTGRES-BACKUP-RESTORE.md      | 103 ++++++
+ .../TASK-D-FIRST-RELEASE-DOUBLE-WRITE-BOUNDARY.md  |  52 +++
+ .../TASK-E-PRODUCTION-READ-ONLY-CAPABILITY.md      |  78 ++++
+ .../TASK-G-PRODUCTION-BLOCKER-MATRIX.md            |  57 +++
+ docs/release-gate/EVIDENCE-INDEX.md                |  68 ++++
+ .../FEISHU-REAL-API-VERIFICATION-PLAN.md           | 189 ++++++++++
+ docs/release-gate/LEGACY-25-TEST-DISPOSITION.md    |  81 ++++
+ .../NATIVE-NODE-VS-DOCKER-DEPLOYMENT-REPORT.md     | 242 ++++++++++++
+ .../PG-VERSION-COMPATIBILITY-REPORT.md             | 196 ++++++++++
+ .../PRODUCTION-RELEASE-GATE-CHECKLIST.md           |  75 ++++
+ .../RELEASE-GATE-01-TECHNICAL-REVIEW.md            | 107 ++++++
+ server/app.js                                      |  33 ++
+ .../migrations/006_r04_dual_deploy_audit_table.sql |   5 +-
+ .../014_rule_engine_observability_columns.sql      |   6 +-
+ server/db/migrations/run-migrations.cjs            | 123 ++++++-
+ server/db/migrations/run-production-migrations.cjs | 407 +++++++++++++++++++++
+ server/middleware/auth.js                          |   3 +
+ server/scripts/api-readiness-probe.cjs             | 107 ++++++
+ server/scripts/native-pg-backup.cjs                | 275 ++++++++++++++
+ server/scripts/native-pg-restore-verify.cjs        | 283 ++++++++++++++
+ server/scripts/outbox-worker-healthcheck.cjs       |  35 +-
+ server/scripts/run-outbox-worker.cjs               |  73 ++++
+ 37 files changed, 3437 insertions(+), 17 deletions(-)
+
+Protected: main and PR #7 not modified; HSE business code not pushed; no production database connection/write/DDL; no production data read; no deployment/restart/traffic switch; no production config/business data change; no Docker/WSL install; Windows settings unchanged; G:\hse-dashboard unchanged; D:\WeChatProjects\miniprogram-1 unchanged; auto-assessment and D-1~D-6 permissions remain disabled; PostgreSQL sole authoritative source and Feishu async replica architecture unchanged; FEISHU_SYNC_ENABLED default false.

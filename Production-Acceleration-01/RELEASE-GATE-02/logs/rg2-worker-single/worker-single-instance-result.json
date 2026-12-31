@@ -1,0 +1,155 @@
+{
+  "tool": "rg2-worker-single-instance-test",
+  "startedAt": "2026-12-31T04:27:52.314Z",
+  "candidateHead": "69eb16d8694d712f36d18fc03b82e2f058786485",
+  "template": "test_r4_worker_template_01",
+  "dbName": "test_rg2_worker_single_01",
+  "lockFile": "F:\\hse-local-test\\logs\\release-gate-02\\rg2-worker-single\\worker-single.lock",
+  "heartbeatFile": "F:\\hse-local-test\\logs\\release-gate-02\\rg2-worker-single\\worker-single-heartbeat.json",
+  "total": 8,
+  "passed": 8,
+  "failed": 0,
+  "results": [
+    {
+      "name": "primary-worker-started-with-lock",
+      "pass": true,
+      "timestamp": "2026-12-31T04:27:49.435Z",
+      "detail": {
+        "pid": 53632,
+        "lock": {
+          "pid": 53632,
+          "startedAt": "2026-12-31T04:27:49.020Z"
+        },
+        "heartbeatStatus": "running",
+        "runsCompleted": 1
+      }
+    },
+    {
+      "name": "healthcheck-healthy-with-live-lock-owner",
+      "pass": true,
+      "timestamp": "2026-12-31T04:27:49.633Z",
+      "detail": {
+        "exitCode": 0,
+        "healthy": true,
+        "reasons": [],
+        "lock": {
+          "configured": true,
+          "file": "F:\\hse-local-test\\logs\\release-gate-02\\rg2-worker-single\\worker-single.lock",
+          "ownerPid": 53632,
+          "ownerAlive": true,
+          "reason": null
+        }
+      }
+    },
+    {
+      "name": "second-worker-rejected-by-single-instance-lock",
+      "pass": true,
+      "timestamp": "2026-12-31T04:27:49.925Z",
+      "detail": {
+        "bExit": {
+          "code": 1,
+          "signal": null
+        },
+        "bErrTail": "-outbox-worker] 单实例门禁拒绝启动: OUTBOX_WORKER_ALREADY_RUNNING pid=26716 lock=F:\\hse-local-test\\logs\\release-gate-02\\rg2-worker-single\\worker-single.lock\n[run-outbox-worker] 单实例门禁拒绝启动: OUTBOX_WORKER_ALREADY_RUNNING pid=53632 lock=F:\\hse-local-test\\logs\\release-gate-02\\rg2-worker-single\\worker-single.lock\n",
+        "aAlive": true,
+        "lockPid": 53632
+      }
+    },
+    {
+      "name": "healthcheck-detects-abnormal-exit-even-with-fresh-heartbeat",
+      "pass": true,
+      "timestamp": "2026-12-31T04:27:50.383Z",
+      "detail": {
+        "exitCode": 1,
+        "reasons": [
+          "WORKER_LOCK_OWNER_NOT_ALIVE"
+        ],
+        "lock": {
+          "configured": true,
+          "file": "F:\\hse-local-test\\logs\\release-gate-02\\rg2-worker-single\\worker-single.lock",
+          "ownerPid": 53632,
+          "ownerAlive": false,
+          "reason": "WORKER_LOCK_OWNER_NOT_ALIVE"
+        },
+        "heartbeat": {
+          "workerId": "worker-53632-de3c8564",
+          "status": "running",
+          "runsCompleted": 999,
+          "consecutiveErrors": 0,
+          "lastRunAt": 1798691270185,
+          "lastSuccessAt": 1798691269701,
+          "lastError": null
+        }
+      }
+    },
+    {
+      "name": "restart-reclaims-stale-lock-and-recovers-health",
+      "pass": true,
+      "timestamp": "2026-12-31T04:27:51.022Z",
+      "detail": {
+        "cPid": 39428,
+        "workerId": "worker-39428-4131dec9",
+        "lock": {
+          "pid": 39428,
+          "startedAt": "2026-12-31T04:27:50.646Z"
+        },
+        "hcExit": 0,
+        "healthy": true,
+        "reasons": [],
+        "lockCheck": {
+          "configured": true,
+          "file": "F:\\hse-local-test\\logs\\release-gate-02\\rg2-worker-single\\worker-single.lock",
+          "ownerPid": 39428,
+          "ownerAlive": true,
+          "reason": null
+        }
+      }
+    },
+    {
+      "name": "healthcheck-detects-database-unreachable",
+      "pass": true,
+      "timestamp": "2026-12-31T04:27:51.155Z",
+      "detail": {
+        "exitCode": 1,
+        "healthy": false,
+        "dbConnected": false,
+        "reasons": [
+          "DB_UNREACHABLE"
+        ]
+      }
+    },
+    {
+      "name": "healthcheck-unhealthy-after-worker-forced-kill",
+      "pass": true,
+      "timestamp": "2026-12-31T04:27:52.041Z",
+      "detail": {
+        "cExit": {
+          "code": null,
+          "signal": "SIGKILL"
+        },
+        "hcExit": 1,
+        "reasons": [
+          "WORKER_LOCK_OWNER_NOT_ALIVE"
+        ],
+        "lockCheck": {
+          "configured": true,
+          "file": "F:\\hse-local-test\\logs\\release-gate-02\\rg2-worker-single\\worker-single.lock",
+          "ownerPid": 39428,
+          "ownerAlive": false,
+          "reason": "WORKER_LOCK_OWNER_NOT_ALIVE"
+        }
+      }
+    },
+    {
+      "name": "once-mode-acquires-and-releases-lock-on-normal-exit",
+      "pass": true,
+      "timestamp": "2026-12-31T04:27:52.314Z",
+      "detail": {
+        "exitCode": 0,
+        "lockExistsAfterExit": false,
+        "stdoutTail": "envMode\":\"test\",\"pollMs\":500,\"batchSize\":5,\"leaseMs\":300000,\"heartbeatIntervalMs\":1000,\"targetCount\":1,\"workerId\":\"worker-34288-fcd2aea2\"}\n[run-outbox-worker] ONCE_SUMMARY {\"claimed\":0,\"done\":0,\"retry_wait\":0,\"dead\":0,\"skipped_duplicate\":0,\"lease_lost\":0,\"manual_review\":0,\"released\":0,\"results\":[]}\n",
+        "stderrTail": ""
+      }
+    }
+  ]
+}
