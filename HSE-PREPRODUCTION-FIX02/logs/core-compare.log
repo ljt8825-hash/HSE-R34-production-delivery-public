@@ -1,0 +1,35 @@
+== cols clean 532 legacy 533
+ONLY_CLEAN grid_inspection_records|id|integer|0|NO
+ONLY_CLEAN grid_inspection_records|upload_time|character varying|50|YES
+ONLY_CLEAN grid_inspection_records|created_at|timestamp without time zone|0|NO
+ONLY_CLEAN grid_inspection_records|updated_at|timestamp without time zone|0|NO
+ONLY_CLEAN sys_operation_log|module|character varying|32|NO
+ONLY_CLEAN sys_operation_log|action|character varying|32|NO
+ONLY_CLEAN sys_operation_log|operator|character varying|32|YES
+ONLY_CLEAN sys_operation_log|detail|text|0|YES
+ONLY_CLEAN sys_operation_log|created_at|timestamp without time zone|0|NO
+ONLY_CLEAN sys_operation_log|user_id|integer|0|YES
+ONLY_LEGACY grid_inspection_records|id|bigint|0|NO
+ONLY_LEGACY grid_inspection_records|upload_time|character varying|64|YES
+ONLY_LEGACY grid_inspection_records|created_at|timestamp with time zone|0|NO
+ONLY_LEGACY grid_inspection_records|updated_at|timestamp with time zone|0|NO
+ONLY_LEGACY grid_inspection_records|is_deleted|boolean|0|NO
+ONLY_LEGACY sys_operation_log|user_id|integer|0|NO
+ONLY_LEGACY sys_operation_log|action|character varying|50|NO
+ONLY_LEGACY sys_operation_log|module|character varying|100|NO
+ONLY_LEGACY sys_operation_log|detail|jsonb|0|YES
+ONLY_LEGACY sys_operation_log|created_at|timestamp with time zone|0|NO
+ONLY_LEGACY sys_operation_log|operator|character varying|64|YES
+== cons clean 56 legacy 54
+ONLY_CLEAN hazard_versions|f|FOREIGN KEY (hazard_id) REFERENCES hazards(id)
+ONLY_CLEAN grid_inspection_records|f|FOREIGN KEY (grid_id) REFERENCES grid_areas(id) ON DELETE SET NULL
+== idx clean 166 legacy 159
+ONLY_CLEAN hazard_versions|CREATE UNIQUE INDEX ux_hazard_versions_hazard_version ON public.hazard_versions USING btree (hazard_id, version)
+ONLY_CLEAN grid_inspection_records|CREATE INDEX idx_gir_inspection_date ON public.grid_inspection_records USING btree (inspection_date)
+ONLY_CLEAN grid_inspection_records|CREATE INDEX idx_gir_personnel ON public.grid_inspection_records USING btree (personnel_name)
+ONLY_CLEAN grid_inspection_records|CREATE INDEX idx_gir_grid_level ON public.grid_inspection_records USING btree (grid_level)
+ONLY_CLEAN sys_operation_log|CREATE INDEX idx_log_module ON public.sys_operation_log USING btree (module)
+ONLY_CLEAN sys_operation_log|CREATE INDEX idx_log_time ON public.sys_operation_log USING btree (created_at)
+ONLY_CLEAN sys_operation_log|CREATE INDEX idx_log_operator ON public.sys_operation_log USING btree (operator)
+ONLY_CLEAN pg_sync_outbox|CREATE UNIQUE INDEX ux_pg_sync_outbox_active_dedup ON public.pg_sync_outbox USING btree (aggregate_type, aggregate_id, sync_revision, event_type) WHERE ((status)::text = ANY ((ARRAY['pending'::character varying, 'processing'::character varying, 'retry_wait'::character varying])::text[]))
+ONLY_LEGACY pg_sync_outbox|CREATE UNIQUE INDEX ux_pg_sync_outbox_active_dedup ON public.pg_sync_outbox USING btree (aggregate_type, aggregate_id, sync_revision, event_type) WHERE ((status)::text = ANY (ARRAY[('pending'::character varying)::text, ('processing'::character varying)::text, ('retry_wait'::character varying)::text]))

@@ -1,0 +1,53 @@
+2026-12-31 16:39:07.688 CST [32604] LOG:  starting PostgreSQL 17.10 on x86_64-windows, compiled by msvc-19.44.35227, 64-bit
+2026-12-31 16:39:07.692 CST [32604] LOG:  listening on IPv4 address "127.0.0.1", port 55432
+2026-12-31 16:39:08.284 CST [53684] LOG:  database system was shut down at 2026-12-31 16:37:25 CST
+2026-12-31 16:39:08.845 CST [32604] LOG:  database system is ready to accept connections
+2026-12-31 16:44:08.253 CST [47308] LOG:  checkpoint starting: time
+2026-12-31 16:44:12.697 CST [47308] LOG:  checkpoint complete: wrote 3 buffers (0.0%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.003 s, sync=0.876 s, total=4.445 s; sync files=2, longest=0.622 s, average=0.438 s; distance=0 kB, estimate=0 kB; lsn=0/15723D0, redo lsn=0/1572378
+2026-12-31 16:48:48.162 CST [48736] ERROR:  function dblink(unknown, unknown) does not exist at character 95
+2026-12-31 16:48:48.162 CST [48736] HINT:  No function matches the given name and argument types. You might need to add explicit type casts.
+2026-12-31 16:48:48.162 CST [48736] STATEMENT:  select t.tablename from pg_tables t where t.schemaname='public' and not exists (select 1 from dblink('dbname=test_hse_fix02_legacy_src','select tablename from pg_tables where schemaname=''public''') as x(tablename text) where x.tablename=t.tablename) order by 1
+2026-12-31 16:49:08.926 CST [47308] LOG:  checkpoint starting: time
+2026-12-31 16:53:21.959 CST [22944] ERROR:  value too long for type character varying(32)
+2026-12-31 16:53:21.959 CST [22944] STATEMENT:  INSERT INTO public.pg_sync_outbox (aggregate_type, aggregate_id, sync_revision, event_type, payload)
+	           VALUES ($1, $2, 1, 'upsert', '{"source":"fix02_e2e"}'::jsonb)
+2026-12-31 16:53:31.545 CST [46708] ERROR:  value too long for type character varying(32)
+2026-12-31 16:53:31.545 CST [46708] STATEMENT:  INSERT INTO public.pg_sync_outbox (aggregate_type, aggregate_id, sync_revision, event_type, payload)
+	           VALUES ($1, $2, 1, 'upsert', '{"source":"fix02_e2e"}'::jsonb)
+2026-12-31 17:06:08.126 CST [15008] ERROR:  column "checkpoints_timed" does not exist at character 8
+2026-12-31 17:06:08.126 CST [15008] STATEMENT:  SELECT checkpoints_timed,checkpoints_req,buffers_checkpoint,buffers_clean,maxwritten_clean,checkpoint_write_time,checkpoint_sync_time FROM pg_stat_bgwriter;
+2026-12-31 17:06:17.174 CST [37652] ERROR:  canceling statement due to user request
+2026-12-31 17:06:17.174 CST [37652] STATEMENT:  DROP DATABASE IF EXISTS "test_hse_fix02_legacy_tpl"
+2026-12-31 17:06:17.177 CST [37652] LOG:  could not send data to client: An existing connection was forcibly closed by the remote host.
+	
+2026-12-31 17:06:17.177 CST [37652] STATEMENT:  DROP DATABASE IF EXISTS "test_hse_fix02_legacy_tpl"
+2026-12-31 17:06:17.177 CST [37652] FATAL:  connection to client lost
+2026-12-31 17:06:36.869 CST [32604] LOG:  received immediate shutdown request
+2026-12-31 17:06:42.263 CST [32604] LOG:  issuing SIGKILL to recalcitrant children
+2026-12-31 17:06:43.395 CST [32604] LOG:  database system is shut down
+2026-12-31 17:06:46.746 CST [31888] LOG:  starting PostgreSQL 17.10 on x86_64-windows, compiled by msvc-19.44.35227, 64-bit
+2026-12-31 17:06:46.749 CST [31888] LOG:  listening on IPv4 address "127.0.0.1", port 55432
+2026-12-31 17:06:47.494 CST [27820] LOG:  database system was interrupted; last known up at 2026-12-31 16:44:11 CST
+2026-12-31 17:06:57.553 CST [27820] LOG:  syncing data directory (fsync), elapsed time: 10.05 s, current path: ./base/1/2620
+2026-12-31 17:07:07.592 CST [27820] LOG:  syncing data directory (fsync), elapsed time: 20.09 s, current path: ./base/1/3456_fsm
+2026-12-31 17:07:17.567 CST [27820] LOG:  syncing data directory (fsync), elapsed time: 30.07 s, current path: ./base/1/6106
+2026-12-31 17:07:27.615 CST [27820] LOG:  syncing data directory (fsync), elapsed time: 40.12 s, current path: ./base/16384/16447
+2026-12-31 17:07:37.712 CST [27820] LOG:  syncing data directory (fsync), elapsed time: 50.21 s, current path: ./base/16384/16675
+2026-12-31 17:07:47.584 CST [27820] LOG:  syncing data directory (fsync), elapsed time: 60.08 s, current path: ./base/16384/16963
+2026-12-31 17:07:57.594 CST [27820] LOG:  syncing data directory (fsync), elapsed time: 70.09 s, current path: ./base/16384/17264
+2026-12-31 17:07:58.016 CST [31396] FATAL:  the database system is starting up
+2026-12-31 17:08:07.564 CST [27820] LOG:  syncing data directory (fsync), elapsed time: 80.06 s, current path: ./base/16384/17532
+2026-12-31 17:08:15.140 CST [19824] FATAL:  the database system is starting up
+2026-12-31 17:08:17.587 CST [27820] LOG:  syncing data directory (fsync), elapsed time: 90.09 s, current path: ./base/16384/17906
+2026-12-31 17:08:27.524 CST [27820] LOG:  syncing data directory (fsync), elapsed time: 100.02 s, current path: ./base/16384/18153
+2026-12-31 17:08:37.561 CST [27820] LOG:  syncing data directory (fsync), elapsed time: 110.06 s, current path: ./base/16384/18411
+2026-12-31 17:08:47.582 CST [27820] LOG:  syncing data directory (fsync), elapsed time: 120.08 s, current path: ./base/16384/18734
+2026-12-31 17:08:57.528 CST [27820] LOG:  syncing data directory (fsync), elapsed time: 130.03 s, current path: ./base/16384/19161
+2026-12-31 17:09:07.642 CST [27820] LOG:  syncing data directory (fsync), elapsed time: 140.14 s, current path: ./base/16384/19295
+2026-12-31 17:09:17.520 CST [27820] LOG:  syncing data directory (fsync), elapsed time: 150.02 s, current path: ./base/16384/19459
+2026-12-31 17:09:27.520 CST [27820] LOG:  syncing data directory (fsync), elapsed time: 160.02 s, current path: ./base/16384/19614
+2026-12-31 17:09:37.746 CST [27820] LOG:  syncing data directory (fsync), elapsed time: 170.25 s, current path: ./base/16384/19725
+2026-12-31 17:09:42.090 CST [34660] FATAL:  the database system is starting up
+2026-12-31 17:09:47.641 CST [27820] LOG:  syncing data directory (fsync), elapsed time: 180.14 s, current path: ./base/16384/19791
+2026-12-31 17:09:50.158 CST [31888] LOG:  received immediate shutdown request
+2026-12-31 17:09:51.707 CST [31888] LOG:  database system is shut down

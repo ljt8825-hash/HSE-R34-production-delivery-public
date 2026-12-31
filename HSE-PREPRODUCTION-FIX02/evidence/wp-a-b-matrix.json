@@ -1,0 +1,305 @@
+{
+  "startedAt": "2026-12-31T09:54:17.545Z",
+  "scenarios": [
+    {
+      "name": "B1_status_readonly_on_complete_legacy_no_ledger",
+      "pass": true,
+      "detail": {
+        "exit": 0,
+        "classification": "COMPLETE_LEGACY_WITHOUT_LEDGER",
+        "precheckOk": true,
+        "before": {
+          "tables": 198,
+          "columns": 3783,
+          "constraints": 365,
+          "indexes": 977,
+          "ledgerRows": 0,
+          "ledgerExists": false
+        },
+        "after": {
+          "tables": 198,
+          "columns": 3783,
+          "constraints": 365,
+          "indexes": 977,
+          "ledgerRows": 0,
+          "ledgerExists": false
+        },
+        "hashUnchanged": true
+      }
+    },
+    {
+      "name": "B1_complete_legacy_adopted_with_fingerprint",
+      "pass": true,
+      "detail": {
+        "exit": 0,
+        "ledgerRows": 9,
+        "adoptedEntry": {
+          "version": "000",
+          "name": "000_baseline_schema.sql",
+          "status": "baseline_adopted_existing_schema",
+          "sha256": "1a0d6b555f520df6c05d5fc0ad697f1c037aad8bc0c163b800908e001df31a12",
+          "fingerprint": {
+            "version": "HSE-PREPRODUCTION-FIX02-SCHEMA-FINGERPRINT-1.0.0",
+            "counts": {
+              "tablesActual": 198,
+              "tablesRequired": 198
+            },
+            "totalIssues": 0
+          }
+        },
+        "classification": "COMPLETE_LEGACY_WITHOUT_LEDGER"
+      }
+    },
+    {
+      "name": "B1_repeat_up_idempotent_no_object_change",
+      "pass": true,
+      "detail": {
+        "exit": 0,
+        "ledgerRows": 9,
+        "hashStableAfterFirstUp": true
+      }
+    },
+    {
+      "name": "template_legacy_restored_without_ledger",
+      "pass": true,
+      "detail": {
+        "restoreExit": 0,
+        "snapshot": {
+          "tables": 198,
+          "columns": 3783,
+          "constraints": 365,
+          "indexes": 977,
+          "ledgerRows": 0,
+          "ledgerExists": false
+        }
+      }
+    },
+    {
+      "name": "A_fresh_status_readonly_creates_no_ledger",
+      "pass": true,
+      "detail": {
+        "exit": 0,
+        "classification": "FRESH_EMPTY",
+        "before": {
+          "tables": 0,
+          "columns": 0,
+          "constraints": 0,
+          "indexes": 0,
+          "ledgerRows": 0,
+          "ledgerExists": false
+        },
+        "after": {
+          "tables": 0,
+          "columns": 0,
+          "constraints": 0,
+          "indexes": 0,
+          "ledgerRows": 0,
+          "ledgerExists": false
+        }
+      }
+    },
+    {
+      "name": "A_fresh_empty_initialization_no_default_admin",
+      "pass": true,
+      "detail": {
+        "exit": 0,
+        "usersCount": 0,
+        "snapshot": {
+          "tables": 200,
+          "columns": 3800,
+          "constraints": 369,
+          "indexes": 985,
+          "ledgerRows": 9,
+          "ledgerExists": true
+        },
+        "baselineHasDefaultCredential": false
+      }
+    },
+    {
+      "name": "A_fresh_repeat_up_idempotent",
+      "pass": true,
+      "detail": {
+        "exit": 0,
+        "hashStable": true,
+        "ledgerRows": 9
+      }
+    },
+    {
+      "name": "A_admin_login_fails_before_bootstrap",
+      "pass": true,
+      "detail": {
+        "withChosenPassword": 401,
+        "withLegacyAdmin123": 401
+      }
+    },
+    {
+      "name": "A_bootstrap_negative_db_guards_fail_closed_zero_change",
+      "pass": true,
+      "detail": {
+        "cases": [
+          {
+            "case": "confirm_db_mismatch",
+            "exit": 1,
+            "msg": "[bootstrap] 必须通过 --confirm-db <数据库名> 明确确认目标测试库，且与环境变量完全一致"
+          },
+          {
+            "case": "confirm_db_missing",
+            "exit": 1,
+            "msg": "[bootstrap] 必须通过 --confirm-db <数据库名> 明确确认目标测试库，且与环境变量完全一致"
+          },
+          {
+            "case": "production_db_name_rejected",
+            "exit": 1,
+            "msg": "[migration] 拒绝在非专用测试库执行 DDL: safety_dashboard"
+          },
+          {
+            "case": "default_port_5432_rejected",
+            "exit": 1,
+            "msg": "测试端口必须显式指定且为 1024-65535 的非默认测试端口（禁止回落 5432），当前: \"5432\""
+          },
+          {
+            "case": "weak_password_rejected",
+            "exit": 1,
+            "msg": "[bootstrap] 初始密码长度必须为 12-128 位"
+          }
+        ],
+        "hashUnchanged": true,
+        "noSecretInLogs": true
+      }
+    },
+    {
+      "name": "A_bootstrap_creates_single_admin_without_leaking_secret",
+      "pass": true,
+      "detail": {
+        "exit": 0,
+        "user": {
+          "id": 1,
+          "username": "admin",
+          "role": "admin",
+          "must_change_password": true,
+          "hash_prefix": "$2b$"
+        },
+        "noSecretInLogs": true
+      }
+    },
+    {
+      "name": "A_bootstrapped_admin_can_login",
+      "pass": true,
+      "detail": {
+        "status": 200,
+        "ok": true,
+        "tokenIssued": true
+      }
+    },
+    {
+      "name": "A_bootstrap_repeat_refused_no_password_reset",
+      "pass": true,
+      "detail": {
+        "exit": 1,
+        "hashUnchanged": true,
+        "adminCount": 1,
+        "originalPasswordStillValid": true,
+        "repeatMsg": "[bootstrap] 目标库已存在管理员账号；一次性引导已失效，拒绝创建或重置管理员"
+      }
+    },
+    {
+      "name": "A_login_test_secret_not_in_api_log",
+      "pass": true,
+      "detail": {
+        "logBytes": 14804
+      }
+    },
+    {
+      "name": "B2_missing_key_table_rejected_zero_object_change",
+      "pass": true,
+      "detail": {
+        "exit": 1,
+        "hashUnchanged": true,
+        "ledgerExists": false,
+        "evidence": "[migration] 拒绝自动初始化：库状态=PARTIAL_OR_INCOMPATIBLE，业务表=197，结构指纹检查=FAIL；差异统计={\"total\":11,\"missingTables\":1,\"missingColumns\":0,\"typeMismatches\":0,\"missingPrimaryKeys\":1,\"missingForeignKeys\":0,\"missingUniqueConstraints\":0,\"missingIndexes\":9}；未执行任何 DDL/DML。详细差异请运行 --status（只读）。"
+      }
+    },
+    {
+      "name": "B3_missing_key_column_rejected_zero_object_change",
+      "pass": true,
+      "detail": {
+        "exit": 1,
+        "hashUnchanged": true,
+        "evidence": "[migration] 拒绝自动初始化：库状态=PARTIAL_OR_INCOMPATIBLE，业务表=198，结构指纹检查=FAIL；差异统计={\"total\":1,\"missingTables\":0,\"missingColumns\":1,\"typeMismatches\":0,\"missingPrimaryKeys\":0,\"missingForeignKeys\":0,\"missingUniqueConstraints\":0,\"missingIndexes\":0}；未执行任何 DDL/DML。详细差异请运行 --status（只读）。"
+      }
+    },
+    {
+      "name": "B4_missing_unique_constraint_rejected_zero_object_change",
+      "pass": true,
+      "detail": {
+        "exit": 1,
+        "hashUnchanged": true,
+        "evidence": "[migration] 拒绝自动初始化：库状态=PARTIAL_OR_INCOMPATIBLE，业务表=198，结构指纹检查=FAIL；差异统计={\"total\":1,\"missingTables\":0,\"missingColumns\":0,\"typeMismatches\":0,\"missingPrimaryKeys\":0,\"missingForeignKeys\":0,\"missingUniqueConstraints\":1,\"missingIndexes\":0}；未执行任何 DDL/DML。详细差异请运行 --status（只读）。"
+      }
+    },
+    {
+      "name": "B5_missing_required_index_rejected_zero_object_change",
+      "pass": true,
+      "detail": {
+        "exit": 1,
+        "hashUnchanged": true,
+        "evidence": "[migration] 拒绝自动初始化：库状态=PARTIAL_OR_INCOMPATIBLE，业务表=198，结构指纹检查=FAIL；差异统计={\"total\":1,\"missingTables\":0,\"missingColumns\":0,\"typeMismatches\":0,\"missingPrimaryKeys\":0,\"missingForeignKeys\":0,\"missingUniqueConstraints\":0,\"missingIndexes\":1}；未执行任何 DDL/DML。详细差异请运行 --status（只读）。"
+      }
+    },
+    {
+      "name": "B6_partial_db_with_business_data_rejected_zero_ddl_dml",
+      "pass": true,
+      "detail": {
+        "exit": 1,
+        "hashUnchanged": true,
+        "rowCountBefore": 2,
+        "rowCountAfter": 2,
+        "rowsHashUnchanged": true,
+        "evidence": "[migration] 拒绝自动初始化：库状态=PARTIAL_OR_INCOMPATIBLE，业务表=1，结构指纹检查=FAIL；差异统计={\"total\":1542,\"missingTables\":197,\"missingColumns\":65,\"typeMismatches\":0,\"missingPrimaryKeys\":197,\"missingForeignKeys\":58,\"missingUniqueConstraints\":53,\"missingIndexes\":972}；未执行任何 DDL/DML。详细差异请运行 --status（只读）。"
+      }
+    },
+    {
+      "name": "B6b_partial_ledger_rejected_zero_object_change",
+      "pass": true,
+      "detail": {
+        "exit": 1,
+        "hashUnchanged": true,
+        "ledgerRows": 1,
+        "evidence": ""
+      }
+    },
+    {
+      "name": "B8_mid_migration_failure_transaction_rollback_no_partial",
+      "pass": true,
+      "detail": {
+        "exit": 1,
+        "baselineCommittedBefore001": true,
+        "trainingTableAfterRollback": null,
+        "idxTarBatchNoAfterRollback": null,
+        "ledger001": 0,
+        "ledgerCount": 1,
+        "errorTail": "FIX02 forced mid-migration failure in 001"
+      }
+    },
+    {
+      "name": "B8_recovery_after_rollback_succeeds",
+      "pass": true,
+      "detail": {
+        "exit": 0
+      }
+    },
+    {
+      "name": "B7_sha256_tamper_rejected_zero_change",
+      "pass": true,
+      "detail": {
+        "initExit": 0,
+        "tamperExit": 1,
+        "hashUnchanged": true,
+        "errorTail": "[migration] 已应用迁移 001 内容 SHA256 与账本不一致，拒绝执行"
+      }
+    }
+  ],
+  "cleanup": [],
+  "allPass": true,
+  "finishedAt": "2026-12-31T09:56:24.400Z"
+}
