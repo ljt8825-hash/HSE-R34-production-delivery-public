@@ -1,0 +1,543 @@
+diff --git a/docs/local-test/LEGACY-AUDIT-JSONB-CONVERSION-REPORT.md b/docs/local-test/LEGACY-AUDIT-JSONB-CONVERSION-REPORT.md
+new file mode 100644
+index 0000000..45602c7
+--- /dev/null
++++ b/docs/local-test/LEGACY-AUDIT-JSONB-CONVERSION-REPORT.md
+@@ -0,0 +1,78 @@
++# 历史审计日志 `sys_operation_log.detail` TEXT→JSONB 转换边界测试与修复报告
++
++## 1. 结论
++
++**PASS（修复后）**。使用本机隔离 PostgreSQL 17.10 历史夹具库验证 12 类/边界数据：合法 JSON 对象与数组合法转换；普通文本、以 `{`/`[` 开头但非合法 JSON 的文本、单独 `{`/`[`、非法引号文本均安全保留为 `{"legacy_text": <原始文本>}`；空字符串/纯空白/NULL 转为 NULL 且不丢行。两条转换路径（`sql/unified_schema.sql` 完整初始化链、`server/db/migrations/006_r04_dual_deploy_audit_table.sql` 直接执行）均通过且重复执行幂等。
++
++## 2. 根因
++
++`sql/unified_schema.sql` 与迁移 `006_r04_dual_deploy_audit_table.sql` 原逻辑：
++
++```sql
++WHEN btrim(detail::text) ~ '^[\[{]' THEN btrim(detail::text)::jsonb
++ELSE jsonb_build_object('legacy_text', detail::text)
++```
++
++只按首字符 `{` 或 `[` 判断即强制 `::jsonb` 转换。历史审计 `detail` 中存在以 `{`/`[` 开头的普通文本（例如 `{不是合法JSON: ...`）时，`ALTER TABLE ... ALTER COLUMN detail TYPE JSONB` 抛出 `invalid input syntax for type json`，整个初始化/迁移中止。
++
++修复前已在本机独立夹具库 `test_r4_jsonb_before_01` 复现（日志 `F:\hse-local-test\logs\r4-jsonb-before-fix\bootstrap-before-fix.console.log`）：
++
++```
++sql/unified_schema.sql:719: ERROR: invalid input syntax for type json
++DETAIL: Token "不是合法JSON" is invalid.
++```
++
++## 3. 修复（最小改动，PostgreSQL 17 兼容）
++
++在 `sql/unified_schema.sql` 与 `server/db/migrations/006_r04_dual_deploy_audit_table.sql` 中，使用 PostgreSQL 17 内置 `pg_input_is_valid(text, 'jsonb')` 在转换前校验：
++
++```sql
++WHEN btrim(detail::text) ~ '^[\[{]' AND pg_input_is_valid(btrim(detail::text), 'jsonb')
++  THEN btrim(detail::text)::jsonb
++ELSE jsonb_build_object('legacy_text', detail::text)
++```
++
++- 合法 JSON 对象/数组：正常转为 `jsonb`（保留首尾空白裁剪后的合法 JSON 语义）。
++- 非法 JSON（包括以 `{`/`[` 开头）：进入 `legacy_text` 分支，原始 `detail::text` 完整写入 `legacy_text`，不丢失字符。
++- NULL、空字符串、纯空白：保持 NULL（历史语义不变，历史行不删除）。
++- 不使用 `DROP TABLE`、`DROP COLUMN`、`CASCADE`；不删除、不覆盖历史行；重复执行幂等。
++
++修复补丁：见本轮唯一代码提交（`git diff 4b4bdbb..HEAD -- sql/unified_schema.sql server/db/migrations/006_r04_dual_deploy_audit_table.sql`），并随证据包 `patches/LOCAL-TEST-ENVIRONMENT-04.patch` 交付。
++
++## 4. 历史夹具与测试数据
++
++夹具文件：`server/scripts/legacy-audit-jsonb-fixture.sql`（仅本机 `test_*` 库，合成数据，旧版 `sys_operation_log` 结构：`action/module VARCHAR(32)`、`detail TEXT`、无 `user_id`）。共 12 行（ID 98001–98012）：
++
++| ID | 原始 detail 类型 | 修复后期望 | 实测结果 |
++|---|---|---|---|
++| 98001 | 普通历史文本（含中文） | `legacy_text` 原文 | PASS，原文完整 |
++| 98002 | 合法 JSON 对象 | JSONB object，字段/nested/n 保留 | PASS |
++| 98003 | 合法 JSON 数组 | JSONB array（2 元素） | PASS |
++| 98004 | 以 `{` 开头的非法 JSON 文本 | `legacy_text` 原文 | PASS |
++| 98005 | 以 `[` 开头的非法 JSON 文本 | `legacy_text` 原文 | PASS |
++| 98006 | 空字符串 `''` | NULL（不丢行） | PASS |
++| 98007 | NULL | NULL（不丢行） | PASS |
++| 98008 | 纯空白 `'   '` | NULL（不丢行） | PASS |
++| 98009 | 仅 `{` | `legacy_text: "{"` | PASS |
++| 98010 | 仅 `[` | `legacy_text: "["` | PASS |
++| 98011 | 首尾空白包裹的合法 JSON 对象 | 裁剪后转换 JSONB object | PASS |
++| 98012 | 非法 JSON 引号文本 | `legacy_text` 原文 | PASS |
++
++同时验证历史行保留：12/12 行全部保留，`operator`/`ip` 旧列保留且回填 `username`/`ip_address`。
++
++## 5. 两条迁移路径验证
++
++测试脚本：`server/scripts/run-legacy-audit-jsonb-test.ps1`；最终复验结果：`F:\hse-local-test\logs\r4-legacy-jsonb-verify\legacy-audit-jsonb-result.json`（`pass=true`，`failures=0`，37 项断言/步骤，耗时约 111 秒，结果 `candidateHead` 记录本轮最终提交）。
++
++| 路径 | 数据库 | 过程 | 结果 |
++|---|---|---|---|
++| A：完整候选初始化链 | `test_r4_legacy_jsonb_verify_01` | 应用历史夹具 → `local-test-bootstrap.ps1`（unified_schema + migrations 001..014）→ 重复执行 unified_schema/006/013 + `run-migrations --up` | 12 行全部保留；15 项转换断言 PASS；重复前后 schema 指纹一致；数据完全一致 |
++| B：迁移 006 独立转换路径 | `test_r4_legacy_jsonb_006_verify_01` | 应用历史夹具 → 直接执行 `006_r04_dual_deploy_audit_table.sql` → 重复执行 006 | 12 行全部保留；15 项转换断言 PASS；重复前后 schema 指纹 `c606fde9c5c20afcd8d377102ffef56f` 一致；数据完全一致 |
++
++原始日志与快照：`F:\hse-local-test\logs\r4-legacy-jsonb-verify.console.log`、`logs/r4-legacy-jsonb-verify/`（`bootstrap-before-snapshot.json`、`bootstrap-after-snapshot.json`、`bootstrap-after-repeat-snapshot.json`、`m006-after-snapshot.json`、`legacy-audit-jsonb-test.log`、schema 指纹文件）。修复前失败复现日志保留在 `logs/r4-jsonb-before-fix/bootstrap-before-fix.console.log`。
++
++## 6. 兼容性说明
++
++- `pg_input_is_valid` 为 PostgreSQL 16+ 内置函数，本机隔离实例 `SHOW server_version` 为 `17.10`，符合 PostgreSQL 17 兼容要求。
++- 对空字符串/空白与 NULL，沿用 Task03 既有约定转为 NULL（不保留无内容占位），历史行数与其他字段不变。
++- 历史 Schema 综合升级回归（旧审计 + 旧 employee/assignment + file_records/import_logs + hazards + grid_inspection_records）见 `LOCAL-TEST-ENVIRONMENT-04-REGRESSION-REPORT.md`。
+diff --git a/docs/local-test/LOCAL-TEST-ENVIRONMENT-04-REGRESSION-REPORT.md b/docs/local-test/LOCAL-TEST-ENVIRONMENT-04-REGRESSION-REPORT.md
+new file mode 100644
+index 0000000..cf28ac0
+--- /dev/null
++++ b/docs/local-test/LOCAL-TEST-ENVIRONMENT-04-REGRESSION-REPORT.md
+@@ -0,0 +1,66 @@
++# HSE-LOCAL-TEST-ENVIRONMENT-04 针对性回归与收口报告
++
++## 1. 最终状态
++
++- **综合状态**：`COMPLETED — WAITING FOR CHATGPT INDEPENDENT ACCEPTANCE`
++- **技术状态**：`PASS_WITH_GAPS`（本轮要求的空白初始化、迁移、重复迁移、历史升级、JSONB 边界、首发 E2E、R03、Worker 真实子进程、前端构建全部 PASS；仍保留 Task02 旧测试债务与真实飞书未验证等缺口）
++- **生产状态**：`PRODUCTION_NOT_READY`
++
++## 2. 基线与环境
++
++- 分支：`integration/hse-production-acceleration-01`
++- Task03 基线：代码提交 `02615c566e7c5dc425a8cc36d6f6f4a64c538857`，最终文档提交 `4b4bdbbd32a990c8dff01725fe0a3e0e0019f409`（父提交 `02615c56...`）
++- 本轮代码提交（唯一新增代码提交，含本报告）：见证据包 `git/GIT_COORDINATES.txt` 与最终回执；父提交为 `4b4bdbbd32a990c8dff01725fe0a3e0e0019f409`
++- 本地隔离 PostgreSQL：`127.0.0.1:55437`（PostgreSQL 17.10，数据目录 `F:\hse-local-test\pgdata`），未连接腾讯云正式库或默认 5432 实例
++- 未修改 `main`、未合并/更新 PR #7、未推送 HSE 业务代码；未修改 `G:\hse-dashboard`、`D:\WeChatProjects\miniprogram-1`、生产配置与生产数据；自动考核保持关闭、D-1~D-6 保持关闭
++
++## 3. 针对性回归结果总览
++
++| # | 回归项 | 数据库/对象 | 结果 | 关键实测与证据路径 |
++|---|---|---|---|---|
++| 1 | 空白隔离库初始化 | `test_r4_blank_template_01`（`-Reset`） | **PASS** | exit=0；steps=70；tables=199；views=13；`run-migrations --up executed=20/20`；耗时 31,762 ms。`logs/r4-blank-init.console.log`、`logs/r4-blank-init/` |
++| 2 | 正式迁移完整执行 | 同上（含 001..014） | **PASS** | `executed=20/20`（含 013/014），exit=0 |
++| 3 | 连续重复执行迁移 | 同上，`run-migrations.cjs --up` ×2 | **PASS** | 两次 exit=0；schema 指纹重复前后均为 `aae9ce7ce0c42107e4717724c11481e6`。`logs/r4-migration-repeat-1.log`、`-2.log`、`logs/r4-blank-init/schema-fingerprint-*.txt` |
++| 4 | 历史 Schema 升级 | `test_r4_legacy_upgrade_01` | **PASS** | `pass=true`，`failures=0`，耗时 37,780 ms；历史行保留、列/索引/约束、重复执行指纹 `32b73daeb4c18b54ede005adc448a503` 一致。`logs/r4-legacy-upgrade.console.log`、`logs/r4-legacy-upgrade/` |
++| 5 | 历史审计 JSONB 转换边界 | `test_r4_legacy_jsonb_verify_01`（完整链）、`test_r4_legacy_jsonb_006_verify_01`（006 独立路径） | **PASS（修复后）** | 修复前在 `test_r4_jsonb_before_01` 复现 `invalid input syntax for type json`；修复后两条路径各 15 项转换断言全部 PASS（结果 37 步、failures=0）、12/12 历史行保留、重复执行幂等。详见 `LEGACY-AUDIT-JSONB-CONVERSION-REPORT.md`，日志 `logs/r4-jsonb-before-fix/`、`logs/r4-legacy-jsonb-verify/` |
++| 6 | Task03 首发 E2E 10 项 | `test_r3_first_release_e2e_01`（从 `test_r4_blank_template_01` 克隆） | **PASS（最终复测 10/10）** | 第一次运行（`logs/r4-e2e/`）在 `beforeAll` 出现 PG 连接超时，0/10 失败未进入业务断言；无代码改动，随后连续两次运行均 PASS：`logs/r4-e2e-retry/` 10/10（88,286 ms）、`logs/r4-e2e-final/` 10/10（149,944 ms）。初始超时作为环境瞬态如实保留日志，不掩盖 |
++| 7 | R03 PostgreSQL 专属专项 | G1–G9 独立隔离库（9 组/13 文件） | **PASS** | `pass=true`，9/9 组，13 文件，98/98 用例，failed=0，skipped=0，xwp13FailureCount=0，耗时 384,017 ms。`logs/r4-r03.console.log`、`logs/r4-r03/suite-summary.json` |
++| 8 | Worker 当前候选真实子进程复验 | 模板 `test_r4_worker_template_01` → 运行库 `test_r4_worker_runtime_01` | **PASS** | 8/8 步骤，exit=0，stderr 为空；覆盖启动心跳、消费、幂等、重试、DB 断连恢复、异常退出检测、重启恢复、健康检查。详见 `WORKER-CURRENT-CANDIDATE-REVERIFY-REPORT.md`，日志 `logs/r4-worker*` |
++| 9 | 前端生产构建 | `@vben/web-naive`（`pnpm --filter @vben/web-naive build`） | **PASS** | exit=0；`✓ built in 5m 24s`；生成 `dist/index.html`，429 文件约 7.83 MB（7,825,579 字节）；仅 `%VITE_APP_TITLE%` 与 chunk >500kB 警告。`logs/r4-frontend-build.log` |
++
++## 4. 任务 B 修复与验证摘要
++
++- 根因：`sys_operation_log.detail` 原仅按首字符 `^[\[{]` 判断后强制 `::jsonb`，形似 JSON 的普通文本导致整个迁移失败。
++- 修复：`sql/unified_schema.sql` 与 `server/db/migrations/006_r04_dual_deploy_audit_table.sql` 均改为 `AND pg_input_is_valid(btrim(detail::text), 'jsonb')` 后再转换；非法文本完整保留为 `{"legacy_text": 原文}`；空字符串/空白/NULL 保持 NULL；无 `DROP/CASCADE`，未删除或覆盖任何历史行。
++- 验证：普通文本、合法对象、合法数组、`{` 开头非法文本、`[` 开头非法文本、空字符串、NULL、纯空白、单独 `{`、单独 `[`、空白包裹合法对象、非法引号文本共 12 行全部按预期转换/保留；完整初始化链与迁移 006 独立路径均通过，重复执行结构指纹与数据一致。
++
++## 5. 本轮变更文件清单
++
++| 文件 | 类型 | 说明 |
++|---|---|---|
++| `sql/unified_schema.sql` | 修改 | `detail` TEXT→JSONB 使用 `pg_input_is_valid` 安全校验，非法 JSON 保留 `legacy_text` |
++| `server/db/migrations/006_r04_dual_deploy_audit_table.sql` | 修改 | 与 unified_schema 相同的安全 JSONB 转换逻辑与注释 |
++| `server/scripts/run-local-worker-runtime-test.cjs` | 修改（仅测试脚本） | 默认模板改为 `test_r4_worker_template_01`、库 `test_r4_worker_runtime_01`、端口 55437；结果记录 `task=HSE-LOCAL-TEST-ENVIRONMENT-04` 与 `candidateHead`；未改 Worker 业务逻辑 |
++| `server/scripts/legacy-audit-jsonb-fixture.sql` | 新增 | 历史 `sys_operation_log` JSONB 边界夹具（12 行合成数据） |
++| `server/scripts/run-legacy-audit-jsonb-test.ps1` | 新增 | 两条迁移路径的 JSONB 边界自动验证脚本（仅 `127.0.0.1`、非 5432、`test_*`） |
++| `docs/local-test/WORKER-CURRENT-CANDIDATE-REVERIFY-REPORT.md` | 新增 | Worker 当前候选复验报告 |
++| `docs/local-test/LEGACY-AUDIT-JSONB-CONVERSION-REPORT.md` | 新增 | 历史审计 JSONB 边界测试与修复报告 |
++| `docs/local-test/LOCAL-TEST-ENVIRONMENT-04-REGRESSION-REPORT.md` | 新增 | 本回归与收口报告 |
++
++未修改：Worker 业务代码、权限与组织边界、自动考核开关、PostgreSQL 权威/Feishu 异步副本架构、生产配置、小程序目录、`G:\hse-dashboard`。
++
++## 6. 未通过项、未执行项与真实原因
++
++1. **Task02 遗留 25 项旧测试失败**：本轮未批量修复、未跳过、未降低断言；保留在 Task03 `PG-FAILURE-TRIAGE.md` 的分类中，作为历史测试债务。非本轮扩展范围。
++2. **真实飞书开放平台 API 未验证**：Worker/Outbox 闭环使用本地文件 Mock，未访问真实飞书；生产发布前仍需真实环境对账。
++3. **E2E 首次运行瞬态失败**：`logs/r4-e2e/` 记录 0/10，均失败在 `beforeAll` 的 `db.testConnection()` 5 秒连接超时，未执行任何业务断言；相同代码与模板随后两次均 10/10 PASS。原因未复现，按本机瞬态连接超时保留记录，不认定为业务缺陷，也不隐瞒。
++4. **未执行项**：Docker Desktop 安装/WSL2 验证（等待单独授权）；生产数据库/生产服务器验证；部署、切流、生产发布审批。均不在本轮授权范围。
++5. **Task02 旧模板 `test_hse_template_r2_01`**：本轮 Worker 未使用；模板来源已切换为当前候选初始化生成的 `test_r4_worker_template_01`。
++
++## 7. 生产发布剩余阻断项
++
++1. 真实飞书 API 端到端同步、重试与幂等需在受控测试环境验证（当前仅本地 Mock）。
++2. Task02 遗留旧测试债务 25 项的最终处置（确认无需修复/纳入后续清理/或逐项修复）需在发布评审中明确。
++3. Docker/WSL2 容器化部署与备份恢复演练尚未安装/验证；需单独授权后执行。
++4. 生产发布审批、正式数据备份/恢复/回滚方案与授权切流流程尚未完成。
++5. 本轮仅本机隔离 PostgreSQL 测试通过，**不得据此宣布生产 READY**；生产状态保持 `PRODUCTION_NOT_READY`。
+diff --git a/docs/local-test/WORKER-CURRENT-CANDIDATE-REVERIFY-REPORT.md b/docs/local-test/WORKER-CURRENT-CANDIDATE-REVERIFY-REPORT.md
+new file mode 100644
+index 0000000..9d4f588
+--- /dev/null
++++ b/docs/local-test/WORKER-CURRENT-CANDIDATE-REVERIFY-REPORT.md
+@@ -0,0 +1,49 @@
++# Task04 Worker 当前候选代码复验报告（HSE-LOCAL-TEST-ENVIRONMENT-04）
++
++## 1. 结论
++
++**PASS**。本轮使用 Task03 当前候选代码（基线 `4b4bdbbd32a990c8dff01725fe0a3e0e0019f409`，加 Task04 仅测试脚本与 SQL 边界修复）重新初始化独立测试模板库，并运行**真实 Node Worker 子进程**；8/8 步骤通过，退出码 0，stderr 为空。本轮结果不引用 Task02 `test_hse_template_r2_01` 旧验证。
++
++- 本轮代码提交（含本报告）：见证据包 `git/GIT_COORDINATES.txt` 与最终回执；Worker 结果 JSON 的 `candidateHead` 字段记录本次实际运行时的 `git rev-parse HEAD`。
++- 仅在测试脚本 `server/scripts/run-local-worker-runtime-test.cjs` 做最小修正：默认模板由旧 `test_hse_template_r2_01` 改为 `test_r4_worker_template_01`、默认库改为 `test_r4_worker_runtime_01`、默认端口改为隔离端口 `55437`，并记录 `task`/`candidateHead`。**未修改 Worker 业务逻辑或 Mock 行为。**
++
++## 2. 数据库与模板来源
++
++| 项目 | 值 |
++|---|---|
++| 主机/端口 | `127.0.0.1:55437`（本机隔离 PostgreSQL 17.10，非 5432） |
++| 本轮初始化模板库 | `test_r4_worker_template_01`（由 `local-test-bootstrap.ps1 -Reset -Port 55437` 从当前候选代码全新初始化） |
++| 模板初始化结果 | exit=0，steps=70，tables=199，views=13，`run-migrations --up executed=20/20`（含 013/014），耗时 28,962 ms |
++| Worker 本轮运行库 | `test_r4_worker_runtime_01`（每次从 `test_r4_worker_template_01` 全新 `CREATE DATABASE ... TEMPLATE` 克隆） |
++| 模板初始化日志 | `F:\hse-local-test\logs\r4-worker-template.console.log`、`logs/r4-worker-template/` |
++| Worker 运行日志 | `F:\hse-local-test\logs\r4-worker.stdout.log`、`r4-worker.stderr.log`、`logs/r4-worker/` |
++
++## 3. 覆盖场景与实测结果（8/8 PASS）
++
++| # | 步骤（结果 JSON steps） | 覆盖要求 | 结果 |
++|---|---|---|---|
++| 1 | `clone_fresh_database` | 新建独立 `test_*` 库，确认模板来源 | PASS：`test_r4_worker_runtime_01 <- test_r4_worker_template_01` |
++| 2 | `worker_start_heartbeat_and_loop_proven` | 真实 Worker 子进程启动、心跳新鲜、`runsCompleted>=1` | PASS |
++| 3 | `worker_real_consume_and_healthcheck` | Outbox 真实消费为 done、`external_record_map` 绑定 synced、健康检查 exit 0 | PASS |
++| 4 | `worker_idempotent_replay_no_duplicate_business_effect` | 同一业务对象新版本事件命中已有远端记录走 update，不重复 create | PASS（`createRecord` 未增加，`updateRecord>=1`） |
++| 5 | `worker_failure_retry_recovers` | 本地 Mock 外部服务 500 后进入 `retry_wait/attempts>=1`，恢复后重试 done | PASS（`last_error` 含 `MOCK_FEISHU_HTTP_500`） |
++| 6 | `worker_db_disconnect_and_reconnect_recovery` | `pg_terminate_backend` 断开真实 DB 连接后 Worker 进程存活、自动重连并继续消费 | PASS |
++| 7 | `worker_abnormal_exit_healthcheck_detection_and_restart_recovery` | 强杀 Worker 后健康检查识别 stale/非健康；重启新 Worker 恢复消费与健康 | PASS |
++| 8 | `healthcheck_detects_database_unavailable` | 数据库不可达时健康检查正确识别异常 | PASS（`dbReachable=false`，exit!=0） |
++
++实测汇总：`pass=true`，`steps=8`，退出码 `0`，stderr 0 字节；最终 Mock 状态调用计数：`searchRecords=5, createRecord=4, updateRecord=1, failures=1`。
++
++## 4. 原始日志与结果文件
++
++- 总 stdout：`F:\hse-local-test\logs\r4-worker.stdout.log`
++- 总 stderr：`F:\hse-local-test\logs\r4-worker.stderr.log`（空）
++- 结构化结果：`F:\hse-local-test\logs\r4-worker\worker-runtime-result.json`
++- Worker 子进程真实 stdout/stderr：`logs/r4-worker/worker-1-initial.out.log`、`worker-1-initial.err.log`、`worker-2-restarted.out.log`、`worker-2-restarted.err.log`
++- 心跳与 Mock 状态：`logs/r4-worker/worker-heartbeat.json`、`mock-feishu-state.json`、`mock-feishu-control.json`
++- 模板初始化日志：`logs/r4-worker-template.console.log`、`logs/r4-worker-template/`
++
++## 5. 边界说明
++
++- 测试只连接 `127.0.0.1:55437` 的 `test_*` 数据库；未连接腾讯云生产库或 5432 默认实例。
++- 飞书客户端与字段映射均为本地文件 Mock，零外部网络调用；**真实飞书开放平台 API 尚未验证**。
++- PostgreSQL 仍是唯一业务权威数据源；未启用旧双写、自动考核保持关闭、未开放 D-1~D-6 未授权跨组织权限。
+diff --git a/server/db/migrations/006_r04_dual_deploy_audit_table.sql b/server/db/migrations/006_r04_dual_deploy_audit_table.sql
+index 147cb3d..aa28fbe 100644
+--- a/server/db/migrations/006_r04_dual_deploy_audit_table.sql
++++ b/server/db/migrations/006_r04_dual_deploy_audit_table.sql
+@@ -57,7 +57,7 @@ BEGIN
+     ALTER TABLE public.sys_operation_log ALTER COLUMN module TYPE VARCHAR(100);
+   END IF;
+ 
+-  -- detail：旧版为 TEXT 时无损转换为 JSONB（非 JSON 文本包装为 {"legacy_text": ...}，不丢历史日志）
++  -- detail：旧版为 TEXT 时无损转换为 JSONB（合法 JSON 对象/数组正常转换；其余文本含形似 JSON 的非法文本保留为 {"legacy_text": ...}，不丢历史日志）
+   IF EXISTS (SELECT 1 FROM information_schema.columns
+               WHERE table_schema='public' AND table_name='sys_operation_log' AND column_name='detail'
+                 AND data_type IN ('text', 'character varying')) THEN
+@@ -66,7 +66,7 @@ BEGIN
+       USING (
+         CASE
+           WHEN detail IS NULL OR btrim(detail::text) = '' THEN NULL
+-          WHEN btrim(detail::text) ~ '^[\[{]' THEN btrim(detail::text)::jsonb
++          WHEN btrim(detail::text) ~ '^[\[{]' AND pg_input_is_valid(btrim(detail::text), 'jsonb') THEN btrim(detail::text)::jsonb
+           ELSE jsonb_build_object('legacy_text', detail::text)
+         END
+       );
+diff --git a/server/scripts/legacy-audit-jsonb-fixture.sql b/server/scripts/legacy-audit-jsonb-fixture.sql
+new file mode 100644
+index 0000000..ad60306
+--- /dev/null
++++ b/server/scripts/legacy-audit-jsonb-fixture.sql
+@@ -0,0 +1,38 @@
++-- HSE-LOCAL-TEST-ENVIRONMENT-04 / Task B
++-- 历史 sys_operation_log.detail TEXT -> JSONB 转换边界夹具（本机隔离 test_* 库，合成数据）
++-- 覆盖：普通文本、合法 JSON 对象、合法 JSON 数组、以 { 开头的非法文本、以 [ 开头的非法文本、
++--       空字符串、NULL、纯空白、仅 {、仅 [、带首尾空白的合法 JSON。
++
++BEGIN;
++
++DROP TABLE IF EXISTS public.sys_operation_log;
++
++CREATE TABLE public.sys_operation_log (
++  id           BIGSERIAL    PRIMARY KEY,
++  module       VARCHAR(32)  NOT NULL,
++  action       VARCHAR(32)  NOT NULL,
++  target_id    BIGINT,
++  target_type  VARCHAR(32),
++  operator     VARCHAR(32),
++  ip           VARCHAR(64),
++  detail       TEXT,
++  created_at   TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP
++);
++
++INSERT INTO public.sys_operation_log (id, module, action, target_id, target_type, operator, ip, detail, created_at) VALUES
++  (98001, 'audit', 'log', 98001, 'jsonb_boundary', 'legacy_op', '10.0.0.1', '普通历史文本：新增隐患并完成整改', TIMESTAMP '2025-01-01 08:00:00'),
++  (98002, 'audit', 'log', 98002, 'jsonb_boundary', 'legacy_op', '10.0.0.2', '{"oldField":"保留JSON","nested":{"ok":true},"n":12}', TIMESTAMP '2025-01-02 09:00:00'),
++  (98003, 'audit', 'log', 98003, 'jsonb_boundary', 'legacy_op', '10.0.0.3', '[{"id":1,"msg":"合法数组"},{"id":2,"msg":"保留"}]', TIMESTAMP '2025-01-03 10:00:00'),
++  (98004, 'audit', 'log', 98004, 'jsonb_boundary', 'legacy_op', '10.0.0.4', '{不是合法JSON: 用户填写内容 含中文与冒号', TIMESTAMP '2025-01-04 11:00:00'),
++  (98005, 'audit', 'log', 98005, 'jsonb_boundary', 'legacy_op', '10.0.0.5', '[2026-12-31 普通记录未闭合 开头为左方括号', TIMESTAMP '2025-01-05 12:00:00'),
++  (98006, 'audit', 'log', 98006, 'jsonb_boundary', 'legacy_op', '10.0.0.6', '', TIMESTAMP '2025-01-06 13:00:00'),
++  (98007, 'audit', 'log', 98007, 'jsonb_boundary', 'legacy_op', '10.0.0.7', NULL, TIMESTAMP '2025-01-07 14:00:00'),
++  (98008, 'audit', 'log', 98008, 'jsonb_boundary', 'legacy_op', '10.0.0.8', '   ', TIMESTAMP '2025-01-08 15:00:00'),
++  (98009, 'audit', 'log', 98009, 'jsonb_boundary', 'legacy_op', '10.0.0.9', '{', TIMESTAMP '2025-01-09 16:00:00'),
++  (98010, 'audit', 'log', 98010, 'jsonb_boundary', 'legacy_op', '10.0.0.10', '[', TIMESTAMP '2025-01-10 17:00:00'),
++  (98011, 'audit', 'log', 98011, 'jsonb_boundary', 'legacy_op', '10.0.0.11', '   {"trimmed":true}   ', TIMESTAMP '2025-01-11 18:00:00'),
++  (98012, 'audit', 'log', 98012, 'jsonb_boundary', 'legacy_op', '10.0.0.12', '{bad json "quote":"unclosed}', TIMESTAMP '2025-01-12 19:00:00');
++
++SELECT setval(pg_get_serial_sequence('public.sys_operation_log', 'id'), GREATEST((SELECT MAX(id) FROM public.sys_operation_log), 1), true);
++
++COMMIT;
+diff --git a/server/scripts/run-legacy-audit-jsonb-test.ps1 b/server/scripts/run-legacy-audit-jsonb-test.ps1
+new file mode 100644
+index 0000000..c1a2a9d
+--- /dev/null
++++ b/server/scripts/run-legacy-audit-jsonb-test.ps1
+@@ -0,0 +1,188 @@
++param(
++  [string]$DatabaseName = 'test_r4_legacy_jsonb_01',
++  [string]$MigrationDatabaseName = 'test_r4_legacy_jsonb_006_01',
++  [int]$Port = 55437,
++  [string]$OutputDir = 'F:\hse-local-test\logs\r4-legacy-jsonb',
++  [string]$PsqlPath = 'D:\PostgreSQL\17\bin\psql.exe',
++  [string]$PgHost = '127.0.0.1',
++  [string]$PgUser = 'postgres'
++)
++$ErrorActionPreference = 'Stop'
++$RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
++foreach ($db in @($DatabaseName, $MigrationDatabaseName)) {
++  if ($db -notmatch '^test_[A-Za-z0-9_]+$') { throw "Refusing non-test database: $db" }
++  if ($db -match 'prod|production|postgres92|hse_prod') { throw "Refusing reserved/production-like database: $db" }
++}
++if ($Port -eq 5432) { throw 'Refusing default PostgreSQL port 5432' }
++if ($PgHost -ne '127.0.0.1') { throw "Refusing non-local host: $PgHost" }
++$OutputDir = [System.IO.Path]::GetFullPath($OutputDir)
++New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
++$logFile = Join-Path $OutputDir 'legacy-audit-jsonb-test.log'
++$resultFile = Join-Path $OutputDir 'legacy-audit-jsonb-result.json'
++$logLines = New-Object System.Collections.Generic.List[string]
++function Log([string]$m) {
++  $line = "[$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')] $m"
++  $logLines.Add($line)
++  Write-Host $line
++}
++function Invoke-Psql([string]$Db, [string]$Sql, [string]$Label, [switch]$File) {
++  if ($File) { $out = & $PsqlPath -w -h $PgHost -p $Port -U $PgUser -d $Db -v ON_ERROR_STOP=1 -X -q -f $Sql 2>&1 }
++  else { $out = & $PsqlPath -w -h $PgHost -p $Port -U $PgUser -d $Db -v ON_ERROR_STOP=1 -X -Atqc $Sql 2>&1 }
++  $code = $LASTEXITCODE
++  if ($out) { $out | ForEach-Object { Log "  [psql] $_" } }
++  if ($code -ne 0) { throw "$Label failed (exit=$code)" }
++  return ($out -join "`n").Trim()
++}
++$steps = New-Object System.Collections.Generic.List[object]
++$failures = New-Object System.Collections.Generic.List[string]
++$candidateHead = if ($env:CANDIDATE_HEAD) { $env:CANDIDATE_HEAD.Trim() } else { (& git -C $RepoRoot rev-parse HEAD 2>$null | Out-String).Trim() }
++function Check([string]$Name, [bool]$Condition, [string]$Detail) {
++  $steps.Add([pscustomobject]@{ name = $Name; pass = $Condition; detail = $Detail })
++  if ($Condition) { Log "PASS  $Name :: $Detail" } else { Log "FAIL  $Name :: $Detail"; $failures.Add("$Name :: $Detail") }
++}
++function Reset-TestDb([string]$Db) {
++  Invoke-Psql 'postgres' "DROP DATABASE IF EXISTS `"$Db`" WITH (FORCE);" 'DROP DATABASE' | Out-Null
++  Invoke-Psql 'postgres' "CREATE DATABASE `"$Db`" ENCODING 'UTF8' TEMPLATE template0;" 'CREATE DATABASE' | Out-Null
++}
++function Get-Fingerprint([string]$Db) {
++  return Invoke-Psql $Db "SELECT md5(string_agg(x, E'\n' ORDER BY x)) FROM (
++    SELECT 'col|'||table_name||'|'||column_name||'|'||data_type||'|'||coalesce(character_maximum_length::text,'')||'|'||is_nullable||'|'||coalesce(column_default,'') AS x
++      FROM information_schema.columns WHERE table_schema='public' AND table_name='sys_operation_log'
++    UNION ALL
++    SELECT 'idx|'||tablename||'|'||indexname||'|'||indexdef FROM pg_indexes WHERE schemaname='public' AND tablename='sys_operation_log'
++  ) s;" 'SCHEMA FINGERPRINT'
++}
++$fixture = Join-Path $PSScriptRoot 'legacy-audit-jsonb-fixture.sql'
++$snapshotSql = @"
++SELECT json_build_object(
++  'rowCount', (SELECT count(*) FROM sys_operation_log WHERE id BETWEEN 98001 AND 98012),
++  'totalCount', (SELECT count(*) FROM sys_operation_log),
++  'rows', (
++    SELECT json_agg(json_build_object(
++      'id', id,
++      'module', module,
++      'action', action,
++      'target_id', target_id,
++      'operator', operator,
++      'ip', ip,
++      'username', username,
++      'ip_address', ip_address,
++      'dataType', (SELECT data_type FROM information_schema.columns WHERE table_schema='public' AND table_name='sys_operation_log' AND column_name='detail'),
++      'detail', detail,
++      'detailType', jsonb_typeof(detail),
++      'legacyText', CASE WHEN jsonb_typeof(detail)='object' THEN detail->>'legacy_text' ELSE NULL END
++    ) ORDER BY id)
++    FROM sys_operation_log WHERE id BETWEEN 98001 AND 98012
++  )
++);
++"@
++$beforeSql = @"
++SELECT json_build_object(
++  'rowCount', (SELECT count(*) FROM sys_operation_log WHERE id BETWEEN 98001 AND 98012),
++  'rows', (
++    SELECT json_agg(json_build_object('id', id, 'detail', detail, 'detailMd5', md5(coalesce(detail, '<NULL>')), 'operator', operator, 'ip', ip, 'created_at', created_at) ORDER BY id)
++    FROM sys_operation_log WHERE id BETWEEN 98001 AND 98012
++  )
++);
++"@
++function Verify-ConvertedRows($snap, [string]$label) {
++  $rows = @($snap.rows)
++  $by = @{}; foreach ($r in $rows) { $by[[int]$r.id] = $r }
++  Check "${label}_row_count_12" ($snap.rowCount -eq 12 -and $rows.Count -eq 12) "rowCount=$($snap.rowCount) total=$($snap.totalCount)"
++  Check "${label}_data_type_jsonb" (@($rows | Select-Object -ExpandProperty dataType -Unique) -join ',' -eq 'jsonb') "detail data_type=jsonb"
++  Check "${label}_plain_text_legacy_text" ($by[98001].detailType -eq 'object' -and $by[98001].legacyText -eq '普通历史文本：新增隐患并完成整改') "98001 detailType=$($by[98001].detailType)"
++  Check "${label}_valid_object_converted" ($by[98002].detailType -eq 'object' -and $by[98002].detail.oldField -eq '保留JSON' -and $by[98002].detail.nested.ok -eq $true -and $by[98002].detail.n -eq 12 -and $null -eq $by[98002].PSObject.Properties['legacyText'].Value) "98002 object fields preserved"
++  Check "${label}_valid_array_converted" ($by[98003].detailType -eq 'array' -and $by[98003].detail.Count -eq 2 -and $by[98003].detail[0].id -eq 1 -and $by[98003].detail[1].msg -eq '保留') "98003 array length=$($by[98003].detail.Count)"
++  Check "${label}_invalid_brace_legacy_text" ($by[98004].detailType -eq 'object' -and $by[98004].legacyText -eq '{不是合法JSON: 用户填写内容 含中文与冒号') "98004 invalid { preserved as legacy_text"
++  Check "${label}_invalid_bracket_legacy_text" ($by[98005].detailType -eq 'object' -and $by[98005].legacyText -eq '[2026-12-31 普通记录未闭合 开头为左方括号') "98005 invalid [ preserved as legacy_text"
++  Check "${label}_empty_string_to_null" ($null -eq $by[98006].detail -and $null -eq $by[98006].detailType) "98006 empty string -> NULL"
++  Check "${label}_null_stays_null" ($null -eq $by[98007].detail -and $null -eq $by[98007].detailType) "98007 NULL -> NULL"
++  Check "${label}_whitespace_to_null" ($null -eq $by[98008].detail -and $null -eq $by[98008].detailType) "98008 whitespace -> NULL"
++  Check "${label}_bare_brace_legacy_text" ($by[98009].detailType -eq 'object' -and $by[98009].legacyText -eq '{') "98009 '{' preserved"
++  Check "${label}_bare_bracket_legacy_text" ($by[98010].detailType -eq 'object' -and $by[98010].legacyText -eq '[') "98010 '[' preserved"
++  Check "${label}_whitespace_wrapped_object" ($by[98011].detailType -eq 'object' -and $by[98011].detail.trimmed -eq $true) "98011 trimmed valid object converted"
++  Check "${label}_invalid_quote_legacy_text" ($by[98012].detailType -eq 'object' -and $by[98012].legacyText -eq '{bad json "quote":"unclosed}') "98012 invalid quote preserved"
++  Check "${label}_metadata_backfilled" ($by[98001].username -eq 'legacy_op' -and $by[98001].operator -eq 'legacy_op' -and $by[98001].ip_address -eq '10.0.0.1' -and $by[98001].ip -eq '10.0.0.1') "username/ip_address backfilled from legacy operator/ip"
++}
++$sw = [System.Diagnostics.Stopwatch]::StartNew()
++try {
++  Log "=== legacy audit JSONB boundary test start; db=$DatabaseName migrationDb=$MigrationDatabaseName host=${PgHost}:$Port repo=$RepoRoot"
++  if (-not (Test-Path -LiteralPath $fixture)) { throw "fixture SQL missing: $fixture" }
++  Log "postgres version: $(& $PsqlPath -w -h $PgHost -p $Port -U $PgUser -d postgres -v ON_ERROR_STOP=1 -X -Atqc 'SHOW server_version;' 2>&1)"
++
++  # ---- A. 完整候选初始化链（unified_schema.sql -> migrations 001..014）----
++  Reset-TestDb $DatabaseName
++  Invoke-Psql $DatabaseName $fixture 'APPLY JSONB FIXTURE (bootstrap chain)' -File | Out-Null
++  $before = Invoke-Psql $DatabaseName $beforeSql 'CAPTURE BEFORE (bootstrap chain)'
++  $before | Set-Content -LiteralPath (Join-Path $OutputDir 'bootstrap-before-snapshot.json') -Encoding UTF8
++  $beforeObj = $before | ConvertFrom-Json
++  Check 'fixture_prepared_before_bootstrap' ($beforeObj.rowCount -eq 12) "old sys_operation_log rows=12, detail TEXT"
++
++  $bootstrap = Join-Path $RepoRoot 'server\scripts\local-test-bootstrap.ps1'
++  $bootLog = Join-Path $OutputDir 'bootstrap-on-jsonb-fixture.log'
++  $bootOut = & pwsh -NoProfile -File $bootstrap -DatabaseName $DatabaseName -Port $Port -LogDirectory (Join-Path $OutputDir 'bootstrap-logs') 2>&1
++  $bootCode = $LASTEXITCODE
++  $bootOut | Set-Content -LiteralPath $bootLog -Encoding UTF8
++  Check 'bootstrap_on_legacy_exit0' ($bootCode -eq 0) "exit=$bootCode log=$bootLog"
++  if ($bootCode -ne 0) { throw "bootstrap failed exit=$bootCode" }
++
++  $after = Invoke-Psql $DatabaseName $snapshotSql 'CAPTURE AFTER BOOTSTRAP'
++  $after | Set-Content -LiteralPath (Join-Path $OutputDir 'bootstrap-after-snapshot.json') -Encoding UTF8
++  $afterObj = $after | ConvertFrom-Json
++  Verify-ConvertedRows $afterObj 'bootstrap'
++
++  $fpBeforeA = Get-Fingerprint $DatabaseName
++  foreach ($rel in @('sql\unified_schema.sql','server\db\migrations\006_r04_dual_deploy_audit_table.sql','server\db\migrations\013_legacy_schema_upgrade_compat.sql')) {
++    Invoke-Psql $DatabaseName (Join-Path $RepoRoot $rel) "REPEAT $rel" -File | Out-Null
++  }
++  $env:DB_HOST = $PgHost; $env:DB_PORT = [string]$Port; $env:DB_USER = $PgUser; $env:DB_PASSWORD = ''; $env:DB_NAME = $DatabaseName; $env:MIGRATION_DB_NAME = $DatabaseName; $env:NODE_ENV = 'test'
++  $rrOut = & node (Join-Path $RepoRoot 'server\db\migrations\run-migrations.cjs') --up 2>&1
++  $rrCode = $LASTEXITCODE
++  $rrOut | Set-Content -LiteralPath (Join-Path $OutputDir 'migration-runner-repeat.log') -Encoding UTF8
++  Check 'migration_runner_repeat_exit0' ($rrCode -eq 0) "run-migrations.cjs --up repeat exit=$rrCode"
++  $fpAfterA = Get-Fingerprint $DatabaseName
++  $fpBeforeA | Set-Content -LiteralPath (Join-Path $OutputDir 'schema-fingerprint-before-repeat.txt') -Encoding UTF8
++  $fpAfterA | Set-Content -LiteralPath (Join-Path $OutputDir 'schema-fingerprint-after-repeat.txt') -Encoding UTF8
++  Check 'bootstrap_repeat_schema_stable' ($fpBeforeA -eq $fpAfterA) "before=$fpBeforeA after=$fpAfterA"
++  $afterRepeatA = Invoke-Psql $DatabaseName $snapshotSql 'CAPTURE AFTER REPEAT (bootstrap chain)' | ConvertFrom-Json
++  $afterRepeatA | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath (Join-Path $OutputDir 'bootstrap-after-repeat-snapshot.json') -Encoding UTF8
++  Check 'bootstrap_repeat_data_stable' ((($afterRepeatA | ConvertTo-Json -Depth 12 -Compress) -eq ($afterObj | ConvertTo-Json -Depth 12 -Compress))) "all 12 rows details unchanged after repeat"
++
++  # ---- B. 独立执行迁移 006 的 TEXT -> JSONB 路径 ----
++  Reset-TestDb $MigrationDatabaseName
++  Invoke-Psql $MigrationDatabaseName $fixture 'APPLY JSONB FIXTURE (006 chain)' -File | Out-Null
++  Invoke-Psql $MigrationDatabaseName (Join-Path $RepoRoot 'server\db\migrations\006_r04_dual_deploy_audit_table.sql') 'RUN 006 DIRECTLY' -File | Out-Null
++  $after006 = Invoke-Psql $MigrationDatabaseName $snapshotSql 'CAPTURE AFTER 006' | ConvertFrom-Json
++  $after006 | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath (Join-Path $OutputDir 'm006-after-snapshot.json') -Encoding UTF8
++  Verify-ConvertedRows $after006 'm006'
++  $fpBeforeB = Get-Fingerprint $MigrationDatabaseName
++  Invoke-Psql $MigrationDatabaseName (Join-Path $RepoRoot 'server\db\migrations\006_r04_dual_deploy_audit_table.sql') 'REPEAT 006' -File | Out-Null
++  $fpAfterB = Get-Fingerprint $MigrationDatabaseName
++  Check 'm006_repeat_schema_stable' ($fpBeforeB -eq $fpAfterB) "before=$fpBeforeB after=$fpAfterB"
++  $afterRepeatB = Invoke-Psql $MigrationDatabaseName $snapshotSql 'CAPTURE AFTER 006 REPEAT' | ConvertFrom-Json
++  Check 'm006_repeat_data_stable' ((($afterRepeatB | ConvertTo-Json -Depth 12 -Compress) -eq ($after006 | ConvertTo-Json -Depth 12 -Compress))) "all 12 rows unchanged after 006 repeat"
++} catch {
++  $e = $_
++  Log "EXCEPTION: $($e.Exception.Message)"
++  $failures.Add("EXCEPTION: $($e.Exception.Message)")
++} finally {
++  $sw.Stop()
++  $passed = $failures.Count -eq 0
++  $result = [pscustomobject]@{
++    task = 'HSE-LOCAL-TEST-ENVIRONMENT-04'
++    candidateHead = $candidateHead
++    database = $DatabaseName
++    migration_database = $MigrationDatabaseName
++    mode = 'legacy-audit-jsonb-boundary'
++    pass = $passed
++    elapsed_ms = $sw.ElapsedMilliseconds
++    steps = $steps
++    failures = $failures
++    output_dir = $OutputDir
++  }
++  $result | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $resultFile -Encoding UTF8
++  $logLines.Add("[summary] pass=$passed failures=$($failures.Count) elapsed_ms=$($sw.ElapsedMilliseconds)")
++  $logLines | Set-Content -LiteralPath $logFile -Encoding UTF8
++  Log ("=== done pass=$passed failures=$($failures.Count) result=$resultFile")
++  if (-not $passed) { exit 1 }
++}
+diff --git a/server/scripts/run-local-worker-runtime-test.cjs b/server/scripts/run-local-worker-runtime-test.cjs
+index 924c77d..ca5874f 100644
+--- a/server/scripts/run-local-worker-runtime-test.cjs
++++ b/server/scripts/run-local-worker-runtime-test.cjs
+@@ -1,7 +1,7 @@
+ 'use strict';
+ 
+ /**
+- * HSE-LOCAL-TEST-ENVIRONMENT-02 可重复本机 Outbox Worker 真实运行验证脚本。
++ * HSE-LOCAL-TEST-ENVIRONMENT-04 可重复本机 Outbox Worker 真实运行验证脚本（当前候选复验）。
+  *
+  * 安全边界：
+  * - 仅连接 127.0.0.1 且端口非 5432 的本机隔离 PostgreSQL；
+@@ -19,18 +19,24 @@
+  */
+ const fs = require('fs');
+ const path = require('path');
+-const { spawn, spawnSync } = require('child_process');
++const { spawn, spawnSync, execFileSync } = require('child_process');
+ const { Client, Pool } = require('pg');
+ 
+ const SERVER_DIR = path.resolve(__dirname, '..');
+ const HOST = '127.0.0.1';
++function detectCandidateHead() {
++  if (process.env.CANDIDATE_HEAD && process.env.CANDIDATE_HEAD.trim()) return process.env.CANDIDATE_HEAD.trim();
++  try {
++    return execFileSync('git', ['rev-parse', 'HEAD'], { cwd: path.resolve(SERVER_DIR, '..'), encoding: 'utf8', timeout: 5000 }).trim();
++  } catch (_) { return 'unknown'; }
++}
+ 
+ function parseArgs(argv) {
+   const out = {
+-    dbName: 'test_hse_worker_runtime_02',
+-    template: 'test_hse_template_r2_01',
+-    port: Number(process.env.DB_PORT || 55436),
+-    outputDir: path.resolve(SERVER_DIR, '..', '..', 'hse-local-test', 'logs', 'r2-worker'),
++    dbName: 'test_r4_worker_runtime_01',
++    template: 'test_r4_worker_template_01',
++    port: Number(process.env.DB_PORT || 55437),
++    outputDir: path.resolve(SERVER_DIR, '..', '..', 'hse-local-test', 'logs', 'r4-worker'),
+   };
+   for (let i = 0; i < argv.length; i += 1) {
+     const a = argv[i];
+@@ -58,7 +64,8 @@ async function main() {
+   fs.mkdirSync(opts.outputDir, { recursive: true });
+ 
+   const result = {
+-    task: 'HSE-LOCAL-TEST-ENVIRONMENT-02',
++    task: 'HSE-LOCAL-TEST-ENVIRONMENT-04',
++    candidateHead: detectCandidateHead(),
+     dbName: opts.dbName,
+     template: opts.template,
+     host: HOST,
+diff --git a/sql/unified_schema.sql b/sql/unified_schema.sql
+index f215827..eece58a 100644
+--- a/sql/unified_schema.sql
++++ b/sql/unified_schema.sql
+@@ -699,12 +699,13 @@ BEGIN
+   IF EXISTS (SELECT 1 FROM information_schema.columns
+               WHERE table_schema='public' AND table_name='sys_operation_log' AND column_name='detail'
+                 AND data_type IN ('text', 'character varying')) THEN
++    -- 仅将合法 JSON 对象/数组转为 jsonb；以 { 或 [ 开头但非合法 JSON 的普通文本保留为 legacy_text（PostgreSQL 17）
+     ALTER TABLE sys_operation_log
+       ALTER COLUMN detail TYPE JSONB
+       USING (
+         CASE
+           WHEN detail IS NULL OR btrim(detail::text) = '' THEN NULL
+-          WHEN btrim(detail::text) ~ '^[\[{]' THEN btrim(detail::text)::jsonb
++          WHEN btrim(detail::text) ~ '^[\[{]' AND pg_input_is_valid(btrim(detail::text), 'jsonb') THEN btrim(detail::text)::jsonb
+           ELSE jsonb_build_object('legacy_text', detail::text)
+         END
+       );

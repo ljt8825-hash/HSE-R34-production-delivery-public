@@ -1,0 +1,37 @@
+================================================================================
+[local-test-bootstrap] start 2026-12-31 08:21:30
+[local-test-bootstrap] repo=F:\hse-production-acceleration-01\worktrees\candidate
+[local-test-bootstrap] target=postgresql://127.0.0.1:55437/test_r4_jsonb_before_01 user=postgres
+[local-test-bootstrap] log=F:\hse-local-test\logs\r4-jsonb-before-fix\bootstrap-logs\bootstrap-test_r4_jsonb_before_01-20261231-082130.log
+[db] 目标测试库已存在，非 Reset 模式：将执行幂等迁移步骤（不删除已有库）
+[guard] current_database()=test_r4_jsonb_before_01 已校验；所有连接固定为 127.0.0.1:55437
+[step 01] BEGIN sql\auth_schema.sql (sha256=33d3cbf2fe1c)
+                 status               
+  ------------------------------------
+   用户表创建完成，管理员账号已初始化
+  (1 row)
+  
+[step 01] OK    sql\auth_schema.sql (277 ms)
+[step 02] BEGIN sql\unified_schema.sql (sha256=327603f76a03)
+  psql:F:/hse-production-acceleration-01/worktrees/candidate/sql/unified_schema.sql:665: NOTICE:  relation "sys_operation_log" already exists, skipping
+  psql:F:/hse-production-acceleration-01/worktrees/candidate/sql/unified_schema.sql:674: NOTICE:  column "action" of relation "sys_operation_log" already exists, skipping
+  psql:F:/hse-production-acceleration-01/worktrees/candidate/sql/unified_schema.sql:675: NOTICE:  column "module" of relation "sys_operation_log" already exists, skipping
+  psql:F:/hse-production-acceleration-01/worktrees/candidate/sql/unified_schema.sql:680: NOTICE:  column "detail" of relation "sys_operation_log" already exists, skipping
+  psql:F:/hse-production-acceleration-01/worktrees/candidate/sql/unified_schema.sql:681: NOTICE:  column "created_at" of relation "sys_operation_log" already exists, skipping
+  psql:F:/hse-production-acceleration-01/worktrees/candidate/sql/unified_schema.sql:682: NOTICE:  column "target_id" of relation "sys_operation_log" already exists, skipping
+  psql:F:/hse-production-acceleration-01/worktrees/candidate/sql/unified_schema.sql:683: NOTICE:  column "target_type" of relation "sys_operation_log" already exists, skipping
+  psql:F:/hse-production-acceleration-01/worktrees/candidate/sql/unified_schema.sql:684: NOTICE:  column "operator" of relation "sys_operation_log" already exists, skipping
+  psql:F:/hse-production-acceleration-01/worktrees/candidate/sql/unified_schema.sql:685: NOTICE:  column "ip" of relation "sys_operation_log" already exists, skipping
+  psql:F:/hse-production-acceleration-01/worktrees/candidate/sql/unified_schema.sql:719: ERROR:  invalid input syntax for type json
+  DETAIL:  Token "不是合法JSON" is invalid.
+  CONTEXT:  JSON data, line 1: {不是合法JSON...
+  SQL statement "ALTER TABLE sys_operation_log
+        ALTER COLUMN detail TYPE JSONB
+        USING (
+          CASE
+            WHEN detail IS NULL OR btrim(detail::text) = '' THEN NULL
+            WHEN btrim(detail::text) ~ '^[\[{]' THEN btrim(detail::text)::jsonb
+            ELSE jsonb_build_object('legacy_text', detail::text)
+          END
+        )"
+  PL/pgSQL function inline_code_block line 16 at SQL statement

@@ -1,0 +1,27 @@
+  console.warn
+    [CONFIG] 以下推荐变量未设置，将使用默认值: CORS_ORIGINS
+
+    [0m [90m 89 |[39m   [36mconst[39m missingRecommended [33m=[39m [33mRECOMMENDED_ENV_VARS[39m[33m.[39mfilter(key [33m=>[39m [33m![39mprocess[33m.[39menv[key])[33m;[39m
+     [90m 90 |[39m   [36mif[39m (missingRecommended[33m.[39mlength [33m>[39m [35m0[39m) {
+    [31m[1m>[22m[39m[90m 91 |[39m     console[33m.[39mwarn([32m`[CONFIG] 以下推荐变量未设置，将使用默认值: ${missingRecommended.join(', ')}`[39m)[33m;[39m
+     [90m    |[39m             [31m[1m^[22m[39m
+     [90m 92 |[39m   }
+     [90m 93 |[39m
+     [90m 94 |[39m   [90m// 4. 校验密钥强度[39m[0m
+
+      at warn (utils/validateEnv.js:91:13)
+      at Object.validateEnv (routes/auth.js:19:1)
+      at Object.require (__tests__/r03-pg/r04-t0a-logout-revoke.integration.test.js:18:20)
+
+2026-12-31 08:32:07.714 [32minfo[39m: [Auth] Token 刷新成功 {"service":"safety-dashboard-server","version":"4.1","env":"test","userId":85,"username":"r04t0a_ec5f123a_1c718d"}
+PASS __tests__/r03-pg/r04-t0a-logout-revoke.integration.test.js
+  R04-T0A 退出登录服务端吊销真实 PG 验证
+    √ 退出后旧 accessToken 立即 401、旧 refreshToken 在两条刷新链路均 401，且微信绑定仍为 active、可重新一键登录 (762 ms)
+    √ 跨用户 refreshToken 提交到登出接口不会被连带拉黑；旧 PC /auth/refresh 对本人已登出 refreshToken 拒绝 (331 ms)
+
+Test Suites: 1 passed, 1 total
+Tests:       2 passed, 2 total
+Snapshots:   0 total
+Time:        4.157 s
+Ran all test suites within paths "F:\hse-production-acceleration-01\worktrees\candidate\server\__tests__\r03-pg\r04-t0a-logout-revoke.integration.test.js".
+Test results written to: ..\..\..\..\hse-local-test\logs\r4-r03\G1-03-r04-t0a-logout-revoke_integration.jest.json
