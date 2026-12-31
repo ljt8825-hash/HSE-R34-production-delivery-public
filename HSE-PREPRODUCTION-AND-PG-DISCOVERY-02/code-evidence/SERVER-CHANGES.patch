@@ -1,0 +1,67 @@
+diff --git a/server/routes/mobileV1Attachments.js b/server/routes/mobileV1Attachments.js
+index b127f4b..8003f2a 100644
+--- a/server/routes/mobileV1Attachments.js
++++ b/server/routes/mobileV1Attachments.js
+@@ -96,6 +96,40 @@ function createMobileAttachmentsRouter({ db = pool, storage, env, gcDb } = {}) {
+     }
+   });
+ 
++  // 历史飞书 file_token → 已迁移 biz_attachments 的统一授权下载。
++  // 未迁移或找不到映射时返回 404 + LEGACY_ATTACHMENT_NOT_MIGRATED，禁止直连飞书绕过统一鉴权。
++  router.get('/legacy/:token/url', async (req, res) => {
++    try {
++      const legacyToken = String(req.params.token || '').trim();
++      if (!legacyToken || legacyToken.length > 200) {
++        throw new ContractError(400, 'INVALID_LEGACY_ATTACHMENT_TOKEN', '历史附件凭证无效');
++      }
++      const found = await db.query(
++        `SELECT id
++           FROM public.biz_attachments
++          WHERE legacy_feishu_file_token = $1
++            AND status NOT IN ('deleted', 'orphan')
++          ORDER BY id ASC
++          LIMIT 1`,
++        [legacyToken]
++      );
++      const row = found.rows && found.rows[0];
++      if (!row) {
++        throw new ContractError(404, 'LEGACY_ATTACHMENT_NOT_MIGRATED', '历史附件尚未迁移到统一附件存储');
++      }
++      const result = await getAttachmentDownloadUrl({
++        db,
++        storage: getStorage(),
++        user: req.user,
++        employeeId: req.actor && req.actor.employeeId,
++        attachmentId: String(row.id),
++      });
++      return res.status(200).json(success(result, '获取成功'));
++    } catch (err) {
++      return sendRouteError(res, err);
++    }
++  });
++
+   return router;
+ }
+ 
+diff --git a/server/services/wechatBindingService.js b/server/services/wechatBindingService.js
+index 4cf53da..3575986 100644
+--- a/server/services/wechatBindingService.js
++++ b/server/services/wechatBindingService.js
+@@ -44,6 +44,17 @@ function hashOpenid12(openid) {
+  */
+ function createDefaultWxCode2Session(appid = WECHAT_APPID) {
+   return async function wxCode2Session(code) {
++    // 仅本地/测试环境允许以 mock:<openid> 进行微信登录与绑定联调。
++    // 生产环境 NODE_ENV=production 时该分支恒不生效，仍强制走真实微信 jscode2session。
++    if (
++      process.env.NODE_ENV !== 'production' &&
++      process.env.WECHAT_MOCK_LOGIN_ENABLED === 'true' &&
++      typeof code === 'string' &&
++      /^mock:[A-Za-z0-9_.-]{1,80}$/.test(code)
++    ) {
++      return { openid: `mock_${code.slice(5)}`, unionid: null };
++    }
++
+     const secret = process.env.WX_MINIPROGRAM_SECRET || process.env.WX_MINIPROGRAM_APPSECRET;
+     if (!secret) {
+       throw new ContractError(503, ERRORS.WECHAT_CONFIG_MISSING, '微信小程序服务端密钥未配置');

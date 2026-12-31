@@ -1,0 +1,53 @@
+<view class="login-page">
+  <view class="hero">
+    <view class="hero-mark">巡</view>
+    <view class="hero-title">昼巡日课本</view>
+    <view class="hero-sub">城乡环卫一体化 · 移动端</view>
+  </view>
+
+  <view class="login-card">
+    <block wx:if="{{step === 'wechat'}}">
+      <view class="tip">仅限已绑定的公司内部员工使用</view>
+      <button class="btn btn-primary login-btn" loading="{{loading}}" disabled="{{loading}}" bindtap="onWechatLogin">微信一键登录</button>
+      <view class="tip">首次登录需验证员工账号完成绑定；角色与权限以服务端为准</view>
+    </block>
+
+    <block wx:else>
+      <view class="label">绑定员工账号（手机号）</view>
+      <input
+        class="input"
+        type="number"
+        maxlength="11"
+        placeholder="请输入 11 位手机号"
+        placeholder-class="ph"
+        value="{{phone}}"
+        bindinput="onPhoneInput"
+      />
+
+      <view class="label">员工账号密码</view>
+      <view class="pwd-wrap">
+        <input
+          class="input pwd-input"
+          password="{{!showPwd}}"
+          maxlength="72"
+          placeholder="请输入密码"
+          placeholder-class="ph"
+          value="{{password}}"
+          confirm-type="done"
+          bindinput="onPwdInput"
+          bindconfirm="onSubmit"
+        />
+        <view class="pwd-eye" bindtap="togglePwd">{{showPwd ? '隐藏' : '显示'}}</view>
+      </view>
+
+      <view class="err" wx:if="{{err}}">{{err}}</view>
+
+      <button class="btn btn-primary login-btn" loading="{{loading}}" disabled="{{loading}}" bindtap="onSubmit">绑定并登录</button>
+      <view class="tip" bindtap="onBackToWechat">返回微信登录</view>
+    </block>
+
+    <view class="err" wx:if="{{step === 'wechat' && err}}">{{err}}</view>
+  </view>
+
+  <view class="foot">鲁ICP备2026006205号</view>
+</view>

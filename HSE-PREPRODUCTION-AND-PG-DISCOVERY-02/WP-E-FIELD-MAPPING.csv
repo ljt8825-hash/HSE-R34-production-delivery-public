@@ -1,0 +1,22 @@
+legacy_entity,legacy_field,pg_table,pg_column,transform,required,auto_mappable,notes
+patrol,record_id,grid_inspection_records,id,新PG自增ID；旧ID写入legacy_migration_records.legacy_id并保留映射,是,是,旧飞书记录ID不直接作为PG主键
+patrol,inspector_code,grid_inspection_records,submitter_employee_id/ submitter_user_id,按employee_code查employee/users；找不到进入失败台账,是,是,需先建立员工编码映射
+patrol,status,grid_inspection_records,status,状态字典映射；未知状态进入失败台账,是,是,合成演练覆盖已提交/已整改
+patrol,created_time,grid_inspection_records,created_at,epoch毫秒转timestamptz,是,是,保留原始时间并校验差值<1秒
+patrol,fields.town/grid/position/violator,grid_inspection_records,town/payload/area_team等,已知字段落列；其余原样保存payload,否,部分,字段名不标准需人工确认
+hazard,hazard_record_id/hazard_id,hazards,id,新PG自增ID并写入legacy映射,是,是,
+hazard,responsible_code,hazards,fixer_id/fixer/submitter_*,查员工编码；缺失进入失败台账,是,是,不能按姓名模糊匹配
+hazard,status,hazards,status,未完成→discovered；整改中→processing；待复查→pending_review；已闭环→closed,是,是,未知状态不自动猜
+hazard,fields.deadline,hazards,deadline,ISO日期直落,否,是,空值保留NULL
+hazard,fields.location/description,hazards,location/description,直落；缺失判MISSING_REQUIRED_FIELD进入失败台账,是,是,合成演练中rec_hazard_005人工修复后恢复
+training,subject_code,training_activity_records,subject_employee_id/subject_code_snapshot,按employee_code解析,是,是,
+training,activity_kind,training_activity_records,activity_kind,枚举映射,是,是,未知类型不自动猜
+training,state_code/town/month/train_date,training_activity_records,state_code/town/month/train_date,直落并限定长度,是,是,record_no/batch_no需控制在字段长度内
+training,review_status/record_status,training_activity_records,review_status/record_status,合成演练固定approved/active；真实历史审核链需人工确认,是,部分,历史审核人/驳回原因需保留原文
+attachment,file_token,biz_attachments,legacy_feishu_file_token,原token落列并建唯一/查询索引,是,是,历史下载通过legacy/:token/url映射
+attachment,parent_record_id,biz_attachments,biz_type/biz_id,按父记录映射到hazards或grid_inspection_records,是,是,找不到父记录进入PARENT_NOT_FOUND失败台账
+attachment,name/mime_type/size/sha256,biz_attachments,original_name/mime_type/size_bytes/sha256,原元数据迁移,是,是,物理文件需另行从飞书下载并写入COS
+attachment,file_binary,biz_attachments,object_key/bucket/storage_provider,合成演练仅造对象key；真实迁移需下载飞书文件并上传COS后回填,是,否（需单独对象迁移）,未验证真实飞书附件下载权限
+attachment,uploader, biz_attachments,uploader_user_id/uploader_employee_id,历史上传人字段可能缺失；需人工映射或标记系统迁移账号,否,部分,不能伪造生产操作人
+all,legacy_record_id,legacy_migration_records,legacy_id/target_pg_id,旧ID→PG ID映射台账；唯一键防重复导入,是,是,重复导入命中ledger直接skip
+all,batch_id/line_no/error,legacy_migration_batches/failures,批次、断点、失败台账,支持中断恢复和修复重试,是,是,失败记录保留供人工确认

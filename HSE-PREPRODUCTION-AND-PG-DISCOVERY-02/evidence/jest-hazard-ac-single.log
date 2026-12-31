@@ -1,0 +1,160 @@
+FAIL __tests__/hazard-ac-integration-contract.unit.test.js (12.822 s)
+  C 页面真实 URL → A 服务端保护（经 express 路由与 controller 的真实 HTTP 调用）
+    × 1. discovered：PUT /api/hazards/9/rectify 成功，hazard 真实推进到 processing (53 ms)
+    × 2. processing：PUT /api/hazards/9/submit-review 成功，推进到 pending_review (8 ms)
+    × 3. discovered 直接提交复查：业务 -3，零 UPDATE，ROLLBACK，零审计/通知 (7 ms)
+    × 4. pending_review 再次整改：业务 -3，零 UPDATE（C 页面此时也无按钮） (5 ms)
+    × 5. closed 整改与提交复查均拒绝：业务 -3，零 UPDATE (7 ms)
+    × 6. 未知状态 fail-closed：既不能整改也不能提交复查 (6 ms)
+    √ 7. pending_review 调用 review 写入口：业务 -3，零连接、零 SQL、零审计 (6 ms)
+    √ 8. 任意状态调用 close 写入口：业务 -3，零连接、零 SQL (5 ms)
+    √ 9. 数据库不可用（内存降级）：状态写入 fail-closed，不伪造成功 (11 ms)
+    × 10. 事务中途失败：HTTP 返回 -1，hazard 状态无部分提交，已 ROLLBACK (5 ms)
+    √ 11. 通用编辑接口夹带 status / 复查字段被拒绝（页面普通表单无法越权改状态） (5 ms)
+    √ 12. A+C 集成候选未引入标准整改域路由（B 未合入的运行时证明） (4 ms)
+    √ 13. C 页面所需四个旧域端点均真实存在（review/close 存在但恒 -3） (14 ms)
+
+  ● C 页面真实 URL → A 服务端保护（经 express 路由与 controller 的真实 HTTP 调用） › 1. discovered：PUT /api/hazards/9/rectify 成功，hazard 真实推进到 processing
+
+    expect(received).toMatchObject(expected)
+
+    - Expected  - 2
+    + Received  + 2
+
+      Object {
+    -   "code": 0,
+    -   "success": true,
+    +   "code": -3,
+    +   "success": false,
+      }
+
+       99 |
+      100 |     expect(res.status).toBe(200);
+    > 101 |     expect(res.body).toMatchObject({ success: true, code: 0 });
+          |                      ^
+      102 |     expect(state.status).toBe('processing');
+      103 |     expect(state.updated).toBe(true);
+      104 |     expect(sqlSteps[0]).toBe('BEGIN');
+
+      at Object.toMatchObject (__tests__/hazard-ac-integration-contract.unit.test.js:101:22)
+
+  ● C 页面真实 URL → A 服务端保护（经 express 路由与 controller 的真实 HTTP 调用） › 2. processing：PUT /api/hazards/9/submit-review 成功，推进到 pending_review
+
+    expect(received).toMatchObject(expected)
+
+    - Expected  - 2
+    + Received  + 2
+
+      Object {
+    -   "code": 0,
+    -   "success": true,
+    +   "code": -3,
+    +   "success": false,
+      }
+
+      115 |     const res = await request(app).put('/api/hazards/9/submit-review');
+      116 |
+    > 117 |     expect(res.body).toMatchObject({ success: true, code: 0 });
+          |                      ^
+      118 |     expect(state.status).toBe('pending_review');
+      119 |     expect(sqlSteps.some((s) => /SET status = 'pending_review'/.test(s))).toBe(true);
+      120 |     expect(sqlSteps).toContain('COMMIT');
+
+      at Object.toMatchObject (__tests__/hazard-ac-integration-contract.unit.test.js:117:22)
+
+  ● C 页面真实 URL → A 服务端保护（经 express 路由与 controller 的真实 HTTP 调用） › 3. discovered 直接提交复查：业务 -3，零 UPDATE，ROLLBACK，零审计/通知
+
+    expect(received).toContain(expected) // indexOf
+
+    Expected value: "ROLLBACK"
+    Received array: []
+
+      130 |     expect(state.updated).toBe(false);
+      131 |     expect(sqlSteps.some((s) => /\bUPDATE\s+hazards\b/.test(s))).toBe(false);
+    > 132 |     expect(sqlSteps).toContain('ROLLBACK');
+          |                      ^
+      133 |     expect(auditLog).not.toHaveBeenCalled();
+      134 |     expect(createNotification).not.toHaveBeenCalled();
+      135 |   });
+
+      at Object.toContain (__tests__/hazard-ac-integration-contract.unit.test.js:132:22)
+
+  ● C 页面真实 URL → A 服务端保护（经 express 路由与 controller 的真实 HTTP 调用） › 4. pending_review 再次整改：业务 -3，零 UPDATE（C 页面此时也无按钮）
+
+    expect(received).toContain(expected) // indexOf
+
+    Expected value: "ROLLBACK"
+    Received array: []
+
+      141 |     expect(res.body).toMatchObject({ success: false, code: -3 });
+      142 |     expect(state.updated).toBe(false);
+    > 143 |     expect(sqlSteps).toContain('ROLLBACK');
+          |                      ^
+      144 |   });
+      145 |
+      146 |   test('5. closed 整改与提交复查均拒绝：业务 -3，零 UPDATE', async () => {
+
+      at Object.toContain (__tests__/hazard-ac-integration-contract.unit.test.js:143:22)
+
+  ● C 页面真实 URL → A 服务端保护（经 express 路由与 controller 的真实 HTTP 调用） › 5. closed 整改与提交复查均拒绝：业务 -3，零 UPDATE
+
+    expect(received).toContain(expected) // indexOf
+
+    Expected value: "ROLLBACK"
+    Received array: []
+
+      151 |       expect(res.body).toMatchObject({ success: false, code: -3 });
+      152 |       expect(state.updated).toBe(false);
+    > 153 |       expect(sqlSteps).toContain('ROLLBACK');
+          |                        ^
+      154 |     }
+      155 |   });
+      156 |
+
+      at Object.toContain (__tests__/hazard-ac-integration-contract.unit.test.js:153:24)
+
+  ● C 页面真实 URL → A 服务端保护（经 express 路由与 controller 的真实 HTTP 调用） › 6. 未知状态 fail-closed：既不能整改也不能提交复查
+
+    expect(received).toContain(expected) // indexOf
+
+    Expected value: "ROLLBACK"
+    Received array: []
+
+      162 |       expect(res.body).toMatchObject({ success: false, code: -3 });
+      163 |       expect(state.updated).toBe(false);
+    > 164 |       expect(sqlSteps).toContain('ROLLBACK');
+          |                        ^
+      165 |     }
+      166 |   });
+      167 |
+
+      at Object.toContain (__tests__/hazard-ac-integration-contract.unit.test.js:164:24)
+
+  ● C 页面真实 URL → A 服务端保护（经 express 路由与 controller 的真实 HTTP 调用） › 10. 事务中途失败：HTTP 返回 -1，hazard 状态无部分提交，已 ROLLBACK
+
+    expect(received).toMatchObject(expected)
+
+    - Expected  - 1
+    + Received  + 1
+
+      Object {
+    -   "code": -1,
+    +   "code": -3,
+        "success": false,
+      }
+
+      199 |     pool.connect.mockResolvedValue(client);
+      200 |     const res = await request(app).put('/api/hazards/9/rectify').send({ rectification: 'x' });
+    > 201 |     expect(res.body).toMatchObject({ success: false, code: -1 });
+          |                      ^
+      202 |     expect(state.updated).toBe(false);
+      203 |     expect(state.status).toBe('discovered');
+      204 |     expect(sqlSteps).toContain('ROLLBACK');
+
+      at Object.toMatchObject (__tests__/hazard-ac-integration-contract.unit.test.js:201:22)
+
+Test Suites: 1 failed, 1 total
+Tests:       7 failed, 6 passed, 13 total
+Snapshots:   0 total
+Time:        15.829 s
+Ran all test suites matching __tests__/hazard-ac-integration-contract.unit.test.js.

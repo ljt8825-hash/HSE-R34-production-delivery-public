@@ -1,0 +1,105 @@
+{
+  "batch_id": "SYNTH-WP-E-02",
+  "fixture_sha256": "444f2f4e1575856e8a30ef90ad3649ff2e6026ddf07dc58a61d15aee851b22bc",
+  "phases": {
+    "phase1": {
+      "processed": 2,
+      "imported": 2,
+      "skipped": 0,
+      "failed": 0,
+      "interrupted": true
+    },
+    "phase2": {
+      "processed": 15,
+      "imported": 14,
+      "skipped": 0,
+      "failed": 1,
+      "interrupted": false
+    },
+    "phase3": {
+      "processed": 0,
+      "imported": 0,
+      "skipped": 0,
+      "failed": 0,
+      "interrupted": false
+    },
+    "phase4": {
+      "processed": 8,
+      "imported": 1,
+      "skipped": 7,
+      "failed": 0,
+      "interrupted": false
+    }
+  },
+  "counts": {
+    "phase2": {
+      "grid_inspection_records": 6,
+      "hazards": 5,
+      "training_activity_records": 3,
+      "biz_attachments": 4
+    },
+    "phase3": {
+      "grid_inspection_records": 6,
+      "hazards": 5,
+      "training_activity_records": 3,
+      "biz_attachments": 4
+    },
+    "final": {
+      "patrol": 5,
+      "hazard": 5,
+      "training": 3,
+      "attachment": 4
+    }
+  },
+  "hazard_status_distribution": {
+    "discovered": 2,
+    "processing": 1,
+    "pending_review": 1,
+    "closed": 1
+  },
+  "unresolved_manual_fields": [
+    "飞书人员姓名/手机号可能存在重名或空号：只接受员工工号/手机号/主键精确匹配，姓名不参与自动身份映射",
+    "未知飞书状态值、缺少位置/描述等必填字段会进入 legacy_migration_failures，需人工确认后修复重跑",
+    "飞书附件二进制内容需另行导出并回填 COS；本演练只验证元数据、file_token 映射和业务绑定",
+    "历史审批人/抄送人等审批流字段在 PG 正式表无一一对应字段，需人工确认是否保留到附件或备注",
+    "created_time 仅精确到日期用于业务日期，原始毫秒时间保留在 legacy_migration_records.normalized"
+  ],
+  "checks": [
+    {
+      "name": "migration_interrupted_at_checkpoint",
+      "ok": true
+    },
+    {
+      "name": "migration_resume_records_partial_failure",
+      "ok": true
+    },
+    {
+      "name": "migration_repeat_import_idempotent",
+      "ok": true
+    },
+    {
+      "name": "migration_partial_failure_repaired_without_duplicate",
+      "ok": true
+    },
+    {
+      "name": "reconcile_row_counts",
+      "ok": true
+    },
+    {
+      "name": "reconcile_hazard_status_distribution",
+      "ok": true
+    },
+    {
+      "name": "reconcile_owner_status_time_fields",
+      "ok": true
+    },
+    {
+      "name": "attachment_metadata_linked_to_business_record",
+      "ok": true
+    },
+    {
+      "name": "legacy_to_pg_id_mapping_complete_and_unique",
+      "ok": true
+    }
+  ]
+}
