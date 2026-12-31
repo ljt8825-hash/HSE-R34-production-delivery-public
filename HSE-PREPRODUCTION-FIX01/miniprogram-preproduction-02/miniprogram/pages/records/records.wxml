@@ -1,0 +1,39 @@
+<view class="records">
+  <scroll-view class="tabs" scroll-x enable-flex>
+    <view
+      class="tab {{tab === item.key ? 'on' : ''}}"
+      wx:for="{{tabs}}"
+      wx:key="key"
+      data-key="{{item.key}}"
+      bindtap="onSwitchTab"
+    >{{item.label}}</view>
+  </scroll-view>
+
+  <view class="filter-bar" wx:if="{{tab === 'my' || tab === 'sub'}}">
+    <view class="filter-chip {{monthMode === 'current' ? 'active' : ''}}" bindtap="onFilterCurrent">本月</view>
+    <view class="filter-chip {{monthMode === 'all' ? 'active' : ''}}" bindtap="onFilterAll">全部</view>
+  </view>
+
+  <view class="list">
+    <view
+      class="item"
+      wx:for="{{items}}"
+      wx:key="index"
+      data-id="{{item.id}}"
+      data-kind="{{item.kind}}"
+      data-title="{{item.title}}"
+      bindtap="openItem"
+    >
+      <view class="item-top">
+        <view class="chip chip-{{item.tagType}}">{{item.tag}}</view>
+        <view class="time">{{item.time}}</view>
+      </view>
+      <view class="title">{{item.title}}</view>
+      <view class="sub" wx:if="{{item.sub}}">{{item.sub}}</view>
+    </view>
+  </view>
+
+  <view class="state" wx:if="{{loading}}">加载中…</view>
+  <view class="state" wx:elif="{{error}}">{{error}}</view>
+  <view class="state" wx:elif="{{hasMore}}">上拉加载更多</view>
+</view>

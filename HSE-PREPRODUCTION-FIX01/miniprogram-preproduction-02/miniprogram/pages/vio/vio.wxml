@@ -1,0 +1,19 @@
+<view class="vio">
+  <view class="vio-head">
+    <view class="vio-title">选择三违行为</view>
+    <view class="vio-sub">选中后进入违章人员选择</view>
+  </view>
+
+  <view class="grid" wx:if="{{violations.length}}">
+    <view
+      class="vio-item {{selected === item ? 'on' : ''}}"
+      wx:for="{{violations}}"
+      wx:key="*this"
+      data-value="{{item}}"
+      bindtap="onPick"
+    >{{item}}</view>
+  </view>
+
+  <view class="state" wx:if="{{loading}}">加载中…</view>
+  <view class="state" wx:elif="{{error}}" bindtap="onRetry">{{error}}，点击重试</view>
+</view>

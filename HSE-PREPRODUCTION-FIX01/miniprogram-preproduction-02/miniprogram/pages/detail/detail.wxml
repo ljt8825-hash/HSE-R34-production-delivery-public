@@ -1,0 +1,75 @@
+<view class="page-body">
+  <view class="loading-tip" wx:if="{{loading}}">加载中…</view>
+
+  <view class="empty" wx:elif="{{err}}">
+    <view class="empty-title">{{err}}</view>
+  </view>
+
+  <block wx:elif="{{record}}">
+    <view class="detail-head">
+      <view class="tag {{record.is_violation === '是' ? 'tag-danger' : 'tag-ok'}}">
+        {{record.is_violation === '是' ? '三违' : '现场正常'}}
+      </view>
+      <view class="detail-time">{{record.inspection_time || record.created_at}}</view>
+    </view>
+
+    <view class="card">
+      <view class="kv"><text class="k">巡查网格</text><text class="v">{{record.grid || '-'}}</text></view>
+      <view class="kv"><text class="k">检查人</text><text class="v">{{record.name || record.checker_name || '-'}}</text></view>
+      <view class="kv" wx:if="{{record.grid_level}}"><text class="k">网格等级</text><text class="v">{{record.grid_level}}</text></view>
+      <view class="kv"><text class="k">问题类型</text><text class="v">{{record.problem_type || '-'}}</text></view>
+      <view class="kv"><text class="k">记录编号</text><text class="v">{{record.record_id}}</text></view>
+    </view>
+
+    <view class="card" wx:if="{{record.is_violation === '是'}}">
+      <view class="card-head">三违信息</view>
+      <view class="kv"><text class="k">违章行为</text><text class="v strong">{{record.violation_desc || '-'}}</text></view>
+      <view class="kv"><text class="k">违章人员</text><text class="v">{{record.violation_people || '-'}}</text></view>
+      <view class="kv" wx:if="{{record.violation_sex}}"><text class="k">性别</text><text class="v">{{record.violation_sex}}</text></view>
+      <view class="kv" wx:if="{{record.violation_age}}"><text class="k">年龄</text><text class="v">{{record.violation_age}}</text></view>
+      <view class="kv" wx:if="{{record.violation_job}}"><text class="k">岗位</text><text class="v">{{record.violation_job}}</text></view>
+    </view>
+
+    <view class="card">
+      <view class="card-head">问题描述</view>
+      <view class="desc">{{record.description || '-'}}</view>
+    </view>
+
+    <view class="card" wx:if="{{record.photo_count}}">
+      <view class="card-head">现场照片<text class="card-hint">{{record.photo_count}} 张</text></view>
+      <view class="photos">
+        <view class="photo" wx:for="{{photoPaths}}" wx:key="*this" data-index="{{index}}" bindtap="preview">
+          <image src="{{item}}" mode="aspectFill" />
+        </view>
+        <view class="photo-loading" wx:if="{{photoLoading}}">加载中…</view>
+        <view class="photo-loading" wx:if="{{!photoLoading && !photoPaths.length}}">照片暂不可用</view>
+      </view>
+    </view>
+
+    <view class="card" wx:if="{{record.todo_status}}">
+      <view class="card-head">整改待办</view>
+      <view class="kv"><text class="k">状态</text><text class="v strong">{{record.todo_status}}</text></view>
+      <view class="kv" wx:if="{{record.assignee_name}}"><text class="k">接收人</text><text class="v">{{record.assignee_name}}</text></view>
+      <view class="kv" wx:if="{{record.assigner_name}}"><text class="k">指派人</text><text class="v">{{record.assigner_name}}</text></view>
+      <view class="kv" wx:if="{{record.todo_note}}"><text class="k">说明</text><text class="v">{{record.todo_note}}</text></view>
+    </view>
+
+    <view class="card" wx:if="{{record.rectify_photo_count}}">
+      <view class="card-head">整改后照片<text class="card-hint">{{record.rectify_photo_count}} 张</text></view>
+      <view class="photos">
+        <view class="photo" wx:for="{{afterPaths}}" wx:key="*this" data-index="{{index}}" data-scope="after" bindtap="preview">
+          <image src="{{item}}" mode="aspectFill" />
+        </view>
+        <view class="photo-loading" wx:if="{{!afterPaths.length}}">照片暂不可用</view>
+      </view>
+    </view>
+
+    <view class="card" wx:if="{{canAttach}}">
+      <view class="card-head">补拍整改照片</view>
+      <photo-grid photos="{{attachPhotos}}" max="{{3}}" tips="拍摄整改完成后的现场" bind:change="onAttachPhotos" />
+      <button class="btn-primary" bindtap="submitAttach" loading="{{attaching}}">上传整改照片</button>
+    </view>
+
+    <button class="btn-primary" wx:if="{{canContinue}}" bindtap="onContinue">继续整改</button>
+  </block>
+</view>

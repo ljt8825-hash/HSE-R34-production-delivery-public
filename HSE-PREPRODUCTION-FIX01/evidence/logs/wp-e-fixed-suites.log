@@ -1,0 +1,37 @@
+PASS __tests__/hazard-ac-integration-contract.unit.test.js
+  C 页面真实 URL → A 服务端保护（经 express 路由与 controller 的真实 HTTP 调用）
+    √ 1. discovered：PUT /api/hazards/9/rectify 成功，hazard 真实推进到 processing (42 ms)
+    √ 2. processing：PUT /api/hazards/9/submit-review 成功，推进到 pending_review (8 ms)
+    √ 3. discovered 直接提交复查：业务 -3，零 UPDATE，ROLLBACK，零审计/通知 (10 ms)
+    √ 4. pending_review 再次整改：业务 -3，零 UPDATE（C 页面此时也无按钮） (9 ms)
+    √ 5. closed 整改与提交复查均拒绝：业务 -3，零 UPDATE (14 ms)
+    √ 6. 未知状态 fail-closed：既不能整改也不能提交复查 (10 ms)
+    √ 7. pending_review 调用 review 写入口：业务 -3，零连接、零 SQL、零审计 (10 ms)
+    √ 8. 任意状态调用 close 写入口：业务 -3，零连接、零 SQL (7 ms)
+    √ 9. 数据库不可用（内存降级）：状态写入 fail-closed，不伪造成功 (12 ms)
+    √ 10. 事务中途失败：HTTP 返回 -1，hazard 状态无部分提交，已 ROLLBACK (5 ms)
+    √ 11. 通用编辑接口夹带 status / 复查字段被拒绝（页面普通表单无法越权改状态） (5 ms)
+    √ 12. A+C 集成候选未引入标准整改域路由（B 未合入的运行时证明） (6 ms)
+    √ 13. C 页面所需四个旧域端点均真实存在（review/close 存在但恒 -3） (19 ms)
+
+PASS __tests__/hazard-edit-delete-boundary.unit.test.js
+  WP-04 普通编辑边界
+    √ 1. 普通更新不能修改 status（显式 -3，零 SQL） (2 ms)
+    √ 2. 普通更新不能修改复查字段（reviewerId / reviewResult / reviewDate / isResolved） (1 ms)
+    √ 2b. 整改结果字段不得夹带进普通编辑（rectification / rectifyDate / correctorId）
+    √ 3. discovered 普通编辑放行且 UPDATE 不含状态/复查列 (1 ms)
+    √ 4. processing 普通编辑仍放行
+    √ 5. pending_review 禁止敏感写入且无部分更新 (1 ms)
+    √ 6. closed 禁止敏感写入且无部分更新 (1 ms)
+    √ 8. null / 空串 / 未知状态一律只读 (1 ms)
+  WP-04 状态流转与删除边界
+    √ 3b. discovered 可提交整改；其它状态拒绝（事务回滚） (1 ms)
+    √ 4b. processing 可提交复查；discovered 拒绝（事务回滚）
+    √ 7. 删除仅 discovered；pending_review / closed / 异常状态拒绝 (2 ms)
+    √ 9. review / close 为受控事务入口（FIX-09）：非法入参与越界状态均拒绝且零写入 (2 ms)
+
+Test Suites: 2 passed, 2 total
+Tests:       25 passed, 25 total
+Snapshots:   0 total
+Time:        1.418 s
+Ran all test suites matching __tests__/hazard-ac-integration-contract.unit.test.js|__tests__/hazard-edit-delete-boundary.unit.test.js.

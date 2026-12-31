@@ -1,0 +1,278 @@
+FAIL __tests__/hazard-edit-delete-boundary.unit.test.js
+  WP-04 普通编辑边界
+    √ 1. 普通更新不能修改 status（显式 -3，零 SQL） (7 ms)
+    √ 2. 普通更新不能修改复查字段（reviewerId / reviewResult / reviewDate / isResolved） (1 ms)
+    √ 2b. 整改结果字段不得夹带进普通编辑（rectification / rectifyDate / correctorId） (1 ms)
+    × 3. discovered 普通编辑放行且 UPDATE 不含状态/复查列 (1 ms)
+    × 4. processing 普通编辑仍放行 (1 ms)
+    × 5. pending_review 禁止敏感写入且无部分更新
+    × 6. closed 禁止敏感写入且无部分更新 (1 ms)
+    × 8. null / 空串 / 未知状态一律只读 (1 ms)
+  WP-04 状态流转与删除边界
+    √ 3b. discovered 可提交整改；其它状态拒绝（事务回滚） (3 ms)
+    √ 4b. processing 可提交复查；discovered 拒绝（事务回滚） (1 ms)
+    × 7. 删除仅 discovered；pending_review / closed / 异常状态拒绝 (1 ms)
+    √ 9. review / close 为受控事务入口（FIX-09）：非法入参与越界状态均拒绝且零写入 (3 ms)
+
+  ● WP-04 普通编辑边界 › 3. discovered 普通编辑放行且 UPDATE 不含状态/复查列
+
+    DB_TRANSACTION_REQUIRED: 正式隐患写入必须使用数据库事务连接，已拒绝写入
+
+      47 | function transactionRequiredError(cause) {
+      48 |   const detail = cause && cause.message ? `：${cause.message}` : '';
+    > 49 |   const e = new Error(`DB_TRANSACTION_REQUIRED: 正式隐患写入必须使用数据库事务连接，已拒绝写入${detail}`);
+         |             ^
+      50 |   e.code = 'DB_TRANSACTION_REQUIRED';
+      51 |   if (cause) e.cause = cause;
+      52 |   return e;
+
+      at transactionRequiredError (services/hazardService.js:49:13)
+      at transactionRequiredError (services/hazardService.js:65:11)
+      at Object.update (services/hazardService.js:1050:18)
+      at Object.<anonymous> (__tests__/hazard-edit-delete-boundary.unit.test.js:101:15)
+
+  ● WP-04 普通编辑边界 › 4. processing 普通编辑仍放行
+
+    DB_TRANSACTION_REQUIRED: 正式隐患写入必须使用数据库事务连接，已拒绝写入
+
+      47 | function transactionRequiredError(cause) {
+      48 |   const detail = cause && cause.message ? `：${cause.message}` : '';
+    > 49 |   const e = new Error(`DB_TRANSACTION_REQUIRED: 正式隐患写入必须使用数据库事务连接，已拒绝写入${detail}`);
+         |             ^
+      50 |   e.code = 'DB_TRANSACTION_REQUIRED';
+      51 |   if (cause) e.cause = cause;
+      52 |   return e;
+
+      at transactionRequiredError (services/hazardService.js:49:13)
+      at transactionRequiredError (services/hazardService.js:65:11)
+      at Object.update (services/hazardService.js:1050:18)
+      at Object.<anonymous> (__tests__/hazard-edit-delete-boundary.unit.test.js:111:15)
+
+  ● WP-04 普通编辑边界 › 5. pending_review 禁止敏感写入且无部分更新
+
+    DB_TRANSACTION_REQUIRED: 正式隐患写入必须使用数据库事务连接，已拒绝写入
+
+      47 | function transactionRequiredError(cause) {
+      48 |   const detail = cause && cause.message ? `：${cause.message}` : '';
+    > 49 |   const e = new Error(`DB_TRANSACTION_REQUIRED: 正式隐患写入必须使用数据库事务连接，已拒绝写入${detail}`);
+         |             ^
+      50 |   e.code = 'DB_TRANSACTION_REQUIRED';
+      51 |   if (cause) e.cause = cause;
+      52 |   return e;
+
+      at transactionRequiredError (services/hazardService.js:49:13)
+      at transactionRequiredError (services/hazardService.js:65:11)
+      at Object.update (services/hazardService.js:1050:18)
+      at Object.<anonymous> (__tests__/hazard-edit-delete-boundary.unit.test.js:117:15)
+
+  ● WP-04 普通编辑边界 › 6. closed 禁止敏感写入且无部分更新
+
+    DB_TRANSACTION_REQUIRED: 正式隐患写入必须使用数据库事务连接，已拒绝写入
+
+      47 | function transactionRequiredError(cause) {
+      48 |   const detail = cause && cause.message ? `：${cause.message}` : '';
+    > 49 |   const e = new Error(`DB_TRANSACTION_REQUIRED: 正式隐患写入必须使用数据库事务连接，已拒绝写入${detail}`);
+         |             ^
+      50 |   e.code = 'DB_TRANSACTION_REQUIRED';
+      51 |   if (cause) e.cause = cause;
+      52 |   return e;
+
+      at transactionRequiredError (services/hazardService.js:49:13)
+      at transactionRequiredError (services/hazardService.js:65:11)
+      at Object.update (services/hazardService.js:1050:18)
+      at Object.<anonymous> (__tests__/hazard-edit-delete-boundary.unit.test.js:128:15)
+
+  ● WP-04 普通编辑边界 › 8. null / 空串 / 未知状态一律只读
+
+    DB_TRANSACTION_REQUIRED: 正式隐患写入必须使用数据库事务连接，已拒绝写入
+
+      47 | function transactionRequiredError(cause) {
+      48 |   const detail = cause && cause.message ? `：${cause.message}` : '';
+    > 49 |   const e = new Error(`DB_TRANSACTION_REQUIRED: 正式隐患写入必须使用数据库事务连接，已拒绝写入${detail}`);
+         |             ^
+      50 |   e.code = 'DB_TRANSACTION_REQUIRED';
+      51 |   if (cause) e.cause = cause;
+      52 |   return e;
+
+      at transactionRequiredError (services/hazardService.js:49:13)
+      at transactionRequiredError (services/hazardService.js:65:11)
+      at Object.update (services/hazardService.js:1050:18)
+      at Object.<anonymous> (__tests__/hazard-edit-delete-boundary.unit.test.js:137:17)
+
+  ● WP-04 状态流转与删除边界 › 7. 删除仅 discovered；pending_review / closed / 异常状态拒绝
+
+    DB_TRANSACTION_REQUIRED: 正式隐患写入必须使用数据库事务连接，已拒绝写入
+
+      47 | function transactionRequiredError(cause) {
+      48 |   const detail = cause && cause.message ? `：${cause.message}` : '';
+    > 49 |   const e = new Error(`DB_TRANSACTION_REQUIRED: 正式隐患写入必须使用数据库事务连接，已拒绝写入${detail}`);
+         |             ^
+      50 |   e.code = 'DB_TRANSACTION_REQUIRED';
+      51 |   if (cause) e.cause = cause;
+      52 |   return e;
+
+      at transactionRequiredError (services/hazardService.js:49:13)
+      at transactionRequiredError (services/hazardService.js:65:11)
+      at Object.remove (services/hazardService.js:1138:18)
+      at Object.<anonymous> (__tests__/hazard-edit-delete-boundary.unit.test.js:188:13)
+
+FAIL __tests__/hazard-ac-integration-contract.unit.test.js (14.817 s)
+  C 页面真实 URL → A 服务端保护（经 express 路由与 controller 的真实 HTTP 调用）
+    × 1. discovered：PUT /api/hazards/9/rectify 成功，hazard 真实推进到 processing (584 ms)
+    × 2. processing：PUT /api/hazards/9/submit-review 成功，推进到 pending_review (9 ms)
+    × 3. discovered 直接提交复查：业务 -3，零 UPDATE，ROLLBACK，零审计/通知 (8 ms)
+    × 4. pending_review 再次整改：业务 -3，零 UPDATE（C 页面此时也无按钮） (9 ms)
+    × 5. closed 整改与提交复查均拒绝：业务 -3，零 UPDATE (8 ms)
+    × 6. 未知状态 fail-closed：既不能整改也不能提交复查 (7 ms)
+    √ 7. pending_review 调用 review 写入口：业务 -3，零连接、零 SQL、零审计 (8 ms)
+    √ 8. 任意状态调用 close 写入口：业务 -3，零连接、零 SQL (7 ms)
+    √ 9. 数据库不可用（内存降级）：状态写入 fail-closed，不伪造成功 (16 ms)
+    × 10. 事务中途失败：HTTP 返回 -1，hazard 状态无部分提交，已 ROLLBACK (8 ms)
+    √ 11. 通用编辑接口夹带 status / 复查字段被拒绝（页面普通表单无法越权改状态） (7 ms)
+    √ 12. A+C 集成候选未引入标准整改域路由（B 未合入的运行时证明） (7 ms)
+    √ 13. C 页面所需四个旧域端点均真实存在（review/close 存在但恒 -3） (18 ms)
+
+  ● C 页面真实 URL → A 服务端保护（经 express 路由与 controller 的真实 HTTP 调用） › 1. discovered：PUT /api/hazards/9/rectify 成功，hazard 真实推进到 processing
+
+    expect(received).toMatchObject(expected)
+
+    - Expected  - 2
+    + Received  + 2
+
+      Object {
+    -   "code": 0,
+    -   "success": true,
+    +   "code": -3,
+    +   "success": false,
+      }
+
+       99 |
+      100 |     expect(res.status).toBe(200);
+    > 101 |     expect(res.body).toMatchObject({ success: true, code: 0 });
+          |                      ^
+      102 |     expect(state.status).toBe('processing');
+      103 |     expect(state.updated).toBe(true);
+      104 |     expect(sqlSteps[0]).toBe('BEGIN');
+
+      at Object.toMatchObject (__tests__/hazard-ac-integration-contract.unit.test.js:101:22)
+
+  ● C 页面真实 URL → A 服务端保护（经 express 路由与 controller 的真实 HTTP 调用） › 2. processing：PUT /api/hazards/9/submit-review 成功，推进到 pending_review
+
+    expect(received).toMatchObject(expected)
+
+    - Expected  - 2
+    + Received  + 2
+
+      Object {
+    -   "code": 0,
+    -   "success": true,
+    +   "code": -3,
+    +   "success": false,
+      }
+
+      115 |     const res = await request(app).put('/api/hazards/9/submit-review');
+      116 |
+    > 117 |     expect(res.body).toMatchObject({ success: true, code: 0 });
+          |                      ^
+      118 |     expect(state.status).toBe('pending_review');
+      119 |     expect(sqlSteps.some((s) => /SET status = 'pending_review'/.test(s))).toBe(true);
+      120 |     expect(sqlSteps).toContain('COMMIT');
+
+      at Object.toMatchObject (__tests__/hazard-ac-integration-contract.unit.test.js:117:22)
+
+  ● C 页面真实 URL → A 服务端保护（经 express 路由与 controller 的真实 HTTP 调用） › 3. discovered 直接提交复查：业务 -3，零 UPDATE，ROLLBACK，零审计/通知
+
+    expect(received).toContain(expected) // indexOf
+
+    Expected value: "ROLLBACK"
+    Received array: []
+
+      130 |     expect(state.updated).toBe(false);
+      131 |     expect(sqlSteps.some((s) => /\bUPDATE\s+hazards\b/.test(s))).toBe(false);
+    > 132 |     expect(sqlSteps).toContain('ROLLBACK');
+          |                      ^
+      133 |     expect(auditLog).not.toHaveBeenCalled();
+      134 |     expect(createNotification).not.toHaveBeenCalled();
+      135 |   });
+
+      at Object.toContain (__tests__/hazard-ac-integration-contract.unit.test.js:132:22)
+
+  ● C 页面真实 URL → A 服务端保护（经 express 路由与 controller 的真实 HTTP 调用） › 4. pending_review 再次整改：业务 -3，零 UPDATE（C 页面此时也无按钮）
+
+    expect(received).toContain(expected) // indexOf
+
+    Expected value: "ROLLBACK"
+    Received array: []
+
+      141 |     expect(res.body).toMatchObject({ success: false, code: -3 });
+      142 |     expect(state.updated).toBe(false);
+    > 143 |     expect(sqlSteps).toContain('ROLLBACK');
+          |                      ^
+      144 |   });
+      145 |
+      146 |   test('5. closed 整改与提交复查均拒绝：业务 -3，零 UPDATE', async () => {
+
+      at Object.toContain (__tests__/hazard-ac-integration-contract.unit.test.js:143:22)
+
+  ● C 页面真实 URL → A 服务端保护（经 express 路由与 controller 的真实 HTTP 调用） › 5. closed 整改与提交复查均拒绝：业务 -3，零 UPDATE
+
+    expect(received).toContain(expected) // indexOf
+
+    Expected value: "ROLLBACK"
+    Received array: []
+
+      151 |       expect(res.body).toMatchObject({ success: false, code: -3 });
+      152 |       expect(state.updated).toBe(false);
+    > 153 |       expect(sqlSteps).toContain('ROLLBACK');
+          |                        ^
+      154 |     }
+      155 |   });
+      156 |
+
+      at Object.toContain (__tests__/hazard-ac-integration-contract.unit.test.js:153:24)
+
+  ● C 页面真实 URL → A 服务端保护（经 express 路由与 controller 的真实 HTTP 调用） › 6. 未知状态 fail-closed：既不能整改也不能提交复查
+
+    expect(received).toContain(expected) // indexOf
+
+    Expected value: "ROLLBACK"
+    Received array: []
+
+      162 |       expect(res.body).toMatchObject({ success: false, code: -3 });
+      163 |       expect(state.updated).toBe(false);
+    > 164 |       expect(sqlSteps).toContain('ROLLBACK');
+          |                        ^
+      165 |     }
+      166 |   });
+      167 |
+
+      at Object.toContain (__tests__/hazard-ac-integration-contract.unit.test.js:164:24)
+
+  ● C 页面真实 URL → A 服务端保护（经 express 路由与 controller 的真实 HTTP 调用） › 10. 事务中途失败：HTTP 返回 -1，hazard 状态无部分提交，已 ROLLBACK
+
+    expect(received).toMatchObject(expected)
+
+    - Expected  - 1
+    + Received  + 1
+
+      Object {
+    -   "code": -1,
+    +   "code": -3,
+        "success": false,
+      }
+
+      199 |     pool.connect.mockResolvedValue(client);
+      200 |     const res = await request(app).put('/api/hazards/9/rectify').send({ rectification: 'x' });
+    > 201 |     expect(res.body).toMatchObject({ success: false, code: -1 });
+          |                      ^
+      202 |     expect(state.updated).toBe(false);
+      203 |     expect(state.status).toBe('discovered');
+      204 |     expect(sqlSteps).toContain('ROLLBACK');
+
+      at Object.toMatchObject (__tests__/hazard-ac-integration-contract.unit.test.js:201:22)
+
+Test Suites: 2 failed, 2 total
+Tests:       13 failed, 12 passed, 25 total
+Snapshots:   0 total
+Time:        15.86 s
+Ran all test suites matching __tests__/hazard-ac-integration-contract.unit.test.js|__tests__/hazard-edit-delete-boundary.unit.test.js.

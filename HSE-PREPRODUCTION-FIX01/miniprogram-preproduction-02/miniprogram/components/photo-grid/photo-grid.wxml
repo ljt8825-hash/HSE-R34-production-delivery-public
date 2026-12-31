@@ -1,0 +1,11 @@
+<view class="pg">
+  <view class="pg-item" wx:for="{{photos}}" wx:key="path">
+    <image class="pg-img" src="{{item.path}}" mode="aspectFill" data-index="{{index}}" bindtap="onPreview" />
+    <view class="pg-del" wx:if="{{!disabled}}" data-index="{{index}}" catchtap="onRemove">×</view>
+  </view>
+  <view class="pg-add" wx:if="{{photos.length < max && !disabled}}" bindtap="onAdd">
+    <view class="pg-plus">{{uploading ? '…' : '+'}}</view>
+    <view class="pg-hint">{{uploading ? '上传中' : '添加'}}</view>
+  </view>
+</view>
+<view class="pg-tips" wx:if="{{tips}}">{{tips}}</view>

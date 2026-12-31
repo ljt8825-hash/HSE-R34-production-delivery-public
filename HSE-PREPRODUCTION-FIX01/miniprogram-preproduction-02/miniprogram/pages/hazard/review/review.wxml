@@ -1,0 +1,32 @@
+<view class="page-body">
+  <view class="seg">
+    <view class="seg-item {{tab === 'review' ? 'on' : ''}}" data-tab="review" bindtap="onSwitchTab">待验收（{{reviewCount}}）</view>
+    <view class="seg-item {{tab === 'closed' ? 'on' : ''}}" data-tab="closed" bindtap="onSwitchTab">已闭环（{{closedCount}}）</view>
+  </view>
+
+  <view class="loading-tip" wx:if="{{loading}}">加载中…</view>
+
+  <view class="empty" wx:elif="{{error}}">
+    <view class="empty-title">{{error}}</view>
+    <view class="empty-sub">请稍后下拉刷新重试</view>
+  </view>
+
+  <view class="empty" wx:elif="{{emptyText}}">
+    <view class="empty-title">{{emptyText}}</view>
+  </view>
+
+  <view class="hz-list" wx:else>
+    <view class="hz-item" wx:for="{{rows}}" wx:key="recordId" data-id="{{item.recordId}}" bindtap="openDetail">
+      <view class="hz-tags">
+        <text class="tag tag-normal">{{item.category}}</text>
+        <text class="tag {{item.isMajor ? 'tag-danger' : 'tag-warn'}}">{{item.level}}</text>
+        <text class="tag tag-{{item.statusType}}">{{item.statusText}}</text>
+      </view>
+      <view class="hz-desc">{{item.desc || '（无描述）'}}</view>
+      <view class="hz-meta" wx:if="{{item.meta}}">{{item.meta}}</view>
+      <view class="hz-meta" wx:if="{{item.reviewResult}}">结论：{{item.reviewResult}}</view>
+      <view class="hz-time" wx:if="{{item.time}}">{{item.time}}</view>
+      <view class="hz-action">去详情{{item.statusText === '待验收' ? '验收' : '查看'}} ›</view>
+    </view>
+  </view>
+</view>
