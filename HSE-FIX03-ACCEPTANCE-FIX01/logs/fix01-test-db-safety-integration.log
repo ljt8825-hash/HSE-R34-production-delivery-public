@@ -1,0 +1,122 @@
+{
+  "generatedAt": "2027-01-01T01:42:33.704Z",
+  "database": "test_hse_fix03_safety",
+  "rejectCases": [
+    {
+      "id": "non_whitelist_db",
+      "rejected": true,
+      "message": "拒绝非白名单测试数据库: test_hse_fix03_other",
+      "beforeWrite": true,
+      "tableCountsUnchanged": true,
+      "pass": true
+    },
+    {
+      "id": "production_db_name",
+      "rejected": true,
+      "message": "拒绝非白名单测试数据库: safety_dashboard",
+      "beforeWrite": true,
+      "tableCountsUnchanged": true,
+      "pass": true
+    },
+    {
+      "id": "remote_host",
+      "rejected": true,
+      "message": "拒绝非回环数据库主机: 192.168.1.50",
+      "beforeWrite": true,
+      "tableCountsUnchanged": true,
+      "pass": true
+    },
+    {
+      "id": "wrong_port",
+      "rejected": true,
+      "message": "拒绝非白名单测试端口: 5432",
+      "beforeWrite": true,
+      "tableCountsUnchanged": true,
+      "pass": true
+    },
+    {
+      "id": "connected_identity_mismatch",
+      "rejected": true,
+      "code": "TEST_DB_NAME_MISMATCH",
+      "beforeWrite": true,
+      "tableCountsUnchanged": true,
+      "pass": true
+    },
+    {
+      "id": "occupied_namespace",
+      "rejected": true,
+      "code": "TEST_NAMESPACE_COLLISION",
+      "beforeWrite": true,
+      "tableCountsUnchanged": true,
+      "pass": true
+    }
+  ],
+  "allPass": true,
+  "identity": {
+    "database": "test_hse_fix03_safety",
+    "username": "postgres",
+    "serverAddr": "127.0.0.1/32",
+    "serverPort": 55433,
+    "listeningPort": 55433,
+    "version": "PostgreSQL 17.10 on x86_64-windows",
+    "inRecovery": false,
+    "verifiedBeforeWrite": true
+  },
+  "interruptionCleanup": {
+    "ready": true,
+    "exitCode": 0,
+    "stderr": "",
+    "seededEmployees": 1,
+    "seededUsers": 1,
+    "result": {
+      "interrupted": true,
+      "cleanup": {
+        "skipped": false,
+        "deleted": {
+          "outbox_hazard": 0,
+          "outbox_patrol": 0,
+          "versions": 0,
+          "hazard_audit": 0,
+          "hazards": 0,
+          "patrols": 0,
+          "attachments": 0,
+          "bindings": 0,
+          "login_attempts": 0,
+          "users": 1,
+          "employee": 1
+        },
+        "runTag": "FIX03-SAFE-1798767753932"
+      },
+      "residual": {
+        "employee": 0,
+        "users": 0
+      },
+      "ok": true
+    },
+    "tableCountsBefore": {
+      "employee": 0,
+      "users": 0,
+      "bindings": 0,
+      "hazards": 0,
+      "patrol": 0,
+      "outbox": 0
+    },
+    "tableCountsAfterSeed": {
+      "employee": 1,
+      "users": 1,
+      "bindings": 0,
+      "hazards": 0,
+      "patrol": 0,
+      "outbox": 0
+    },
+    "tableCountsAfterInterrupt": {
+      "employee": 0,
+      "users": 0,
+      "bindings": 0,
+      "hazards": 0,
+      "patrol": 0,
+      "outbox": 0
+    },
+    "pass": true
+  }
+}

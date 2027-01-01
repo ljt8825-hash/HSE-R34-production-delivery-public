@@ -1,0 +1,26 @@
+PASS atomic_pg_business_and_outbox_visible_after_commit {"h":1,"o":1}
+[mock-http] POST /search mode=ok field=幂等键 value=PG:hazard:5 recordId=
+[mock-http] POST /create mode=ok field= value= recordId=
+PASS success_outbox_done {"status":"done","attempts":1,"summary":{"claimed":1,"done":1,"retry_wait":0,"dead":0,"skipped_duplicate":0,"lease_lost":0,"manual_review":0,"released":0,"results":[{"id":"4","result":"done","status":"done"}]}}
+PASS success_map_synced_with_record_id {"biz_type":"hazard","pg_table":"hazards","pg_id":"5","feishu_record_id":"rec_fix02_0001","last_synced_sync_revision":"1","sync_hash":"3ee5f8d33f38feae7eaa216ca1011813e62940c843dff84277ad16c51f6b9a8f","sync_status":"synced","last_error":null}
+PASS success_mock_remote_record_created_once {"remote":1,"counts":{"search":1,"create":1,"update":0,"httpErrors500":0,"timeouts":0,"resets":0,"httpRequests":2}}
+PASS duplicate_consumption_no_duplicate_remote_create {"remote":1,"creates":1,"summary":{"claimed":1,"done":0,"retry_wait":0,"dead":0,"skipped_duplicate":1,"lease_lost":0,"manual_review":0,"released":0,"results":[{"id":"4","result":"skipped_duplicate","status":"skipped_duplicate"}]},"status":"done"}
+PASS feishu_down_pg_business_write_committed {"h":1,"o":1}
+[mock-http] POST /search mode=500 field=幂等键 value=PG:hazard:6 recordId=
+PASS http_500_retry_wait_attempt_1 {"status":"retry_wait","attempts":1,"last_error":"mock feishu HTTP 500","backoffMsRemaining":99}
+PASS sync_failure_does_not_rollback_pg_business_row {"n":1}
+[mock-http] POST /search mode=timeout field=幂等键 value=PG:hazard:6 recordId=
+PASS http_timeout_retry_wait_attempt_2 {"status":"retry_wait","attempts":2,"last_error":"[23] The operation was aborted due to timeout","backoffMsRemaining":198,"priorBackoff":99}
+[mock-http] POST /search mode=reset field=幂等键 value=PG:hazard:6 recordId=
+PASS connection_reset_reaches_max_attempts_dead {"status":"dead","attempts":3,"last_error":"超过最大自动尝试次数(3)：fetch failed","summary":{"claimed":1,"done":0,"retry_wait":0,"dead":1,"skipped_duplicate":0,"lease_lost":0,"manual_review":0,"released":0,"results":[{"id":"5","result":"dead","status":"dead"}]}}
+PASS dead_letter_audit_written {"n":1}
+PASS dead_letter_replay_audited {"replayRes":{"replayed":1},"audit":{"n":1}}
+[mock-http] POST /search mode=ok field=幂等键 value=PG:hazard:6 recordId=
+[mock-http] POST /create mode=ok field= value= recordId=
+PASS dead_letter_replay_success_done {"status":"done","remoteRecords":2,"summary":{"claimed":1,"done":1,"retry_wait":0,"dead":0,"skipped_duplicate":0,"lease_lost":0,"manual_review":0,"released":0,"results":[{"id":"5","result":"done","status":"done"}]}}
+[mock-http] POST /search mode=ok field=幂等键 value=PG:hazard:7 recordId=
+[mock-http] POST /create mode=ok field= value= recordId=
+PASS crash_restart_reclaims_stale_processing_and_completes {"status":"done","reclaim_count":1,"attempts":2,"remoteRecords":3,"summary":{"claimed":1,"done":1,"retry_wait":0,"dead":0,"skipped_duplicate":0,"lease_lost":0,"manual_review":0,"released":0,"results":[{"id":"6","result":"done","status":"done"}]}}
+PASS outbox_insert_failure_rolls_back_business_insert {"rollbackThrew":true,"remaining":0}
+PASS final_reconciliation_all_synced_no_duplicate_remote {"hazards":3,"outbox":[{"status":"done","n":3}],"maps":[{"sync_status":"synced","n":3,"distinct_remote":3}],"remoteRecords":3,"distinctRemoteIdsInMap":3,"deadAuditCount":1,"replayAuditCount":1,"mockCounts":{"search":3,"create":3,"update":0,"httpErrors500":1,"timeouts":1,"resets":1,"httpRequests":9}}
+FIX02_HTTP_E2E_ALL_PASS=true checks=16 report=F:\hse-preproduction-fix03\evidence\fix01-outbox-http-e2e-report.json

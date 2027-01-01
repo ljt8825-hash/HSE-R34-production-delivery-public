@@ -1,0 +1,36 @@
+PASS __tests__/fix03-test-db-safety.unit.test.js
+  FIX03 acceptance fix01 WP-A test database safety guards
+    √ rejects non-whitelisted DB names and production DB before connection (18 ms)
+    √ rejects remote host, non-whitelisted port and non-whitelisted user (1 ms)
+    √ valid target returns normalized config (1 ms)
+    √ verifies live identity using SELECT only before any write (1 ms)
+    √ rejects unknown identity before any write SQL (1 ms)
+    √ rejects database mismatch before any write SQL
+    √ rejects remote server / port forwarding before any write SQL
+    √ rejects null server addr (unconfirmed identity) before any write SQL
+    √ rejects port mismatch before any write SQL
+    √ rejects listening port mismatch before any write SQL (1 ms)
+    √ rejects user mismatch before any write SQL
+    √ rejects non-PG17 version before any write SQL (1 ms)
+    √ rejects standby instance before any write SQL (1 ms)
+    √ namespace collision rejects and issues SELECT-only probes (1 ms)
+    √ cleanup uses exact captured IDs/namespace, never fixed ID ranges or broad LIKE (1 ms)
+
+PASS __tests__/fix03-mobile-hazard-status-mapping.unit.test.js
+  FIX03 mobile hazard canonical status mapping
+    √ DB status discovered -> mobile 待整改 (canonical discovered) (1 ms)
+    √ DB status processing -> mobile 待整改 (canonical processing)
+    √ DB status pending_review -> mobile 待验收 (canonical pending_review) (3 ms)
+    √ DB status closed -> mobile 已闭环 (canonical closed) (1 ms)
+    √ DB status 待验收 -> mobile 待验收 (canonical pending_review)
+    √ DB status 已闭环 -> mobile 已闭环 (canonical closed)
+    √ DB status 待处理 -> mobile 待整改 (canonical discovered) (1 ms)
+    √ PC-closed hazard returns 已闭环 and closedAt for mini-program detail (1 ms)
+    √ overdue only applies to open canonical states with a past deadline
+
+Test Suites: 2 passed, 2 total
+Tests:       24 passed, 24 total
+Snapshots:   0 total
+Time:        1.436 s
+Ran all test suites within paths "__tests__/fix03-test-db-safety.unit.test.js", "__tests__/fix03-mobile-hazard-status-mapping.unit.test.js".
+Force exiting Jest: Have you considered using `--detectOpenHandles` to detect async operations that kept running after all tests finished?
