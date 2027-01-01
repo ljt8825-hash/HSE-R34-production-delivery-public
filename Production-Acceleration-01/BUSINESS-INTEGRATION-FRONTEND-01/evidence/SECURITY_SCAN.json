@@ -1,0 +1,87 @@
+{
+  "task": "HSE-BUSINESS-INTEGRATION-FRONTEND-01",
+  "scannedAt": "2027-01-01T09:18:39.5349023+08:00",
+  "scope": "All text files in upload staging before final ZIP/SHA256SUMS generation (ZIP contains the same files plus this scan report).",
+  "classification": "PASS_WITH_DOCUMENTED_SYNTHETIC_FIXTURES",
+  "realSecretsFound": false,
+  "productionDataFound": false,
+  "realPersonalInformationFound": false,
+  "ruleSummary": [
+    {
+      "rule": "github_token",
+      "occurrences": 0,
+      "expected": 0
+    },
+    {
+      "rule": "private_key",
+      "occurrences": 0,
+      "expected": 0
+    },
+    {
+      "rule": "aws_access_key",
+      "occurrences": 0,
+      "expected": 0
+    },
+    {
+      "rule": "url_with_password",
+      "occurrences": 0,
+      "expected": 0
+    },
+    {
+      "rule": "openai_style_key",
+      "occurrences": 1,
+      "expected": 1
+    }
+  ],
+  "syntheticPasswordOccurrences": 2,
+  "syntheticPlaceholderIdentityOccurrences": 2,
+  "externalDomains": [
+    "http://localhost",
+    "https://rolldown.rs"
+  ],
+  "unexpectedExternalDomains": [],
+  "notes": [
+    "No GitHub token, private key, AWS key, or database URL with embedded password found.",
+    "Hse@2026Test appears only as a local synthetic template test account password in a Jest test log and the code patch; it is not a production credential and grants nothing outside the local isolated test PG.",
+    "13800138000 and admin@example.com appear only in a Jest test log as synthetic mock user fixture values; no real personal information is included.",
+    "No production database dump, production connection string, production host/domain, production data, or real Feishu/COS credentials included.",
+    "All database evidence is from isolated test_* databases on 127.0.0.1:55437."
+  ],
+  "findings": [
+    {
+      "rule": "openai_style_key",
+      "file": "logs/frontend-build.log",
+      "line": 370,
+      "excerpt": "dist/js/risk-profile-detail-f9icaUi8.js 17.95 kB",
+      "classification": "FALSE_POSITIVE_BUILT_ASSET_FILENAME (matched substring inside dist/js/risk-profile-detail-*.js)"
+    },
+    {
+      "rule": "synthetic_test_password",
+      "file": "logs/jest-main-full.log",
+      "line": 1796,
+      "excerpt": "√ 强临时密码 Hse@2026Test 通过校验、bcrypt 哈希后 UPDATE 并写审计 (343 ms)",
+      "classification": "SYNTHETIC_LOCAL_TEST_FIXTURE_NOT_PRODUCTION_CREDENTIAL (local template test_r3_template_01 qa_* accounts only; documented in TEST_REPORT/FIRST_E2E_WORKFLOW; not a real/production credential)"
+    },
+    {
+      "rule": "synthetic_test_password",
+      "file": "patches/BUSINESS-INTEGRATION-FRONTEND-01-CODE.patch",
+      "line": 734,
+      "excerpt": "+const PWD = 'Hse@2026Test';",
+      "classification": "SYNTHETIC_LOCAL_TEST_FIXTURE_NOT_PRODUCTION_CREDENTIAL (local template test_r3_template_01 qa_* accounts only; documented in TEST_REPORT/FIRST_E2E_WORKFLOW; not a real/production credential)"
+    },
+    {
+      "rule": "synthetic_placeholder_identity",
+      "file": "logs/jest-main-full.log",
+      "line": 3567,
+      "excerpt": "2027-01-01 09:15:46.507 \u001b[34mdebug\u001b[39m: [Auth/Login] 用户查询完成 {\"module\":\"auth\",\"service\":\"safety-dashboard-server\",\"version\":\"4.1\",\"env\":\"test\",\"username\":\"admin\",\"rowCount\":1,\"user",
+      "classification": "SYNTHETIC_TEST_PLACEHOLDER_IN_TEST_LOG (test/mock fixture phone/email printed by full Jest log; not real personal information)"
+    },
+    {
+      "rule": "synthetic_placeholder_identity",
+      "file": "logs/jest-main-full.log",
+      "line": 3578,
+      "excerpt": "2027-01-01 09:15:46.589 \u001b[32minfo\u001b[39m: [Auth/Login] 登录流程成功 {\"module\":\"auth\",\"service\":\"safety-dashboard-server\",\"version\":\"4.1\",\"env\":\"test\",\"user\":{\"id\":1,\"username\":\"admin\",\"rea",
+      "classification": "SYNTHETIC_TEST_PLACEHOLDER_IN_TEST_LOG (test/mock fixture phone/email printed by full Jest log; not real personal information)"
+    }
+  ]
+}

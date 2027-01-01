@@ -1,0 +1,155 @@
+{
+  "task": "HSE-BUSINESS-INTEGRATION-FRONTEND-01",
+  "generatedAt": "2027-01-01T09:17:59.7548858+08:00",
+  "repository": "ljt8825-hash/HSE",
+  "branch": "integration/hse-business-integration-frontend-01",
+  "fixedCodeBaseline": "093b92a183bd9fcb93539f1bd8487f8f407f5db7",
+  "candidateCodeCommit": "8370f5c59f39ab80667ddda64691bdde61f75862",
+  "candidateCodeTree": "393864a39e0ecd09949855c193548c34c0e317dd",
+  "candidateCodeParent": "093b92a183bd9fcb93539f1bd8487f8f407f5db7",
+  "finalDocsHead": "917cd34771dc063c3ff6d00f5cd906252d3fd2ba",
+  "finalDocsTree": "404bcefe6136c10232e2903aace7cdc4fea45fd5",
+  "finalDocsParent": "8370f5c59f39ab80667ddda64691bdde61f75862",
+  "status": {
+    "execution": "COMPLETED",
+    "technical": "PASS_WITH_GAPS",
+    "production": "PRODUCTION_NOT_READY",
+    "releaseApprovalEligible": false
+  },
+  "host": "Windows 11 local; Node v22.23.2; pnpm 10.33.4; isolated PostgreSQL 17.10 at 127.0.0.1:55437 (synthetic test_* DB only)",
+  "moduleSummary": {
+    "totalBusinessModules": 26,
+    "IMPLEMENTED_AND_TESTED": 2,
+    "IMPLEMENTED_NOT_E2E": 13,
+    "PARTIAL": 8,
+    "BUSINESS_RULE_PENDING": 1,
+    "NOT_IMPLEMENTED": 2,
+    "PAGE_ONLY": 0,
+    "API_ONLY": 0,
+    "SCHEMA_ONLY": 0,
+    "PRODUCTION_DATA_NOT_VERIFIED": 0,
+    "staticPageApiBackendDbLinked": 23,
+    "boundE2eFlows": 1,
+    "productionDataReadiness": "NOT_CONFIRMED"
+  },
+  "tests": {
+    "e2eHazardLoop": {
+      "result": "PASS",
+      "suites": 1,
+      "tests": 3,
+      "passed": 3,
+      "failed": 0,
+      "time": "5.048 s",
+      "testedHead": "8370f5c59f39ab80667ddda64691bdde61f75862",
+      "log": "logs/hazard-e2e-final.log"
+    },
+    "frontendHazardsVitest": {
+      "result": "PASS",
+      "files": 5,
+      "tests": 48,
+      "passed": 48,
+      "failed": 0,
+      "time": "15.89 s",
+      "testedHead": "8370f5c59f39ab80667ddda64691bdde61f75862",
+      "log": "logs/vitest-hazards-final.log"
+    },
+    "backendHazardUnit": {
+      "result": "PASS",
+      "suites": 14,
+      "tests": 154,
+      "passed": 154,
+      "failed": 0,
+      "time": "2.281 s",
+      "testedHead": "8370f5c59f39ab80667ddda64691bdde61f75862",
+      "log": "logs/jest-hazard-unit.log"
+    },
+    "t3WpsRerun": {
+      "result": "PASS",
+      "suites": 2,
+      "tests": 67,
+      "passed": 67,
+      "failed": 0,
+      "time": "17.876 s",
+      "testedHead": "8370f5c59f39ab80667ddda64691bdde61f75862",
+      "log": "logs/jest-t3-wps-rerun.log",
+      "note": "snapshot regenerated via official generator: scannedJsFiles 1125->1127, scannedSqlSourceFiles 212->212, occurrences 3574->3574; no exclusions/assertion weakening"
+    },
+    "fullJest": {
+      "result": "FAIL_EXISTING_DATE_SENSITIVE",
+      "suitesTotal": 173,
+      "suitesPassed": 172,
+      "suitesFailed": 1,
+      "testsTotal": 2857,
+      "testsPassed": 2852,
+      "testsFailed": 5,
+      "time": "169.834 s",
+      "testedHead": "8370f5c59f39ab80667ddda64691bdde61f75862",
+      "failedSuite": "__tests__/personnel-insurance.unit.test.js",
+      "failedTests": [
+        "创建 DB：未来保单在已有 active 时不查冲突、成功写入（不误拦）",
+        "创建内存：未来保单在已有 active 时不误拦、成功写入",
+        "更新 DB：续保/改期为未来区间时不被另一张 active 误拦（excludeId 仅对 active 生效）",
+        "更新内存：改期为未来区间时不撞已有 active（与 DB 一致）",
+        "直接导入内存：同批第二张同 employee/type active 被拒（duplicate_active_policy），未来保单不被误拦"
+      ],
+      "rootCause": "Tests hardcode business day 2026-08-05 and future policy startDate 2027-01-01; system date rolled to 2027-01-01 so dates are no longer future. Test file unchanged from baseline; not deleted/skipped/weakened.",
+      "log": "logs/jest-main-full.log",
+      "isolatedLog": "logs/jest-personnel-insurance.log"
+    },
+    "frontendProductionBuild": {
+      "result": "PASS",
+      "exitCode": 0,
+      "elapsed": "5m 45s",
+      "distFiles": 428,
+      "distBytes": 7827070.0,
+      "testedHead": "8370f5c59f39ab80667ddda64691bdde61f75862",
+      "log": "logs/frontend-build.log",
+      "metadata": "logs/frontend-build-result.json"
+    }
+  },
+  "modifiedCodeFiles": [
+    "A\tserver/__tests__/e2e/hazardBusinessLoop.e2e.test.js",
+    "A\tserver/__tests__/hazard-create-idempotency.unit.test.js",
+    "M\tserver/db/audit/t3-schema-compat-audit.json",
+    "M\tserver/schemas/hazards.js",
+    "M\tserver/services/hazardService.js",
+    "M\t\"\\345\\256\\211\\345\\205\\250\\347\\234\\213\\346\\235\\277vben/apps/web-naive/src/api/hse/hazard.ts\"",
+    "A\t\"\\345\\256\\211\\345\\205\\250\\347\\234\\213\\346\\235\\277vben/apps/web-naive/src/components/hse/HseWorkflowSteps.vue\"",
+    "M\t\"\\345\\256\\211\\345\\205\\250\\347\\234\\213\\346\\235\\277vben/apps/web-naive/src/components/hse/index.ts\"",
+    "A\t\"\\345\\256\\211\\345\\205\\250\\347\\234\\213\\346\\235\\277vben/apps/web-naive/src/views/hazards/__tests__/business-loop-contract.spec.ts\"",
+    "M\t\"\\345\\256\\211\\345\\205\\250\\347\\234\\213\\346\\235\\277vben/apps/web-naive/src/views/hazards/index.vue\"",
+    "M\t\"\\345\\256\\211\\345\\205\\250\\347\\234\\213\\346\\235\\277vben/apps/web-naive/src/views/hse/iot/index.vue\"",
+    "M\t\"\\345\\256\\211\\345\\205\\250\\347\\234\\213\\346\\235\\277vben/apps/web-naive/src/views/hse/supply-chain/index.vue\"",
+    "M\t\"\\345\\256\\211\\345\\205\\250\\347\\234\\213\\346\\235\\277vben/apps/web-naive/src/views/site/violation/index.vue\""
+  ],
+  "deliveryDocs": [
+    "BUSINESS_FLOW_MAP.md",
+    "BUSINESS_GAP_REPORT.md",
+    "BUSINESS_RULES_PENDING.md",
+    "CHANGELOG.md",
+    "FIRST_E2E_WORKFLOW.md",
+    "FRONTEND_REFACTOR_PLAN.md",
+    "MODULE_IMPLEMENTATION_MATRIX.md",
+    "SYSTEM_MODULE_INVENTORY.md",
+    "TEST_REPORT.md"
+  ],
+  "notExecuted": [
+    "real browser click-level UI E2E (no Playwright browser cache and no new dependency)",
+    "production PostgreSQL read/DDL/DML/migration",
+    "real Feishu/COS/WeChat mini-program/Cloudflare/AI integration",
+    "production deploy/restart/traffic switch/Nginx/config",
+    "old hazard_record rectification dual-track migration (pending business decision D-1/D-2)",
+    "mobile direct UPDATE hazards consolidation (D-7)",
+    "fixing pre-existing date-sensitive personnel-insurance tests (out of scope; preserved unmodified)"
+  ],
+  "protectedBoundaries": [
+    "main and PR #7 not modified",
+    "HSE business code not pushed",
+    "G:\\hse-dashboard and D:\\WeChatProjects\\miniprogram-1 not modified",
+    "no production DB connection/read/write/DDL/DML",
+    "no production deploy/restart/traffic switch",
+    "FEISHU_SYNC_ENABLED and auto-assessment and D-1~D-6 not enabled",
+    "first-release scope not expanded; read-only dashboard production data readiness NOT_CONFIRMED",
+    "no existing test deleted/skipped/weakened"
+  ]
+}

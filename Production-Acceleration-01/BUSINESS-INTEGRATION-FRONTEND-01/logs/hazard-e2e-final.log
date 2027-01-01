@@ -1,0 +1,161 @@
+TESTED_HEAD=8370f5c59f39ab80667ddda64691bdde61f75862
+[integration-gate] OK: 数据库门控通过
+  console.warn
+    [CONFIG] 以下推荐变量未设置，将使用默认值: PORT, CORS_ORIGINS
+
+    [0m [90m 89 |[39m   [36mconst[39m missingRecommended [33m=[39m [33mRECOMMENDED_ENV_VARS[39m[33m.[39mfilter(key [33m=>[39m [33m![39mprocess[33m.[39menv[key])[33m;[39m
+     [90m 90 |[39m   [36mif[39m (missingRecommended[33m.[39mlength [33m>[39m [35m0[39m) {
+    [31m[1m>[22m[39m[90m 91 |[39m     console[33m.[39mwarn([32m`[CONFIG] 以下推荐变量未设置，将使用默认值: ${missingRecommended.join(', ')}`[39m)[33m;[39m
+     [90m    |[39m             [31m[1m^[22m[39m
+     [90m 92 |[39m   }
+     [90m 93 |[39m
+     [90m 94 |[39m   [90m// 4. 校验密钥强度[39m[0m
+
+      at warn (utils/validateEnv.js:91:13)
+      at Object.validateEnv (routes/auth.js:19:1)
+      at Object.require (app.js:40:20)
+      at Object.require (__tests__/e2e/hazardBusinessLoop.e2e.test.js:16:13)
+
+  console.warn
+    [WARNING] JWT_SECRET 长度 (30) 小于建议的最小长度 (32)
+
+    [0m [90m 114 |[39m
+     [90m 115 |[39m   [36mif[39m (value[33m.[39mlength [33m<[39m minLength) {
+    [31m[1m>[22m[39m[90m 116 |[39m     console[33m.[39mwarn([32m`[WARNING] ${envName} 长度 (${value.length}) 小于建议的最小长度 (${minLength})`[39m)[33m;[39m
+     [90m     |[39m             [31m[1m^[22m[39m
+     [90m 117 |[39m   }
+     [90m 118 |[39m }
+     [90m 119 |[39m[0m
+
+      at warn (utils/validateEnv.js:116:13)
+      at validateSecretStrength (utils/validateEnv.js:95:3)
+      at Object.validateEnv (routes/auth.js:19:1)
+      at Object.require (app.js:40:20)
+      at Object.require (__tests__/e2e/hazardBusinessLoop.e2e.test.js:16:13)
+
+  console.error
+    [FATAL] import.js: PYTHON_PATH 环境变量未设置，智能导入功能不可用
+
+    [0m [90m 17 |[39m [36mconst[39m [33mPYTHON_PATH[39m [33m=[39m process[33m.[39menv[33m.[39m[33mPYTHON_PATH[39m[33m;[39m
+     [90m 18 |[39m [36mif[39m ([33m![39m[33mPYTHON_PATH[39m) {
+    [31m[1m>[22m[39m[90m 19 |[39m   console[33m.[39merror([32m'[FATAL] import.js: PYTHON_PATH 环境变量未设置，智能导入功能不可用'[39m)[33m;[39m
+     [90m    |[39m           [31m[1m^[22m[39m
+     [90m 20 |[39m }
+     [90m 21 |[39m [90m// 解析脚本路径[39m
+     [90m 22 |[39m [36mconst[39m [33mPARSER_SCRIPT[39m [33m=[39m path[33m.[39mjoin(__dirname[33m,[39m [32m'..'[39m[33m,[39m [32m'..'[39m[33m,[39m [32m'scripts'[39m[33m,[39m [32m'import_parser.py'[39m)[33m;[39m[0m
+
+      at Object.error (services/importShared.js:19:11)
+      at Object.require (services/importExcelService.js:18:16)
+      at Object.require (controllers/import.js:11:28)
+      at Object.require (routes/import/main.js:22:5)
+      at Object.require (routes/import.js:31:17)
+      at Object.require (app.js:46:22)
+      at Object.require (__tests__/e2e/hazardBusinessLoop.e2e.test.js:16:13)
+
+2027-01-01 09:11:37.361 [32minfo[39m: [frontend] 未托管 dist，根路径回退重定向至 http://localhost:5173 {"service":"safety-dashboard-server","version":"4.1","env":"test"}
+  console.log
+    [DB] PostgreSQL 连接池初始化成功
+
+      at Object.log [as testConnection] (config/db.js:48:13)
+
+  console.log
+    [MaterialPrice] 数据库表 hse_material_price 已就绪
+
+      at log (routes/hse-material-price.js:47:13)
+
+2027-01-01 09:11:37.945 [32minfo[39m [ae9694da37ef4be3]: [Auth/Login] 登录流程开始 {"service":"safety-dashboard-server","version":"4.1","env":"test","ip":"::ffff:127.0.0.1","db":{"host":"127.0.0.1","port":"55437","user":"postgres","database":"test_bif_01_hazard_e2e_v2","passwordConfigured":true,"passwordMasked":"loc***der"},"username":"qa_admin","passwordProvided":true}
+2027-01-01 09:11:37.945 [34mdebug[39m [ae9694da37ef4be3]: [Auth/Login] 开发环境跳过锁定检查 {"service":"safety-dashboard-server","version":"4.1","env":"test","username":"qa_admin"}
+2027-01-01 09:11:37.946 [34mdebug[39m [ae9694da37ef4be3]: [Auth/Login] 执行 SQL {"service":"safety-dashboard-server","version":"4.1","env":"test","context":"login.findUser","sql":"SELECT id, username, password_hash, real_name, role, department, phone, email, avatar, is_active FROM users WHERE username = $1","params":["qa_admin"]}
+2027-01-01 09:11:37.958 [34mdebug[39m [ae9694da37ef4be3]: [Auth/Login] 用户查询完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","username":"qa_admin","rowCount":1,"user":{"id":2,"username":"qa_admin","realName":"本地测试管理员","role":"admin","department":"本地测试部","phone":null,"email":null,"avatar":false,"isActive":true,"passwordHashPresent":true}}
+2027-01-01 09:11:37.958 [34mdebug[39m [ae9694da37ef4be3]: [Auth/Login] 账户状态正常 {"service":"safety-dashboard-server","version":"4.1","env":"test","userId":2,"username":"qa_admin"}
+2027-01-01 09:11:38.062 [34mdebug[39m [ae9694da37ef4be3]: [Auth/Login] 密码校验完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","username":"qa_admin","validPassword":true}
+2027-01-01 09:11:38.063 [34mdebug[39m [ae9694da37ef4be3]: [Auth/Login] 执行 SQL {"service":"safety-dashboard-server","version":"4.1","env":"test","context":"recordLoginAttempt","sql":"INSERT INTO login_attempts (username, ip_address, success) VALUES ($1, $2, $3)","params":["qa_admin","::ffff:127.0.0.1",true]}
+2027-01-01 09:11:38.067 [34mdebug[39m [ae9694da37ef4be3]: [Auth/Login] 登录尝试已记录 {"service":"safety-dashboard-server","version":"4.1","env":"test","username":"qa_admin","ipAddress":"::ffff:127.0.0.1","success":true}
+2027-01-01 09:11:38.067 [34mdebug[39m [ae9694da37ef4be3]: [Auth/Login] 执行 SQL {"service":"safety-dashboard-server","version":"4.1","env":"test","context":"cleanupLoginAttempts","sql":"DELETE FROM login_attempts WHERE attempt_time < NOW() - INTERVAL '1 day'","params":[]}
+2027-01-01 09:11:38.115 [34mdebug[39m [ae9694da37ef4be3]: [Auth/Login] 过期登录记录清理完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","rowCount":0}
+2027-01-01 09:11:38.116 [34mdebug[39m [ae9694da37ef4be3]: [Auth/Login] 执行 SQL {"service":"safety-dashboard-server","version":"4.1","env":"test","context":"login.updateLastLogin","sql":"UPDATE users SET last_login_at = NOW() WHERE id = $1","params":[2]}
+2027-01-01 09:11:38.117 [34mdebug[39m [ae9694da37ef4be3]: [Auth/Login] 最后登录时间已更新 {"service":"safety-dashboard-server","version":"4.1","env":"test","userId":2}
+2027-01-01 09:11:38.117 [34mdebug[39m [ae9694da37ef4be3]: [Auth/Login] Token Payload 已准备 {"service":"safety-dashboard-server","version":"4.1","env":"test","id":2,"username":"qa_admin","role":"admin","realName":"本地测试管理员"}
+2027-01-01 09:11:38.122 [32minfo[39m [ae9694da37ef4be3]: [Auth/Login] Token 生成完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","accessToken":{"type":"access","generated":true,"length":315,"jti":"2cdc7204-943c-4c04-9de2-80af69f4bfd6","exp":1798809098,"iat":1798765898},"refreshToken":{"type":"refresh","generated":true,"length":316,"jti":"def1d8de-6f0a-4440-89b9-681d639904c4","exp":1799370698,"iat":1798765898},"jwtSecretConfigured":true,"jwtRefreshSecretConfigured":true}
+2027-01-01 09:11:38.125 [32minfo[39m [ae9694da37ef4be3]: [Auth/Login] 登录流程成功 {"service":"safety-dashboard-server","version":"4.1","env":"test","user":{"id":2,"username":"qa_admin","realName":"本地测试管理员","role":"admin","department":"本地测试部","phone":null,"email":null,"avatar":null},"durationMs":180}
+2027-01-01 09:11:38.135 [32mhttp[39m [ae9694da37ef4be3]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/auth/login","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":216,"contentLength":"-"}
+2027-01-01 09:11:38.144 [32minfo[39m [361b0fe1fa2449fd]: [Auth/Login] 登录流程开始 {"service":"safety-dashboard-server","version":"4.1","env":"test","ip":"::ffff:127.0.0.1","db":{"host":"127.0.0.1","port":"55437","user":"postgres","database":"test_bif_01_hazard_e2e_v2","passwordConfigured":true,"passwordMasked":"loc***der"},"username":"qa_hse","passwordProvided":true}
+2027-01-01 09:11:38.145 [34mdebug[39m [361b0fe1fa2449fd]: [Auth/Login] 开发环境跳过锁定检查 {"service":"safety-dashboard-server","version":"4.1","env":"test","username":"qa_hse"}
+2027-01-01 09:11:38.145 [34mdebug[39m [361b0fe1fa2449fd]: [Auth/Login] 执行 SQL {"service":"safety-dashboard-server","version":"4.1","env":"test","context":"login.findUser","sql":"SELECT id, username, password_hash, real_name, role, department, phone, email, avatar, is_active FROM users WHERE username = $1","params":["qa_hse"]}
+2027-01-01 09:11:38.146 [34mdebug[39m [361b0fe1fa2449fd]: [Auth/Login] 用户查询完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","username":"qa_hse","rowCount":1,"user":{"id":3,"username":"qa_hse","realName":"本地测试安环管理","role":"hse_manager","department":"本地测试部","phone":null,"email":null,"avatar":false,"isActive":true,"passwordHashPresent":true}}
+2027-01-01 09:11:38.147 [34mdebug[39m [361b0fe1fa2449fd]: [Auth/Login] 账户状态正常 {"service":"safety-dashboard-server","version":"4.1","env":"test","userId":3,"username":"qa_hse"}
+2027-01-01 09:11:38.235 [34mdebug[39m [361b0fe1fa2449fd]: [Auth/Login] 密码校验完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","username":"qa_hse","validPassword":true}
+2027-01-01 09:11:38.235 [34mdebug[39m [361b0fe1fa2449fd]: [Auth/Login] 执行 SQL {"service":"safety-dashboard-server","version":"4.1","env":"test","context":"recordLoginAttempt","sql":"INSERT INTO login_attempts (username, ip_address, success) VALUES ($1, $2, $3)","params":["qa_hse","::ffff:127.0.0.1",true]}
+2027-01-01 09:11:38.236 [34mdebug[39m [361b0fe1fa2449fd]: [Auth/Login] 登录尝试已记录 {"service":"safety-dashboard-server","version":"4.1","env":"test","username":"qa_hse","ipAddress":"::ffff:127.0.0.1","success":true}
+2027-01-01 09:11:38.237 [34mdebug[39m [361b0fe1fa2449fd]: [Auth/Login] 执行 SQL {"service":"safety-dashboard-server","version":"4.1","env":"test","context":"cleanupLoginAttempts","sql":"DELETE FROM login_attempts WHERE attempt_time < NOW() - INTERVAL '1 day'","params":[]}
+2027-01-01 09:11:38.238 [34mdebug[39m [361b0fe1fa2449fd]: [Auth/Login] 过期登录记录清理完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","rowCount":0}
+2027-01-01 09:11:38.238 [34mdebug[39m [361b0fe1fa2449fd]: [Auth/Login] 执行 SQL {"service":"safety-dashboard-server","version":"4.1","env":"test","context":"login.updateLastLogin","sql":"UPDATE users SET last_login_at = NOW() WHERE id = $1","params":[3]}
+2027-01-01 09:11:38.238 [34mdebug[39m [361b0fe1fa2449fd]: [Auth/Login] 最后登录时间已更新 {"service":"safety-dashboard-server","version":"4.1","env":"test","userId":3}
+2027-01-01 09:11:38.239 [34mdebug[39m [361b0fe1fa2449fd]: [Auth/Login] Token Payload 已准备 {"service":"safety-dashboard-server","version":"4.1","env":"test","id":3,"username":"qa_hse","role":"hse_manager","realName":"本地测试安环管理"}
+2027-01-01 09:11:38.240 [32minfo[39m [361b0fe1fa2449fd]: [Auth/Login] Token 生成完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","accessToken":{"type":"access","generated":true,"length":324,"jti":"b9c1eb4b-9810-48e0-94e2-e6c7e323193b","exp":1798809098,"iat":1798765898},"refreshToken":{"type":"refresh","generated":true,"length":325,"jti":"957037b4-4827-46ef-99ba-7762a47a09a8","exp":1799370698,"iat":1798765898},"jwtSecretConfigured":true,"jwtRefreshSecretConfigured":true}
+2027-01-01 09:11:38.241 [32minfo[39m [361b0fe1fa2449fd]: [Auth/Login] 登录流程成功 {"service":"safety-dashboard-server","version":"4.1","env":"test","user":{"id":3,"username":"qa_hse","realName":"本地测试安环管理","role":"hse_manager","department":"本地测试部","phone":null,"email":null,"avatar":null},"durationMs":97}
+2027-01-01 09:11:38.242 [32mhttp[39m [361b0fe1fa2449fd]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/auth/login","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":100,"contentLength":"-"}
+2027-01-01 09:11:38.248 [32minfo[39m [5fc020441f9948ba]: [Auth/Login] 登录流程开始 {"service":"safety-dashboard-server","version":"4.1","env":"test","ip":"::ffff:127.0.0.1","db":{"host":"127.0.0.1","port":"55437","user":"postgres","database":"test_bif_01_hazard_e2e_v2","passwordConfigured":true,"passwordMasked":"loc***der"},"username":"qa_viewer","passwordProvided":true}
+2027-01-01 09:11:38.248 [34mdebug[39m [5fc020441f9948ba]: [Auth/Login] 开发环境跳过锁定检查 {"service":"safety-dashboard-server","version":"4.1","env":"test","username":"qa_viewer"}
+2027-01-01 09:11:38.248 [34mdebug[39m [5fc020441f9948ba]: [Auth/Login] 执行 SQL {"service":"safety-dashboard-server","version":"4.1","env":"test","context":"login.findUser","sql":"SELECT id, username, password_hash, real_name, role, department, phone, email, avatar, is_active FROM users WHERE username = $1","params":["qa_viewer"]}
+2027-01-01 09:11:38.249 [34mdebug[39m [5fc020441f9948ba]: [Auth/Login] 用户查询完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","username":"qa_viewer","rowCount":1,"user":{"id":8,"username":"qa_viewer","realName":"本地测试只读","role":"viewer","department":"本地测试部","phone":null,"email":null,"avatar":false,"isActive":true,"passwordHashPresent":true}}
+2027-01-01 09:11:38.250 [34mdebug[39m [5fc020441f9948ba]: [Auth/Login] 账户状态正常 {"service":"safety-dashboard-server","version":"4.1","env":"test","userId":8,"username":"qa_viewer"}
+2027-01-01 09:11:38.346 [34mdebug[39m [5fc020441f9948ba]: [Auth/Login] 密码校验完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","username":"qa_viewer","validPassword":true}
+2027-01-01 09:11:38.346 [34mdebug[39m [5fc020441f9948ba]: [Auth/Login] 执行 SQL {"service":"safety-dashboard-server","version":"4.1","env":"test","context":"recordLoginAttempt","sql":"INSERT INTO login_attempts (username, ip_address, success) VALUES ($1, $2, $3)","params":["qa_viewer","::ffff:127.0.0.1",true]}
+2027-01-01 09:11:38.347 [34mdebug[39m [5fc020441f9948ba]: [Auth/Login] 登录尝试已记录 {"service":"safety-dashboard-server","version":"4.1","env":"test","username":"qa_viewer","ipAddress":"::ffff:127.0.0.1","success":true}
+2027-01-01 09:11:38.348 [34mdebug[39m [5fc020441f9948ba]: [Auth/Login] 执行 SQL {"service":"safety-dashboard-server","version":"4.1","env":"test","context":"cleanupLoginAttempts","sql":"DELETE FROM login_attempts WHERE attempt_time < NOW() - INTERVAL '1 day'","params":[]}
+2027-01-01 09:11:38.348 [34mdebug[39m [5fc020441f9948ba]: [Auth/Login] 过期登录记录清理完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","rowCount":0}
+2027-01-01 09:11:38.349 [34mdebug[39m [5fc020441f9948ba]: [Auth/Login] 执行 SQL {"service":"safety-dashboard-server","version":"4.1","env":"test","context":"login.updateLastLogin","sql":"UPDATE users SET last_login_at = NOW() WHERE id = $1","params":[8]}
+2027-01-01 09:11:38.350 [34mdebug[39m [5fc020441f9948ba]: [Auth/Login] 最后登录时间已更新 {"service":"safety-dashboard-server","version":"4.1","env":"test","userId":8}
+2027-01-01 09:11:38.350 [34mdebug[39m [5fc020441f9948ba]: [Auth/Login] Token Payload 已准备 {"service":"safety-dashboard-server","version":"4.1","env":"test","id":8,"username":"qa_viewer","role":"viewer","realName":"本地测试只读"}
+2027-01-01 09:11:38.351 [32minfo[39m [5fc020441f9948ba]: [Auth/Login] Token 生成完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","accessToken":{"type":"access","generated":true,"length":313,"jti":"4253ab95-50f7-4226-832a-03ee861bd255","exp":1798809098,"iat":1798765898},"refreshToken":{"type":"refresh","generated":true,"length":315,"jti":"4e750f8e-3df4-4e60-a24b-6151489bd108","exp":1799370698,"iat":1798765898},"jwtSecretConfigured":true,"jwtRefreshSecretConfigured":true}
+2027-01-01 09:11:38.352 [32minfo[39m [5fc020441f9948ba]: [Auth/Login] 登录流程成功 {"service":"safety-dashboard-server","version":"4.1","env":"test","user":{"id":8,"username":"qa_viewer","realName":"本地测试只读","role":"viewer","department":"本地测试部","phone":null,"email":null,"avatar":null},"durationMs":104}
+2027-01-01 09:11:38.354 [32mhttp[39m [5fc020441f9948ba]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/auth/login","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":108,"contentLength":"-"}
+  console.log
+    [Hazards] 数据库表 attachments/versions/related_risk/finder/responsible/corrector/hazard_type/location/grid/rectification/reviewer 已就绪
+
+      at log (services/hazardService.js:169:13)
+
+2027-01-01 09:11:38.411 [32mhttp[39m [ff4bb5859ba54b22]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/hazards","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":46,"contentLength":"823"}
+2027-01-01 09:11:38.433 [33mwarn[39m [fa3276f9f70c494f]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/hazards","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":16,"contentLength":"87"}
+2027-01-01 09:11:38.439 [32minfo[39m: HSE event created from hazard {"service":"safety-dashboard-server","version":"4.1","env":"test","hazardId":"6","eventId":"5","eventCode":"SE-20261231-00005"}
+2027-01-01 09:11:38.442 [33mwarn[39m [7283c80ae56644ff]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/hazards/6/rectify","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":3,"contentLength":"87"}
+2027-01-01 09:11:38.486 [32mhttp[39m [6c52384918a946c9]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/hazards/6/rectify","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":39,"contentLength":"872"}
+2027-01-01 09:11:38.495 [32mhttp[39m [3b9b5c092a3240d6]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/hazards/6","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":4,"contentLength":"866"}
+2027-01-01 09:11:38.511 [32mhttp[39m [73e9f012d01e4d54]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/hazards/6/submit-review","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":8,"contentLength":"876"}
+2027-01-01 09:11:38.519 [32mhttp[39m [4b807b54be214d6c]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/hazards/6","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":3,"contentLength":"870"}
+2027-01-01 09:11:38.534 [32mhttp[39m [2c2f3229003f4e52]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/hazards/6/close","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":8,"contentLength":"141"}
+2027-01-01 09:11:38.543 [33mwarn[39m [47f6b7640dad43d6]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/hazards/6/review","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":3,"contentLength":"87"}
+2027-01-01 09:11:38.551 [33mwarn[39m [6492a0f1537f4337]: 请求异常 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/hazards/6/close","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":403,"responseTimeMs":3,"contentLength":"86"}
+2027-01-01 09:11:38.566 [32mhttp[39m [a879a81bbf004d89]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/hazards/6/review","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":10,"contentLength":"897"}
+2027-01-01 09:11:38.574 [32mhttp[39m [af1af7f3944a4598]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/hazards/6","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":5,"contentLength":"879"}
+2027-01-01 09:11:38.585 [32mhttp[39m [b4f3cc3111f44ef0]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/hazards/6/close","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":8,"contentLength":"912"}
+2027-01-01 09:11:38.592 [32mhttp[39m [a41f8202e51149a9]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/hazards/6","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":4,"contentLength":"873"}
+2027-01-01 09:11:38.602 [32mhttp[39m [a051be582f1c4021]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/hazards/6/rectify","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":4,"contentLength":"133"}
+2027-01-01 09:11:38.614 [32mhttp[39m [9a1b664bee2a441e]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/hazards/6/submit-review","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":9,"contentLength":"139"}
+2027-01-01 09:11:38.621 [32mhttp[39m [ae7b8a35d5d74386]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/hazards/6/review","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":4,"contentLength":"137"}
+2027-01-01 09:11:38.633 [32mhttp[39m [71cc7c0c5aa84e1f]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/hazards/6/close","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":7,"contentLength":"158"}
+2027-01-01 09:11:38.657 [32mhttp[39m [84d28db7db6c448e]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/hazards?page=1&pageSize=50&keyword=BIF-E2E-1798765897711&status=closed","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":18,"contentLength":"917"}
+2027-01-01 09:11:38.689 [32mhttp[39m [8080e39443184533]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/hazards","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":8,"contentLength":"787"}
+2027-01-01 09:11:38.693 [32minfo[39m: HSE event created from hazard {"service":"safety-dashboard-server","version":"4.1","env":"test","hazardId":"7","eventId":"6","eventCode":"SE-20261231-00006"}
+2027-01-01 09:11:38.717 [32mhttp[39m [47bd35c103fe460b]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/hazards","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":35,"contentLength":"802"}
+2027-01-01 09:11:38.737 [32mhttp[39m [ed7133bdb4954f57]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/hazards","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":5,"contentLength":"781"}
+2027-01-01 09:11:38.751 [32mhttp[39m [7d565c698e074337]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/hazards/9/rectify","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":8,"contentLength":"810"}
+2027-01-01 09:11:38.758 [32minfo[39m: HSE event created from hazard {"service":"safety-dashboard-server","version":"4.1","env":"test","hazardId":"9","eventId":"7","eventCode":"SE-20261231-00007"}
+2027-01-01 09:11:38.785 [32mhttp[39m [dcc76cf227cc45db]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/hazards/9/rectify","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":41,"contentLength":"133"}
+2027-01-01 09:11:38.803 [32mhttp[39m [0929997e4f7a4207]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/hazards","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":5,"contentLength":"782"}
+2027-01-01 09:11:38.811 [32mhttp[39m [d46eba2e78864366]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"PUT","url":"/api/hazards/10/rectify","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":4,"contentLength":"102"}
+2027-01-01 09:11:38.818 [32mhttp[39m [95b0ad910b5f46fb]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/hazards/10","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":3,"contentLength":"782"}
+2027-01-01 09:11:38.823 [32minfo[39m: HSE event created from hazard {"service":"safety-dashboard-server","version":"4.1","env":"test","hazardId":"10","eventId":"8","eventCode":"SE-20261231-00008"}
+PASS __tests__/e2e/hazardBusinessLoop.e2e.test.js
+  BIF-01 第一条业务闭环（正式隐患 public.hazards）
+    √ 完整状态机：登记→整改→提交复查→复查通过→正式关闭，权限/审计/展示同步 (316 ms)
+    √ 重复提交幂等：同 clientRequestId 并发创建返回同一记录且库中仅一条 (53 ms)
+    √ 并发整改只允许一个成功，另一个被状态机拒绝；失败事务回滚不提前记账 (96 ms)
+
+Test Suites: 1 passed, 1 total
+Tests:       3 passed, 3 total
+Snapshots:   0 total
+Time:        5.048 s
+Ran all test suites within paths "__tests__/e2e/hazardBusinessLoop.e2e.test.js".
+E2E_EXIT_CODE=0
