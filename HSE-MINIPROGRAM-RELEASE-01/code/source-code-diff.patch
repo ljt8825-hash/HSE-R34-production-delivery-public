@@ -1,0 +1,1027 @@
+diff --git a/server/__tests__/fix03-mobile-hazard-status-mapping.unit.test.js b/server/__tests__/fix03-mobile-hazard-status-mapping.unit.test.js
+new file mode 100644
+index 00000000..08e79999
+--- /dev/null
++++ b/server/__tests__/fix03-mobile-hazard-status-mapping.unit.test.js
+@@ -0,0 +1,64 @@
++'use strict';
++
++/**
++ * FIX03 P0 regression: PostgreSQL canonical hazard statuses must map to the
++ * legacy display vocabulary used by existing mini-program pages. Before this
++ * fix, a PC-closed hazard was still rendered by the mini-program as “待整改”.
++ */
++const { mapHazardRowToMobileItem } = require('../services/mobileV1OpsService');
++
++function row(overrides = {}) {
++  return {
++    id: 10,
++    no: 'HZ-10',
++    description: '合成隐患',
++    status: 'discovered',
++    submitter_name: '测试员工',
++    submitter_dept: '安环部',
++    hazard_date: '2027-01-01',
++    created_at: '2027-01-01T00:00:00Z',
++    rectified_at: null,
++    reviewed_at: null,
++    verify_date: null,
++    deadline: null,
++    reject_count: 0,
++    ...overrides,
++  };
++}
++
++describe('FIX03 mobile hazard canonical status mapping', () => {
++  test.each([
++    ['discovered', '待整改', 'discovered'],
++    ['processing', '待整改', 'processing'],
++    ['pending_review', '待验收', 'pending_review'],
++    ['closed', '已闭环', 'closed'],
++    // legacy values remain readable and are normalized deterministically
++    ['待验收', '待验收', 'pending_review'],
++    ['已闭环', '已闭环', 'closed'],
++    ['待处理', '待整改', 'discovered'],
++  ])('DB status %s -> mobile %s (canonical %s)', (dbStatus, mobileStatus, canonical) => {
++    const item = mapHazardRowToMobileItem(row({ status: dbStatus }));
++    expect(item.status).toBe(mobileStatus);
++    expect(item.canonicalStatus).toBe(canonical);
++  });
++
++  test('PC-closed hazard returns 已闭环 and closedAt for mini-program detail', () => {
++    const item = mapHazardRowToMobileItem(row({
++      status: 'closed',
++      reviewed_at: '2027-01-01T10:00:00Z',
++      verify_date: '2027-01-01',
++      review_result: 'pass',
++    }));
++    expect(item.status).toBe('已闭环');
++    expect(item.closedAt).toBe('2027-01-01T10:00:00Z');
++    expect(item.overdue).toBe(false);
++  });
++
++  test('overdue only applies to open canonical states with a past deadline', () => {
++    const past = '2020-01-01';
++    expect(mapHazardRowToMobileItem(row({ status: 'processing', deadline: past })).overdue).toBe(true);
++    expect(mapHazardRowToMobileItem(row({ status: 'discovered', deadline: past })).overdue).toBe(true);
++    expect(mapHazardRowToMobileItem(row({ status: 'pending_review', deadline: past })).overdue).toBe(false);
++    expect(mapHazardRowToMobileItem(row({ status: 'closed', deadline: past })).overdue).toBe(false);
++  });
++});
+diff --git a/server/__tests__/personnel-insurance.unit.test.js b/server/__tests__/personnel-insurance.unit.test.js
+index 51966a32..64a2694a 100644
+--- a/server/__tests__/personnel-insurance.unit.test.js
++++ b/server/__tests__/personnel-insurance.unit.test.js
+@@ -26,6 +26,14 @@ const app = require('../app');
+ const db = require('../config/db');
+ const { pool } = db;
+ 
++// FIX03: keep date-sensitive policy fixtures relative to the real business day,
++// otherwise a literal 2027-01-01 "future policy" expires when the clock reaches 2027.
++const isoPolicyDay = (offsetDays) => new Date(Date.now() + offsetDays * 86400000).toISOString().slice(0, 10);
++const ACTIVE_START = isoPolicyDay(-60);
++const ACTIVE_END = isoPolicyDay(120);
++const FUTURE_START = isoPolicyDay(180);
++const FUTURE_END = isoPolicyDay(545);
++
+ const adminUserRow = {
+   id: 1,
+   username: 'admin',
+@@ -1837,7 +1845,7 @@ describe('任务10：统一 active 判定与全写路径语义（提示词10）'
+     const res = await request(app)
+       .post('/api/insurance/personnel')
+       .set(auth)
+-      .send({ employeeId: 5, insuranceType: '雇主责任险', startDate: '2027-01-01', expireDate: '2028-01-01' }); // 未来（业务日 2026-08-05）
++      .send({ employeeId: 5, insuranceType: '雇主责任险', startDate: FUTURE_START, expireDate: FUTURE_END }); // 未来（相对当前业务日）
+     expect(res.statusCode).toBe(200);
+     expect(res.body.success).toBe(true);
+     // 未来事实 → 不查冲突 → 无 SELECT p.id FROM personnel_insurance 查询
+@@ -1851,13 +1859,13 @@ describe('任务10：统一 active 判定与全写路径语义（提示词10）'
+     memoryStores.personnel.length = 0;
+     memoryStores.personnel.push({ id: 1, 
+       employee_id: 5, personnel_id: 5, person_name: '赵六', insurance_type: '雇主责任险',
+-      coverage_amount: 0, premium: 0, start_date: '2026-01-01', expire_date: '2027-01-01',
++      coverage_amount: 0, premium: 0, start_date: ACTIVE_START, expire_date: ACTIVE_END,
+       is_current: true, policy_no: 'A1', remark: '', is_deleted: false,
+     });
+     const res = await request(app)
+       .post('/api/insurance/personnel')
+       .set(auth)
+-      .send({ employeeId: 5, insuranceType: '雇主责任险', startDate: '2027-01-01', expireDate: '2028-01-01' }); // 未来
++      .send({ employeeId: 5, insuranceType: '雇主责任险', startDate: FUTURE_START, expireDate: FUTURE_END }); // 未来
+     expect(res.statusCode).toBe(200);
+     expect(res.body.success).toBe(true);
+     expect(memoryStores.personnel.length).toBe(2); // 未来保单写入
+@@ -1872,11 +1880,11 @@ describe('任务10：统一 active 判定与全写路径语义（提示词10）'
+     pool.query.mockResolvedValueOnce({
+       rows: [{ id: 10, employee_id: 5, person_name: '赵六', insurance_type: '雇主责任险', start_date: '2025-01-01', expire_date: '2026-06-01', is_current: false, coverage_amount: 0, premium: 0, policy_no: 'B1', remark: '', created_at: null, updated_at: null }],
+     }); // SELECT 现有行
+-    pool.query.mockResolvedValueOnce({ rows: [{ id: 10, employee_id: 5, person_name: '赵六', insurance_type: '雇主责任险', start_date: '2027-01-01', expire_date: '2028-01-01', is_current: true, coverage_amount: 0, premium: 0, policy_no: 'B1', remark: '', created_at: null, updated_at: null }] }); // UPDATE RETURNING
++    pool.query.mockResolvedValueOnce({ rows: [{ id: 10, employee_id: 5, person_name: '赵六', insurance_type: '雇主责任险', start_date: FUTURE_START, expire_date: FUTURE_END, is_current: true, coverage_amount: 0, premium: 0, policy_no: 'B1', remark: '', created_at: null, updated_at: null }] }); // UPDATE RETURNING
+     const res = await request(app)
+       .put('/api/insurance/personnel/10')
+       .set(auth)
+-      .send({ startDate: '2027-01-01', expireDate: '2028-01-01', isCurrent: true }); // 未来
++      .send({ startDate: FUTURE_START, expireDate: FUTURE_END, isCurrent: true }); // 未来
+     expect(res.statusCode).toBe(200);
+     const conflictCalls = pool.query.mock.calls.filter((c) => String(c[0]).includes('SELECT p.id FROM personnel_insurance p'));
+     expect(conflictCalls).toHaveLength(0); // 未来 → 不查冲突
+@@ -1888,18 +1896,18 @@ describe('任务10：统一 active 判定与全写路径语义（提示词10）'
+     memoryStores.personnel.length = 0;
+     memoryStores.personnel.push({ id: 1, 
+       employee_id: 5, personnel_id: 5, person_name: '赵六', insurance_type: '雇主责任险',
+-      coverage_amount: 0, premium: 0, start_date: '2026-01-01', expire_date: '2027-01-01',
++      coverage_amount: 0, premium: 0, start_date: ACTIVE_START, expire_date: ACTIVE_END,
+       is_current: true, policy_no: 'A1', remark: '', is_deleted: false,
+     }); // active A
+     memoryStores.personnel.push({ id: 2, 
+       employee_id: 5, personnel_id: 5, person_name: '赵六', insurance_type: '雇主责任险',
+-      coverage_amount: 0, premium: 0, start_date: '2025-01-01', expire_date: '2026-06-01',
++      coverage_amount: 0, premium: 0, start_date: isoPolicyDay(-400), expire_date: isoPolicyDay(-200),
+       is_current: false, policy_no: 'B1', remark: '', is_deleted: false,
+     }); // 过期 B
+     const res = await request(app)
+       .put('/api/insurance/personnel/2')
+       .set(auth)
+-      .send({ startDate: '2027-01-01', expireDate: '2028-01-01', isCurrent: true }); // 未来
++      .send({ startDate: FUTURE_START, expireDate: FUTURE_END, isCurrent: true }); // 未来
+     expect(res.statusCode).toBe(200);
+     expect(res.body.success).toBe(true);
+     memoryStores.personnel.length = 0;
+@@ -1915,9 +1923,9 @@ describe('任务10：统一 active 判定与全写路径语义（提示词10）'
+       .set(auth)
+       .send({
+         records: [
+-          { employeeId: 5, insuranceType: '雇主责任险', startDate: '2026-01-01', expireDate: '2027-01-01', policyNo: 'P1' }, // active 写入
+-          { employeeId: 5, insuranceType: '雇主责任险', startDate: '2026-06-01', expireDate: '2027-06-01', policyNo: 'P2' }, // 同批 active → 拒
+-          { employeeId: 5, insuranceType: '雇主责任险', startDate: '2027-01-01', expireDate: '2028-01-01', policyNo: 'P3' }, // 未来 → 放行
++          { employeeId: 5, insuranceType: '雇主责任险', startDate: ACTIVE_START, expireDate: ACTIVE_END, policyNo: 'P1' }, // active 写入
++          { employeeId: 5, insuranceType: '雇主责任险', startDate: ACTIVE_START, expireDate: FUTURE_END, policyNo: 'P2' }, // 同批 active → 拒
++          { employeeId: 5, insuranceType: '雇主责任险', startDate: FUTURE_START, expireDate: FUTURE_END, policyNo: 'P3' }, // 未来 → 放行
+         ],
+       });
+     expect(res.body.data.success).toBe(2); // 行1 + 行3
+diff --git a/server/db/audit/t3-schema-compat-audit.json b/server/db/audit/t3-schema-compat-audit.json
+index c3c58329..587776e2 100644
+--- a/server/db/audit/t3-schema-compat-audit.json
++++ b/server/db/audit/t3-schema-compat-audit.json
+@@ -66,9 +66,9 @@
+     ]
+   },
+   "summary": {
+-    "scannedJsFiles": 1112,
++    "scannedJsFiles": 1115,
+     "scannedSqlSourceFiles": 206,
+-    "totalOccurrences": 3682,
++    "totalOccurrences": 3690,
+     "distinctTargetTablesWithReferences": [
+       "employee",
+       "employee_assignment",
+@@ -82,11 +82,11 @@
+     ],
+     "tables": {
+       "employee": {
+-        "totalOccurrences": 702,
++        "totalOccurrences": 705,
+         "columnReferences": 122,
+-        "tableReferences": 310,
++        "tableReferences": 313,
+         "joinReferences": 270,
+-        "runtimeStaticOccurrences": 417,
++        "runtimeStaticOccurrences": 420,
+         "runtimeDynamicOccurrences": 46,
+         "testOnlyOccurrences": 239,
+         "distinctColumnsReferenced": [
+@@ -232,11 +232,11 @@
+         ]
+       },
+       "users": {
+-        "totalOccurrences": 346,
+-        "columnReferences": 80,
+-        "tableReferences": 262,
+-        "joinReferences": 4,
+-        "runtimeStaticOccurrences": 173,
++        "totalOccurrences": 351,
++        "columnReferences": 81,
++        "tableReferences": 265,
++        "joinReferences": 5,
++        "runtimeStaticOccurrences": 178,
+         "runtimeDynamicOccurrences": 17,
+         "testOnlyOccurrences": 156,
+         "distinctColumnsReferenced": [
+@@ -2449,6 +2449,45 @@
+       "clause": "WHERE",
+       "dynamicExpression": "nameCol"
+     },
++    {
++      "table": "employee",
++      "column": null,
++      "file": "server/scripts/fix03-miniprogram-release-e2e.cjs",
++      "line": 135,
++      "refType": "table",
++      "codeCategory": "runtime-static",
++      "attribution": "explicit-qualified",
++      "sqlSnippet": "DELETE FROM public.employee WHERE id BETWEEN 9201 AND 9205",
++      "sourceKind": "js-string-literal",
++      "area": "scripts",
++      "clause": "FROM"
++    },
++    {
++      "table": "employee",
++      "column": null,
++      "file": "server/scripts/fix03-miniprogram-release-e2e.cjs",
++      "line": 144,
++      "refType": "table",
++      "codeCategory": "runtime-static",
++      "attribution": "explicit-qualified",
++      "sqlSnippet": "INSERT INTO public.employee (id, employee_code, name, phone, is_deleted) VALUES ($1,$2,$3,$4,$5)",
++      "sourceKind": "js-string-literal",
++      "area": "scripts",
++      "clause": "INSERT"
++    },
++    {
++      "table": "employee",
++      "column": null,
++      "file": "server/scripts/fix03-miniprogram-release-e2e.cjs",
++      "line": 171,
++      "refType": "table",
++      "codeCategory": "runtime-static",
++      "attribution": "explicit-qualified",
++      "sqlSnippet": "SELECT setval('public.employee_id_seq', GREATEST((SELECT COALESCE(MAX(id),1) FROM public.employee), 9205))",
++      "sourceKind": "js-string-literal",
++      "area": "scripts",
++      "clause": "FROM"
++    },
+     {
+       "table": "employee",
+       "column": null,
+@@ -6626,11 +6665,11 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 542,
++      "line": 552,
+       "refType": "join",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+-      "sqlSnippet": "SELECT h.*, e.employee_code AS rectifier_code, e2.name AS assignee_name, e3.name AS assigner_name, (SELECT count(*)::int FROM public.hazards h2 WHERE h2.id = h.id AND COALESCE(h.review_result,'') = '不通过') AS reject_count FROM public.hazards h LEFT JOIN public.employee e ON e.id = h.assigned_to_employee_id LEFT JOIN public.employee e2 ON e2.id = h.assigned_to...",
++      "sqlSnippet": "SELECT h.*, e.employee_code AS rectifier_code, e2.name AS assignee_name, e3.name AS assigner_name, (SELECT count(*)::int FROM public.hazards h2 WHERE h2.id = h.id AND COALESCE(h.review_result,'') IN ('不通过','fail','rejected')) AS reject_count FROM public.hazards h LEFT JOIN public.employee e ON e.id = h.assigned_to_employee_id LEFT JOIN public.employee e2 ON ...",
+       "sourceKind": "js-string-literal",
+       "area": "services",
+       "clause": "JOIN"
+@@ -6639,11 +6678,11 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 543,
++      "line": 553,
+       "refType": "join",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+-      "sqlSnippet": "SELECT h.*, e.employee_code AS rectifier_code, e2.name AS assignee_name, e3.name AS assigner_name, (SELECT count(*)::int FROM public.hazards h2 WHERE h2.id = h.id AND COALESCE(h.review_result,'') = '不通过') AS reject_count FROM public.hazards h LEFT JOIN public.employee e ON e.id = h.assigned_to_employee_id LEFT JOIN public.employee e2 ON e2.id = h.assigned_to...",
++      "sqlSnippet": "SELECT h.*, e.employee_code AS rectifier_code, e2.name AS assignee_name, e3.name AS assigner_name, (SELECT count(*)::int FROM public.hazards h2 WHERE h2.id = h.id AND COALESCE(h.review_result,'') IN ('不通过','fail','rejected')) AS reject_count FROM public.hazards h LEFT JOIN public.employee e ON e.id = h.assigned_to_employee_id LEFT JOIN public.employee e2 ON ...",
+       "sourceKind": "js-string-literal",
+       "area": "services",
+       "clause": "JOIN"
+@@ -6652,11 +6691,11 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 544,
++      "line": 554,
+       "refType": "join",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+-      "sqlSnippet": "SELECT h.*, e.employee_code AS rectifier_code, e2.name AS assignee_name, e3.name AS assigner_name, (SELECT count(*)::int FROM public.hazards h2 WHERE h2.id = h.id AND COALESCE(h.review_result,'') = '不通过') AS reject_count FROM public.hazards h LEFT JOIN public.employee e ON e.id = h.assigned_to_employee_id LEFT JOIN public.employee e2 ON e2.id = h.assigned_to...",
++      "sqlSnippet": "SELECT h.*, e.employee_code AS rectifier_code, e2.name AS assignee_name, e3.name AS assigner_name, (SELECT count(*)::int FROM public.hazards h2 WHERE h2.id = h.id AND COALESCE(h.review_result,'') IN ('不通过','fail','rejected')) AS reject_count FROM public.hazards h LEFT JOIN public.employee e ON e.id = h.assigned_to_employee_id LEFT JOIN public.employee e2 ON ...",
+       "sourceKind": "js-string-literal",
+       "area": "services",
+       "clause": "JOIN"
+@@ -43703,7 +43742,7 @@
+       "table": "training_activity_records",
+       "column": null,
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 988,
++      "line": 1000,
+       "refType": "column",
+       "codeCategory": "runtime-dynamic",
+       "attribution": "single-table-unqualified",
+@@ -43717,7 +43756,7 @@
+       "table": "training_activity_records",
+       "column": null,
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 1055,
++      "line": 1067,
+       "refType": "column",
+       "codeCategory": "runtime-dynamic",
+       "attribution": "single-table-unqualified",
+@@ -43731,7 +43770,7 @@
+       "table": "training_activity_records",
+       "column": null,
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 1078,
++      "line": 1090,
+       "refType": "column",
+       "codeCategory": "runtime-dynamic",
+       "attribution": "single-table-unqualified",
+@@ -46748,6 +46787,58 @@
+       "area": "scripts",
+       "clause": "FROM"
+     },
++    {
++      "table": "users",
++      "column": null,
++      "file": "server/scripts/fix03-miniprogram-release-e2e.cjs",
++      "line": 134,
++      "refType": "table",
++      "codeCategory": "runtime-static",
++      "attribution": "explicit-qualified",
++      "sqlSnippet": "DELETE FROM public.users WHERE id BETWEEN 9201 AND 9205",
++      "sourceKind": "js-string-literal",
++      "area": "scripts",
++      "clause": "FROM"
++    },
++    {
++      "table": "users",
++      "column": null,
++      "file": "server/scripts/fix03-miniprogram-release-e2e.cjs",
++      "line": 155,
++      "refType": "table",
++      "codeCategory": "runtime-static",
++      "attribution": "explicit-qualified",
++      "sqlSnippet": "INSERT INTO public.users (id, username, password_hash, real_name, role, department, phone, is_active, employee_id) VALUES ($1,$2,$3,$4,$5,'安环部',$2,$6,$7)",
++      "sourceKind": "js-string-literal",
++      "area": "scripts",
++      "clause": "INSERT"
++    },
++    {
++      "table": "users",
++      "column": null,
++      "file": "server/scripts/fix03-miniprogram-release-e2e.cjs",
++      "line": 172,
++      "refType": "table",
++      "codeCategory": "runtime-static",
++      "attribution": "explicit-qualified",
++      "sqlSnippet": "SELECT setval('public.users_id_seq', GREATEST((SELECT COALESCE(MAX(id),1) FROM public.users), 9205))",
++      "sourceKind": "js-string-literal",
++      "area": "scripts",
++      "clause": "FROM"
++    },
++    {
++      "table": "users",
++      "column": null,
++      "file": "server/scripts/fix03-miniprogram-release-e2e.cjs",
++      "line": 206,
++      "refType": "join",
++      "codeCategory": "runtime-static",
++      "attribution": "explicit-qualified",
++      "sqlSnippet": "SELECT b.id, b.user_id, b.employee_id, b.bind_status, u.employee_id AS user_employee_id FROM public.wechat_user_bindings b JOIN public.users u ON u.id=b.user_id WHERE b.appid=$1 AND b.openid='mock_new'",
++      "sourceKind": "js-string-literal",
++      "area": "scripts",
++      "clause": "JOIN"
++    },
+     {
+       "table": "users",
+       "column": null,
+@@ -48181,6 +48272,19 @@
+       "area": "scripts",
+       "clause": "INSERT"
+     },
++    {
++      "table": "users",
++      "column": "department",
++      "file": "server/scripts/fix03-miniprogram-release-e2e.cjs",
++      "line": 155,
++      "refType": "column",
++      "codeCategory": "runtime-static",
++      "attribution": "single-table-unqualified",
++      "sqlSnippet": "INSERT INTO public.users (id, username, password_hash, real_name, role, department, phone, is_active, employee_id) VALUES ($1,$2,$3,$4,$5,'安环部',$2,$6,$7)",
++      "sourceKind": "js-string-literal",
++      "area": "scripts",
++      "clause": "INSERT"
++    },
+     {
+       "table": "users",
+       "column": "department",
+@@ -48983,7 +49087,7 @@
+       "objectName": "e",
+       "property": "department",
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 696,
++      "line": 708,
+       "kind": "js-property-access",
+       "codeCategory": "runtime-static",
+       "note": "JS 属性读取（非直接 SQL 列名）；可能来自 SQL 输出别名、SELECT 子查询别名或内存对象，需结合对应 SQL 判定物理列。",
+@@ -48993,7 +49097,7 @@
+       "objectName": "emp",
+       "property": "department",
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 875,
++      "line": 887,
+       "kind": "js-property-access",
+       "codeCategory": "runtime-static",
+       "note": "JS 属性读取（非直接 SQL 列名）；可能来自 SQL 输出别名、SELECT 子查询别名或内存对象，需结合对应 SQL 判定物理列。",
+@@ -49003,7 +49107,7 @@
+       "objectName": "emp",
+       "property": "department",
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 940,
++      "line": 952,
+       "kind": "js-property-access",
+       "codeCategory": "runtime-static",
+       "note": "JS 属性读取（非直接 SQL 列名）；可能来自 SQL 输出别名、SELECT 子查询别名或内存对象，需结合对应 SQL 判定物理列。",
+@@ -49013,7 +49117,7 @@
+       "objectName": "e",
+       "property": "department",
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 1094,
++      "line": 1106,
+       "kind": "js-property-access",
+       "codeCategory": "runtime-static",
+       "note": "JS 属性读取（非直接 SQL 列名）；可能来自 SQL 输出别名、SELECT 子查询别名或内存对象，需结合对应 SQL 判定物理列。",
+@@ -49023,7 +49127,7 @@
+       "objectName": "e",
+       "property": "department",
+       "file": "server/services/mobileV1OpsService.js",
+-      "line": 1109,
++      "line": 1121,
+       "kind": "js-property-access",
+       "codeCategory": "runtime-static",
+       "note": "JS 属性读取（非直接 SQL 列名）；可能来自 SQL 输出别名、SELECT 子查询别名或内存对象，需结合对应 SQL 判定物理列。",
+@@ -53333,8 +53437,8 @@
+       "inferredFromLocalTestDb": false
+     },
+     "usersDepartment": {
+-      "totalOccurrences": 61,
+-      "runtimeJsSqlOccurrences": 28,
++      "totalOccurrences": 62,
++      "runtimeJsSqlOccurrences": 29,
+       "testOnlyOccurrences": 33,
+       "guaranteedByVersionedSql": true,
+       "creatingOrAlteringFiles": [
+diff --git a/server/scripts/fix03-miniprogram-release-e2e.cjs b/server/scripts/fix03-miniprogram-release-e2e.cjs
+new file mode 100644
+index 00000000..f38a59bf
+--- /dev/null
++++ b/server/scripts/fix03-miniprogram-release-e2e.cjs
+@@ -0,0 +1,486 @@
++'use strict';
++
++/**
++ * HSE-MINIPROGRAM-RELEASE-01
++ * Isolated local E2E: mini-program-shaped requests -> HSE Express -> PostgreSQL -> Outbox,
++ * WeChat mock login + employee binding, attachments, PC hazard query/action interop,
++ * duplicate submission protection and DB-unavailable fail-closed.
++ *
++ * Localhost + isolated test database only. No production endpoints, data, secrets or Feishu calls.
++ */
++
++const fs = require('fs');
++const path = require('path');
++const crypto = require('crypto');
++const { spawn } = require('child_process');
++
++const SERVER_DIR = path.resolve(__dirname, '..');
++const { Client } = require(path.join(SERVER_DIR, 'node_modules', 'pg'));
++const bcrypt = require(path.join(SERVER_DIR, 'node_modules', 'bcryptjs'));
++
++const DB = {
++  host: process.env.DB_HOST || '127.0.0.1',
++  port: Number(process.env.DB_PORT || 55433),
++  user: process.env.DB_USER || 'postgres',
++  database: process.env.DB_NAME || 'test_hse_fix03_e2e',
++};
++if (!/^(test_.+|.+_test)$/.test(DB.database)) throw new Error('refuse non-test DB: ' + DB.database);
++if (DB.port === 5432 || DB.host !== '127.0.0.1') throw new Error('refuse non-isolated DB endpoint');
++
++const PORT = Number(process.env.E2E_PORT || 5697);
++const DOWN_PORT = PORT + 1;
++const BASE = `http://127.0.0.1:${PORT}`;
++const RUN = 'FIX03-E2E-' + Date.now();
++const APPID = 'wx_local_fix03_mock';
++const PASSWORD = 'Fix03Local!Pilot2027';
++const JWT_SECRET = crypto.randomBytes(48).toString('hex');
++const JWT_REFRESH_SECRET = crypto.randomBytes(48).toString('hex');
++const DB_PASSWORD = crypto.randomBytes(18).toString('hex');
++
++const results = [];
++const observations = {};
++function check(name, ok, detail) {
++  results.push({ name, ok: !!ok, detail });
++  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail !== undefined ? ' :: ' + JSON.stringify(detail) : ''}`);
++}
++
++async function req(base, method, p, { token, body, headers } = {}) {
++  const h = Object.assign({}, headers || {});
++  if (body !== undefined && !(body instanceof FormData)) h['Content-Type'] = 'application/json';
++  if (token) h.Authorization = 'Bearer ' + token;
++  const res = await fetch(base + p, {
++    method,
++    headers: h,
++    body: body === undefined ? undefined : body instanceof FormData ? body : JSON.stringify(body),
++  });
++  const text = await res.text();
++  let json = null;
++  try { json = text ? JSON.parse(text) : null; } catch (_) { json = null; }
++  return { status: res.status, json, text };
++}
++
++function baseEnv(port) {
++  return {
++    ...process.env,
++    NODE_ENV: 'local',
++    PORT: String(port),
++    DB_HOST: DB.host,
++    DB_PORT: String(DB.port),
++    DB_USER: DB.user,
++    DB_PASSWORD,
++    DB_NAME: DB.database,
++    JWT_SECRET,
++    JWT_REFRESH_SECRET,
++    WX_MINIPROGRAM_APPID: APPID,
++    WECHAT_MOCK_LOGIN_ENABLED: 'true',
++    ATTACHMENT_STORAGE_DRIVER: 'mock',
++    COS_MOCK_BASE_URL: BASE,
++    RATE_LIMIT_DISABLED: 'true',
++    CORS_ORIGINS: BASE,
++    LOG_LEVEL: 'error',
++  };
++}
++
++function startServer(port, envOverrides, logFile) {
++  const logFd = fs.openSync(logFile, 'a');
++  const child = spawn(process.execPath, ['app.js'], {
++    cwd: SERVER_DIR,
++    env: { ...baseEnv(port), ...(envOverrides || {}) },
++    stdio: ['ignore', logFd, logFd],
++    windowsHide: true,
++  });
++  return { child, logFd };
++}
++
++async function waitHealth(port, timeoutMs, expectOk) {
++  const deadline = Date.now() + timeoutMs;
++  while (Date.now() < deadline) {
++    try {
++      const r = await fetch(`http://127.0.0.1:${port}/api/health`);
++      if (expectOk ? r.status === 200 : r.status >= 400) return r.status;
++    } catch (_) { /* not listening yet */ }
++    await new Promise((r) => setTimeout(r, 400));
++  }
++  return null;
++}
++
++function stopServer(s) {
++  try { s.child.kill(); } catch (_) {}
++  try { fs.closeSync(s.logFd); } catch (_) {}
++}
++
++async function main() {
++  const reportPathArg = process.argv.indexOf('--report');
++  const reportPath = reportPathArg >= 0 ? process.argv[reportPathArg + 1] : null;
++  const logDir = path.resolve(SERVER_DIR, '..', '..', 'logs');
++  fs.mkdirSync(logDir, { recursive: true });
++  const mainLog = path.join(logDir, 'fix03-server-5697.log');
++  const downLog = path.join(logDir, 'fix03-server-5698-db-down.log');
++  fs.writeFileSync(mainLog, '');
++  fs.writeFileSync(downLog, '');
++
++  const db = new Client(DB);
++  await db.connect();
++  // Synthetic seed (IDs 9201-9205 and descriptions prefixed with RUN).
++  const hash = bcrypt.hashSync(PASSWORD, 10);
++  await db.query('BEGIN');
++  await db.query("DELETE FROM public.login_attempts WHERE username LIKE '1390000920%'");
++  await db.query(`DELETE FROM public.hazard_versions WHERE hazard_id IN (SELECT id FROM public.hazards WHERE description LIKE $1)`, [RUN + '%']);
++  await db.query(`DELETE FROM public.pg_sync_outbox WHERE aggregate_type='hazard' AND aggregate_id IN (SELECT id FROM public.hazards WHERE description LIKE $1)`, [RUN + '%']);
++  await db.query(`DELETE FROM public.sys_operation_log WHERE target_id IN (SELECT id FROM public.hazards WHERE description LIKE $1)`, [RUN + '%']);
++  await db.query(`DELETE FROM public.hazards WHERE description LIKE $1`, [RUN + '%']);
++  await db.query(`DELETE FROM public.biz_attachments WHERE uploader_user_id BETWEEN 9201 AND 9205`);
++  await db.query(`DELETE FROM public.wechat_user_bindings WHERE appid=$1 AND openid LIKE 'mock_%'`, [APPID]);
++  await db.query(`DELETE FROM public.users WHERE id BETWEEN 9201 AND 9205`);
++  await db.query(`DELETE FROM public.employee WHERE id BETWEEN 9201 AND 9205`);
++  const employees = [
++    [9201, 'E9201', 'FIX03预演管理员', '13900009201', false],
++    [9202, 'E9202', 'FIX03预演停用员工', '13900009202', false],
++    [9203, 'E9203', 'FIX03预演新绑定员工', '13900009203', false],
++    [9204, 'E9204', 'FIX03预演不一致员工', '13900009204', false],
++    [9205, 'E9205', 'FIX03预演未绑定员工', '13900009205', false],
++  ];
++  for (const e of employees) {
++    await db.query(`INSERT INTO public.employee (id, employee_code, name, phone, is_deleted) VALUES ($1,$2,$3,$4,$5)`, e);
++  }
++  const users = [
++    [9201, '13900009201', 'FIX03预演管理员', 'admin', true, 9201],
++    [9202, '13900009202', 'FIX03预演停用员工', 'employee', false, 9202],
++    [9203, '13900009203', 'FIX03预演新绑定员工', 'grid_inspector', true, 9203],
++    [9204, '13900009204', 'FIX03预演不一致员工', 'employee', true, 9204],
++    [9205, '13900009205', 'FIX03预演未绑定员工', 'employee', true, 9205],
++  ];
++  for (const u of users) {
++    await db.query(
++      `INSERT INTO public.users (id, username, password_hash, real_name, role, department, phone, is_active, employee_id)
++       VALUES ($1,$2,$3,$4,$5,'安环部',$2,$6,$7)`,
++      [u[0], u[1], hash, u[2], u[3], u[4], u[5]]
++    );
++  }
++  for (const b of [
++    ['mock_admin', 9201, 9201, 'active', 'password'],
++    ['mock_disabled', 9202, 9202, 'active', 'password'],
++    ['mock_mismatch', 9204, 9205, 'active', 'password'],
++  ]) {
++    await db.query(
++      `INSERT INTO public.wechat_user_bindings (appid, openid, user_id, employee_id, bind_status, bind_method)
++       VALUES ($1,$2,$3,$4,$5,$6)`,
++      [APPID, b[0], b[1], b[2], b[3], b[4]]
++    );
++  }
++  await db.query(`SELECT setval('public.employee_id_seq', GREATEST((SELECT COALESCE(MAX(id),1) FROM public.employee), 9205))`);
++  await db.query(`SELECT setval('public.users_id_seq', GREATEST((SELECT COALESCE(MAX(id),1) FROM public.users), 9205))`);
++  await db.query('COMMIT');
++
++  const server = startServer(PORT, {}, mainLog);
++  let downServer = null;
++  try {
++    const healthStatus = await waitHealth(PORT, 30000, true);
++    if (healthStatus === null) throw new Error('server did not become healthy; see ' + mainLog);
++
++    // 1) Health and unauthenticated guard
++    const health = await req(BASE, 'GET', '/api/health');
++    check('health_200', health.status === 200 && health.json && health.json.success !== false, { status: health.status });
++
++    // 2) Unbound WeChat login -> bind ticket
++    const loginNew = await req(BASE, 'POST', '/api/wechat-auth/login', { body: { code: 'mock:new' } });
++    const loginNewData = loginNew.json && loginNew.json.data;
++    check('wechat_login_unbound_returns_bind_ticket',
++      loginNew.status === 200 && loginNewData && loginNewData.bound === false && typeof loginNewData.bindTicket === 'string' && loginNewData.bindTicket.length > 20,
++      { status: loginNew.status, bound: loginNewData && loginNewData.bound });
++
++    // 3) Wrong password must not bind
++    const badBind = await req(BASE, 'POST', '/api/wechat-auth/bind', {
++      body: { bindTicket: loginNewData && loginNewData.bindTicket, username: '13900009203', password: 'WrongPassword!' },
++    });
++    const badBindCount = await db.query(`SELECT count(*)::int AS n FROM public.wechat_user_bindings WHERE openid='mock_new' AND bind_status='active'`);
++    check('wechat_bind_wrong_password_rejected_no_binding', badBind.status === 401 && badBindCount.rows[0].n === 0, { status: badBind.status, bindings: badBindCount.rows[0].n });
++
++    // 4) Correct bind -> employee identity bound, server issues token
++    const bind = await req(BASE, 'POST', '/api/wechat-auth/bind', {
++      body: { bindTicket: loginNewData && loginNewData.bindTicket, username: '13900009203', password: PASSWORD },
++    });
++    const bindData = bind.json && bind.json.data;
++    const bindToken = bindData && (bindData.token || bindData.accessToken);
++    const bindRow = await db.query(`SELECT b.id, b.user_id, b.employee_id, b.bind_status, u.employee_id AS user_employee_id
++      FROM public.wechat_user_bindings b JOIN public.users u ON u.id=b.user_id
++      WHERE b.appid=$1 AND b.openid='mock_new'`, [APPID]);
++    check('wechat_bind_success_employee_consistent',
++      bind.status === 200 && !!bindToken && bindRow.rows[0] && bindRow.rows[0].bind_status === 'active' && Number(bindRow.rows[0].employee_id) === 9203 && Number(bindRow.rows[0].user_employee_id) === 9203,
++      { status: bind.status, binding: bindRow.rows[0] || null });
++
++    // 5) Bound login and /me server identity
++    const loginBound = await req(BASE, 'POST', '/api/wechat-auth/login', { body: { code: 'mock:new' } });
++    const loginBoundData = loginBound.json && loginBound.json.data;
++    const token = loginBoundData && (loginBoundData.token || loginBoundData.accessToken);
++    check('wechat_login_bound_success', loginBound.status === 200 && loginBoundData && loginBoundData.bound === true && !!token, { status: loginBound.status });
++    const loginAdmin = await req(BASE, 'POST', '/api/wechat-auth/login', { body: { code: 'mock:admin' } });
++    const adminToken = loginAdmin.json && loginAdmin.json.data && (loginAdmin.json.data.token || loginAdmin.json.data.accessToken);
++    check('wechat_login_bound_admin_success', loginAdmin.status === 200 && !!adminToken, { status: loginAdmin.status });
++
++    const me = await req(BASE, 'GET', '/api/mobile/v1/me', { token });
++    const meEmp = me.json && me.json.data && me.json.data.employee;
++    const mePerms = me.json && me.json.data && me.json.data.permissions;
++    check('mobile_v1_me_server_identity',
++      me.status === 200 && meEmp && meEmp.employeeCode === 'E9203' && meEmp.employeeId === 9203 && me.json.data.user && me.json.data.user.role === 'grid_inspector' && Array.isArray(mePerms) && mePerms.length > 0,
++      { status: me.status, employeeCode: meEmp && meEmp.employeeCode, employeeId: meEmp && meEmp.employeeId, permissionCount: Array.isArray(mePerms) ? mePerms.length : null });
++
++    const meNoToken = await req(BASE, 'GET', '/api/mobile/v1/me');
++    check('mobile_v1_me_no_token_401', meNoToken.status === 401, { status: meNoToken.status });
++
++    // 6) Password token for unbound user rejected by v1 guard
++    const oldLogin = await req(BASE, 'POST', '/api/mobile/auth/login', { body: { phone: '13900009205', password: PASSWORD } });
++    const oldToken = oldLogin.json && oldLogin.json.data && (oldLogin.json.data.token || oldLogin.json.data.accessToken);
++    const guardResp = await req(BASE, 'GET', '/api/mobile/v1/me', { token: oldToken });
++    check('mobile_v1_unbound_password_token_rejected',
++      oldLogin.status === 200 && !!oldToken && [401, 403].includes(guardResp.status) && guardResp.json && guardResp.json.errorCode === 'WECHAT_BINDING_REQUIRED',
++      { loginStatus: oldLogin.status, guardStatus: guardResp.status, errorCode: guardResp.json && guardResp.json.errorCode });
++
++    // 7) Disabled and mismatched identities rejected
++    const disabledLogin = await req(BASE, 'POST', '/api/wechat-auth/login', { body: { code: 'mock:disabled' } });
++    check('wechat_login_disabled_employee_403', disabledLogin.status === 403, { status: disabledLogin.status });
++    const mismatchLogin = await req(BASE, 'POST', '/api/wechat-auth/login', { body: { code: 'mock:mismatch' } });
++    check('wechat_login_employee_mismatch_409', mismatchLogin.status === 409 && mismatchLogin.json && mismatchLogin.json.errorCode === 'EMPLOYEE_MISMATCH', { status: mismatchLogin.status, errorCode: mismatchLogin.json && mismatchLogin.json.errorCode });
++
++    // 8) Attachment upload + authorized URL + legacy token mapping
++    const png1x1 = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl2n1cAAAAASUVORK5CYII=', 'base64');
++    const fd = new FormData();
++    fd.append('file', new Blob([png1x1], { type: 'image/png' }), 'fix03-photo.png');
++    const upload = await req(BASE, 'POST', '/api/mobile/v1/attachments', { token, body: fd });
++    const attachmentId = upload.json && upload.json.data && upload.json.data.attachmentId;
++    const attRow = attachmentId ? (await db.query('SELECT id, biz_type, uploader_user_id, object_key, mime_type, size_bytes FROM public.biz_attachments WHERE id=$1', [attachmentId])).rows[0] : null;
++    check('attachment_upload_201_and_metadata', upload.status === 201 && !!attachmentId && attRow && Number(attRow.uploader_user_id) === 9203 && attRow.mime_type === 'image/png' && Number(attRow.size_bytes) === png1x1.length,
++      { status: upload.status, attachmentId: attachmentId || null, metadata: attRow || null });
++
++    const urlResp = await req(BASE, 'GET', `/api/mobile/v1/attachments/${attachmentId}/url`, { token });
++    const signedUrl = urlResp.json && urlResp.json.data && urlResp.json.data.url;
++    check('attachment_authorized_url_200_local_only', urlResp.status === 200 && typeof signedUrl === 'string' && signedUrl.startsWith(BASE + '/') && !/njbkxxhpt|feishu|cos\.ap-/i.test(signedUrl),
++      { status: urlResp.status, urlPrefix: signedUrl ? signedUrl.split('?')[0].replace(attachmentId, ':id') : null });
++
++    const legacyToken = 'fld_synth_fix03_001';
++    await db.query(`UPDATE public.biz_attachments SET legacy_feishu_file_token=$1, migration_batch_id='SYNTH-FIX03' WHERE id=$2`, [legacyToken, attachmentId]);
++    const legacyUrl = await req(BASE, 'GET', `/api/mobile/v1/attachments/legacy/${legacyToken}/url`, { token });
++    check('attachment_legacy_token_mapped_url_200', legacyUrl.status === 200 && legacyUrl.json && legacyUrl.json.data && !!legacyUrl.json.data.url, { status: legacyUrl.status });
++    const legacyUnknown = await req(BASE, 'GET', '/api/mobile/v1/attachments/legacy/fld_unknown_xyz/url', { token });
++    check('attachment_legacy_token_unknown_404', legacyUnknown.status === 404 && legacyUnknown.json && legacyUnknown.json.errorCode === 'LEGACY_ATTACHMENT_NOT_MIGRATED', { status: legacyUnknown.status, errorCode: legacyUnknown.json && legacyUnknown.json.errorCode });
++
++    // 9) Hazard submit (mini-program shaped payload) with forged role/user id ignored
++    const clientRequestId = 'fix03-hazard-' + crypto.randomBytes(5).toString('hex');
++    const submit = await req(BASE, 'POST', '/api/mobile/v1/hazard/submit', {
++      token,
++      body: {
++        client_request_id: clientRequestId,
++        description: `${RUN} 合成隐患：井盖破损`,
++        town: '预演乡镇',
++        category: '设施',
++        level: '一般隐患',
++        location: '合成点位A',
++        photo_tokens: [String(attachmentId)],
++        role: 'admin',
++        user_id: 9201,
++        employee_id: 9201,
++      },
++    });
++    const submitData = submit.json && submit.json.data;
++    const hid = submitData && (submitData.hazardId || submitData.record_id);
++    const hRow = hid ? (await db.query('SELECT id, client_request_id, submitter_user_id, submitter_employee_id, submitter_name, status, description, ai_fill FROM public.hazards WHERE id=$1', [hid])).rows[0] : null;
++    check('mobile_hazard_submit_preserves_payload_and_actor',
++      submit.status === 200 && !!hid && hRow && Number(hRow.submitter_user_id) === 9203 && Number(hRow.submitter_employee_id) === 9203 && hRow.submitter_name === 'FIX03预演新绑定员工',
++      { status: submit.status, hazardId: hid || null, dbActorUserId: hRow && hRow.submitter_user_id, dbActorEmployeeId: hRow && hRow.submitter_employee_id, dbStatus: hRow && hRow.status });
++
++    const hVer = hid ? await db.query('SELECT version, changed_by, change_type FROM public.hazard_versions WHERE hazard_id=$1 ORDER BY id', [hid]) : { rows: [] };
++    const hOutbox = hid ? await db.query(`SELECT id, status, sync_revision, aggregate_type, aggregate_id FROM public.pg_sync_outbox WHERE aggregate_type='hazard' AND aggregate_id=$1 ORDER BY id`, [hid]) : { rows: [] };
++    const hAudit = hid ? await db.query(`SELECT count(*)::int AS n FROM public.sys_operation_log WHERE target_type='hazard' AND target_id=$1 AND module='hazards'`, [hid]) : { rows: [{ n: 0 }] };
++    check('mobile_hazard_submit_version_outbox_audit_atomic',
++      hVer.rows.length === 1 && Number(hVer.rows[0].version) === 1 && hVer.rows[0].changed_by === 'FIX03预演新绑定员工' && hOutbox.rows.length === 1 && hAudit.rows[0].n === 1,
++      { versions: hVer.rows, outbox: hOutbox.rows, auditCount: hAudit.rows[0].n });
++
++    // 10) Duplicate/replayed submit must be idempotent
++    const idem = await req(BASE, 'POST', '/api/mobile/v1/hazard/submit', {
++      token,
++      body: { client_request_id: clientRequestId, description: '重复提交应幂等', photo_tokens: [] },
++    });
++    const hCount = await db.query('SELECT count(*)::int AS n FROM public.hazards WHERE client_request_id=$1', [clientRequestId]);
++    const hVerAfterIdem = await db.query('SELECT count(*)::int AS n FROM public.hazard_versions WHERE hazard_id=$1', [hid]);
++    const hOutboxAfterIdem = await db.query(`SELECT count(*)::int AS n FROM public.pg_sync_outbox WHERE aggregate_type='hazard' AND aggregate_id=$1`, [hid]);
++    check('mobile_hazard_submit_idempotent_no_duplicate_side_effects',
++      idem.status === 200 && idem.json && idem.json.data && idem.json.data.idempotent === true && hCount.rows[0].n === 1 && hVerAfterIdem.rows[0].n === 1 && hOutboxAfterIdem.rows[0].n === 1,
++      { status: idem.status, hazardCount: hCount.rows[0].n, versionCount: hVerAfterIdem.rows[0].n, outboxCount: hOutboxAfterIdem.rows[0].n });
++
++    // 11) Mobile lifecycle: admin assign -> employee rectify -> admin review pass
++    const assign = await req(BASE, 'POST', '/api/mobile/v1/hazard/assign', {
++      token: adminToken,
++      body: { record_id: hid, assignee_id: '9203', note: '请及时整改' },
++    });
++    const assignRow = (await db.query('SELECT status, assigned_to_employee_id, assigned_by_employee_id, fixer FROM public.hazards WHERE id=$1', [hid])).rows[0];
++    check('mobile_hazard_assign_admin_only',
++      assign.status === 200 && assignRow && assignRow.status === 'processing' && Number(assignRow.assigned_to_employee_id) === 9203 && Number(assignRow.assigned_by_employee_id) === 9201,
++      { status: assign.status, dbStatus: assignRow && assignRow.status, assignee: assignRow && assignRow.assigned_to_employee_id });
++    const employeeAssignDenied = await req(BASE, 'POST', '/api/mobile/v1/hazard/assign', { token, body: { record_id: hid, assignee_id: '9203' } });
++    check('mobile_hazard_assign_employee_403', employeeAssignDenied.status === 403, { status: employeeAssignDenied.status });
++
++    const rectify = await req(BASE, 'POST', '/api/mobile/v1/hazard/rectify', {
++      token,
++      body: { record_id: hid, note: '已更换井盖', photo_tokens: [String(attachmentId)] },
++    });
++    const rectifyRow = (await db.query('SELECT status, rectify_note, rectify_photos FROM public.hazards WHERE id=$1', [hid])).rows[0];
++    check('mobile_hazard_rectify_assignee_with_photo',
++      rectify.status === 200 && rectifyRow && rectifyRow.status === 'pending_review' && rectifyRow.rectify_note === '已更换井盖' && Array.isArray(rectifyRow.rectify_photos) && rectifyRow.rectify_photos.includes(String(attachmentId)),
++      { status: rectify.status, dbStatus: rectifyRow && rectifyRow.status, photoCount: rectifyRow && Array.isArray(rectifyRow.rectify_photos) ? rectifyRow.rectify_photos.length : null });
++
++    const nonAssigneeReview = await req(BASE, 'POST', '/api/mobile/v1/hazard/review', { token, body: { record_id: hid, action: 'pass' } });
++    check('mobile_hazard_review_non_hse_403', nonAssigneeReview.status === 403, { status: nonAssigneeReview.status });
++
++    const review = await req(BASE, 'POST', '/api/mobile/v1/hazard/review', {
++      token: adminToken,
++      body: { record_id: hid, action: 'pass', comment: '整改到位，复核通过' },
++    });
++    const closedRow = (await db.query('SELECT status, review_result, reviewer_employee_id, reviewed_at FROM public.hazards WHERE id=$1', [hid])).rows[0];
++    check('mobile_hazard_review_pass_closed',
++      review.status === 200 && closedRow && closedRow.status === 'closed' && closedRow.review_result === '通过' && Number(closedRow.reviewer_employee_id) === 9201 && !!closedRow.reviewed_at,
++      { status: review.status, dbStatus: closedRow && closedRow.status, reviewResult: closedRow && closedRow.review_result, reviewerEmployeeId: closedRow && closedRow.reviewer_employee_id });
++
++    const versions = (await db.query('SELECT version, changed_by, change_type FROM public.hazard_versions WHERE hazard_id=$1 ORDER BY version', [hid])).rows;
++    const outboxRows = (await db.query(`SELECT id, status, sync_revision FROM public.pg_sync_outbox WHERE aggregate_type='hazard' AND aggregate_id=$1 ORDER BY id`, [hid])).rows;
++    const audits = (await db.query(`SELECT action, username FROM public.sys_operation_log WHERE target_type='hazard' AND target_id=$1 AND module='hazards' ORDER BY id`, [hid])).rows;
++    check('hazard_versions_increment_1_to_4_and_actor_truth',
++      versions.length === 4 && versions.map((v) => v.version).join(',') === '1.0,1.1,1.2,1.3' && versions.every((v) => v.changed_by === 'FIX03预演新绑定员工' || v.changed_by === 'FIX03预演管理员'),
++      { versions: versions.map((v) => ({ version: v.version, action: v.change_type, actor: v.changed_by })) });
++    check('hazard_lifecycle_outbox_same_tx_and_distinct_revisions',
++      outboxRows.length === 4 && new Set(outboxRows.map((o) => o.sync_revision)).size === 4 && audits.length === 4 && audits.map((a) => a.action).join(',') === 'mobile_hazard_submit,mobile_hazard_assign,mobile_hazard_rectify,mobile_hazard_review_pass',
++      { outbox: outboxRows, audits: audits.map((a) => a.action) });
++
++    observations.hazardId = hid;
++    observations.firstHazard = { versions, outboxRows, audits, finalStatus: closedRow.status };
++
++    // 12) PC login and query of mini-program-created record
++    const pcLogin = await req(BASE, 'POST', '/api/auth/login', { body: { username: '13900009201', password: PASSWORD } });
++    const pcData = pcLogin.json && (pcLogin.json.data || pcLogin.json);
++    const pcToken = pcData && (pcData.accessToken || pcData.token);
++    check('pc_login_200_admin', pcLogin.status === 200 && !!pcToken, { status: pcLogin.status, role: pcData && pcData.user && pcData.user.role });
++    const pcDetail = await req(BASE, 'GET', `/api/hazards/${hid}`, { token: pcToken });
++    const pcBody = pcDetail.json && (pcDetail.json.data || pcDetail.json);
++    const pcDetailId = pcBody && (pcBody.id || pcBody.hazardId || pcBody.recordId || (pcBody.item && pcBody.item.id) || (pcBody.item && pcBody.item.recordId));
++    const pcText = pcDetail.text || '';
++    check('pc_can_read_miniprogram_hazard_same_id_and_status',
++      pcDetail.status === 200 && String(pcDetailId) === String(hid) && pcText.includes(String(hid)) && pcText.includes('FIX03预演新绑定员工') && (pcText.includes('closed') || pcText.includes('已关闭')),
++      { status: pcDetail.status, pcDetailId: pcDetailId || null, containsDescription: pcText.includes(RUN), statusMentionsClosed: pcText.includes('closed') || pcText.includes('已关闭') });
++
++    const pcList = await req(BASE, 'GET', `/api/hazards?keyword=${encodeURIComponent(RUN)}&page=1&pageSize=20`, { token: pcToken });
++    check('pc_list_contains_miniprogram_hazard', pcList.status === 200 && (pcList.text || '').includes(String(hid)), { status: pcList.status, listHasId: (pcList.text || '').includes(String(hid)) });
++
++    // 13) Second hazard: mini-program submits; PC performs review + close; mini-program re-reads consistent status.
++    const cid2 = 'fix03-pc-' + crypto.randomBytes(5).toString('hex');
++    const submit2 = await req(BASE, 'POST', '/api/mobile/v1/hazard/submit', {
++      token,
++      body: { client_request_id: cid2, description: `${RUN} 合成隐患：PC复核` },
++    });
++    const hid2 = submit2.json && submit2.json.data && (submit2.json.data.hazardId || submit2.json.data.record_id);
++    const assign2 = await req(BASE, 'POST', '/api/mobile/v1/hazard/assign', { token: adminToken, body: { record_id: hid2, assignee_id: '9203' } });
++    const rectify2 = await req(BASE, 'POST', '/api/mobile/v1/hazard/rectify', { token, body: { record_id: hid2, note: 'PC复核流程整改', photo_tokens: [String(attachmentId)] } });
++    const pcReview = await req(BASE, 'PUT', `/api/hazards/${hid2}/review`, { token: pcToken, body: { reviewResult: 'pass', reviewNote: 'PC端复查合格' } });
++    const pcClose = await req(BASE, 'PUT', `/api/hazards/${hid2}/close`, { token: pcToken, body: { remark: 'PC端正式关闭' } });
++    const row2 = (await db.query('SELECT status, review_result, reviewer_id, review_date FROM public.hazards WHERE id=$1', [hid2])).rows[0];
++    const mobileDetail2 = await req(BASE, 'GET', `/api/mobile/v1/hazard/detail?id=${hid2}`, { token });
++    const mobileItem2 = mobileDetail2.json && mobileDetail2.json.data && mobileDetail2.json.data.item;
++    const pcDetail2 = await req(BASE, 'GET', `/api/hazards/${hid2}`, { token: pcToken });
++    const mobileStatus2 = mobileItem2 && (mobileItem2.status || mobileItem2.canonicalStatus);
++    check('pc_review_and_close_then_miniprogram_reads_consistent_closed',
++      submit2.status === 200 && assign2.status === 200 && rectify2.status === 200 && pcReview.status === 200 && pcClose.status === 200 && row2 && row2.status === 'closed' && row2.review_result === 'pass' &&
++      mobileDetail2.status === 200 && pcDetail2.status === 200 && (mobileStatus2 === '已闭环') && (pcDetail2.text || '').includes('closed'),
++      { submitStatus: submit2.status, assignStatus: assign2.status, rectifyStatus: rectify2.status, pcReviewStatus: pcReview.status, pcReviewBody: pcReview.json && pcReview.json.message, pcCloseStatus: pcClose.status, pcCloseBody: pcClose.json && pcClose.json.message, dbStatus: row2 && row2.status, dbReviewResult: row2 && row2.review_result, mobileReadStatus: mobileStatus2, mobileReadHttp: mobileDetail2.status, pcReadHttp: pcDetail2.status });
++    observations.hazard2Id = hid2;
++
++    // 13b) Mini-program read/patrol/training API contract smoke against real Express + PG.
++    const hazardList = await req(BASE, 'GET', '/api/mobile/v1/hazard/list?scope=all', { token: adminToken });
++    const hazardListContains = (hazardList.text || '').includes(String(hid)) && (hazardList.text || '').includes(String(hid2));
++    const hazardDetailMobile = await req(BASE, 'GET', `/api/mobile/v1/hazard/detail?id=${hid}`, { token });
++    const hazardTodos = await req(BASE, 'GET', '/api/mobile/v1/hazard/todos', { token: adminToken });
++    const hazardAssignable = await req(BASE, 'GET', '/api/mobile/v1/hazard/assignable?q=E9203', { token: adminToken });
++    const aiFill = await req(BASE, 'POST', '/api/mobile/v1/hazard/ai-fill', { token, body: { image: 'data:image/png;base64,AA==' } });
++    check('mobile_hazard_read_endpoints_200_and_consistent',
++      hazardList.status === 200 && hazardListContains && hazardDetailMobile.status === 200 && (hazardDetailMobile.text || '').includes('已闭环') && hazardTodos.status === 200 && hazardAssignable.status === 200,
++      { listStatus: hazardList.status, listContainsBoth: hazardListContains, detailStatus: hazardDetailMobile.status, detailShowsClosed: (hazardDetailMobile.text || '').includes('已闭环'), todosStatus: hazardTodos.status, assignableStatus: hazardAssignable.status });
++    check('mobile_hazard_ai_fill_explicit_unconfigured_not_fake', aiFill.status === 503 && aiFill.json && aiFill.json.errorCode === 'AI_PROVIDER_NOT_CONFIGURED', { status: aiFill.status, errorCode: aiFill.json && aiFill.json.errorCode });
++
++    const patrolCid = 'fix03-patrol-' + crypto.randomBytes(5).toString('hex');
++    const patrolSubmit = await req(BASE, 'POST', '/api/mobile/v1/patrol/submit', {
++      token,
++      body: { client_request_id: patrolCid, grid: '预演网格A', problem_type: '无异常', description: `${RUN} 合成巡查记录`, photo_tokens: [String(attachmentId)], town: '预演乡镇', role: 'admin' },
++    });
++    const patrolRow = (await db.query('SELECT id, submitter_employee_id, photos, town FROM public.grid_inspection_records WHERE client_request_id=$1', [patrolCid])).rows[0];
++    check('mobile_patrol_submit_with_photo_pg', patrolSubmit.status === 200 && patrolRow && Number(patrolRow.submitter_employee_id) === 9203 && Array.isArray(patrolRow.photos) && patrolRow.photos.includes(String(attachmentId)), { status: patrolSubmit.status, patrolId: patrolRow && patrolRow.id, photos: patrolRow && patrolRow.photos });
++    const patrolReads = [];
++    for (const [p, useToken, method, body] of [
++      ['/api/mobile/v1/patrol/meta', token, 'GET'],
++      ['/api/mobile/v1/patrol/records', token, 'GET'],
++      ['/api/mobile/v1/summary', token, 'GET'],
++      ['/api/mobile/v1/inbox', token, 'GET'],
++      ['/api/mobile/v1/dispatched', token, 'GET'],
++      ['/api/mobile/v1/roster', token, 'GET'],
++      ['/api/mobile/v1/org/subordinates', token, 'GET'],
++      ['/api/mobile/v1/training/list', token, 'POST', { month: '2027-01' }],
++      ['/api/mobile/v1/training/todos', token, 'POST', {}],
++      ['/api/mobile/v1/training/summary', token, 'POST', { month: '2027-01' }],
++    ]) {
++      const r = method === 'GET' ? await req(BASE, 'GET', p, { token: useToken }) : await req(BASE, 'POST', p, { token: useToken, body });
++      patrolReads.push({ path: p, method, status: r.status, ok: r.status === 200 && r.json && r.json.success !== false });
++    }
++    check('mobile_read_and_training_endpoints_all_200', patrolReads.every((x) => x.ok), { endpoints: patrolReads });
++
++    // 14) Database unavailable -> business request must fail closed, never return fake success.
++    downServer = startServer(DOWN_PORT, { DB_PORT: '59999', PORT: String(DOWN_PORT), COS_MOCK_BASE_URL: `http://127.0.0.1:${DOWN_PORT}` }, downLog);
++    await new Promise((r) => setTimeout(r, 1500));
++    const cidDown = 'fix03-dbdown-' + crypto.randomBytes(5).toString('hex');
++    let downResp;
++    try {
++      downResp = await req(`http://127.0.0.1:${DOWN_PORT}`, 'POST', '/api/mobile/v1/hazard/submit', {
++        token,
++        body: { client_request_id: cidDown, description: `${RUN} DB断开必须失败` },
++      });
++    } catch (e) {
++      downResp = { status: 0, json: null, text: String(e && e.message) };
++    }
++    const fakeCreated = (await db.query('SELECT count(*)::int AS n FROM public.hazards WHERE client_request_id=$1', [cidDown])).rows[0].n;
++    check('db_unavailable_business_request_fail_closed_no_fake_success',
++      downResp.status >= 500 && (!downResp.json || downResp.json.success !== true) && fakeCreated === 0,
++      { status: downResp.status, errorCode: downResp.json && downResp.json.errorCode, message: downResp.json && downResp.json.message, createdRows: fakeCreated });
++
++    // Final DB row counts / observations
++    observations.dbTotals = {
++      hazards: (await db.query('SELECT count(*)::int AS n FROM public.hazards WHERE description LIKE $1', [RUN + '%'])).rows[0].n,
++      outbox: (await db.query(`SELECT count(*)::int AS n FROM public.pg_sync_outbox WHERE aggregate_type='hazard' AND aggregate_id IN (SELECT id FROM public.hazards WHERE description LIKE $1)`, [RUN + '%'])).rows[0].n,
++      versions: (await db.query(`SELECT count(*)::int AS n FROM public.hazard_versions WHERE hazard_id IN (SELECT id FROM public.hazards WHERE description LIKE $1)`, [RUN + '%'])).rows[0].n,
++      attachments: (await db.query('SELECT count(*)::int AS n FROM public.biz_attachments WHERE uploader_user_id=9203')).rows[0].n,
++    };
++    check('final_database_reconciliation', observations.dbTotals.hazards === 2 && observations.dbTotals.outbox >= 7 && observations.dbTotals.versions >= 8 && observations.dbTotals.attachments >= 1, observations.dbTotals);
++  } finally {
++    if (downServer) stopServer(downServer);
++    stopServer(server);
++    await db.end().catch(() => {});
++  }
++
++  const failed = results.filter((r) => !r.ok);
++  const summary = { total: results.length, passed: results.length - failed.length, failed: failed.length };
++  console.log(`SUMMARY total=${summary.total} passed=${summary.passed} failed=${summary.failed}`);
++  if (reportPath) {
++    fs.writeFileSync(reportPath, JSON.stringify({
++      generatedAt: new Date().toISOString(),
++      environment: { node: process.version, os: process.platform, db: DB, apiPort: PORT, dbDownPort: DOWN_PORT, appid: APPID, run: RUN },
++      summary,
++      observations,
++      checks: results,
++      logs: { main: mainLog, dbDown: downLog },
++      failed: failed.map((f) => f.name),
++    }, null, 2) + '\n');
++  }
++  if (failed.length) {
++    console.log('FAILED: ' + failed.map((f) => f.name).join(', '));
++    process.exitCode = 1;
++  }
++}
++
++main().catch((e) => {
++  console.error('FATAL', e && e.stack ? e.stack : e);
++  process.exitCode = 2;
++});
+diff --git a/server/services/mobileV1OpsService.js b/server/services/mobileV1OpsService.js
+index b3a0fe52..b6cb7c17 100644
+--- a/server/services/mobileV1OpsService.js
++++ b/server/services/mobileV1OpsService.js
+@@ -497,8 +497,18 @@ function hazardRowToItem(r) {
+   const d = r;
+   const photos = Array.isArray(d.rectify_photos) ? d.rectify_photos.map(String) : [];
+   const ai = d.ai_fill || {};
++  // DB 唯一正式状态为标准四态（discovered/processing/pending_review/closed），
++  // 小程序历史页面展示/筛选词表为 待整改 / 待验收 / 已闭环。读取侧必须统一归一并映射，
++  // 否则 PC 端关闭后小程序仍会误显示“待整改”（跨端状态不一致）。
++  const canonicalStatus = toCanonicalStatus(d.status);
++  const mobileStatus = canonicalStatus === HAZARD_STATUS.CLOSED
++    ? '已闭环'
++    : canonicalStatus === HAZARD_STATUS.PENDING_REVIEW
++      ? '待验收'
++      : '待整改';
+   return {
+     recordId: String(d.id),
++    canonicalStatus,
+     hazardNo: d.no != null ? String(d.no) : String(d.id),
+     finderName: d.checker || d.submitter_name || '',
+     finderDept: d.submitter_dept || d.responsible_dept || '',
+@@ -510,7 +520,7 @@ function hazardRowToItem(r) {
+     latitude: String(ai.latitude || ''),
+     longitude: String(ai.longitude || ''),
+     description: d.description || '',
+-    status: d.status === '待验收' || d.status === '已闭环' ? d.status : '待整改',
++    status: mobileStatus,
+     note: d.assign_note || '',
+     photoTokens: Array.isArray(ai.photo_tokens) ? ai.photo_tokens.map(String) : [],
+     rectifierId: d.rectifier_code || '',
+@@ -525,9 +535,9 @@ function hazardRowToItem(r) {
+     reviewer: d.verify_user || '',
+     reviewAt: d.reviewed_at || '',
+     reviewResult: d.review_result || '',
+-    closedAt: d.status === '已闭环' ? (d.reviewed_at || d.verify_date || '') : '',
++    closedAt: canonicalStatus === HAZARD_STATUS.CLOSED ? (d.reviewed_at || d.verify_date || '') : '',
+     rejectCount: Number(d.reject_count || 0),
+-    overdue: Boolean(d.deadline && d.status === '待整改' && normDate(d.deadline) && new Date(d.deadline) < new Date()),
++    overdue: Boolean(d.deadline && [HAZARD_STATUS.DISCOVERED, HAZARD_STATUS.PROCESSING].includes(canonicalStatus) && normDate(d.deadline) && new Date(d.deadline) < new Date()),
+     basis: ai.basis || '',
+     suggestion: ai.suggestion || '',
+     threeViolation: ai.three_violation || '',
+@@ -537,7 +547,7 @@ function hazardRowToItem(r) {
+ }
+ 
+ const HAZARD_SELECT = `SELECT h.*, e.employee_code AS rectifier_code, e2.name AS assignee_name, e3.name AS assigner_name,
+-  (SELECT count(*)::int FROM public.hazards h2 WHERE h2.id = h.id AND COALESCE(h.review_result,'') = '不通过') AS reject_count
++  (SELECT count(*)::int FROM public.hazards h2 WHERE h2.id = h.id AND COALESCE(h.review_result,'') IN ('不通过','fail','rejected')) AS reject_count
+   FROM public.hazards h
+   LEFT JOIN public.employee e ON e.id = h.assigned_to_employee_id
+   LEFT JOIN public.employee e2 ON e2.id = h.assigned_to_employee_id
+@@ -665,8 +675,10 @@ async function listHazards(db, actor, query = {}) {
+     where.push(hazardScopeSql(actor, ctx, params, 'h'));
+   }
+   if (query.status) {
+-    params.push(String(query.status));
+-    where.push(`h.status = $${params.length}`);
++    // 兼容旧版中文筛选值与标准四态：统一归一并匹配该状态全部历史可读值。
++    const canonical = toCanonicalStatus(String(query.status));
++    params.push(statusValuesOf(canonical));
++    where.push(`h.status = ANY($${params.length}::text[])`);
+   }
+   const r = await db.query(`${HAZARD_SELECT} WHERE ${where.join(' AND ')} ORDER BY h.created_at DESC, h.id DESC LIMIT 200`, params);
+   const items = r.rows.map(hazardRowToItem);
+@@ -1117,4 +1129,6 @@ module.exports = {
+   createTask, completeTask, listInbox, listDispatched, getSummary,
+   submitHazard, listHazards, getHazardDetail, listHazardAssignable, assignHazard, rectifyHazard, reviewHazard, hazardTodos, hazardAiFill,
+   submitTraining, submitOnboard, listTraining, trainingDetail, reviewTraining, trainingSummary, trainingTodos, inspectCandidates, onboardCandidates,
++  // FIX03: exported pure row mapper for cross-end status consistency regression tests.
++  mapHazardRowToMobileItem: hazardRowToItem,
+ };
+\ No newline at end of file
