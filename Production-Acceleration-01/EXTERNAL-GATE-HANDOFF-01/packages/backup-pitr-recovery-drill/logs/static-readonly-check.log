@@ -1,0 +1,97 @@
+================================================================================
+HSE-EXTERNAL-GATE-HANDOFF-01 · 任务 D 备份/PITR/恢复演练模板包
+静态只读安全检查记录（static-readonly-check.log）
+================================================================================
+检查时间（UTC+8）: 2027-01-01
+检查环境: Windows 本机（DESKTOP-FOO62V3），未连接任何数据库/云控制台
+检查性质: 仅静态文本/模板审查；未执行备份、恢复、迁移、部署或云控制台操作
+包目录: F:\hse-production-acceleration-01\deliveries\external-gate-handoff-01\packages\backup-pitr-recovery-drill
+
+--------------------------------------------------------------------------------
+1. 文件清单（7 个交付文件 + 本日志）
+--------------------------------------------------------------------------------
+[OK] BACKUP-PITR-RECOVERY-DRILL-MANUAL.md
+[OK] scripts/check-readonly-drill-preconditions.sh
+[OK] templates/pg-restore-isolated-checklist.md
+[OK] templates/readonly-verify-queries.sql
+[OK] templates/RPO-RTO-CONFIRMATION.md
+[OK] templates/DBA-DRILL-SIGN-OFF.md
+[OK] templates/INCIDENT-HANDLING-FLOW.md
+[OK] logs/static-readonly-check.log（本文件）
+
+--------------------------------------------------------------------------------
+2. 敏感信息静态扫描（账号/密码/连接串/实例 ID/域名/IP）
+--------------------------------------------------------------------------------
+扫描规则: postgres://、postgresql://、password=<value>、PGPASSWORD=<value>、
+公网/内网域名后缀(.com/.cn/.net/.internal)、IPv4 地址、实例 ID 前缀、实例标识赋值。
+
+扫描结果:
+- 未发现真实账号、密码、连接串、真实实例 ID、真实域名或可路由 IP。
+- 命中项逐条说明（均为占位/门禁逻辑，非真实敏感信息）:
+  1) scripts/check-readonly-drill-preconditions.sh:119
+     "# \"prod.example.internal\"" —— 注释中的生产特征清单占位条目，默认已注释为空。
+  2) scripts/check-readonly-drill-preconditions.sh:120
+     "# \"10.0.0.0/8\"" —— 注释中的 CIDR 占位条目，默认已注释为空。
+  3) scripts/check-readonly-drill-preconditions.sh:136
+     "127.0.0.1 / localhost / ::1" —— 安全门禁中的 loopback 判定常量，用于提示
+     loopback 仅代表本机合成库自检，不构成云端隔离演练证据；非目标默认值。
+  4) 手册中引用的 worktrees/... 本地相对路径 —— 本地文件路径，非网络地址。
+
+判定: [OK] 无真实敏感信息；敏感字段在所有模板中均留空或以占位符表示。
+
+--------------------------------------------------------------------------------
+3. 脚本静态门禁检查（check-readonly-drill-preconditions.sh）
+--------------------------------------------------------------------------------
+[OK] 无生产 host 默认值: --target-host 必须显式传入；缺省即 exit 2 拒绝。
+[OK] 无生产端口/库名默认值: --target-port、--target-db 必须显式传入。
+[OK] 显式隔离确认: 缺少 --i-understand-isolated-drill 即 exit 2 拒绝。
+[OK] 环境门禁: --environment 必须为 isolated；prod/staging-shared 等拒绝。
+[OK] 目标库名门禁: 拒绝 prod*/*_prod/production*/hse_prod/postgres/template0/template1。
+[OK] 生产特征清单为空占位，命中非空条目即拒绝。
+[OK] 工具探测仅调用 <tool> --version（psql/pg_dump/pg_restore/pg_isready），
+     不连接数据库、不执行 pg_dump/pg_restore/恢复命令。
+[OK] 不接受命令行密码；仅识别 PGPASSWORD/PGPASSFILE 是否存在，不读取、不打印其值。
+[OK] 脚本内无 CREATE DATABASE / DROP DATABASE / 云 API 调用。
+[备注] 本机 bash.exe 为 WSL 占位且未安装发行版，无法执行 `bash -n` 语法解析；
+       已改为人工静态文本审查：参数解析、case/for/if 结构与退出码逻辑闭合。
+       （shell 语法最终解析应在授权演练环境的受控 shell 中复核。）
+
+--------------------------------------------------------------------------------
+4. 只读 SQL 模板检查（readonly-verify-queries.sql）
+--------------------------------------------------------------------------------
+[OK] 全部为 SELECT / information_schema / pg_catalog 目录视图查询。
+[OK] 未发现 INSERT / UPDATE / DELETE / DROP / ALTER / CREATE / TRUNCATE /
+     GRANT / REVOKE / COPY / VACUUM 实际语句（关键词仅出现在注释说明中）。
+[OK] 关键表行数清单为注释占位，授权窗口由 DBA 按实际库适配；模板未声明已执行。
+[OK] 未在 SQL 中内置连接串、账号或密码。
+
+--------------------------------------------------------------------------------
+5. 模板/手册边界一致性检查
+--------------------------------------------------------------------------------
+[OK] 手册覆盖: 适用范围与安全边界(S-1~S-8)、自动备份核查清单(CB-1~CB-10)、
+     PITR/WAL 核查清单(PITR-1~PITR-7)、RPO/RTO 确认模板与测量方法、
+     隔离恢复步骤(R-1~R-9)、Schema/账本/行数/序列/指纹核对(V-1~V-8)、
+     事件分级与处置(P1/P2/P3)、DBA 签字要素。
+[OK] 所有模板状态字段默认 NOT_CONFIRMED / NOT_RUN；未填实测值。
+[OK] 手册与模板均声明: 隔离演练 PASS ≠ 生产 READY；禁止覆盖生产、禁止备份流向
+     非授权实例；恢复由 DBA/云运维在授权后执行。
+
+--------------------------------------------------------------------------------
+6. 本轮明确未执行事项（复核）
+--------------------------------------------------------------------------------
+[OK] 未连接生产 PostgreSQL，未读取生产业务数据。
+[OK] 未触发云自动备份，未修改备份策略，未配置/变更 PITR 与 WAL 保留。
+[OK] 未在任何实例执行恢复，未创建/销毁隔离实例，未访问云控制台。
+[OK] 未下载生产备份，未做备份校验和/行数实测。
+[OK] 未安装软件，未修改既有代码/配置/数据。
+[OK] 未取得 RPO/RTO 实测值，未取得任何验收签字。
+
+--------------------------------------------------------------------------------
+7. 静态检查结论
+--------------------------------------------------------------------------------
+结论: PASS_WITH_GAPS（静态模板包安全检查通过；无生产操作、无敏感信息泄漏）
+遗留说明:
+- bash 语法解析因本机无 WSL 发行版未执行，需在受控演练环境复核。
+- 生产侧备份/PITR/恢复证据全部 NOT_CONFIRMED / NOT_RUN；
+  生产状态: PRODUCTION_NOT_READY；进入正式生产发布审批: 否。
+================================================================================

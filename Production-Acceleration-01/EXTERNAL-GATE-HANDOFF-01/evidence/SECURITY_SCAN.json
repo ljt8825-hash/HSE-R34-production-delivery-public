@@ -1,0 +1,132 @@
+{
+  "task": "HSE-EXTERNAL-GATE-HANDOFF-01",
+  "scannedAt": "2027-01-01T14:59:50.2574586+08:00",
+  "scope": "All text-like files in upload staging before final MANIFEST/ZIP/SHA256SUMS generation (ZIP contains the same files plus SECURITY_SCAN.json and MANIFEST.json).",
+  "classification": "PASS_WITH_DOCUMENTED_SYNTHETIC_FIXTURES_AND_PLACEHOLDERS",
+  "realSecretsFound": false,
+  "productionDataFound": false,
+  "realPersonalInformationFound": false,
+  "ruleSummary": [
+    {
+      "rule": "github_token",
+      "occurrences": 0
+    },
+    {
+      "rule": "private_key",
+      "occurrences": 0
+    },
+    {
+      "rule": "aws_access_key",
+      "occurrences": 0
+    },
+    {
+      "rule": "url_with_password",
+      "occurrences": 1
+    },
+    {
+      "rule": "openai_style_key",
+      "occurrences": 0
+    },
+    {
+      "rule": "jwt_token",
+      "occurrences": 0
+    },
+    {
+      "rule": "tencent_secret",
+      "occurrences": 0
+    }
+  ],
+  "reviewFindings": [],
+  "syntheticPasswordOccurrences": 6,
+  "syntheticPlaceholderIdentityOccurrences": 3,
+  "externalDomains": [
+    "http://127.0.0.1",
+    "http://localhost",
+    "https://github.com"
+  ],
+  "unexpectedExternalDomains": [],
+  "nonLoopbackIpv4Literals": [
+    "0.0.0.0",
+    "10.0.0.0"
+  ],
+  "nonLoopbackIpv4Note": "0.0.0.0 and 10.0.0.0 are documentation placeholders in firewall/listening/example text; no production IP literal found.",
+  "notes": [
+    "Scanned for GitHub tokens, private keys, AWS keys, Tencent AKID keys, database URLs with embedded passwords, OpenAI-style keys with word boundary, and JWT-like tokens.",
+    "Hse@2026Test appears only as local synthetic template test account password/test fixture in local test log and E2E patch context; it is not a production credential and grants nothing outside local isolated synthetic test PG/Express.",
+    "Database URL with user:password@host appears only as a documentation prohibition example in a README, not a real connection string.",
+    "No production database dump, production connection string, production host/domain, production data, or real Feishu/COS/Tencent Cloud credentials included.",
+    "All database evidence is from isolated test_* databases on 127.0.0.1:55437; no real production accounts/tokens/personal information included."
+  ],
+  "findings": [
+    {
+      "rule": "url_with_password",
+      "file": "packages/ops-readonly-evidence/README.md",
+      "line": 45,
+      "excerpt": "- 数据库连接串（含 `postgres://user:password@host:port/db` 形式）、API 密钥、飞书 appSecret / appToken 明文；",
+      "classification": "DOCUMENTATION_PLACEHOLDER_EXAMPLE_NOT_A_CREDENTIAL (prohibition example in README/SQL comments; no real host/user/password)"
+    },
+    {
+      "rule": "synthetic_test_password",
+      "file": "logs/final-jest.log",
+      "line": 6295,
+      "excerpt": "√ 强临时密码 Hse@2026Test 通过校验、bcrypt 哈希后 UPDATE 并写审计 (296 ms)",
+      "classification": "SYNTHETIC_LOCAL_TEST_FIXTURE_NOT_PRODUCTION_CREDENTIAL (local isolated test_* template accounts/tests only; documented; grants nothing outside local synthetic PG/Express; no LocalSynthetic_Handoff01 hits unless explicitly in this report)"
+    },
+    {
+      "rule": "synthetic_test_password",
+      "file": "patches/01-HANDOFF-E2E-ISOLATION.patch",
+      "line": 33,
+      "excerpt": "const PWD = 'Hse@2026Test';",
+      "classification": "SYNTHETIC_LOCAL_TEST_FIXTURE_NOT_PRODUCTION_CREDENTIAL (local isolated test_* template accounts/tests only; documented; grants nothing outside local synthetic PG/Express; no LocalSynthetic_Handoff01 hits unless explicitly in this report)"
+    },
+    {
+      "rule": "synthetic_test_password",
+      "file": "patches/ALL-FROM-FIXED-CODE-BASELINE.patch",
+      "line": 136,
+      "excerpt": "const PWD = 'Hse@2026Test';",
+      "classification": "SYNTHETIC_LOCAL_TEST_FIXTURE_NOT_PRODUCTION_CREDENTIAL (local isolated test_* template accounts/tests only; documented; grants nothing outside local synthetic PG/Express; no LocalSynthetic_Handoff01 hits unless explicitly in this report)"
+    },
+    {
+      "rule": "synthetic_test_password",
+      "file": "scripts/finalize.ps1",
+      "line": 39,
+      "excerpt": "$syntheticPasswordHits = @($files | Select-String -Pattern 'Hse@2026Test|LocalSynthetic_Handoff01' -AllMatches -ErrorAction SilentlyContinue)",
+      "classification": "SYNTHETIC_LOCAL_TEST_FIXTURE_NOT_PRODUCTION_CREDENTIAL (local isolated test_* template accounts/tests only; documented; grants nothing outside local synthetic PG/Express; no LocalSynthetic_Handoff01 hits unless explicitly in this report)"
+    },
+    {
+      "rule": "synthetic_test_password",
+      "file": "scripts/finalize.ps1",
+      "line": 47,
+      "excerpt": "classification = 'SYNTHETIC_LOCAL_TEST_FIXTURE_NOT_PRODUCTION_CREDENTIAL (local isolated test_* template accounts/tests only; documented; grants nothing outside local synthetic PG/Express; no LocalSynthetic_Handoff01 hit",
+      "classification": "SYNTHETIC_LOCAL_TEST_FIXTURE_NOT_PRODUCTION_CREDENTIAL (local isolated test_* template accounts/tests only; documented; grants nothing outside local synthetic PG/Express; no LocalSynthetic_Handoff01 hits unless explicitly in this report)"
+    },
+    {
+      "rule": "synthetic_test_password",
+      "file": "scripts/finalize.ps1",
+      "line": 94,
+      "excerpt": "'Hse@2026Test appears only as local synthetic template test account password/test fixture in local test log and E2E patch context; it is not a production credential and grants nothing outside local isolated synthetic tes",
+      "classification": "SYNTHETIC_LOCAL_TEST_FIXTURE_NOT_PRODUCTION_CREDENTIAL (local isolated test_* template accounts/tests only; documented; grants nothing outside local synthetic PG/Express; no LocalSynthetic_Handoff01 hits unless explicitly in this report)"
+    },
+    {
+      "rule": "synthetic_placeholder_identity",
+      "file": "logs/final-jest.log",
+      "line": 6912,
+      "excerpt": "2027-01-01 14:53:02.346 \u001b[34mdebug\u001b[39m: [Auth/Login] 用户查询完成 {\"module\":\"auth\",\"service\":\"safety-dashboard-server\",\"version\":\"4.1\",\"env\":\"test\",\"username\":\"admin\",\"rowCount\":1,\"user\":{\"id\":1,\"username\":\"admin\",\"realName\":",
+      "classification": "SYNTHETIC_TEST_PLACEHOLDER_IN_TEST_LOG_OR_FIXTURE (not real personal information)"
+    },
+    {
+      "rule": "synthetic_placeholder_identity",
+      "file": "logs/final-jest.log",
+      "line": 6923,
+      "excerpt": "2027-01-01 14:53:02.423 \u001b[32minfo\u001b[39m: [Auth/Login] 登录流程成功 {\"module\":\"auth\",\"service\":\"safety-dashboard-server\",\"version\":\"4.1\",\"env\":\"test\",\"user\":{\"id\":1,\"username\":\"admin\",\"realName\":\"管理员\",\"role\":\"admin\",\"department\"",
+      "classification": "SYNTHETIC_TEST_PLACEHOLDER_IN_TEST_LOG_OR_FIXTURE (not real personal information)"
+    },
+    {
+      "rule": "synthetic_placeholder_identity",
+      "file": "scripts/finalize.ps1",
+      "line": 50,
+      "excerpt": "$placeholderIdentityHits = @($files | Select-String -Pattern '13800138000|admin@example\\.com' -AllMatches -ErrorAction SilentlyContinue)",
+      "classification": "SYNTHETIC_TEST_PLACEHOLDER_IN_TEST_LOG_OR_FIXTURE (not real personal information)"
+    }
+  ]
+}

@@ -1,0 +1,100 @@
+=== HSE-EXTERNAL-GATE-HANDOFF-01 Task B · DBA readonly evidence package · local syntax validation ===
+Time (local): 2027-01-01 14:32:07 +08:00
+Target: isolated synthetic PG 127.0.0.1:55437 / test_bif_02_browser_e2e (trust); readonly SELECT only; no DDL/DML/migration/backfill/backup/restore.
+psql: D:\PostgreSQL\17\bin\psql.exe
+NOTE: local syntax validation PASS != production evidence; production results remain NOT_CONFIRMED/NOT_RUN.
+
+Validation fixes recorded: 02 FK foreign-column agg order; 05 pg_auth_members member/admin_option; 05 schema privileges via usage_privileges; 05 TLS via pg_stat_ssl join; 01 built-in function namespace widened.
+
+--- 01_instance_identity_version_extensions.sql
+command: psql -h 127.0.0.1 -p 55437 -U postgres -d test_bif_02_browser_e2e -X -v ON_ERROR_STOP=1 -f 01_instance_identity_version_extensions.sql
+exit=0 output_lines=84
+error_lines: none
+first_lines:
+         db_name         | session_user | server_addr_masked | server_port | in_recovery |         capture_time          | server_timezone | server_version | server_version_num | integer_datetimes | standard_conforming_strings 
+-------------------------+--------------+--------------------+-------------+-------------+-------------------------------+-----------------+----------------+--------------------+-------------------+-----------------------------
+ test_bif_02_browser_e2e | postgres     | 127.0.x.x.x        |       55437 | f           | 2027-01-01 14:32:07.348695+08 | Asia/Shanghai   | 17.10          |             170010 | on                | on
+last_lines:
+ pg_input_is_valid | pg_catalog | t
+(3 rows)
+
+
+--- 02_schema_object_fingerprint.sql
+command: psql -h 127.0.0.1 -p 55437 -U postgres -d test_bif_02_browser_e2e -X -v ON_ERROR_STOP=1 -f 02_schema_object_fingerprint.sql
+exit=0 output_lines=5782
+error_lines: none
+first_lines:
+   schema_name   |   schema_owner    
+-----------------+-------------------
+ local_test_meta | postgres
+last_lines:
+ public      | safety_responsibility_forms | trg_respform_updated_at                    | CREATE TRIGGER trg_respform_updated_at BEFORE UPDATE ON public.safety_responsibility_forms FOR EACH ROW EXECUTE FUNCTION set_updated_at()
+(20 rows)
+
+
+--- 03_migration_ledger_candidate_check.sql
+command: psql -h 127.0.0.1 -p 55437 -U postgres -d test_bif_02_browser_e2e -X -v ON_ERROR_STOP=1 -f 03_migration_ledger_candidate_check.sql
+exit=0 output_lines=63
+error_lines: none
+first_lines:
+ ledger_exists |                    diagnostic_note                     
+---------------+--------------------------------------------------------
+ t             | public.schema_migrations 账本存在；请核对 l2/l3 结果。
+last_lines:
+ column      | township             | hazards      | t
+(13 rows)
+
+
+--- 04_key_table_counts_and_estimated_size.sql
+command: psql -h 127.0.0.1 -p 55437 -U postgres -d test_bif_02_browser_e2e -X -v ON_ERROR_STOP=1 -f 04_key_table_counts_and_estimated_size.sql
+exit=0 output_lines=37
+error_lines: none
+first_lines:
+           table_name           | exists | estimated_rows | total_bytes | table_bytes | index_bytes | total_size_pretty |             note             
+--------------------------------+--------+----------------+-------------+-------------+-------------+-------------------+------------------------------
+ accidents                      | t      |              0 |      114688 |           0 |      106496 | 112 kB            | 行数为统计估算，非精确 count
+last_lines:
+ violation_records              | t      |              0 |       49152 |           0 |       40960 | 48 kB             | 行数为统计估算，非精确 count
+(33 rows)
+
+
+--- 05_roles_privileges_connection_security.sql
+command: psql -h 127.0.0.1 -p 55437 -U postgres -d test_bif_02_browser_e2e -X -v ON_ERROR_STOP=1 -f 05_roles_privileges_connection_security.sql
+exit=0 output_lines=1562
+error_lines: none
+first_lines:
+ current_user | session_user | rolsuper | rolbypassrls | rolcreatedb | rolcreaterole | rolcanlogin | rolreplication 
+--------------+--------------+----------+--------------+-------------+---------------+-------------+----------------
+ postgres     | postgres     | t        | t            | t           | t             | t           | t
+last_lines:
+ statement_timeout                   | 0             | ms
+(9 rows)
+
+
+--- 06_key_table_signature_snapshot.sql
+command: psql -h 127.0.0.1 -p 55437 -U postgres -d test_bif_02_browser_e2e -X -v ON_ERROR_STOP=1 -f 06_key_table_signature_snapshot.sql
+exit=0 output_lines=388
+error_lines: none
+first_lines:
+      table_name      |       column_name       | ordinal_position |          data_type          |  udt_name   | char_length | is_nullable |                  column_default                  
+----------------------+-------------------------+------------------+-----------------------------+-------------+-------------+-------------+--------------------------------------------------
+ employee             | id                      |                1 | bigint                      | int8        |             | NO          | nextval('employee_id_seq'::regclass)
+last_lines:
+ hazards    | fk_hazards_fixer_id   | employee      | fixer_id
+(2 rows)
+
+
+--- 07_collection_snapshot_summary.sql
+command: psql -h 127.0.0.1 -p 55437 -U postgres -d test_bif_02_browser_e2e -X -v ON_ERROR_STOP=1 -f 07_collection_snapshot_summary.sql
+exit=0 output_lines=15
+error_lines: none
+first_lines:
+         capture_time         |         db_name         | session_user | server_version | in_recovery | server_timezone | server_addr_masked | server_port 
+------------------------------+-------------------------+--------------+----------------+-------------+-----------------+--------------------+-------------
+ 2027-01-01 14:32:09.45447+08 | test_bif_02_browser_e2e | postgres     | 17.10          | f           | Asia/Shanghai   | 127.0.x.x.x        |       55437
+last_lines:
+ view                     |           13
+(6 rows)
+
+
+DONE 14:32:09

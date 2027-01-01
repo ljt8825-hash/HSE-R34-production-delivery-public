@@ -1,0 +1,285 @@
+{
+  "meta": {
+    "task": "HSE-EXTERNAL-GATE-HANDOFF-01 · 任务 E",
+    "title": "生产上线业务决策包 · 决策登记清单（checklist）",
+    "generatedDate": "2027-01-01",
+    "productionStatus": "PRODUCTION_NOT_READY",
+    "readyForProductionReleaseApproval": false,
+    "decisionDefault": "UNDECIDED",
+    "note": "本清单仅为汇总用 checklist；不代替业务负责人决定，不构成生产发布批准。签字/日期/姓名一律留空待补。",
+    "sources": [
+      "F:\\hse-production-acceleration-01\\deliveries\\business-integration-frontend-02\\analysis\\E-LEGACY-HAZARD-DATA-RELATION-AUDIT.md",
+      "F:\\hse-production-acceleration-01\\deliveries\\business-integration-frontend-02\\analysis\\E-LEGACY-HAZARD-DATA-RELATION-AUDIT.json",
+      "F:\\hse-production-acceleration-01\\deliveries\\business-integration-frontend-02\\analysis\\F-PRODUCTION-GO-LIVE-BLOCKER-REGISTER.md",
+      "F:\\hse-production-acceleration-01\\deliveries\\business-integration-frontend-02\\analysis\\F-SHORTEST-CRITICAL-PATH.md",
+      "F:\\hse-production-acceleration-01\\worktrees\\external-gate-handoff-01\\docs\\release-gate-02\\TASK-D-FIRST-RELEASE-DOUBLE-WRITE-BOUNDARY.md",
+      "F:\\hse-production-acceleration-01\\worktrees\\business-integration-frontend-01\\docs\\business-integration-frontend-01\\BUSINESS_RULES_PENDING.md (background only)"
+    ]
+  },
+  "globalDefaultSafetyState": {
+    "writes": "不新增跨权威自动合并写入；不回填、不删表、不改名、不改写权威关系；不执行 pending-approval DDL",
+    "feishu": "FEISHU_SYNC_ENABLED=false；不向真实飞书写入；飞书不反向覆盖 PG",
+    "miniprogram": "不纳入首发；不切断旧入口；不宣称可用",
+    "scope": "除登录/认证、角色数据权限、只读看板空态外，模块暂不开放",
+    "permissions": "跨组织权限保持关闭；未授权默认拒绝(403)",
+    "release": "未登记验收人/独立验收人/发布批准人前不进入生产发布审批"
+  },
+  "decisions": [
+    {
+      "id": "D-01",
+      "topic": "新旧隐患数据权威关系",
+      "status": "UNDECIDED",
+      "blockers": ["B-05"],
+      "gates": ["G-4"],
+      "backgroundRefs": ["E-D-1", "BIF01-D-1"],
+      "factsProven": [
+        "代码库并存 A/B/C 三代隐患结构（E-AUDIT §1, §2.2-2.5）",
+        "hazards 为 PC/移动端/告警/核心统计读写对象；移动端直写 hazards（E-AUDIT §3.1, §3.5, F-8）",
+        "A↔B 无声明式外键，仅 hazard_source 文本软关联（E-AUDIT F-3）",
+        "隔离合成库 B 代四表为 0，非零隐患仅 A 代 4 库合计 8 行（E-AUDIT §4.3, F-4）"
+      ],
+      "productionUnverified": "生产两套台账行数/对应关系/孤儿/重复/漂移未核实（O-1）",
+      "options": ["1-A 双表并存只读桥接", "1-B A 代权威 B 代只读归档", "1-C 模型对齐后再切换"],
+      "recommendation": "过渡采用 1-A；对账完成后再评估 1-B（仅建议，不代替决定）",
+      "defaultIfUndecided": "维持双轨；不合并写入；不回填/删表/改权威；隐患写入不随首发承诺",
+      "signature": { "businessOwner": "", "date": "", "comment": "", "techWitness": "", "acceptanceWitness": "" }
+    },
+    {
+      "id": "D-02",
+      "topic": "hazards 与 hazard_record 职责边界",
+      "status": "UNDECIDED",
+      "blockers": ["B-05"],
+      "gates": ["G-4"],
+      "backgroundRefs": ["E-D-1", "E-D-2", "BIF01-D-1"],
+      "factsProven": [
+        "hazards 仅 checker_id/fixer_id 两个人员外键，对 B 代表无 FK（E-AUDIT §2.2, F-2）",
+        "hazard_record 建表来自历史扩展 SQL，不在正式迁移链；无 REFERENCES 约束（E-AUDIT §2.1, §2.3, F-1, F-3）",
+        "B 代闭环 hazard_id 逻辑挂 hazard_record.id，无 FK（E-AUDIT §2.4）",
+        "两代状态词表不同（E-AUDIT §2.4, §3.1）"
+      ],
+      "productionUnverified": "生产 hazard_record 及闭环表是否存在/有数据/被旧入口写入未核实",
+      "options": ["2-A 职责分列互不替代", "2-B B 代闭环回挂 A 代", "2-C B 代表归档下线"],
+      "recommendation": "短期 2-A；2-B/2-C 待对账与迁移方案落地后再决（仅建议）",
+      "defaultIfUndecided": "维持现有职责；不把 hazard_record 作为正式隐患计数依据；不回挂/归档/下线；B 代闭环不随首发开放",
+      "signature": { "businessOwner": "", "date": "", "comment": "", "techWitness": "", "acceptanceWitness": "" }
+    },
+    {
+      "id": "D-03",
+      "topic": "历史整改记录保留和关联",
+      "status": "UNDECIDED",
+      "blockers": ["B-05"],
+      "gates": ["G-3", "G-4"],
+      "backgroundRefs": ["E-D-2", "E-D-3", "E-D-5", "BIF01-D-1", "BIF01-D-2"],
+      "factsProven": [
+        "桥接优先关联列，未迁移时用 hazard_source 文本标记（E-AUDIT §3.3）",
+        "pending-approval 20261204_hazard_inspection_link.sql 标注 EXTERNAL_APPROVAL_REQUIRED，未执行（E-AUDIT §2.6, F-7）",
+        "隔离库关联列已部分落地但值为 NULL；B 代全空，完整性不可评估（E-AUDIT §4.4）",
+        "C 代 hse_rectifications/hse_reviews/hse_tasks 为历史工作流台账（E-AUDIT §2.5）"
+      ],
+      "productionUnverified": "生产历史记录规模/映射/悬挂/重复及 pending 列冲突未核实（O-1, O-2, O-4）",
+      "options": ["L-1 维持文本标记", "L-2 启用审批关联列与唯一索引", "L-3 声明式外键", "B-1 不回填", "B-2 单向回填 A 代", "B-3 双向对账快照"],
+      "recommendation": "短期 L-1 + B-1 + B-3；待对账后再评估 L-2（仅建议）",
+      "defaultIfUndecided": "历史记录原样只读；不回填/合并/归档下线；不执行 pending DDL；不新增 FK；不承诺跨代一致",
+      "signature": { "businessOwner": "", "date": "", "comment": "", "dbaWitness": "", "acceptanceWitness": "" }
+    },
+    {
+      "id": "D-04",
+      "topic": "事故数据结构和人员关联规则",
+      "status": "UNDECIDED",
+      "blockers": ["B-05"],
+      "gates": ["G-4"],
+      "backgroundRefs": ["BIF01-D-3", "BIF01-D-4"],
+      "factsProven": [
+        "事故辅助台账 DDL 在 pending-approval 20261229_accident_aux_tables.sql:70，待审批；缺表 503 fail-closed（F-BLOCKER B-05, accidentService.js:83）",
+        "事故人员使用 personnel_id，与 employee.id 映射未裁定（unified_schema.sql:490-509, BIF01-D-4）",
+        "当前保持 BUSINESS_RULE_PENDING，未执行事故 pending DDL（BIF01-PENDING §3）"
+      ],
+      "productionUnverified": "生产事故表/列/人员数据及映射未只读核实；事故全链 E2E 未在真实环境完成",
+      "options": ["4-A 暂不启用事故台账", "4-B 审批后启用", "4-C 统一 employee_id", "4-D 保留独立人员表+映射对账"],
+      "recommendation": "首发 4-A；人员关联待事故立项时结合对账在 4-C/4-D 选择（仅建议）",
+      "defaultIfUndecided": "事故台账不启用；写入口 503；事故模块不纳入首发；人员字段保持现状；历史事故不迁移",
+      "signature": { "businessOwner": "", "date": "", "comment": "", "dbaWitness": "", "acceptanceWitness": "" }
+    },
+    {
+      "id": "D-05",
+      "topic": "隐患统计与驾驶舱统计口径",
+      "status": "UNDECIDED",
+      "blockers": ["B-05", "B-13"],
+      "gates": ["G-4"],
+      "backgroundRefs": ["E-D-4", "BIF01-D-5"],
+      "factsProven": [
+        "核心隐患指标取自 hazards；画像/驾驶舱读 hazard_record（E-AUDIT §5, F-6）",
+        "未发现同指标 UNION 两代；C 代仅用于整改/任务趋势（E-AUDIT §5 第 3 条）",
+        "跨报表口径不一致风险存在，合成库无法量化（E-AUDIT §5 第 4 条）",
+        "executiveCockpitService 引用 inspector_id/discover_date，DDL 未见该两列（O-3）"
+      ],
+      "productionUnverified": "生产各报表口径差异、看板数据源就绪性未核实；0/空不得当真实指标（B-13）",
+      "options": ["5-A 统一 hazards 口径", "5-B 双指标分列明示口径", "5-C 维持现状"],
+      "recommendation": "过渡 5-B；权威与回填明确后再评估 5-A（仅建议）",
+      "defaultIfUndecided": "口径维持现状；不合并两代记录；不宣称口径一致；空数据按未启用展示，不用旧飞书数据填充",
+      "signature": { "businessOwner": "", "date": "", "comment": "", "techWitness": "", "acceptanceWitness": "" }
+    },
+    {
+      "id": "D-06",
+      "topic": "统计权限及数据范围",
+      "status": "UNDECIDED",
+      "blockers": ["B-09"],
+      "gates": ["G-4"],
+      "backgroundRefs": ["BIF01-D-6"],
+      "factsProven": [
+        "hse-statistics.js 未见显式 requireRole/requirePermission；对照 bi.js:27-31 有权限码（B-09）",
+        "跨组织权限 D-1~D-6 保持关闭；账号域/角色映射/行级范围未生产核对（B-09）"
+      ],
+      "productionUnverified": "生产用户/角色/权限清单、行级范围生效、越权探测无证据",
+      "options": ["6-A 复用 hse:overview:reports:view", "6-B 新增统计读权限码", "6-C 按组织层级收敛", "6-D 加固前最小暴露"],
+      "recommendation": "先 6-D；权限码 6-A/6-B 择一，范围按 6-C 配角色对照表后加固（仅建议）",
+      "defaultIfUndecided": "统计权限不放宽；跨组织权限关闭；范围未明按最小范围；未授权 403；不宣称已加固",
+      "signature": { "businessOwner": "", "date": "", "comment": "", "securityWitness": "", "techWitness": "" }
+    },
+    {
+      "id": "D-07",
+      "topic": "旧 H5 直写 Feishu 的停写和切换方案",
+      "status": "UNDECIDED",
+      "blockers": ["B-06"],
+      "gates": ["G-4", "G-6"],
+      "backgroundRefs": ["E-D-6", "BIF01-D-13"],
+      "factsProven": [
+        "旧 H5 自 2026-09-18 只写飞书主台账 base WX9TbTqJKa7sywsgrU4cVoKdnXb / tbl5QiCv5Qbal044（17 列），覆盖三违/网格巡查；旧 Worker 不连 PG（TASK-D §1, §2）",
+        "新旧同业务并行将形成双写源；不能以旧入口保留关闭风险（TASK-D §1）",
+        "技术无法推断生产旧入口实际写入表集合（TASK-D §1 第 3 条）"
+      ],
+      "productionUnverified": "旧 H5 托管/版本、旧 Worker 进程调度、实际写入飞书表集合、历史对账结果未核实（B-06）",
+      "options": ["7-A 首发维持旧 H5 唯一现场采集", "7-B 逐业务停写+对账后切流", "7-C 新旧并行双写（不推荐）"],
+      "recommendation": "首发 7-A；7-B 前先完成旧入口只读盘点与逐项签认（仅建议）",
+      "defaultIfUndecided": "旧 H5/Worker 原运行不切断；新 PG 不开同业务写入；不做双向同步；不人工导入冒充迁移",
+      "signature": { "businessOwner": "", "date": "", "comment": "", "opsWitness": "", "acceptanceWitness": "" }
+    },
+    {
+      "id": "D-08",
+      "topic": "小程序是否纳入最小首发",
+      "status": "UNDECIDED",
+      "blockers": ["B-07"],
+      "gates": ["G-4", "G-6"],
+      "conditionalExemption": {
+        "applicable": true,
+        "blocker": "B-07",
+        "condition": "最小 PC 首发排除小程序",
+        "writtenAcceptance": "业务书面确认小程序不纳入首发、继续旧入口运行、不做可用性承诺",
+        "lapseConditions": ["拟纳入小程序任一页面", "需完成逐页迁移/鉴权/数据权限/真机验收并关闭 B-07、通过 G-6"]
+      },
+      "backgroundRefs": ["BIF01-D-13"],
+      "factsProven": [
+        "旧 /api/mobile/* 未迁完；Express /api/mobile/v1/* 仅覆盖部分接口；鉴权/数据权限/PG 持久化/页面验收未完成（B-07）",
+        "完成迁移前不得宣称小程序可用或停用旧入口（TASK-D §2）"
+      ],
+      "productionUnverified": "生产小程序版本、旧接口流量、验收记录、数据权限核对无证据（B-07）",
+      "options": ["8-A 不纳入最小首发", "8-B 纳入首发（条件性，须先关闭 B-07）"],
+      "recommendation": "首发 8-A；小程序后续批次按 8-B 单独验收切流（仅建议）",
+      "defaultIfUndecided": "小程序不纳入首发；旧小程序/接口继续运行；不切断旧域名/Worker；不宣称可用",
+      "signature": { "businessOwner": "", "date": "", "comment": "", "techWitness": "", "acceptanceWitness": "" }
+    },
+    {
+      "id": "D-09",
+      "topic": "Feishu 副本 PG-only 首发期间暂不更新",
+      "status": "UNDECIDED",
+      "blockers": ["B-08"],
+      "gates": ["G-4", "G-6"],
+      "conditionalExemption": {
+        "applicable": true,
+        "blocker": "B-08",
+        "condition": "PG-only 首发、FEISHU_SYNC_ENABLED=false、业务书面接受副本暂不更新",
+        "writtenAcceptance": "业务/双底座负责人书面确认 PG-only、飞书副本暂不更新、PG 唯一权威、接受滞后",
+        "lapseConditions": ["拟开启真实飞书同步", "要求副本实时一致", "出现飞书反向回写 PG 倾向；须先关闭 B-08、通过 G-6"]
+      },
+      "backgroundRefs": ["BIF01-D-15", "PA01-DB"],
+      "factsProven": [
+        "FEISHU_SYNC_ENABLED 默认 false；Worker fail-closed；飞书仅只读副本，PG 唯一权威（B-08）",
+        "本机 Mock 下 Worker 心跳/消费/幂等/重试/恢复/单实例已验证；多数业务服务未见入队 Outbox（B-08）"
+      ],
+      "productionUnverified": "真实飞书凭据/API 成功率/限流/对账/Outbox 监控未在真实外部环境验证（B-08）",
+      "options": ["9-A PG-only 副本暂不更新", "9-B 首发即启用真实飞书同步（须先关闭 B-08）"],
+      "recommendation": "首发 9-A；真实同步后续按 9-B 闭环（仅建议）",
+      "defaultIfUndecided": "飞书同步关闭；不写真实飞书；不启用 Outbox→飞书；不宣称副本实时一致；飞书不反向覆盖 PG",
+      "signature": { "businessOwner": "", "date": "", "comment": "", "dualBaseWitness": "", "acceptanceWitness": "" }
+    },
+    {
+      "id": "D-10",
+      "topic": "用户角色和组织数据范围",
+      "status": "UNDECIDED",
+      "blockers": ["B-09"],
+      "gates": ["G-4"],
+      "backgroundRefs": ["BIF01-D-6"],
+      "factsProven": [
+        "跨组织权限 D-1~D-6 关闭；账号域/角色映射/行级范围未生产核对（B-09）",
+        "登录/角色权限候选开放前提：账号域与旧 H5 身份表分离、不回写 PG、跨组织权限关闭（TASK-D §2）"
+      ],
+      "productionUnverified": "生产用户/角色/组织层级/范围生效/越权探测无证据（B-09）",
+      "options": ["10-A 首发仅纳入最小必要角色", "10-B 完整组织角色映射纳入", "10-C 新旧账号分离"],
+      "recommendation": "首发 10-A + 10-C；完整映射待生产组织数据核对后按 10-B（仅建议）",
+      "defaultIfUndecided": "角色/范围不放宽；跨组织权限关闭；未列角色不进入；新旧账号不自动同步；不宣称权限已生产验证",
+      "signature": { "businessOwner": "", "date": "", "comment": "", "securityWitness": "", "techWitness": "" }
+    },
+    {
+      "id": "D-11",
+      "topic": "首发开放模块和暂不开放模块",
+      "status": "UNDECIDED",
+      "blockers": ["B-06", "B-12"],
+      "gates": ["G-4"],
+      "backgroundRefs": ["BIF01-D-12", "BIF01-D-13"],
+      "factsProven": [
+        "未取得业务确认或无法证明与旧 H5/飞书无同业务写入的，均标暂不进入首发（TASK-D §2）",
+        "最小首发：登录/认证、角色数据权限、只读首页看板；其余暂不进入（TASK-D §3, F-PATH §5）",
+        "看板生产数据源就绪性 NOT_CONFIRMED；0/空不得当真实指标，不用旧飞书填充（B-13）"
+      ],
+      "productionUnverified": "各业务与旧入口是否同业务写入、历史可迁移性待只读盘点与签认（B-06/B-12）",
+      "options": ["11-A 严格最小首发冻结", "11-B 逐项追加模块", "11-C 完整首发/切流（当前不具备条件）"],
+      "recommendation": "本次 11-A；后续按 11-B 逐项签认追加，不跳级 11-C（仅建议）",
+      "defaultIfUndecided": "除登录/认证/角色权限/只读看板空态外全部暂不开放；页面存在不等于可用；不开放写入/双写/同步/告警/通知/工作流/应急",
+      "signature": { "businessOwner": "", "date": "", "comment": "", "acceptanceWitness": "", "techWitness": "" }
+    },
+    {
+      "id": "D-12",
+      "topic": "业务验收人和发布批准人",
+      "status": "UNDECIDED",
+      "blockers": ["B-12"],
+      "gates": ["G-7"],
+      "backgroundRefs": ["BIF01-D-12", "PA01-BIZ"],
+      "factsProven": [
+        "PA01 29 项外部审批 RECEIVED=0/VERIFIED=0；D-1~D-15 未书面裁定；无验收签字/独立验收回执/发布批准（B-12）",
+        "G-7：独立验收复核证据链与权限密钥边界；用户（发布总指挥）正式批准；窗口/通知范围/回滚决策人明确（F-PATH G-7）",
+        "代码/测试/报告/上传成功不等于准入或验收通过；批准前不执行生产变更（B-12, F-PATH §6）"
+      ],
+      "productionUnverified": "业务签字件、独立验收报告、发布批准记录无证据；验收/批准人身份待审批件落实（B-12）",
+      "options": ["12-A 角色先定岗后走流程", "12-B 验收/批准人后续另行指定"],
+      "recommendation": "按 12-A 在受控审批件分别定岗；本包仅登记角色不代填姓名（仅建议）",
+      "defaultIfUndecided": "未登记验收/独立验收/发布批准人前不进入发布审批；不签验收结论；不做独立验收通过声明；不部署/迁移/切流",
+      "signature": {
+        "businessOwner": "",
+        "businessAcceptanceOwner": "",
+        "independentAcceptanceOwner": "",
+        "releaseCommander": "",
+        "date": "",
+        "comment": ""
+      }
+    }
+  ],
+  "coverageChecklist": {
+    "total": 12,
+    "withFacts": 12,
+    "withQuestions": 12,
+    "withOptionsAndImpact": 12,
+    "withRecommendation": 12,
+    "withDefaultSafetyState": 12,
+    "withSignatureBlock": 12
+  },
+  "declarations": {
+    "anyDecisionTaken": false,
+    "anyBlockerClosed": false,
+    "anySignatureFilled": false,
+    "namesInvented": false,
+    "productionTouched": false,
+    "ddlDmlBackfillMigrationRun": false,
+    "releaseApprovalConstituted": false,
+    "productionStatus": "PRODUCTION_NOT_READY"
+  }
+}

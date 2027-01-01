@@ -1,0 +1,199 @@
+{
+  "task": "HSE-EXTERNAL-GATE-HANDOFF-01",
+  "generatedDate": "2027-01-01",
+  "timezone": "Asia/Shanghai",
+  "repository": "ljt8825-hash/HSE",
+  "publicEvidenceRepository": "ljt8825-hash/HSE-R34-production-delivery-public",
+  "publicUploadPrefix": "Production-Acceleration-01/EXTERNAL-GATE-HANDOFF-01",
+  "status": {
+    "execution": "COMPLETED",
+    "finalStatusDetail": "COMPLETED — WAITING FOR CHATGPT INDEPENDENT ACCEPTANCE",
+    "technical": "PASS_WITH_GAPS",
+    "production": "PRODUCTION_NOT_READY",
+    "eligibleForProductionReleaseApproval": false,
+    "awaitingExternalOwnerEvidence": true,
+    "productionChanges": "none",
+    "productionDataCollected": false,
+    "evidenceReceivedCount": 0,
+    "independentVerifiedCount": 0,
+    "closedHardBlockers": 0
+  },
+  "baselines": {
+    "fixedCodeBaseline": "8370f5c59f39ab80667ddda64691bdde61f75862",
+    "fixedCodeTree": "393864a39e0ecd09949855c193548c34c0e317dd",
+    "fixedDocsBaseline": "917cd34771dc063c3ff6d00f5cd906252d3fd2ba",
+    "fixedDocsTree": "404bcefe6136c10232e2903aace7cdc4fea45fd5",
+    "bif02FinalHead": "6b16b47fd60f37a439ec71f79b38190dfc1b981e",
+    "bif02FinalTree": "eb101dd687c8b6a92746671901183d98316b359e",
+    "bif02FinalParent": "af6d8fed7ed95cfaa060b8a1b9938565b3fd70bf",
+    "handoffBranch": "integration/hse-external-gate-handoff-01",
+    "handoffFinalHead": "edfbbcf847a766278a59b90e95be9c3955522c43",
+    "handoffFinalTree": "0ab7979f0b197a3a62d0dd86da96a52eb6d4f5b9",
+    "handoffFinalParent": "6b16b47fd60f37a439ec71f79b38190dfc1b981e",
+    "workingTreeClean": true,
+    "pushedHseBusinessCode": false
+  },
+  "diff": {
+    "handoffDeltaFromBif02Final": {
+      "range": "6b16b47fd60f37a439ec71f79b38190dfc1b981e..edfbbcf847a766278a59b90e95be9c3955522c43",
+      "filesChanged": 3,
+      "insertions": 179,
+      "deletions": 181,
+      "files": [
+        "M server/__tests__/e2e/hazardBusinessLoop.e2e.test.js",
+        "M server/db/audit/t3-schema-compat-audit.json",
+        "M 安全看板vben/apps/web-naive/e2e/hazard-business-loop.spec.ts"
+      ]
+    },
+    "cumulativeFromFixedCodeBaseline": {
+      "range": "8370f5c59f39ab80667ddda64691bdde61f75862..edfbbcf847a766278a59b90e95be9c3955522c43",
+      "filesChanged": 9,
+      "insertions": 1346,
+      "deletions": 39,
+      "note": "Includes fixed docs baseline 917cd347 file docs/business-integration-frontend-01/TEST_REPORT.md, BIF-02 8-file changes, and handoff commit delta"
+    }
+  },
+  "deliverables": {
+    "taskA": {
+      "status": "PASS_WITH_GAPS",
+      "summary": "BIF-02 E2E cleanup cross-run interference fixed with run-scoped RUN_ID/accounts/cleanup; T3 audit snapshot refreshed; commit edfbbcf8",
+      "apiE2eSequential": {
+        "result": "PASS",
+        "runs": 2,
+        "testsPerRun": 3,
+        "passedPerRun": 3,
+        "residualAllZero": true,
+        "logs": ["logs/api-e2e-run1.log", "logs/api-e2e-run2.log"]
+      },
+      "parallelCleanupProof": {
+        "result": "PASS",
+        "childrenPass": true,
+        "sentinelIntact": true,
+        "ownRunLeftoversAllZero": true,
+        "sentinelFixtureRemoved": true,
+        "evidence": ["logs/parallel-cleanup-proof.json", "logs/api-e2e-parallel-A.log", "logs/api-e2e-parallel-B.log", "scripts/parallel-cleanup-proof.cjs"]
+      },
+      "t3WpsRegression": { "result": "PASS", "suites": 2, "tests": 67, "passed": 67, "time": "27.634 s", "log": "logs/t3-wps-regression.log" },
+      "serverFullJestOnFinalCandidate": { "result": "PASS", "suites": 173, "tests": 2857, "passed": 2857, "failed": 0, "snapshots": 0, "time": "248.439 s", "exitCode": 0, "log": "logs/final-jest.log", "testedHead": "edfbbcf847a766278a59b90e95be9c3955522c43" },
+      "browserE2e": {
+        "listCompile": { "result": "PASS", "files": 1, "tests": 4, "log": "logs/browser-e2e/playwright-list.log" },
+        "fullRerunOnFinalCandidate": "NOT_RUN",
+        "reason": "Local Vite dev server did not listen on port 5174; background task stopped",
+        "historicalBif02Result": "4/4 PASS bound to af6d8fed7ed95cfaa060b8a1b9938565b3fd70bf (not claimed as final candidate rerun)"
+      },
+      "typecheck": {
+        "result": "FAIL",
+        "baselineFixedCode": { "exitCode": 2, "errors": 229, "log": "logs/ts-baseline/baseline-typecheck.log" },
+        "candidateFinal": { "exitCode": 2, "errors": 229, "log": "logs/ts-baseline/current-typecheck.log" },
+        "classification": { "historicalExisting": 229, "introducedThisRound": 0, "undetermined": 0, "errorsInModifiedFiles": 0 },
+        "report": "analysis/TS-BASELINE-COMPARISON-REPORT.md"
+      }
+    },
+    "taskB_dbaReadonlyEvidence": {
+      "status": "PASS_LOCAL_SYNTAX_ONLY",
+      "path": "packages/dba-readonly-evidence",
+      "files": 12,
+      "sqlFiles": 7,
+      "localSyntheticValidation": { "result": "PASS", "exitZeroFiles": 7, "totalFiles": 7, "errorLines": "none", "database": "127.0.0.1:55437/test_bif_02_browser_e2e", "serverVersion": "17.10", "log": "packages/dba-readonly-evidence/logs/sql-syntax-validation.log", "note": "Local synthetic DB only; NOT production evidence" },
+      "productionEvidence": "NOT_CONFIRMED / NOT_RUN"
+    },
+    "taskC_opsReadonlyEvidence": {
+      "status": "PASS_STATIC_READONLY_SCAN",
+      "path": "packages/ops-readonly-evidence",
+      "files": 14,
+      "checklists": 8,
+      "staticScan": { "result": "PASS", "forbiddenCommands": "PASS", "hardcodedIp": "PASS", "secrets": "PASS", "writeBoundary": "PASS", "bashSyntaxCheck": "NOT_RUN", "bashReason": "Windows bundled bash.exe is WSL stub without installed distro", "log": "packages/ops-readonly-evidence/logs/static-readonly-check.log" },
+      "productionEvidence": "NOT_CONFIRMED / NOT_RUN"
+    },
+    "taskD_backupPitrRecoveryDrill": {
+      "status": "PASS_WITH_GAPS",
+      "path": "packages/backup-pitr-recovery-drill",
+      "files": 8,
+      "staticScan": { "result": "PASS_WITH_GAPS", "bashSyntaxCheck": "NOT_RUN", "log": "packages/backup-pitr-recovery-drill/logs/static-readonly-check.log" },
+      "productionEvidence": "NOT_CONFIRMED / NOT_RUN"
+    },
+    "taskE_businessOwnerDecisions": {
+      "status": "PASS_PENDING_SIGNATURE",
+      "path": "packages/business-owner-decisions",
+      "files": 2,
+      "decisionsTotal": 12,
+      "decisionsUndecided": 12,
+      "decisionsSigned": 0,
+      "signatureFieldsAllBlank": true,
+      "register": "packages/business-owner-decisions/DECISION-REGISTER.json"
+    },
+    "taskF_uniqueProductionGateLedger": {
+      "status": "PASS_LEDGER",
+      "files": ["analysis/F-UNIQUE-PRODUCTION-GATE-LEDGER.md", "analysis/F-UNIQUE-PRODUCTION-GATE-LEDGER.json"],
+      "blockersTotal": 13,
+      "gatesTotal": 7,
+      "closedBlockers": 0,
+      "closedGates": 0,
+      "evidenceReceived": 0,
+      "independentlyVerified": 0
+    },
+    "consistencyVerification": {
+      "status": "PASS",
+      "report": "analysis/A-F-CONSISTENCY-VERIFICATION-REPORT.md",
+      "machineCheck": "evidence/CONSISTENCY-CHECK.json",
+      "log": "logs/consistency-scan.log"
+    }
+  },
+  "productionGateSummary": {
+    "blockersTotal": 13,
+    "hardBlockers": 12,
+    "hardBlockerIds": ["B-01", "B-02", "B-03", "B-04", "B-05", "B-06", "B-07", "B-08", "B-09", "B-10", "B-11", "B-12"],
+    "openHardBlockers": 12,
+    "nonBlockingDisclosure": ["B-13"],
+    "gatesOpen": 7,
+    "gatesTotal": 7,
+    "minimumPcFirstRelease": {
+      "unavoidableHardGateCount": 8,
+      "unavoidableHardGateIds": ["B-01", "B-02", "B-03", "B-04", "B-09", "B-10", "B-11", "B-12"],
+      "conditionalIds": ["B-05", "B-06", "B-07", "B-08"],
+      "conditionalWaiversSigned": 0,
+      "note": "No written exclusion/acceptance signed; conditional blockers treated as unresolved and not counted as avoided"
+    },
+    "fullSystemRelease": { "hardGateCount": 12, "openHardGateCount": 12, "conditionallyAvoidable": 0 }
+  },
+  "requiredQuestions": {
+    "whatWasFixed": "BIF-02 E2E cleanup cross-run misfire/interference: switched to run-scoped RUN_ID/template-copied run accounts and per-run cleanup; removed shared-account MAX(id) baselines and global audit counts; refreshed T3 snapshot; commit edfbbcf8. Verified by API E2E 3/3 x2, concurrent sentinel proof PASS, T3/WPS 67/67, full Jest 173/2857 PASS.",
+    "dbaCanExecute": "DBA can directly execute 7 read-only SQL files in packages/dba-readonly-evidence/sql against production with a read-only account during authorized window; local synthetic DB validation 7/7 exit=0 only, no production evidence yet.",
+    "opsCanExecute": "Ops can directly execute collect-ops-readonly.sh and 8 checklists in packages/ops-readonly-evidence during authorized read-only window; static read-only scan PASS; bash -n NOT_RUN on Windows WSL stub; no production access performed.",
+    "businessOwnerMustSign": ["D-01 old/new hazard authority", "D-02 hazards vs hazard_record boundary", "D-03 historical rectification retention/link", "D-04 accident data structure/personnel linkage", "D-05 hazard statistics/dashboard definitions", "D-06 statistics permission/data scope", "D-07 old H5 direct Feishu write stop/cutover", "D-08 miniprogram inclusion in first release", "D-09 Feishu replica read-only/not updated acceptance for PG-only", "D-10 user roles/org data scope", "D-11 first release modules open/closed", "D-12 business acceptor/release approver"],
+    "unresolvedProductionBlockers": ["B-01", "B-02", "B-03", "B-04", "B-05", "B-06", "B-07", "B-08", "B-09", "B-10", "B-11", "B-12", "B-13"],
+    "remainingHardGatesMinimumPc": 8,
+    "remainingHardGatesFullSystem": 12,
+    "externalPartiesToCoordinate": ["DBA", "Ops", "BusinessOwner", "DualBackendOwner", "Feishu app administrator (if included)", "Miniprogram engineering/ops (if included)", "Security/IndependentAcceptanceReviewer", "User/ReleaseCommander"]
+  },
+  "notExecuted": [
+    "production PostgreSQL connection/read/DDL/DML/migration/backfill/backup-restore drill",
+    "production server or cloud console access; certificate/nginx/process/port/old-entry read-only collection",
+    "production deploy/restart/traffic switch/rollback/nginx/cloudflare/certificate/env/worker/cron changes",
+    "cloud backup/PITR/retention confirmation and isolated restore drill",
+    "full browser E2E rerun on final candidate (spec list compile only 1 file/4 tests; historical BIF-02 4/4 bound af6d8fed)",
+    "legacy 25 test debt remediation/archive; 229 typecheck baseline debt fix; test_bif_01_hazard_e2e_v2 residue cleanup",
+    "business decisions signature (12/12 UNDECIDED); independent acceptance report; user release approval",
+    "pushing HSE business code/branch; modifying main/PR #7/G:\\hse-dashboard/D:\\WeChatProjects\\miniprogram-1; installing Docker/WSL/new dependencies"
+  ],
+  "boundaries": {
+    "productionStatus": "PRODUCTION_NOT_READY",
+    "noProductionChange": true,
+    "materialsAreNotProductionEvidence": true,
+    "noBlockerOrGateClosed": true,
+    "allDbEvidenceFromIsolatedSyntheticDb": "127.0.0.1:55437/test_bif_02_browser_e2e",
+    "publicUploadContainsProductionSecretsOrData": false
+  },
+  "artifacts": {
+    "finalIntegrationReport": "FINAL-INTEGRATION-REPORT.md",
+    "gateLedgerMarkdown": "analysis/F-UNIQUE-PRODUCTION-GATE-LEDGER.md",
+    "gateLedgerJson": "analysis/F-UNIQUE-PRODUCTION-GATE-LEDGER.json",
+    "tsBaselineReport": "analysis/TS-BASELINE-COMPARISON-REPORT.md",
+    "consistencyReport": "analysis/A-F-CONSISTENCY-VERIFICATION-REPORT.md",
+    "securityScan": "evidence/SECURITY_SCAN.json",
+    "environmentAndScope": "evidence/ENVIRONMENT-AND-SCOPE.json",
+    "manifest": "MANIFEST.json",
+    "sha256sums": "SHA256SUMS",
+    "zip": "HSE-EXTERNAL-GATE-HANDOFF-01.zip"
+  }
+}
