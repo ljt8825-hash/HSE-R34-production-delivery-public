@@ -1,0 +1,137 @@
+{
+  "startedAt": "2027-01-01T12:36:05.140Z",
+  "host": "127.0.0.1",
+  "port": 55437,
+  "user": "postgres",
+  "databases": {
+    "fresh": "test_gl_accel02_d4",
+    "idempotent": "test_gl_accel02_d1",
+    "fail": "test_gl_accel02_d2",
+    "rollback": "test_gl_accel02_d3"
+  },
+  "scenarios": {
+    "fresh": {
+      "exitCode": 0,
+      "applied": [
+        "001",
+        "005",
+        "006",
+        "007",
+        "008",
+        "009",
+        "010",
+        "011",
+        "012",
+        "013",
+        "014"
+      ],
+      "ledgerCount": 11,
+      "shaAllMatch": true,
+      "shaCheck": [
+        {
+          "version": "001",
+          "match": true,
+          "ledgerSha": "f983bad5ba1cba249d4efa0bdeeae576eaca5d6fd51753b14ee94fbfc3639c01",
+          "fileSha": "f983bad5ba1cba249d4efa0bdeeae576eaca5d6fd51753b14ee94fbfc3639c01"
+        },
+        {
+          "version": "005",
+          "match": true,
+          "ledgerSha": "5d3812e5655c5fa4e90478aab4b3e729de7c4120cf80e2a04e792917806daf63",
+          "fileSha": "5d3812e5655c5fa4e90478aab4b3e729de7c4120cf80e2a04e792917806daf63"
+        },
+        {
+          "version": "006",
+          "match": true,
+          "ledgerSha": "c445f4cbfa697eace58190bdf75f6873380a88819fa3de35e40a043050bfeb90",
+          "fileSha": "c445f4cbfa697eace58190bdf75f6873380a88819fa3de35e40a043050bfeb90"
+        },
+        {
+          "version": "007",
+          "match": true,
+          "ledgerSha": "a81289efdfab25062fda9ac6b8ac630900998f789beb782ad283000fa4fe4431",
+          "fileSha": "a81289efdfab25062fda9ac6b8ac630900998f789beb782ad283000fa4fe4431"
+        },
+        {
+          "version": "008",
+          "match": true,
+          "ledgerSha": "ba7da4ea825056e7d20608ac0abc1655b36d9a4d095943fe5dac563795f82f5f",
+          "fileSha": "ba7da4ea825056e7d20608ac0abc1655b36d9a4d095943fe5dac563795f82f5f"
+        },
+        {
+          "version": "009",
+          "match": true,
+          "ledgerSha": "f8031813aefa5e8a9d15ffe93ca46cd43b9882bc688d5647b01c4f1b9e7eef04",
+          "fileSha": "f8031813aefa5e8a9d15ffe93ca46cd43b9882bc688d5647b01c4f1b9e7eef04"
+        },
+        {
+          "version": "010",
+          "match": true,
+          "ledgerSha": "e081c317b0e6dbec66dc86d8c57e917b1d50c1d306c30c10cc182e2c52218c4b",
+          "fileSha": "e081c317b0e6dbec66dc86d8c57e917b1d50c1d306c30c10cc182e2c52218c4b"
+        },
+        {
+          "version": "011",
+          "match": true,
+          "ledgerSha": "e741437ac271526f3ba857928a3c2726e519b997f6ee4f6eb1cb29714cf011fa",
+          "fileSha": "e741437ac271526f3ba857928a3c2726e519b997f6ee4f6eb1cb29714cf011fa"
+        },
+        {
+          "version": "012",
+          "match": true,
+          "ledgerSha": "286258ed1943a327ed669981fcef8a6b2b43db70826551e4b3661fe74a7ffcc6",
+          "fileSha": "286258ed1943a327ed669981fcef8a6b2b43db70826551e4b3661fe74a7ffcc6"
+        },
+        {
+          "version": "013",
+          "match": true,
+          "ledgerSha": "0829c7da36fa67e7daed275cbdc284a02bdba8e6660f944d37d4a33a99d29131",
+          "fileSha": "0829c7da36fa67e7daed275cbdc284a02bdba8e6660f944d37d4a33a99d29131"
+        },
+        {
+          "version": "014",
+          "match": true,
+          "ledgerSha": "7243e9994dc2ddb5925de223a0442c5ea7ed306ba88d49c6294e5e3ece62dae5",
+          "fileSha": "7243e9994dc2ddb5925de223a0442c5ea7ed306ba88d49c6294e5e3ece62dae5"
+        }
+      ],
+      "counts": {
+        "tables": 204,
+        "views": 12,
+        "indexes": 950,
+        "foreignKeys": 57,
+        "checkConstraints": 1390,
+        "triggers": 21,
+        "sequences": 187
+      }
+    },
+    "idempotent": {
+      "exitCode": 0,
+      "appliedCount": 0,
+      "ledgerCount": 11,
+      "appliedVersions": []
+    },
+    "fail": {
+      "exitCode": 0,
+      "failureMessage": "relation \"public.__no_such_table_xyz\" does not exist",
+      "rolledBack": true,
+      "dirtyTablePersisted": false,
+      "ledgerCount": 0
+    },
+    "rollback": {
+      "exitCode": 0,
+      "ledgerCountBefore": 11,
+      "downResult": {
+        "version": "006",
+        "status": "rolled_back"
+      },
+      "ledgerCountAfterDown": 10,
+      "auditTableKept": true,
+      "reapplyVersions": [
+        "006"
+      ],
+      "ledgerCountAfterReapply": 11
+    }
+  },
+  "finishedAt": "2027-01-01T12:36:06.808Z"
+}

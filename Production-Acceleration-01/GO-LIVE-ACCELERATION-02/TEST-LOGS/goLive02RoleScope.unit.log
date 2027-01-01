@@ -1,0 +1,39 @@
+PASS __tests__/goLive02RoleScope.unit.test.js
+  1. classifyHazardRole 角色范围分类
+    √ 公司级角色 → COMPANY（跨组织全量只读） (4 ms)
+    √ 乡镇/单位执行角色 → IDENTITY（身份链子树收敛） (1 ms)
+    √ 只读查看者 → LEGACY_READONLY；既有执行/管理角色 → LEGACY_EXEC (1 ms)
+    √ 未配置/历史遗留岗位/空角色 → UNKNOWN（fail-closed 分类） (1 ms)
+    √ 注册表集合互不交叉，且 hse_manager 保留在公司级清单
+  2. resolveHazardRoleScope 服务层范围
+    √ 公司级角色：restricted=false，不追加组织条件 (2 ms)
+    √ 只读/既有执行角色：restricted=false（既有行为保留，写权限由路由码兜底） (1 ms)
+    √ UNKNOWN 角色：fail-closed（restricted=true, allowed=false），不查询业务表
+    √ 身份链角色：解析出在职组织子树 → restricted=true 且 allowed=true (2 ms)
+    √ 身份链角色：未绑定员工 → denied（fail-closed） (1 ms)
+    √ 无登录用户：服务层不提前 403，交由动作自身身份校验（内部调用/未识别身份契约） (1 ms)
+  3. 权限码矩阵不变量
+    √ 未知角色 getPermissionsForRole 返回空集合（不回落 viewer 只读）
+    √ hse_manager 合法访问不被误伤：保留隐患读取/统计/导出/复查/关闭等权限码
+    √ production：无删除/复查/关闭码；条件持有本单位统计/导出码 (1 ms)
+    √ viewer：仅只读码，无统计/导出/写码 (1 ms)
+    √ NaN (1 ms)
+    √ ROLE_PERMISSIONS_MAP 中 safety_manager / dept_manager 等历史遗留岗位不存在 (1 ms)
+  4. 权限中间件 401/403 边界
+    √ requirePermission：无 req.user → 401 (1 ms)
+    √ requirePermission：角色缺少所需码 → 403
+    √ requirePermission：持有所需码 → next() 放行
+    √ NaN (1 ms)
+    √ requireRole：无 req.user → 401；角色不在清单 → 403；命中 → next()
+    √ requireRole：空角色清单 fail-closed，拒绝所有请求
+  5. 统计域组织范围
+    √ 公司级角色清单与 hazardScope 注册表同源 (1 ms)
+    √ 公司级角色：统计 SQL 不注入组织归属条件 (1 ms)
+    √ 未配置角色走身份链；解析失败 → unavailable fail-closed（不查业务台账）
+    √ 身份链可解析的 production：统计 SQL 注入 responsible_dept_id 范围
+
+Test Suites: 1 passed, 1 total
+Tests:       27 passed, 27 total
+Snapshots:   0 total
+Time:        0.448 s, estimated 1 s
+Ran all test suites matching goLive02RoleScope.unit.test.js.

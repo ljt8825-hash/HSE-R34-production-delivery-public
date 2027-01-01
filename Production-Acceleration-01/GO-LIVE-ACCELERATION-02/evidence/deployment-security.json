@@ -1,0 +1,76 @@
+{
+  "workstream": "HSE-GO-LIVE-ACCELERATION-02 / E 线（部署安全与健康检查加固）",
+  "candidate": {
+    "worktree": "F:\\hse-production-acceleration-02\\worktrees\\go-live-acceleration-02",
+    "branch": "integration/hse-go-live-acceleration-02",
+    "baselineHead": "b4422d8fef0c00e9e7fdf834f29614f6736ce2f3"
+  },
+  "checkedAt": "2027-01-01T12:26:00+08:00",
+  "host": { "os": "Windows 11", "node": "C:\\Program Files\\nodejs\\node.exe", "pg": "127.0.0.1:55437 trust" },
+  "changes": {
+    "added": [
+      "server/utils/appVersion.js",
+      "server/services/healthLedgerService.js",
+      "server/__tests__/goLive02Health.unit.test.js"
+    ],
+    "modified": [
+      "server/app.js",
+      "server/config/db.js",
+      "sql/auth_schema.sql",
+      "Dockerfile",
+      "docker-entrypoint.sh",
+      "deploy/.env.production.example",
+      "deploy/native/env/hse-api.env.example",
+      "deploy/README.md"
+    ]
+  },
+  "versionCompatibility": {
+    "appVersionSource": ["server/package.json", "env:APP_VERSION", "env:BUILD_VERSION", "env:GIT_COMMIT"],
+    "ledgerTable": "public.schema_migrations",
+    "minRequiredVersion": "014",
+    "readOnly": true,
+    "failClosed": {
+      "production": "ledger missing/unavailable/incompatible -> unhealthy HTTP 503",
+      "nonProduction": "ledger unknown reported as informational; existing local/no-DB and test compatibility preserved",
+      "overrideEnv": "HEALTH_STRICT_LEDGER=true|false"
+    }
+  },
+  "weakDefaultsRemoved": [
+    "sql/auth_schema.sql: default admin/admin123 bcrypt seed INSERT removed",
+    "Dockerfile: baked-in DB_PASSWORD=postgres default removed; DB_USER postgres superuser default replaced with hse_app",
+    "docker-entrypoint.sh: PGPASSWORD:-postgres weak default removed; in-memory fallback disabled by default (ALLOW_IN_MEMORY_FALLBACK=true opt-in); DB timeout exits 1 in production"
+  ],
+  "tls": {
+    "dbSslMode": "DB_SSLMODE require|verify-ca|verify-full honored in server/config/db.js; unset -> ssl disabled (local/test compat)",
+    "https": "Nginx terminates TLS; deploy/nginx/hse.conf has 443 + 80->443 redirect; HSTS documented; deploy/nginx.conf remains internal 80 behind external termination",
+    "trustProxy": "TRUST_PROXY=1 only behind trusted reverse proxy"
+  },
+  "verification": [
+    { "item": "node --check app.js", "exit": 0 },
+    { "item": "node --check config/db.js", "exit": 0 },
+    { "item": "node --check utils/appVersion.js", "exit": 0 },
+    { "item": "node --check services/healthLedgerService.js", "exit": 0 },
+    { "item": "node --check __tests__/goLive02Health.unit.test.js", "exit": 0 },
+    { "item": "jest goLive02Health.unit.test.js", "exit": 0, "tests": "17 passed" },
+    { "item": "jest auth-gate.unit.test.js (regression)", "exit": 0, "tests": "50 passed" },
+    { "item": "jest sprint07-fix01-production-env-guard.unit.test.js (regression)", "exit": 0, "tests": "13 passed" },
+    { "item": "deploy/native/scripts/validate-native-deploy.cjs", "exit": 0, "checks": 88, "passed": 88, "failed": 0, "systemdRuntimeStatus": "NOT_RUN_WINDOWS_HOST" },
+    { "item": "isolated PG ledger readonly test_gl_accel02_e", "exit": 0, "latestVersion": "014", "compatibility": "compatible", "strictDecision": { "status": "ok", "httpCode": 200 } }
+  ],
+  "notRun": [
+    "Linux systemd 起停/重载（本机无 WSL/Docker）",
+    "PM2 常驻进程运行态",
+    "Docker Compose 真实起停与镜像构建",
+    "真实 Nginx 重载与线上流量切换",
+    "生产数据库连接与生产 HTTPS 证书校验"
+  ],
+  "outOfScopeUntouched": [
+    "server/db/migrations/",
+    "server/sql/",
+    "migration runner",
+    "server/services/mobileV1OpsService.js",
+    "server/services/hazardService.js",
+    "server/services/hazardScope.js",
+    "server/services/statisticsTrustService.js"
+  ]
+}

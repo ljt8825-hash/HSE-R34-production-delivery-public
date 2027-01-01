@@ -1,0 +1,122 @@
+{
+  "line": "HSE-GO-LIVE-ACCELERATION-02 mobile P1-1 + P1-2",
+  "generatedAt": "2027-01-01",
+  "worktree": "F:\\hse-production-acceleration-02\\worktrees\\go-live-acceleration-02",
+  "branch": "integration/hse-go-live-acceleration-02",
+  "baselineHead": "b4422d8fef0c00e9e7fdf834f29614f6736ce2f3",
+  "headVerified": true,
+  "environment": {
+    "os": "Windows 11",
+    "node": "v24.18.0",
+    "pg": "17.10",
+    "pgHost": "127.0.0.1",
+    "pgPort": 55437,
+    "pgAuth": "trust",
+    "testDb": "test_gl_accel02_ab",
+    "otherTaskDbsTouched": false,
+    "productionConnected": false,
+    "newDependenciesInstalled": false,
+    "gitWriteOps": "none (no add/commit/push/checkout/reset/restore)"
+  },
+  "featureFlag": {
+    "envVar": "MOBILE_V1_HAZARD_WRITES_ENABLED",
+    "default": "disabled",
+    "enabledWhen": "exactly 'true' (case-insensitive, trimmed)",
+    "disabledResponse": {
+      "httpStatus": 403,
+      "code": "MOBILE_HAZARD_WRITE_DISABLED"
+    }
+  },
+  "changes": [
+    {
+      "file": "server/services/mobileV1OpsService.js",
+      "type": "modified",
+      "locations": [
+        {"line": 31, "desc": "P1-1 gate constants/helpers comment block"},
+        {"line": 46, "desc": "mobileHazardWritesEnabled()"},
+        {"line": 50, "desc": "denyMobileHazardWrite()"},
+        {"line": 237, "func": "submitPatrol", "change": "owner-scoped idempotency + ON CONFLICT (client_request_id) WHERE client_request_id IS NOT NULL DO NOTHING"},
+        {"line": 421, "func": "createTask", "change": "owner-scoped idempotency + ON CONFLICT DO NOTHING"},
+        {"line": 639, "func": "submitHazard", "change": "gate entry; owner-scoped idempotency; cross-user 409; ON CONFLICT DO NOTHING; conflict recheck; opts.allowGateBypass"},
+        {"line": 764, "func": "assignHazard", "change": "gate entry before any DB read"},
+        {"line": 784, "func": "rectifyHazard", "change": "gate entry before any DB read"},
+        {"line": 802, "func": "reviewHazard", "change": "gate entry before any DB read"}
+      ]
+    },
+    {
+      "file": "server/__tests__/gl-accel02-mobile-write.gate.unit.test.js",
+      "type": "added",
+      "scope": "unit, no DB, db stub"
+    },
+    {
+      "file": "server/__tests__/gl-accel02-mobile-write.idempotency.integration.test.js",
+      "type": "added",
+      "scope": "real PG integration, runInBand"
+    }
+  ],
+  "forbiddenFilesTouched": [
+    "server/services/hazardService.js",
+    "server/services/hazardScope.js",
+    "server/services/statisticsTrustService.js",
+    "server/db/migrations/",
+    "server/sql/",
+    "deploy/",
+    "sql/auth_schema.sql",
+    "health check / startup entry"
+  ],
+  "tests": [
+    {
+      "name": "P1-1/P1-2 gate unit",
+      "file": "server/__tests__/gl-accel02-mobile-write.gate.unit.test.js",
+      "config": "jest.config.js",
+      "command": "node node_modules\\jest\\bin\\jest.js __tests__/gl-accel02-mobile-write.gate.unit.test.js --config jest.config.js --runInBand --ci",
+      "exitCode": 0,
+      "suitesPassed": 1,
+      "testsPassed": 4,
+      "testsTotal": 4,
+      "log": "F:\\HSE-GO-LIVE-ACCELERATION-02\\TEST-LOGS\\p1-1-gate-unit.log"
+    },
+    {
+      "name": "P1-1/P1-2 real PG integration",
+      "file": "server/__tests__/gl-accel02-mobile-write.idempotency.integration.test.js",
+      "config": "jest.integration.config.js",
+      "command": "node node_modules\\jest\\bin\\jest.js __tests__/gl-accel02-mobile-write.idempotency.integration.test.js --config jest.integration.config.js --runInBand --ci",
+      "env": "ALLOW_INTEGRATION_TESTS=true NODE_ENV=test DB_NAME=DB_DATABASE=R03_TEST_PG_DBNAME=test_gl_accel02_ab DB_HOST=127.0.0.1 DB_PORT=55437 DB_USER=postgres",
+      "exitCode": 0,
+      "suitesPassed": 1,
+      "testsPassed": 7,
+      "testsTotal": 7,
+      "log": "F:\\HSE-GO-LIVE-ACCELERATION-02\\TEST-LOGS\\p1-2-idempotency-integration.log",
+      "cases": [
+        "unauthenticated hazard write -> 401, zero row changes",
+        "default-closed submit/assign/rectify/review -> 403 MOBILE_HAZARD_WRITE_DISABLED, hazards/versions/audit unchanged",
+        "read-only endpoints unaffected by gate",
+        "same clientRequestId retry returns same record, no duplicate",
+        "cross-user reuse of clientRequestId -> 409 CLIENT_REQUEST_ID_CONFLICT, cannot read others' hazard",
+        "8 concurrent same-key submits -> single row, single record id",
+        "new hazard stays discovered; no hazard_versions/sys_operation_log rows (residual gap documented)"
+      ]
+    }
+  ],
+  "dbPostCheck": {
+    "hazards": 0,
+    "hazard_versions": 0,
+    "sys_operation_log": 0,
+    "users": 0,
+    "employee": 0,
+    "note": "fixtures cleaned by exact created ids; no global MAX(id)/global cleanup"
+  },
+  "notRun": [
+    "full Jest suite (owned by main execution line)",
+    "TypeScript check",
+    "browser E2E",
+    "existing sprint04-mobile-v1.pg.integration.test.js hazard-flow assertions (inconsistent with default gate; main line to adjudicate)",
+    "training submit ON CONFLICT hardening (out of P1-2 hazard scope)",
+    "real network jitter/timeout injection"
+  ],
+  "residualGaps": [
+    "mobile hazard submit still does not write hazard_versions or sys_operation_log; pending migration to PC hazardService create",
+    "mobile hazard transitions are closed until aligned to PC state machine, transaction/row-lock/audit and pass-fail review_result vocab"
+  ],
+  "status": "PASS_WITH_GAPS"
+}

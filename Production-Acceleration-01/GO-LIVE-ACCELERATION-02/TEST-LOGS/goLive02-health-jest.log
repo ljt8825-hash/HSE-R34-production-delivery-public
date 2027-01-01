@@ -1,0 +1,89 @@
+  console.warn
+    [CONFIG] 以下推荐变量未设置，将使用默认值: CORS_ORIGINS
+
+    [0m [90m 89 |[39m   [36mconst[39m missingRecommended [33m=[39m [33mRECOMMENDED_ENV_VARS[39m[33m.[39mfilter(key [33m=>[39m [33m![39mprocess[33m.[39menv[key])[33m;[39m
+     [90m 90 |[39m   [36mif[39m (missingRecommended[33m.[39mlength [33m>[39m [35m0[39m) {
+    [31m[1m>[22m[39m[90m 91 |[39m     console[33m.[39mwarn([32m`[CONFIG] 以下推荐变量未设置，将使用默认值: ${missingRecommended.join(', ')}`[39m)[33m;[39m
+     [90m    |[39m             [31m[1m^[22m[39m
+     [90m 92 |[39m   }
+     [90m 93 |[39m
+     [90m 94 |[39m   [90m// 4. 校验密钥强度[39m[0m
+
+      at warn (utils/validateEnv.js:91:13)
+      at Object.validateEnv (routes/auth.js:19:1)
+      at Object.require (app.js:40:20)
+      at Object.require (__tests__/goLive02Health.unit.test.js:22:13)
+
+  console.warn
+    [WARNING] JWT_SECRET 长度 (30) 小于建议的最小长度 (32)
+
+    [0m [90m 114 |[39m
+     [90m 115 |[39m   [36mif[39m (value[33m.[39mlength [33m<[39m minLength) {
+    [31m[1m>[22m[39m[90m 116 |[39m     console[33m.[39mwarn([32m`[WARNING] ${envName} 长度 (${value.length}) 小于建议的最小长度 (${minLength})`[39m)[33m;[39m
+     [90m     |[39m             [31m[1m^[22m[39m
+     [90m 117 |[39m   }
+     [90m 118 |[39m }
+     [90m 119 |[39m[0m
+
+      at warn (utils/validateEnv.js:116:13)
+      at validateSecretStrength (utils/validateEnv.js:95:3)
+      at Object.validateEnv (routes/auth.js:19:1)
+      at Object.require (app.js:40:20)
+      at Object.require (__tests__/goLive02Health.unit.test.js:22:13)
+
+  console.error
+    [FATAL] import.js: PYTHON_PATH 环境变量未设置，智能导入功能不可用
+
+    [0m [90m 17 |[39m [36mconst[39m [33mPYTHON_PATH[39m [33m=[39m process[33m.[39menv[33m.[39m[33mPYTHON_PATH[39m[33m;[39m
+     [90m 18 |[39m [36mif[39m ([33m![39m[33mPYTHON_PATH[39m) {
+    [31m[1m>[22m[39m[90m 19 |[39m   console[33m.[39merror([32m'[FATAL] import.js: PYTHON_PATH 环境变量未设置，智能导入功能不可用'[39m)[33m;[39m
+     [90m    |[39m           [31m[1m^[22m[39m
+     [90m 20 |[39m }
+     [90m 21 |[39m [90m// 解析脚本路径[39m
+     [90m 22 |[39m [36mconst[39m [33mPARSER_SCRIPT[39m [33m=[39m path[33m.[39mjoin(__dirname[33m,[39m [32m'..'[39m[33m,[39m [32m'..'[39m[33m,[39m [32m'scripts'[39m[33m,[39m [32m'import_parser.py'[39m)[33m;[39m[0m
+
+      at Object.error (services/importShared.js:19:11)
+      at Object.require (services/importExcelService.js:18:16)
+      at Object.require (controllers/import.js:11:28)
+      at Object.require (routes/import/main.js:22:5)
+      at Object.require (routes/import.js:31:17)
+      at Object.require (app.js:46:22)
+      at Object.require (__tests__/goLive02Health.unit.test.js:22:13)
+
+2027-01-01 20:23:55.327 [32minfo[39m: [frontend] 未托管 dist，根路径回退重定向至 http://localhost:5173 {"service":"safety-dashboard-server","version":"4.1","env":"test"}
+  console.log
+    [MaterialPrice] 数据库表 hse_material_price 已就绪
+
+      at log (routes/hse-material-price.js:47:13)
+
+2027-01-01 20:23:57.625 [32mhttp[39m [38e391988d6145b8]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/health","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":19,"contentLength":"231"}
+2027-01-01 20:23:57.648 [32mhttp[39m [1c06820338344746]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/health/ready","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":3,"contentLength":"351"}
+2027-01-01 20:23:57.659 [31merror[39m [f3bcd3a7c4974c0d]: 请求处理失败 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/health/ready","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":503,"responseTimeMs":3,"contentLength":"204"}
+PASS __tests__/goLive02Health.unit.test.js (93.088 s)
+  E 线：应用版本解析（可追溯）
+    √ 默认读取 server/package.json 版本，source 标注包来源 (5 ms)
+    √ APP_VERSION 环境变量覆盖包版本，source 标注 env (1 ms)
+    √ GIT_COMMIT 截断到 40 字符 (1 ms)
+  E 线：迁移版本比较与账本兼容判定
+    √ 三位数字版本按数值比较 (2 ms)
+    √ 账本正常：返回最新版本与应用计数
+    √ 账本缺表（42P01）→ missing
+    √ 其他查询错误 → unavailable
+    √ 满足最低要求 → compatible
+    √ 低于最低要求 → incompatible
+    √ 账本缺失/不可读 → unknown
+  E 线：fail-closed 状态决策
+    √ 生产 strict：账本 unknown → unhealthy / 503
+    √ 生产 strict：版本过低 → unhealthy / 503
+    √ 非生产：账本 unknown 不单独降级已连库服务（本机无 DB 兼容） (1 ms)
+    √ strict 判定：production 为 true，test 为 false；HEALTH_STRICT_LEDGER 覆盖
+  E 线：健康/就绪端点（mock 池）
+    √ 匿名 GET /api/health 返回 200，含应用版本，不含 database/memory/ai (59 ms)
+    √ GET /api/health/ready：DB 可达且账本满足要求 → 200 ready，含账本版本 (10 ms)
+    √ GET /api/health/ready：DB 不可达 → 503 not_ready (12 ms)
+
+Test Suites: 1 passed, 1 total
+Tests:       17 passed, 17 total
+Snapshots:   0 total
+Time:        103.577 s
+Ran all test suites within paths "__tests__\goLive02Health.unit.test.js".

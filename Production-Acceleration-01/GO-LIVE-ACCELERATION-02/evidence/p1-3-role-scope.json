@@ -1,0 +1,121 @@
+{
+  "workline": "HSE-GO-LIVE-ACCELERATION-02 / P1-3 角色与行级数据权限",
+  "repo": "F:\\hse-production-acceleration-02\\worktrees\\go-live-acceleration-02",
+  "branch": "integration/hse-go-live-acceleration-02",
+  "baselineHead": "b4422d8fef0c00e9e7fdf834f29614f6736ce2f3",
+  "gitOps": "未执行 git add/commit/push/checkout/reset/restore",
+  "modifiedFiles": [
+    "server/services/hazardScope.js",
+    "server/services/hazardService.js",
+    "server/services/statisticsTrustService.js",
+    "server/__tests__/fix09-hazard-safe-closure.unit.test.js",
+    "server/__tests__/hazard-create-idempotency.unit.test.js",
+    "server/__tests__/hazard-edit-delete-boundary.unit.test.js",
+    "server/__tests__/hazard-state-guard.unit.test.js",
+    "server/__tests__/hazardTransitionAudit.unit.test.js"
+  ],
+  "newTestFiles": [
+    "server/__tests__/goLive02RoleScope.unit.test.js",
+    "server/__tests__/goLive02RoleScope.integration.test.js"
+  ],
+  "untouchedLineFiles": [
+    "server/services/mobileV1OpsService.js",
+    "server/routes/mobile/**",
+    "server/db/migrations/**",
+    "server/sql/**",
+    "deploy/**",
+    "sql/auth_schema.sql",
+    "server/app.js",
+    "server/config/db.js",
+    "server/utils/appVersion.js",
+    "server/services/healthLedgerService.js"
+  ],
+  "testDatabase": {
+    "name": "test_gl_accel02_c",
+    "host": "127.0.0.1",
+    "port": 55437,
+    "user": "postgres",
+    "bootstrap": "server/scripts/local-test-bootstrap.ps1 -DatabaseName test_gl_accel02_c -Port 55437",
+    "productionContact": false,
+    "globalCleanup": "未使用全局 MAX(id)；测试数据带 GLC02- 前缀，afterAll 按前缀清理，已核验残留为 0"
+  },
+  "tests": [
+    {
+      "name": "goLive02RoleScope.unit.test.js",
+      "kind": "unit/mock",
+      "command": "pnpm exec jest goLive02RoleScope.unit.test.js --config jest.config.js --runInBand --ci",
+      "exitCode": 0,
+      "passed": 27,
+      "failed": 0,
+      "log": "TEST-LOGS/goLive02RoleScope.unit.log"
+    },
+    {
+      "name": "goLive02RoleScope.integration.test.js",
+      "kind": "integration/real-express-routes+isolated-PG",
+      "command": "pnpm exec jest goLive02RoleScope.integration.test.js --config jest.integration.config.js --runInBand --ci",
+      "env": {
+        "ALLOW_INTEGRATION_TESTS": "true",
+        "NODE_ENV": "test",
+        "DB_NAME": "test_gl_accel02_c",
+        "DB_DATABASE": "test_gl_accel02_c",
+        "R03_TEST_PG_DBNAME": "test_gl_accel02_c",
+        "DB_HOST": "127.0.0.1",
+        "DB_PORT": "55437",
+        "R03_TEST_PG_PORT": "55437",
+        "DB_USER": "postgres"
+      },
+      "exitCode": 0,
+      "passed": 30,
+      "failed": 0,
+      "log": "TEST-LOGS/goLive02RoleScope.integration.log"
+    }
+  ],
+  "regressionRuns": {
+    "relatedExistingUnitSuites": [
+      "statisticsTrust.unit.test.js",
+      "fix07-statistics-scope.unit.test.js",
+      "auth-gate.unit.test.js",
+      "r04-t2-permission-matrix-contract.unit.test.js",
+      "lineBOrgScopeClosure.unit.test.js",
+      "lineApersonnelRecordsOrgScope.unit.test.js",
+      "r04-t0b-pkg4-authz-and-routes.unit.test.js",
+      "fix09-hazard-safe-closure.unit.test.js",
+      "hazardTransitionAudit.unit.test.js",
+      "hazard-state-guard.unit.test.js",
+      "hazard-edit-delete-boundary.unit.test.js",
+      "hazard-create-idempotency.unit.test.js",
+      "hazard-ac-integration-contract.unit.test.js",
+      "inspectionHazardClosure03.unit.test.js",
+      "inspectionHazardLink02.unit.test.js",
+      "lineB-special-inspection-hazard-chain.unit.test.js",
+      "w4-inspection-hazard-bridge.unit.test.js"
+    ],
+    "note": "相关子集通过；全量 Jest / TS / 浏览器 E2E 由主执行线最终统一跑。"
+  },
+  "operationCoverage": {
+    "list": "covered",
+    "detail": "covered",
+    "statistics": "covered",
+    "export": "covered (endpoint /api/hazards/export 存在，hazardService.exportCsv)",
+    "update": "covered",
+    "rectify": "covered",
+    "submitReview": "covered",
+    "review": "covered",
+    "close": "covered",
+    "delete": "NOT_RUN in new integration; 由既有 hazard-edit-delete-boundary 等单元用例覆盖"
+  },
+  "rolesClassified": {
+    "company": ["system_admin", "admin", "hse_manager", "group_admin", "general_manager"],
+    "identity": ["production", "township_manager"],
+    "legacy_readonly": ["viewer"],
+    "legacy_exec": ["manager", "grid_inspector"],
+    "unknown": "未在上述清单显式配置的角色（含空角色、历史遗留岗位名 safety_manager/dept_manager/safety_officer/employee 等），服务层 fail-closed"
+  },
+  "undecided": [
+    "D-1 general_manager 在 ROLE_PERMISSIONS_MAP 中无权限码（空集合），但被统计域列入公司级；路由层因无码 403，服务层范围口径待业务裁定。",
+    "D-2 viewer 当前服务层不追加组织条件（既有行为回归保留）；是否收敛到本人单位只读属待业务书面裁定。",
+    "D-3 manager / grid_inspector 当前按既有执行角色保留服务层行为；其行级范围是否进一步收敛属待业务裁定。",
+    "D-4 历史遗留角色（safety_manager/dept_manager/safety_officer/employee）仅存在于 config/hseRules/roles.json 旧配置，不在现行 RBAC 映射内，按未知角色 fail-closed。"
+  ],
+  "status": "PASS_WITH_GAPS"
+}
