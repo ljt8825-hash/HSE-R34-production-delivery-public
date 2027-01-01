@@ -1,0 +1,336 @@
+{
+  "meta": {
+    "task": "HSE-GO-LIVE-ACCELERATION-01 · 工作线 E：业务规则与待决事项收敛",
+    "generatedDate": "2027-01-01",
+    "mode": "只读分析；未修改源码、未提交、未推送、未访问生产",
+    "candidate": {
+      "worktree": "F:\\hse-production-acceleration-01\\worktrees\\go-live-acceleration-01",
+      "branch": "integration/hse-go-live-acceleration-01",
+      "head": "edfbbcf847a766278a59b90e95be9c3955522c43",
+      "tree": "0ab7979f0b197a3a62d0dd86da96a52eb6d4f5b9",
+      "parent": "6b16b47fd60f37a439ec71f79b38190dfc1b981e"
+    },
+    "evidenceGrading": {
+      "strong": "当前候选代码静态核查 / 正式迁移链文件 / 路由-服务-SQL 调用链可复核",
+      "medium": "本机隔离 PG、本机 Mock 飞书、等价进程或本机单元/集成测试结果",
+      "none": "生产/预发/真实飞书 API/真实外部联调未连接，无证据，不得据本机结果推断生产结论"
+    },
+    "statusLegend": {
+      "TECH_RECOMMENDED": "技术侧已形成明确推荐，技术处置可先行，不因缺少签字栏阻断",
+      "BUSINESS_DECISION_REQUIRED": "涉及真实业务制度/职责/处罚/统计口径/组织任命/首发范围，须项目负责人作业务决定"
+    },
+    "scopeNote": "本轮聚焦 PC 主体系统；旧 H5、微信小程序改造仅评估首发边界与决策建议，不并入本轮改造承诺。"
+  },
+  "decisions": [
+    {
+      "id": "D-01",
+      "topic": "新旧隐患数据权威关系",
+      "status": "BUSINESS_DECISION_REQUIRED",
+      "techRecommendation": "过渡采用双轨并存、只读桥接：A 代 hazards 作为 PC/移动端/告警/统计当前读写台账；B 代 hazard_record 作为检查侧留痕；不新增跨代自动合并写入，不回填、不删表、不改写权威关系。",
+      "codeBehavior": [
+        "hazards 为 hazardService 全部隐患查询/计数/列表的目标表：server/services/hazardService.js:452,587,599,644-648,659,672,683,694,707；PC 路由挂载 server/app.js:449 (/api/hazards)。",
+        "A↔B 两代无声明式外键，代码层仅靠 hazards.hazard_source 文本软关联（prior E-AUDIT F-3，当前代码未见跨代 FK）。",
+        "正式迁移链 server/db/migrations/ 仅纳入 11 个 ^\\d{3}_*.sql（run-migrations.cjs:70 正则扫描）；hazard_record 建表来自历史扩展 SQL，不在正式迁移链。"
+      ],
+      "evidence": {
+        "strong": "hazards 为当前隐患主读写对象、跨代无 FK、迁移链边界（代码静态可复核）。",
+        "none": "生产两套台账行数、对应关系、孤儿/重复/漂移未只读核实。"
+      },
+      "impact": "权威口径未定前，隐患相关闭环写入与跨代统计不能作为首发承诺；若贸然收口到单表，历史记录可能无法映射且回滚困难。",
+      "recommendationRisk": "双轨延续期内不同报表可能引用不同台账，须在页面/报表标注数据源；软关联无 FK 兜底，存在悬挂/重复风险。",
+      "businessDecisionRequired": true,
+      "questionsForOwner": [
+        "业务上是否明确以 hazards 作为隐患唯一正式台账？",
+        "hazard_record 及其闭环表在业务口径中定位为检查过程留痕，还是与 hazards 并列的隐患台账？",
+        "在权威关系书面确认前，是否禁止跨两代自动合并写入与权威关系改写？"
+      ]
+    },
+    {
+      "id": "D-02",
+      "topic": "hazards 与 hazard_record 职责边界",
+      "status": "BUSINESS_DECISION_REQUIRED",
+      "techRecommendation": "短期职责分列、互不替代：hazards 承担正式隐患登记—分派—整改—复查—闭环；hazard_record 不作为正式隐患计数依据；B 代闭环表后续回挂/保留/归档待对账与迁移方案落地后再决。",
+      "codeBehavior": [
+        "hazards 仅 checker_id/fixer_id 两个人员外键字段（hazardService.js:399-400,853-854,931-932,1056-1057）；对 hazard_record/rectification_task/inspection_record 等无 REFERENCES 约束。",
+        "hazard_record DDL：server/sql/hse_employee_master_v64_extension.sql:269-302，无 REFERENCES；B 代闭环 hazard_id 逻辑挂 hazard_record.id，无 FK。",
+        "两代状态词表不同：A 代 discovered/processing/pending_review/closed；B 代 open/in_progress/pending_review/closed/rejected。"
+      ],
+      "evidence": {
+        "strong": "两代表结构、字段、状态词表与外键缺失（代码/SQL 静态可复核）。",
+        "none": "生产 hazard_record 及闭环表是否存在、有数据、被旧入口写入未核实。"
+      },
+      "impact": "职责边界不清会导致隐患计数、整改率、闭环率在两套口径间打架；B 代闭环不随首发开放。",
+      "recommendationRisk": "分列期间同一问题可能在两代各留一条记录，需报表显式区分，避免重复计入考核。",
+      "businessDecisionRequired": true,
+      "questionsForOwner": [
+        "hazards 的业务职责是否限定为正式隐患主台账（登记—分派—整改—复查—闭环）？",
+        "hazard_record 是否限定为检查/巡查过程留痕，不对外作为正式隐患计数依据？",
+        "B 代闭环表后续是回挂 hazards、保留独立、还是归档下线？"
+      ]
+    },
+    {
+      "id": "D-03",
+      "topic": "历史整改记录保留和关联",
+      "status": "BUSINESS_DECISION_REQUIRED",
+      "techRecommendation": "技术侧先行：历史记录原样只读；不回填、不合并、不归档下线；不执行 pending DDL；不新增声明式外键；无法解析的历史行保持 NULL。是否做单向回填或双向对账快照属数据治理/业务决定。",
+      "codeBehavior": [
+        "待审批关联列 DDL：server/sql/pending-approval/20261204_hazard_inspection_link.sql:15-39（hazards 增 hazard_record_id/inspection_record_id + 唯一索引 + 从 hazard_source 文本回填），文件头标注 EXTERNAL_APPROVAL_REQUIRED，未执行。",
+        "C 代 hse_rectifications/hse_reviews/hse_tasks 为历史工作流台账（prior E-AUDIT §2.5）。",
+        "迁移链只接受 db/migrations 下 ^\\d{3}_*.sql（run-migrations.cjs:70），pending-approval 目录不自动执行。"
+      ],
+      "evidence": {
+        "strong": "pending DDL 存在且标注待审批、未纳入正式迁移链；回填仅基于既有文本列。",
+        "none": "生产历史记录规模、映射、悬挂/重复、pending 列冲突未核实。"
+      },
+      "impact": "历史整改记录在权威关系未明前保持只读可追溯；若提前回填或加 FK，可能把悬挂数据锁进约束。",
+      "recommendationRisk": "只保留文本标记时，跨代关联依赖人工/后续对账，完整性不能由数据库兜底。",
+      "businessDecisionRequired": true,
+      "questionsForOwner": [
+        "历史整改/复查记录是否要求在新系统中保留可追溯（只读留痕即可），还是需要迁移进新台账？",
+        "是否允许在对账完成后做单向回填或双向对账快照？回填由谁验收、以哪份历史数据为准？"
+      ]
+    },
+    {
+      "id": "D-04",
+      "topic": "事故数据结构和人员关联规则",
+      "status": "BUSINESS_DECISION_REQUIRED",
+      "techRecommendation": "首发不启用事故台账：保持 fail-closed，缺表/缺列时事故接口返回 503 SCHEMA_NOT_READY，不静默降级成功；人员字段保持现状；历史事故不迁移。人员主键口径（统一 employee_id 还是保留独立人员表+映射对账）待事故立项结合对账裁定。",
+      "codeBehavior": [
+        "事故结构前置校验：server/services/accidentService.js:33-48（REQUIRED_SCHEMA 表/列）、:83-100（requireSchema，未就绪返回 schema-not-ready，controller 映射 503）。",
+        "事故附属表待审批 DDL：server/sql/pending-approval/20261229_accident_aux_tables.sql（EXTERNAL_APPROVAL_REQUIRED，未执行）。",
+        "事故人员在代码中走 accidents.personnel_id（leaderDashboardService.js:263,455；hseRiskProfileService.js:94），与 employee.id 的映射规则未在代码中裁定。"
+      ],
+      "evidence": {
+        "strong": "事故服务 fail-closed 行为、required 表/列清单、人员字段现状（代码静态可复核）。",
+        "none": "生产事故表/列/人员数据及映射未只读核实；事故全链 E2E 未在真实环境完成。"
+      },
+      "impact": "结构未就绪前事故模块不可用，写入口 503；若在人员口径未定前开放，事故责任人可能挂错人或对不上花名册。",
+      "recommendationRisk": "首发不启用事故台账意味着该业务在新系统中无电子化闭环，现场需继续沿用既有线下/旧渠道方式，须业务接受。",
+      "businessDecisionRequired": true,
+      "questionsForOwner": [
+        "首发是否暂不启用事故台账（事故登记/调查/整改/闭环不进入新系统）？",
+        "事故涉及人员以哪套人员标识为准（员工花名册 employee_id，还是保留事故侧独立人员标识并做映射对账）？",
+        "历史事故记录是否需要迁移进新系统？"
+      ]
+    },
+    {
+      "id": "D-05",
+      "topic": "隐患统计与驾驶舱统计口径",
+      "status": "BUSINESS_DECISION_REQUIRED",
+      "techRecommendation": "技术侧先行：不跨代 UNION、不合并两代记录；不同报表引用不同台账时在页面/API 响应显式标注数据源；空/未就绪按未启用展示，禁止用旧飞书数据填充，禁止把 0/空当真实指标。权威口径与回填明确后再评估是否统一到 hazards。",
+      "codeBehavior": [
+        "hse-statistics 路由头部声明隐患/三违/事故/培训/检查从业务台账实时统计（server/routes/hse-statistics.js:9-13）；统计范围经 statisticsTrustService 归一。",
+        "驾驶舱服务读 B 代 hazard_record：server/services/executiveCockpitService.js:218-219,649-650,924-925,958-959,994。",
+        "安全总览同时读 hazards（safetyOverviewService.js:160,164,168）与 hazard_record（:197,200）；领导看板读 hazards/violation_records/accidents（leaderDashboardService.js:263,264,280）。",
+        "口径偏差：executiveCockpitService.js:218-219,958-959 按 inspector_id/discover_date 关联 hazard_record，而 hazard_record DDL（hse_employee_master_v64_extension.sql:269-302）未见这两列，存在代码-结构不匹配（prior O-3，当前候选仍在）。"
+      ],
+      "evidence": {
+        "strong": "各报表实际数据源表、跨表 JOIN 字段（代码静态可复核）；inspector_id/discover_date 列在 hazard_record DDL 中缺失。",
+        "medium": "本机隔离库无法量化生产口径差异。",
+        "none": "生产各报表口径差异、看板数据源就绪性未核实。"
+      },
+      "impact": "口径未统一前，不同看板同一指标可能数值不一致；驾驶舱个别 JOIN 列缺失会导致对应留痕统计为空或报错风险。",
+      "recommendationRisk": "双指标分列明示会增加页面标注与核对成本；在权威台账确定前，跨报表一致性不能承诺。",
+      "businessDecisionRequired": true,
+      "questionsForOwner": [
+        "隐患/整改/闭环/事故等考核指标，分别以哪张台账、哪套状态口径为准？",
+        "是否接受首发期间不同看板按各自数据源出数并标注口径，待权威台账确定后再统一？"
+      ]
+    },
+    {
+      "id": "D-06",
+      "topic": "统计权限及数据范围",
+      "status": "BUSINESS_DECISION_REQUIRED",
+      "techRecommendation": "技术侧先行：统计权限不放宽、跨组织权限保持关闭；未授权默认拒绝（403）；范围未明按最小范围；复用现有读权限码（如 hse:overview:reports:view / hse:hazard:statistics:view）而不是新增宽松码。角色—层级—可见数据范围的对照表属业务授权裁定。",
+      "codeBehavior": [
+        "hse-statistics.js 端点未见显式 requireRole/requirePermission 守卫（routes/hse-statistics.js:38-59 直接调 statisticsTrust）；对照 bi.js:27-31 显式 requirePermission('hse:overview:reports:view')。",
+        "统计范围解析：statisticsTrustService.js:131-142；公司级角色 admin/system_admin/hse_manager/group_admin 全量（:43-47），其余角色走 hazardScope.resolveIdentityOrgScope，解析失败 fail-closed 返回 restricted+unavailable（:122-123,131-142）。",
+        "行级范围由 hazardScope/gridScope 在后端强制收敛，前端无法扩大授权（auth.js:430-431 注释；gridScope own_grid）。"
+      ],
+      "evidence": {
+        "strong": "统计路由守卫现状、范围解析与 fail-closed 逻辑（代码静态可复核）。",
+        "none": "生产用户/角色/权限清单、行级范围生效、越权探测无证据。"
+      },
+      "impact": "在角色—范围对照表裁定并补齐守卫前，统计接口按最小暴露处理；不能宣称权限已生产加固。",
+      "recommendationRisk": "最小暴露可能使部分管理层角色暂时看不到本级统计；对照表落地后再按需开放。",
+      "businessDecisionRequired": true,
+      "questionsForOwner": [
+        "哪些角色（公司/乡镇/单位/网格/查看者）分别可以看哪个层级、哪些范围的统计数据？",
+        "统计读权限是复用现有权限码，还是需要为新统计报表单独设权限码？"
+      ]
+    },
+    {
+      "id": "D-07",
+      "topic": "旧 H5 直写 Feishu 的停写和切换方案",
+      "status": "BUSINESS_DECISION_REQUIRED",
+      "techRecommendation": "首发维持旧 H5 作为现场采集唯一来源；新 PG 不为三违/网格巡查等同业务开写入；不做双向同步；不人工导入冒充迁移。逐业务停写与切流须在旧入口只读盘点、逐项签认后进行。",
+      "codeBehavior": [
+        "当前 Express 后端只挂载 /api/mobile/auth（app.js:463）、/api/wechat-auth（:465）、/api/mobile/v1（:467）；旧 H5 直写飞书主台账的链路不在本 Express 候选代码内（prior TASK-D §1）。",
+        "旧 H5 自 2026-09-18 只写飞书主台账 base WX9TbTqJKa7sywsgrU4cVoKdnXb / tbl5QiCv5Qbal044（17 列），覆盖三违/网格巡查；旧 Worker 不连 PG（prior register D-07 facts）。",
+        "本后端 WPS 多维表同步（wpsGridSyncService / wpsGridPullEngine，WPS_GRID_SYNC 开关）为独立 WPS 链路，不等同旧 H5 飞书链路。"
+      ],
+      "evidence": {
+        "strong": "本 Express 后端挂载的移动端路由清单（app.js 静态可复核）。",
+        "none": "旧 H5 托管/版本、旧 Worker 进程调度、实际写入飞书表集合、历史对账结果未生产核实。"
+      },
+      "impact": "新旧并行期间存在两个独立写入源；在停写/切流方案签认前，不能切断旧入口，也不能宣称新 PG 已承接现场采集。",
+      "recommendationRisk": "继续双轨意味着现场数据长期以飞书为主，PG 侧相关业务后续切流时仍需完整对账与补录。",
+      "businessDecisionRequired": true,
+      "questionsForOwner": [
+        "首发期间是否继续以旧 H5/旧渠道作为现场采集唯一来源，新系统不开同业务写入？",
+        "由谁、在什么时点对旧 H5 实际写入的飞书表集合做只读盘点并逐项签认？后续逐业务停写/切流的顺序和验收标准是什么？"
+      ]
+    },
+    {
+      "id": "D-08",
+      "topic": "小程序是否纳入最小首发",
+      "status": "BUSINESS_DECISION_REQUIRED",
+      "techRecommendation": "技术推荐：小程序不纳入最小 PC 首发；继续沿用旧入口运行，不切断旧域名/Worker，不宣称小程序可用。后续批次按逐页迁移/鉴权/数据权限/真机验收单独切流。纳入首发的前提是关闭 B-07 并通过 G-6。",
+      "codeBehavior": [
+        "/api/mobile/v1 聚合 mobileAuthGuard + profile/legacy/attachments/activities 子路由（mobileV1.js:12-16）；legacy 覆盖 roster/org subordinates/hazard/patrol/assign/training 等端点（mobileV1Legacy.js:45-80）。",
+        "小程序前端存在于 miniprogram/ 目录，api 客户端指向 mobileV1（miniprogram/miniprogram/api/mobileV1.ts），但逐页鉴权、数据权限、PG 持久化与真机验收未完成（prior B-07）。",
+        "本候选后端未挂载旧 /api/mobile/* 非 v1 兼容路由。"
+      ],
+      "evidence": {
+        "strong": "v1 路由覆盖范围与守卫现状（代码静态可复核）。",
+        "none": "生产小程序版本、旧接口流量、验收记录、数据权限核对无证据。"
+      },
+      "impact": "小程序不纳入首发可避免未验收移动端暴露业务风险；若强行纳入，须先补齐逐页迁移与验收。",
+      "recommendationRisk": "首发不含小程序，一线移动上报暂不能走新小程序，业务侧需接受该缺口并继续旧渠道。",
+      "businessDecisionRequired": true,
+      "questionsForOwner": [
+        "是否书面确认小程序不纳入本次首发、继续旧入口运行、不做可用性承诺？",
+        "后续哪些移动业务页面优先迁移到小程序，各自的验收口径是什么？"
+      ]
+    },
+    {
+      "id": "D-09",
+      "topic": "Feishu 副本 PG-only 首发期间暂不更新",
+      "status": "BUSINESS_DECISION_REQUIRED",
+      "techRecommendation": "技术推荐：PG-only 首发，保持 FEISHU_SYNC_ENABLED=false；Outbox→真实飞书同步不启用；PG 为唯一权威，飞书仅作只读副本且首发期间允许滞后。开启真实同步前必须关闭 B-08 并通过 G-6。",
+      "codeBehavior": [
+        "Outbox Worker fail-closed：feishuOutboxWorker.js:1594-1595（非 true 拒绝启动）；outboxWorkerRuntime.js:72-73（FEISHU_SYNC_ENABLED 未显式 true 拒绝启动）。",
+        "Worker 另需真实 feishuClient 配置，未配置真实 client 拒绝启动（feishuOutboxWorker.js:1670）。",
+        "PG Outbox 与业务数据同事务写入，Worker 异步幂等同步飞书；飞书不反向覆盖 PG（prior B-08）。"
+      ],
+      "evidence": {
+        "strong": "同步开关默认关闭与 fail-closed 启动守卫（代码静态可复核）。",
+        "medium": "本机 Mock 下 Worker 心跳/消费/幂等/重试/恢复/单实例已验证；多数业务服务未见入队 Outbox。",
+        "none": "真实飞书凭据/API 成功率/限流/对账/Outbox 监控未在真实外部环境验证。"
+      },
+      "impact": "PG-only 首发期间飞书侧副本不更新，看飞书的人看不到新系统数据；须业务明确接受该滞后。",
+      "recommendationRisk": "副本滞后期间如有人以飞书表为准做上报/考核，会与 PG 权威数据不一致；须在管理口径上说明 PG 为准。",
+      "businessDecisionRequired": true,
+      "questionsForOwner": [
+        "是否确认首发期间 PG 为唯一权威、飞书副本暂不更新，并接受副本数据滞后？",
+        "后续什么时点、在什么验收条件下开启真实飞书同步？"
+      ]
+    },
+    {
+      "id": "D-10",
+      "topic": "用户角色和组织数据范围",
+      "status": "BUSINESS_DECISION_REQUIRED",
+      "techRecommendation": "技术推荐：首发仅纳入最小必要角色；新旧账号分离，不自动同步、不回写 PG；跨组织权限保持关闭；未列角色不进入；行级范围由后端 scope 强制。完整组织角色映射待生产组织数据核对后再补。",
+      "codeBehavior": [
+        "角色权限映射定义于 middleware/auth.js:409 起 ROLE_PERMISSIONS_MAP（system_admin/admin/hse_manager/production/group_admin/township_manager/manager/viewer/grid_inspector 等）。",
+        "业务归属未确认的角色 fail-closed（auth.js:397 注释）；行级范围由 hazardScope/gridScope 收敛到本人组织子树/本网格。",
+        "登录/角色开放前提：账号域与旧 H5 身份表分离、不回写 PG、跨组织权限关闭（prior TASK-D §2）。"
+      ],
+      "evidence": {
+        "strong": "现有角色权限码清单与 scope 守卫（代码静态可复核）。",
+        "none": "生产用户/角色/组织层级/范围生效/越权探测无证据。"
+      },
+      "impact": "角色与范围未核对前，只开放最小必要账号；不能宣称权限已通过生产验证。",
+      "recommendationRisk": "最小角色集可能使部分岗位暂时无法登录使用对应功能；组织数据核对完成后按对照表追加授权。",
+      "businessDecisionRequired": true,
+      "questionsForOwner": [
+        "首发需要开放哪些岗位/角色登录新系统？每个角色的组织数据范围（看全公司/本乡镇/本单位/本人网格）如何划定？",
+        "新系统账号是否与旧 H5/飞书账号分离，是否需要做账号映射与绑定？"
+      ]
+    },
+    {
+      "id": "D-11",
+      "topic": "首发开放模块和暂不开放模块",
+      "status": "BUSINESS_DECISION_REQUIRED",
+      "techRecommendation": "技术推荐：本次严格最小首发冻结——登录/认证、角色数据权限、只读首页看板空态；其余模块（隐患/三违/事故/检查/培训闭环写入、双写、同步、告警、通知、工作流、应急等）暂不开放。后续按 11-B 逐项签认追加，不跳级到完整首发/切流。页面存在不等于可用。",
+      "codeBehavior": [
+        "后端挂载大量业务路由（app.js:435-525 及后续），但开放与否受 B-05/B-06/B-12 门禁约束；代码存在不代表首发承诺可用。",
+        "看板生产数据源就绪性 NOT_CONFIRMED（prior B-13）；0/空不得当真实指标，不用旧飞书数据填充。",
+        "更早的本机 E2E 快照（docs/local-test/FIRST-RELEASE-BUSINESS-SCOPE.md）列有更宽业务链，但该快照基线 HEAD 早于本候选，且受后续阻断门禁收口，以本候选门禁结论为准。"
+      ],
+      "evidence": {
+        "strong": "后端路由清单与最小首发边界（app.js + prior F-PATH §5）。",
+        "none": "各业务与旧入口是否同业务写入、历史可迁移性待只读盘点与签认。"
+      },
+      "impact": "最小冻结可把首发暴露面压到最小；被冻结模块在签认前不对一线开放写入。",
+      "recommendationRisk": "最小首发功能有限，业务短期内主要获得登录、权限与只读看板；追加模块需逐项走验收，不能一次性放开。",
+      "businessDecisionRequired": true,
+      "questionsForOwner": [
+        "本次首发正式开放哪些模块、哪些模块暂不开放（请逐项确认冻结清单）？",
+        "后续模块追加进入首发的先后顺序和验收条件是什么？"
+      ]
+    },
+    {
+      "id": "D-12",
+      "topic": "业务验收人和发布批准人",
+      "status": "BUSINESS_DECISION_REQUIRED",
+      "techRecommendation": "技术侧不代填姓名：在受控审批件中分别定岗业务验收人、独立验收人、发布批准人（发布总指挥）；本登记册只登记角色，不臆造姓名/签字/日期。未完成定岗前不进入生产发布审批，不签验收结论，不做独立验收通过声明，不部署/迁移/切流。",
+      "codeBehavior": [
+        "G-7 门禁要求：独立验收复核证据链与权限/密钥边界；用户（发布总指挥）正式批准；窗口/通知范围/回滚决策人明确（prior F-PATH G-7）。",
+        "prior 台账：29 项外部审批 RECEIVED=0/VERIFIED=0；D-1~D-15 未书面裁定；无验收签字/独立验收回执/发布批准（B-12）。",
+        "代码通过、测试通过、报告完成、证据上传成功均不等于准入或验收通过，更不等于生产 READY。"
+      ],
+      "evidence": {
+        "strong": "门禁阶段划分（prior F-PATH/B-12）。",
+        "none": "业务签字件、独立验收报告、发布批准记录无证据；验收/批准人身份待审批件落实。"
+      },
+      "impact": "验收人与批准人不定岗，发布审批流程无法启动；这是硬门禁，不能由技术报告或代码状态替代。",
+      "recommendationRisk": "无独立验收人与发布批准人时强行上线，责任边界不清、回滚决策无人拍板，风险最高。",
+      "businessDecisionRequired": true,
+      "questionsForOwner": [
+        "业务验收由谁负责（对首发范围内功能是否满足业务要求签字确认）？",
+        "独立验收由谁负责（独立于研发与业务开发，复核证据链、权限与密钥边界）？",
+        "生产发布总指挥（批准上线、确定发布窗口与回滚决策人）是谁？"
+      ]
+    }
+  ],
+  "statistics": {
+    "total": 12,
+    "techRecommendationProvided": 12,
+    "businessDecisionRequired": 12,
+    "businessDecisionBreakdown": {
+      "权威与职责口径": ["D-01", "D-02"],
+      "历史数据保留与迁移": ["D-03"],
+      "事故启用与人员口径": ["D-04"],
+      "统计与考核口径": ["D-05"],
+      "角色与数据范围授权": ["D-06", "D-10"],
+      "旧渠道停写与切流": ["D-07"],
+      "移动端首发边界": ["D-08"],
+      "副本一致性接受": ["D-09"],
+      "首发开放清单": ["D-11"],
+      "验收与批准人定岗": ["D-12"]
+    },
+    "techCanProceedWithoutSignature": ["D-03", "D-06", "D-07", "D-08", "D-09", "D-11"],
+    "hardGateOwnerAppointments": ["D-12"]
+  },
+  "topDecisionsNeeded": [
+    "D-12：定岗业务验收人、独立验收人、发布总指挥（G-7 硬门禁；不定岗不能进入发布审批）。",
+    "D-01 + D-02：明确隐患唯一权威台账，以及 hazard_record 的业务定位（决定隐患闭环与统计口径能否上线）。",
+    "D-11：确认本次首发开放/冻结模块清单（最小首发范围）。",
+    "D-07：确认旧 H5/旧 Worker 首发继续运行，并安排旧入口只读盘点与停写/切流时点签认。",
+    "D-09：书面接受 PG-only 首发期间飞书副本暂不更新、以 PG 为权威。"
+  ],
+  "declarations": {
+    "sourceCodeModified": false,
+    "committedOrPushed": false,
+    "productionTouched": false,
+    "ddlDmlBackfillMigrationRun": false,
+    "feishuWritten": false,
+    "namesInvented": false,
+    "anyDecisionTaken": false,
+    "anyBlockerClosed": false,
+    "releaseApprovalConstituted": false,
+    "productionStatus": "PRODUCTION_NOT_READY",
+    "note": "本登记册为业务决策收敛材料；技术推荐不代替业务决定，不构成生产发布批准。"
+  }
+}

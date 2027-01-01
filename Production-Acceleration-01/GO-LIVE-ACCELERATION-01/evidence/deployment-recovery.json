@@ -1,0 +1,170 @@
+{
+  "task": "HSE-GO-LIVE-ACCELERATION-01 工作线 D：部署、备份、恢复准备（只读/静态/本机可验证）",
+  "generatedAt": "2027-01-01T16:45:51+08:00",
+  "scope": {
+    "worktree": "F:\\hse-production-acceleration-01\\worktrees\\go-live-acceleration-01",
+    "branch": "integration/hse-go-live-acceleration-01",
+    "HEAD": "edfbbcf847a766278a59b90e95be9c3955522c43",
+    "tree": "0ab7979f0b197a3a62d0dd86da96a52eb6d4f5b9",
+    "parent": "6b16b47fd60f37a439ec71f79b38190dfc1b981e",
+    "dirtyEntries": 0,
+    "boundary": "未连接生产服务器、未部署/重启/改配置/回滚、未改源码、未提交/推送、未上传敏感信息。"
+  },
+  "localStaticVerification": {
+    "nodeVersion": "v22.23.2",
+    "npmVersion": "10.9.8",
+    "platform": "Windows_NT DESKTOP-FOO62V3",
+    "nodeSyntaxCheck": {
+      "tool": "node --check",
+      "checkedFiles": [
+        "server/app.js",
+        "server/scripts/run-outbox-worker.cjs",
+        "server/scripts/api-readiness-probe.cjs",
+        "server/scripts/outbox-worker-healthcheck.cjs",
+        "server/scripts/native-pg-backup.cjs",
+        "server/scripts/native-pg-restore-verify.cjs",
+        "server/db/migrations/run-production-migrations.cjs",
+        "deploy/native/scripts/validate-native-deploy.cjs"
+      ],
+      "result": "PASS",
+      "exitCode": 0
+    },
+    "bashSyntaxCheck": {
+      "tool": "bash -n",
+      "status": "NOT_RUN",
+      "reason": "Windows 主机存在 bash.exe 但未安装 WSL 发行版；shell 脚本仅做静态只读审查，未做语法解析执行。"
+    },
+    "nativeDeployValidator": {
+      "checkCount": 88,
+      "passed": 88,
+      "failed": 0,
+      "systemdRuntimeStatus": "NOT_RUN_WINDOWS_HOST",
+      "result": "PASS_WITH_GAPS",
+      "note": "静态文件/单元/引用一致性 88/88 通过；systemd 运行态在 Windows 主机无法执行，标 NOT_RUN。"
+    },
+    "secretScan": {
+      "filesConsidered": 7041,
+      "filesScanned": 7036,
+      "bytesScanned": 71376847,
+      "findingsCount": 650,
+      "exitCode": 1,
+      "byRule": [
+        {
+          "key": "hardcoded_credential_assignment",
+          "count": 473
+        },
+        {
+          "key": "known_weak_default_password",
+          "count": 159
+        },
+        {
+          "key": "weak_default_credential",
+          "count": 14
+        },
+        {
+          "key": "url_userinfo_password",
+          "count": 4
+        }
+      ],
+      "byCategory": [
+        {
+          "key": "test_fixture",
+          "count": 422
+        },
+        {
+          "key": "documentation",
+          "count": 113
+        },
+        {
+          "key": "source_or_config",
+          "count": 106
+        },
+        {
+          "key": "config_template",
+          "count": 9
+        }
+      ],
+      "bySeverity": [
+        {
+          "key": "high",
+          "count": 647
+        },
+        {
+          "key": "medium",
+          "count": 3
+        }
+      ],
+      "highRiskClassCounts": {
+        "provider_token": 0,
+        "private_key_block": 0,
+        "postgres_uri_password": 0,
+        "url_query_secret": 0
+      },
+      "note": "未输出任何真实敏感值；计数/类别来自仓库内置 secret-scan.mjs 非泄露式扫描。"
+    }
+  },
+  "gateLedgerSource": "F:\\hse-production-acceleration-01\\deliveries\\external-gate-handoff-01\\analysis\\F-UNIQUE-PRODUCTION-GATE-LEDGER.json（B-01~B-12 定义唯一权威）",
+  "gateMapping": [
+    {
+      "gate": "B-03",
+      "topic": "正式 DB 备份 / PITR / 恢复演练",
+      "staticVerifiable": "deploy/backup-db.sh、deploy/cron-backup.sh、server/scripts/native-pg-backup.cjs、native-pg-restore-verify.cjs 存在；本机脚本含 SHA256/元数据/pg_restore --list 结构校验。",
+      "localVerifiable": "本机隔离 PG 上的备份/结构校验/恢复校验脚本可运行（本机合成库证据，非生产）。",
+      "productionReadonlyFacts": "腾讯云 PG 自动备份开启状态/周期/保留期/异地副本/加密/告警、PITR-WAL 归档窗口、最近备份可恢复性 —— 未取得云控制台只读证据。",
+      "productionActionCondition": "授权后由 DBA/云运维在受控窗口核查备份策略、下载最近备份到隔离实例演练、结构/账本/行数核对并签字。",
+      "status": "NOT_CONFIRMED / NOT_RUN"
+    },
+    {
+      "gate": "B-04",
+      "topic": "生产 TLS 证书链与服务端身份验证",
+      "staticVerifiable": "仓库内 Nginx 配置仅见 80 端口监听；未见 TLS 证书链、服务端身份验证或 HTTPS 重定向落地；TLS 生产链路未在仓库内验证。",
+      "localVerifiable": "未对生产域名执行 openssl s_client 握手；本机无生产主机访问，TLS 握手/协议套件未在本机验证。",
+      "productionReadonlyFacts": "证书主体/SAN/签发者/有效期/序列号/指纹/链完整度、监听端口、Nginx location→proxy_pass/upstream 上游身份、DB 连接 TLS 模式/CA/fail-closed —— 未取得生产只读证据。",
+      "productionActionCondition": "授权后由 Ops 只读采集握手、ss -ltnp、脱敏 nginx -T，逐域名核对证书链与上游身份，明确证书续期责任与到期告警。",
+      "status": "NOT_CONFIRMED / NOT_RUN"
+    },
+    {
+      "gate": "B-10",
+      "topic": "正式生产部署 / 健康检查 / 回滚 / 运维责任",
+      "staticVerifiable": "两套部署轨道（Docker Compose + 原生 systemd）脚本/编排/单元/探针/回滚脚本存在；部署脚本 set -euo pipefail、失败退出、Worker 就绪门控；回滚分镜像/代码回退与 DB 逆向 SQL，已提交迁移不自动 DROP，逆向 SQL 人工审批。",
+      "localVerifiable": "8 个关键 JS/CJS 入口 node --check 通过；原生静态校验器 88/88 通过；systemd/Compose/PM2 运行态、启停、崩溃拉起、timer/logrotate、readiness 探针联动未在本机执行（NOT_RUN）；bash -n 因 WSL 未安装 NOT_RUN。",
+      "productionReadonlyFacts": "预发/生产主机基线（OS/Node/路径/磁盘/进程/端口）、健康检查 JSON、回滚演练记录与运维责任成文 —— 未在预发/生产取得证据。",
+      "productionActionCondition": "授权预发 Ubuntu + 目标 Node 主机，验证原生部署/启停/崩溃拉起/timer/logrotate/readiness 联动，演练部署失败回滚与升级失败恢复，成文发布决策/值班/回退责任并归档运行日志与健康 JSON。",
+      "status": "PASS_WITH_GAPS（静态材料存在）/ 生产 NOT_RUN"
+    },
+    {
+      "gate": "B-11",
+      "topic": "生产前后端真实运行态验证",
+      "staticVerifiable": "Runbook 含首发冒烟清单与观测项；材料可支撑运行态验证，但不构成运行态结论。",
+      "localVerifiable": "本机可跑接口契约/隔离 PG 冒烟；真实前后端链路（Express/PG/前端静态资源/Nginx 反代/健康门禁）未在本机运行。",
+      "productionReadonlyFacts": "生产关键表行数基线、Outbox 积压/死信、飞书只读副本一致性、真实飞书/微信/COS/Cloudflare 联调、HTTPS/域名 —— 未取得证据。",
+      "productionActionCondition": "前置 B-10 部署与运行态验证完成；在预发验证真实前后端链路与越权零写库探针，批准后在生产窗口执行冒烟并进入观察期，归档运行态证据与业务验收记录。",
+      "status": "NOT_RUN"
+    },
+    {
+      "gate": "B-12",
+      "topic": "用户验收 / 业务规则确认 / 正式发布审批",
+      "staticVerifiable": "本工作线不产出用户验收/业务规则裁定/发布审批材料。",
+      "localVerifiable": "无；最终闸门，须 B-01~B-11 关闭证据经独立复核、D-01~D-12 业务决策签字后，由用户（发布总指挥）签署正式发布批准。",
+      "productionReadonlyFacts": "独立验收复核记录、业务决策签字件、正式发布批准文件 —— 未取得。",
+      "productionActionCondition": "B-01~B-11 外部证据关闭并经独立复核，用户签署正式生产发布批准，明确上线窗口、通知范围、回滚决策人与观察期；批准前生产零变更。",
+      "status": "NOT_RUN"
+    }
+  ],
+  "gaps": [
+    "B-03：仓库内无 WAL 归档 / archive_command / PITR 配置；备份为 pg_dump 逻辑备份，本地保留 7 天，未见异地副本/加密/备份校验和恢复演练闭环。",
+    "B-10：健康端点 /api/health/ready 仅 SELECT 1；/api/health 不返回 DB 迁移账本版本，缺少运行态‘应用代码版本 ↔ schema_migrations 账本’一致性门禁。",
+    "B-10：部署 README 引用 .env.production.template 与 scripts/import_schema.sql 中部分路径与现状不一致；monitoring/docker-compose.monitoring.yml 缺失（deploy.sh 中为可选降级路径）。",
+    "B-10：sql/auth_schema.sql 内含默认 admin/admin123 种子账号；需确认生产 bootstrap 不使用该种子或强制首登改密。",
+    "B-10：遗留根目录 Dockerfile / docker-entrypoint.sh 携带 DB_PASSWORD=postgres 弱默认兜底；权威生产编排 deploy/docker-compose.production.yml 未引用它们，但应在构建/打包环节确认遗留镜像不进入生产。",
+    "B-04：安全清单标注 Nginx 仅 80 端口、HTTPS/HSTS 未在 Nginx 层落地；真实域名/证书链/服务端身份/DB 连接 TLS/反代层配置未在仓库内验证。",
+    "B-10：Bash 脚本未在本机做 bash -n 语法解析（WSL 未安装）；systemd/Compose/PM2 启停、崩溃拉起、timer/logrotate、readiness 联动未在本机执行。",
+    "B-11：生产前后端真实链路冒烟、关键表行数对账、真实飞书/微信/COS/Cloudflare 联调、HTTPS/域名可达性尚未在预发/生产运行。"
+  ],
+  "conclusions": {
+    "deploymentMaterials": "存在可直接执行的脚本/编排/单元材料（Docker compose + 原生 systemd 两套），但均未经生产或受控服务器实跑验证。",
+    "backupRecoveryMaterials": "存在逻辑备份与本机隔离恢复校验脚本；PITR/云备份/异地/恢复演练材料缺口。",
+    "staticPass": "本机静态/只读边界/配置引用/路径存在性/密钥规则扫描部分通过；不得记为生产部署 PASS。",
+    "productionStatus": "PRODUCTION_NOT_READY"
+  }
+}

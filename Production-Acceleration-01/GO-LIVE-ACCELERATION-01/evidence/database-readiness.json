@@ -1,0 +1,144 @@
+{
+  "workLine": "HSE-GO-LIVE-ACCELERATION-01 / 工作线 C：PostgreSQL 数据库准备",
+  "generatedAt": "2027-01-01T16:50:00+08:00",
+  "scopeAndBoundary": {
+    "source": "只读源码；未修改源码、未提交、未推送、未访问生产；未动任何既有共享/测试库数据。",
+    "candidateWorktree": "F:\\hse-production-acceleration-01\\worktrees\\go-live-acceleration-01",
+    "candidateBranch": "integration/hse-go-live-acceleration-01",
+    "candidateHeadReported": "edfbbcf847a766278a59b90e95be9c3955522c43",
+    "candidateTreeReported": "0ab7979f0b197a3a62d0dd86da96a52eb6d4f5b9",
+    "gitObserved": {
+      "HEAD": "edfbbcf847a766278a59b90e95be9c3955522c43",
+      "tree": "0ab7979f0b197a3a62d0dd86da96a52eb6d4f5b9",
+      "subject": "fix(e2e): isolate BIF-02 cleanup with run-scoped accounts",
+      "authorDate": "2027-01-01 14:50:32 +0800"
+    },
+    "isolatedPg": {
+      "host": "127.0.0.1",
+      "port": 55437,
+      "user": "postgres",
+      "auth": "trust",
+      "versionObserved": "PostgreSQL 17.10",
+      "psql": "D:\\PostgreSQL\\17\\bin\\psql.exe",
+      "systemIdentifier": "7725058846909470124",
+      "inRecovery": false,
+      "connectedIdentityMatched": true
+    },
+    "syntheticDatabase": {
+      "runId": "20270101-glc01",
+      "databaseName": "test_gl_accel_20270101_glc01",
+      "createdBy": "local-test-bootstrap.ps1 (CREATE DATABASE ... TEMPLATE template0)",
+      "existingSharedDatabasesTouched": false,
+      "note": "既有 test_bif_02_browser_e2e 等全部既有库未被读取写入；本轮仅新建并使用上述合成库。"
+    }
+  },
+  "observedBootstrapResult": {
+    "command": "pwsh -NoProfile -ExecutionPolicy Bypass -File local-test-bootstrap.ps1 -DatabaseName test_gl_accel_20270101_glc01 -PgHost 127.0.0.1 -Port 55437 -User postgres -LogDirectory <TEST-LOGS>",
+    "exitCode": 0,
+    "elapsedMs": 43866,
+    "summaryLine": "steps=70 database=test_gl_accel_20270101_glc01 tables=199 views=13 elapsed_ms=43866",
+    "log": "TEST-LOGS/db-bootstrap-run1.log",
+    "objectCounts": {
+      "baseTables": 199,
+      "views": 13,
+      "indexes": 979,
+      "primaryKeys": 199,
+      "foreignKeys": 58,
+      "uniqueConstraints": 53,
+      "checkConstraints": 1442,
+      "triggers": 22,
+      "sequences": 194
+    }
+  },
+  "migrationLedger": {
+    "table": "public.schema_migrations",
+    "mechanism": "runner 托管事务：单迁移 BEGIN -> advisory xact lock 781003001 -> SQL -> 写入账本 -> COMMIT/ROLLBACK；账本记录 version/name/sha256/execution_ms/applied_at。",
+    "appliedVersions": [
+      {"version": "001", "name": "001_r03_core_tables.sql", "sha256": "f983bad5ba1cba249d4efa0bdeeae576eaca5d6fd51753b14ee94fbfc3639c01"},
+      {"version": "005", "name": "005_r04_t0b_pkg4_attachment_gc.sql", "sha256": "5d3812e5655c5fa4e90478aab4b3e729de7c4120cf80e2a04e792917806daf63"},
+      {"version": "006", "name": "006_r04_dual_deploy_audit_table.sql", "sha256": "c445f4cbfa697eace58190bdf75f6873380a88819fa3de35e40a043050bfeb90"},
+      {"version": "007", "name": "007_r04_legacy_migration_ledger.sql", "sha256": "a81289efdfab25062fda9ac6b8ac630900998f789beb782ad283000fa4fe4431"},
+      {"version": "008", "name": "008_r04_legacy_batch_partial_status.sql", "sha256": "ba7da4ea825056e7d20608ac0abc1655b36d9a4d095943fe5dac563795f82f5f"},
+      {"version": "009", "name": "009_r04_legacy_batch_status_width.sql", "sha256": "f8031813aefa5e8a9d15ffe93ca46cd43b9882bc688d49c6294e5e3ece62dae5"},
+      {"version": "010", "name": "010_r04_mobile_v1_operations.sql", "sha256": "e081c317b0e6dbec66dc86d8c57e917b1d50c1d306c30c10cc182e2c52218c4b"},
+      {"version": "011", "name": "011_legacy_core_schema.sql", "sha256": "e741437ac271526f3ba857928a3c2726e519b997f6ee4f6eb1cb29714cf011fa"},
+      {"version": "012", "name": "012_runtime_module_tables.sql", "sha256": "286258ed1943a327ed669981fcef8a6b2b43db70826551e4b3661fe74a7ffcc6"},
+      {"version": "013", "name": "013_legacy_schema_upgrade_compat.sql", "sha256": "0829c7da36fa67e7daed275cbdc284a02bdba8e6660f944d37d4a33a99d29131"},
+      {"version": "014", "name": "014_rule_engine_observability_columns.sql", "sha256": "7243e9994dc2ddb5925de223a0442c5ea7ed306ba88d49c6294e5e3ece62dae5"}
+    ],
+    "ledgerShaMatchesOnDisk": true,
+    "missingVersionsNotInDir": ["002", "003", "004"],
+    "note": "正式账本仅覆盖 runner 目录内的 11 个版本；完整空库结构由 bootstrap 编排的 53 个前置基础/业务 SQL + 培训 CLI + 13 个后置候选 SQL 共同装配，这些前置/后置 SQL 不在 public.schema_migrations 账本内（另记 local_test_meta.bootstrap_ledger）。"
+  },
+  "idempotency": {
+    "runnerSecondRun": {
+      "command": "DB_HOST=127.0.0.1 DB_PORT=55437 DB_USER=postgres DB_NAME=test_gl_accel_20270101_glc01 MIGRATION_DB_NAME=... NODE_ENV=test node server/db/migrations/run-migrations.cjs --up",
+      "exitCode": 0,
+      "stdout": "[]",
+      "applied": 0,
+      "ledgerAfterCount": 11,
+      "log": "TEST-LOGS/db-migration-run2-idempotent.log"
+    },
+    "wrapperSyntheticReRun": {
+      "command": "node run-production-migrations.cjs --synthetic-test-only --expected-db <合成库> --expected-host 127.0.0.1 --from 001 --to 014 --backup-verification-file <meta.json> --confirm 'MIGRATE <db> ON 127.0.0.1 VERSIONS 001-014' --audit-file <jsonl>",
+      "exitCode": 0,
+      "status": "SUCCESS",
+      "applied": [],
+      "alreadyAppliedInRange": 11,
+      "rowCountsBefore": {"sys_operation_log": 4, "legacy_migration_batches": 0, "file_records": 0, "import_logs": 0, "hse_assessment_rule": 0, "schema_migrations": 11},
+      "rowCountsAfter": {"sys_operation_log": 4, "legacy_migration_batches": 0, "file_records": 0, "import_logs": 0, "hse_assessment_rule": 0, "schema_migrations": 11},
+      "lingeringAdvisoryLocksByOtherSessions": 0,
+      "blockers": [],
+      "log": "TEST-LOGS/db-wrapper-synthetic-run.log",
+      "audit": "TEST-LOGS/db-wrapper-synthetic-audit.jsonl"
+    }
+  },
+  "wrapperFailClosed": {
+    "noArgs": {
+      "exitCode": 2,
+      "status": "REJECTED",
+      "blockers": [
+        "ALLOW_PRODUCTION_MIGRATION_NOT_ENABLED",
+        "EXPECTED_DB_MISSING",
+        "EXPECTED_HOST_MISSING",
+        "VERSION_RANGE_MISSING",
+        "BACKUP_VERIFICATION_FILE_MISSING",
+        "MANUAL_CONFIRM_MISSING",
+        "DB_CONNECTION_ENV_MISSING(DB_HOST/DB_NAME/DB_USER)",
+        "DB_TLS_MODE_REQUIRED"
+      ],
+      "log": "TEST-LOGS/db-wrapper-noargs.log"
+    },
+    "tlsPolicy": "disable 仅在 syntheticTestOnly + 回环 + 非 5432 + test_* 库名下允许；生产/外部缺 TLS 配置 fail-closed。"
+  },
+  "keyTables": {
+    "hazards": {"columns": 67, "pk": 1, "fk": 2, "unique": 0, "rows": 0, "fkDetails": [{"column": "checker_id", "ref": "employee.id"}, {"column": "fixer_id", "ref": "employee.id"}], "looseReferenceColumnsWithoutFk": ["hazard_record_id", "inspection_record_id", "assigned_to_employee_id", "submitter_employee_id", "reviewer_employee_id", "responsible_id", "finder_id", "corrector_id", "responsible_dept_id", "grid_id"], "notes": "hazard_record_id/inspection_record_id 仅建普通/部分唯一索引，无外键约束；uq_hazards_hazard_record_alive 为部分唯一索引防同一检查隐患重复建正式隐患。"},
+    "hazard_record": {"columns": 42, "pk": 1, "fk": 0, "rows": 0, "note": "无任何外键约束；employee_id/responsible_id/reviewer_id/department_id/position_id/task_id/record_id 均为松散引用，孤儿检测需在生产只读数据上做。"},
+    "users": {"columns": 19, "pk": 1, "unique": 1, "rows": 10, "dupUsername": 0},
+    "employee": {"columns": 18, "pk": 1, "fk": 0, "rows": 5, "dupEmployeeCode": 0},
+    "pg_sync_outbox": {"columns": 15, "rows": 0, "note": "Outbox 与业务写入同事务由应用层保证；本合成库未跑业务写入，Outbox 积压/重试/对账未实测。"},
+    "external_record_map": {"columns": 15, "unique": 1, "rows": 0},
+    "roles": {"rows": 3, "code": ["admin", "manager", "viewer"], "note": "与 users.role 文本字段并存，构成双角色模型；RBAC user_role 仅 1 行种子，正式授权事实需生产只读核对。"}
+  },
+  "extensionsAvailable": {
+    "pgcrypto": {"available": true, "defaultVersion": "1.3", "installedVersionInSyntheticDb": "1.3"},
+    "pg_trgm": {"available": true, "defaultVersion": "1.6", "installedVersionInSyntheticDb": null},
+    "btree_gin": {"available": true, "defaultVersion": "1.3", "installedVersionInSyntheticDb": null},
+    "btree_gist": {"available": true, "defaultVersion": "1.7", "installedVersionInSyntheticDb": null},
+    "unaccent": {"available": true, "defaultVersion": "1.1", "installedVersionInSyntheticDb": null},
+    "uuid-ossp": {"available": true, "defaultVersion": "1.1", "installedVersionInSyntheticDb": null}
+  },
+  "notVerifiedLocally": [
+    "既有真实历史库的升级路径（缺生产备份克隆；未构造含旧结构/旧数据的合成夹具）。",
+    "外键孤儿与重复数据在真实业务数据上的数量与定位（合成业务表 hazards/hazard_record/violation_records/accidents 均 0 行，无法测）。",
+    "--down 回滚在真实数据上的安全性：011/012/013/014 无对应 rollback down 脚本；001/005-010 有 down 文件但未在合成库执行破坏性回滚。",
+    "生产 PG 实际版本、扩展安装清单、Schema/列/约束/索引指纹、角色与最小权限、数据量与序列水位（需生产只读事实）。",
+    "生产备份/PITR/保留期/加密/隔离恢复演练与 RPO/RTO（需生产操作条件）。"
+  ],
+  "evidenceFiles": [
+    "evidence/synthetic-table-list.txt",
+    "evidence/synthetic-table-inventory.csv",
+    "evidence/synthetic-fk-list.csv",
+    "evidence/schema-migrations-ledger.txt"
+  ]
+}

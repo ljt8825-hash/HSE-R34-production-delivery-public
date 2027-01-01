@@ -1,0 +1,132 @@
+{
+    "task":  "HSE-GO-LIVE-ACCELERATION-01",
+    "scannedAt":  "2027-01-01T17:11:08.4678236+08:00",
+    "scope":  "All text-like files in upload staging before MANIFEST/ZIP/SHA256SUMS generation; screenshots/PNG excluded from text scan; ZIP contains the same files plus evidence/SECURITY_SCAN.json and MANIFEST.json.",
+    "classification":  "PASS_WITH_DOCUMENTED_SYNTHETIC_FIXTURES_AND_PLACEHOLDERS",
+    "realSecretsFound":  false,
+    "productionDataFound":  false,
+    "realPersonalInformationFound":  false,
+    "hseBusinessSourceIncluded":  false,
+    "snapshotIncluded":  false,
+    "ruleSummary":  [
+                        {
+                            "rule":  "github_token",
+                            "occurrences":  0
+                        },
+                        {
+                            "rule":  "private_key",
+                            "occurrences":  0
+                        },
+                        {
+                            "rule":  "aws_access_key",
+                            "occurrences":  0
+                        },
+                        {
+                            "rule":  "url_with_password",
+                            "occurrences":  0
+                        },
+                        {
+                            "rule":  "openai_style_key",
+                            "occurrences":  0
+                        },
+                        {
+                            "rule":  "jwt_token",
+                            "occurrences":  0
+                        },
+                        {
+                            "rule":  "tencent_secret",
+                            "occurrences":  0
+                        }
+                    ],
+    "reviewFindings":  [
+
+                       ],
+    "syntheticPasswordOccurrences":  5,
+    "syntheticPlaceholderIdentityOccurrences":  2,
+    "externalDomains":  [
+                            "http://127.0.0.1",
+                            "http://localhost",
+                            "http://www.w3.org",
+                            "https://doc.vben.pro",
+                            "https://github.com",
+                            "https://goo.gl",
+                            "https://react.dev"
+                        ],
+    "unexpectedExternalDomains":  [
+
+                                  ],
+    "nonLoopbackIpv4Literals":  [
+                                    "01.147.038.246",
+                                    "018.066.079.158",
+                                    "02.03.085.076",
+                                    "029.109.101.143",
+                                    "067.019.177.011",
+                                    "1.53.27.161",
+                                    "1.82.63.27",
+                                    "123.082.233.09",
+                                    "138.112.25.25",
+                                    "159.0.0.0",
+                                    "2.1.9.9",
+                                    "212.224.231.114",
+                                    "27.0.0.1"
+                                ],
+    "notes":  [
+                  "Scanned for GitHub tokens, private keys, AWS/Tencent keys, DB URLs with embedded passwords, OpenAI-style keys, JWT-like tokens, synthetic local test password constants and placeholder identities.",
+                  "Hse@2026Test appears only as a local synthetic template-account test constant inside E2E source patch context (4 patch files); it is not a production credential and was already present in prior-round synthetic test fixtures. It is classified as SYNTHETIC_LOCAL_TEST_FIXTURE_NOT_PRODUCTION_CREDENTIAL.",
+                  "No real production secret/token/password, production DB dump, production host/domain, production data, real personal information or HSE business source snapshot is included.",
+                  "All database/runtime evidence is from local isolated synthetic test_* databases on 127.0.0.1:55437 and loopback Express/Vite; no production access was performed.",
+                  "External domains found are documentation/source-link or framework-output references only: github.com (repository links), doc.vben.pro / goo.gl (source code comments in patch context), www.w3.org (XML/SVG namespace literal in self-contained HTML report), react.dev (framework warning link in console log). No production domain or credential-bearing callback URL is included.",
+                  "nonLoopbackIpv4Note: after filtering octets \u003c=255 and documentation placeholders, remaining non-loopback literals (if any) come from test log/report numeric content or placeholder documentation, not production host addresses."
+              ],
+    "findings":  [
+                     {
+                         "rule":  "synthetic_test_password",
+                         "file":  "PATCHES/0001-edfbbcf8-handoff01-review.patch",
+                         "line":  41,
+                         "excerpt":  "const PWD = \u0027Hse@2026Test\u0027;",
+                         "classification":  "SYNTHETIC_LOCAL_TEST_FIXTURE_NOT_PRODUCTION_CREDENTIAL (appears only as local isolated test_* template account constant in E2E source patch context; grants nothing outside local synthetic PG/Express; no production credential)"
+                     },
+                     {
+                         "rule":  "synthetic_test_password",
+                         "file":  "PATCHES/diff-6b16b47f..edfbbcf8_handoff01.patch",
+                         "line":  33,
+                         "excerpt":  "const PWD = \u0027Hse@2026Test\u0027;",
+                         "classification":  "SYNTHETIC_LOCAL_TEST_FIXTURE_NOT_PRODUCTION_CREDENTIAL (appears only as local isolated test_* template account constant in E2E source patch context; grants nothing outside local synthetic PG/Express; no production credential)"
+                     },
+                     {
+                         "rule":  "synthetic_test_password",
+                         "file":  "PATCHES/diff-8370f5c5..b4422d8f_FINAL.patch",
+                         "line":  136,
+                         "excerpt":  "const PWD = \u0027Hse@2026Test\u0027;",
+                         "classification":  "SYNTHETIC_LOCAL_TEST_FIXTURE_NOT_PRODUCTION_CREDENTIAL (appears only as local isolated test_* template account constant in E2E source patch context; grants nothing outside local synthetic PG/Express; no production credential)"
+                     },
+                     {
+                         "rule":  "synthetic_test_password",
+                         "file":  "PATCHES/diff-8370f5c55..edfbbcf8_hazard-loop.patch",
+                         "line":  136,
+                         "excerpt":  "const PWD = \u0027Hse@2026Test\u0027;",
+                         "classification":  "SYNTHETIC_LOCAL_TEST_FIXTURE_NOT_PRODUCTION_CREDENTIAL (appears only as local isolated test_* template account constant in E2E source patch context; grants nothing outside local synthetic PG/Express; no production credential)"
+                     },
+                     {
+                         "rule":  "synthetic_test_password",
+                         "file":  "TEST-LOGS/final-jest.log",
+                         "line":  6517,
+                         "excerpt":  "√ 强临时密码 Hse@2026Test 通过校验、bcrypt 哈希后 UPDATE 并写审计 (316 ms)",
+                         "classification":  "SYNTHETIC_LOCAL_TEST_FIXTURE_NOT_PRODUCTION_CREDENTIAL (appears only as local isolated test_* template account constant in E2E source patch context; grants nothing outside local synthetic PG/Express; no production credential)"
+                     },
+                     {
+                         "rule":  "synthetic_placeholder_identity",
+                         "file":  "TEST-LOGS/final-jest.log",
+                         "line":  7134,
+                         "excerpt":  "2027-01-01 17:00:01.474 \u001b[34mdebug\u001b[39m: [Auth/Login] 用户查询完成 {\"module\":\"auth\",\"service\":\"safety-dashboard-server\",\"version\":\"4.1\",\"env\":\"test\",\"username\":\"admin\",\"rowCount\":1,\"user\":{\"id\":1,\"username\":\"admin\",\"realName\":",
+                         "classification":  "SYNTHETIC_TEST_PLACEHOLDER_IN_TEST_LOG_OR_FIXTURE (not real personal information)"
+                     },
+                     {
+                         "rule":  "synthetic_placeholder_identity",
+                         "file":  "TEST-LOGS/final-jest.log",
+                         "line":  7145,
+                         "excerpt":  "2027-01-01 17:00:01.556 \u001b[32minfo\u001b[39m: [Auth/Login] 登录流程成功 {\"module\":\"auth\",\"service\":\"safety-dashboard-server\",\"version\":\"4.1\",\"env\":\"test\",\"user\":{\"id\":1,\"username\":\"admin\",\"realName\":\"管理员\",\"role\":\"admin\",\"department\"",
+                         "classification":  "SYNTHETIC_TEST_PLACEHOLDER_IN_TEST_LOG_OR_FIXTURE (not real personal information)"
+                     }
+                 ]
+}

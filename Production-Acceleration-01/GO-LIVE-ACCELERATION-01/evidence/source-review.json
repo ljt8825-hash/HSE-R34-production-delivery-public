@@ -1,0 +1,194 @@
+{
+  "task": "HSE-GO-LIVE-ACCELERATION-01 工作线A：完整源码恢复与独立代码审查",
+  "generatedAt": "2027-01-01",
+  "readOnly": true,
+  "sideEffects": {
+    "sourceModified": false,
+    "committed": false,
+    "pushed": false,
+    "productionAccessed": false,
+    "testsExecuted": false
+  },
+  "worktree": "F:\\hse-production-acceleration-01\\worktrees\\go-live-acceleration-01",
+  "branch": "integration/hse-go-live-acceleration-01",
+  "gitCoordinates": {
+    "HEAD": "edfbbcf847a766278a59b90e95be9c3955522c43",
+    "HEAD_matches_assigned": true,
+    "tree": "0ab7979f0b197a3a62d0dd86da96a52eb6d4f5b9",
+    "tree_matches_assigned": true,
+    "parent": "6b16b47fd60f37a439ec71f79b38190dfc1b981e",
+    "parent_matches_assigned": true,
+    "workingTreeClean": true,
+    "statusPorcelainEntries": 0,
+    "trackedFilesInTree": 9183
+  },
+  "fixedBaselinesLocalPresence": {
+    "codeBaseline": "8370f5c59f39ab80667ddda64691bdde61f75862",
+    "codeBaselinePresent": true,
+    "docBaseline": "917cd34771dc063c3ff6d00f5cd906252d3fd2ba",
+    "docBaselinePresent": true,
+    "bif02": "6b16b47fd60f37a439ec71f79b38190dfc1b981e",
+    "bif02Present": true
+  },
+  "remote": {
+    "remoteName": "github",
+    "remoteUrl": "https://github.com/ljt8825-hash/HSE.git",
+    "lsRemoteResult": "TIMEOUT_NO_RESPONSE",
+    "note": "git ls-remote github 在 20s 观察窗口内未返回；更早一次 120s 前台等待亦未完成。远端是否包含候选分支/提交未能确认，不能假设已推送。",
+    "candidateOnRemote": "NOT_CONFIRMED"
+  },
+  "snapshot": {
+    "path": "F:\\hse-production-acceleration-01\\source-snapshots\\HSE-edfbbcf8.tar.gz",
+    "bytes": 130344750,
+    "sha256": "A57A7F9AA55A5E2D526CDA30412A1A73381CA9E98DE61EBD4C097873EF49DFB6",
+    "entryCount": 10513,
+    "manifest": "F:\\hse-production-acceleration-01\\source-snapshots\\HSE-edfbbcf8.manifest.txt",
+    "archiveExitCode": 0
+  },
+  "diffs": [
+    {
+      "range": "8370f5c59f39ab80667ddda64691bdde61f75862..edfbbcf847a766278a59b90e95be9c3955522c43",
+      "commits": 5,
+      "changedFiles": 9,
+      "insertions": 1346,
+      "deletions": 39,
+      "patch": "PATCHES/diff-8370f5c55..edfbbcf8_hazard-loop.patch"
+    },
+    {
+      "range": "6b16b47fd60f37a439ec71f79b38190dfc1b981e..edfbbcf847a766278a59b90e95be9c3955522c43",
+      "commits": 1,
+      "changedFiles": 3,
+      "insertions": 179,
+      "deletions": 181,
+      "patch": "PATCHES/diff-6b16b47f..edfbbcf8_handoff01.patch"
+    }
+  ],
+  "reviewScope": {
+    "covered": [
+      "server/routes/hazards.js",
+      "server/routes/hazards/main.js",
+      "server/controllers/hazardController.js",
+      "server/services/hazardService.js",
+      "server/services/hazardScope.js",
+      "server/services/hazardRectificationService.js",
+      "server/middleware/auth.js",
+      "server/schemas/hazards.js",
+      "server/db/migrations/010_r04_mobile_v1_operations.sql",
+      "server/db/audit/t3-schema-compat-audit.json",
+      "server/__tests__/e2e/hazardBusinessLoop.e2e.test.js",
+      "安全看板vben/apps/web-naive/src/api/hse/hazard.ts",
+      "安全看板vben/apps/web-naive/src/views/hazards/index.vue",
+      "安全看板vben/apps/web-naive/src/views/hazards/actions.ts",
+      "安全看板vben/apps/web-naive/e2e/hazard-business-loop.spec.ts",
+      "server/services/mobileV1OpsService.js (跨路径核对)"
+    ],
+    "notCovered": [
+      "其余 9183 个跟踪文件未逐文件通读",
+      "未执行 Jest / Vitest / Playwright / PG 集成测试",
+      "未连接本地隔离库或生产库做只读指纹核对",
+      "未做构建产物 typecheck / 打包验证",
+      "未核对远端 GitHub 对象"
+    ]
+  },
+  "issues": {
+    "P0": [],
+    "P1": [
+      {
+        "id": "P1-1",
+        "area": "隐患主表双写路径状态机/审计/词表分叉",
+        "files": ["server/services/mobileV1OpsService.js:645-685", "server/services/hazardService.js:209-210", "安全看板vben/apps/web-naive/src/views/hazards/index.vue:1371-1372"],
+        "evidence": "移动端 reviewHazard 通过时单条 UPDATE 直接置 CLOSED（mobileV1OpsService.js:679），无独立 close 步骤；不写 hazard_versions 与 sys_operation_log；review_result 写入中文 '通过'/'不通过'，PC 权威词表为 'pass'/'fail'（hazardService.js:209-210）；移动端状态流转无 FOR UPDATE 行锁与单事务。前端 index.vue:1371 以 reviewResult === 'pass' 判断合格，移动端写入的中文值会被渲染为不合格。",
+        "impact": "同一张 public.hazards 表两端状态口径、审计履历、合格结论不一致；PC close 门控（hazardService.js:1563 要求 review_result='pass'）可能读不到移动端记录的合格结论。",
+        "fixableInCurrentPatch": false,
+        "coveredByExistingTest": false,
+        "recommendation": "上线前裁定移动端与 PC 隐患状态机是否收敛为同一 service；至少统一 review_result 词表、补齐履历/审计、补事务与行锁。"
+      },
+      {
+        "id": "P1-2",
+        "area": "移动端上报幂等性弱",
+        "files": ["server/services/mobileV1OpsService.js:567-576"],
+        "evidence": "INSERT INTO public.hazards 带 client_request_id 但语句无 ON CONFLICT DO NOTHING；重复提交命中唯一部分索引时会抛唯一约束冲突，而非幂等返回同一条记录。",
+        "impact": "移动端弱网重试可能产生 500 报错，与 PC create 的幂等语义不一致。",
+        "fixableInCurrentPatch": false,
+        "coveredByExistingTest": false,
+        "recommendation": "补 ON CONFLICT (client_request_id) WHERE client_request_id IS NOT NULL DO NOTHING 并回读既有记录。"
+      },
+      {
+        "id": "P1-3",
+        "area": "行级数据范围仅覆盖部分受限角色",
+        "files": ["server/services/hazardService.js:58-79", "server/services/hazardScope.js:65-70"],
+        "evidence": "resolveScopeOrDeny 仅对 production、township_manager 走身份链组织子树收敛；其余角色（admin/hse_manager/group_admin/manager 等）scope.restricted=false，不追加行级条件。",
+        "impact": "监督角色可读全量隐患是既有 D-3 待业务裁定项；准入材料须显式标注，不能表述为已全量行级收敛。",
+        "fixableInCurrentPatch": false,
+        "coveredByExistingTest": false,
+        "recommendation": "业务书面裁定非受限角色的数据范围口径后再决定是否补 scope。"
+      }
+    ],
+    "P2": [
+      {
+        "id": "P2-1",
+        "area": "后端异常细节可能外泄",
+        "files": ["server/controllers/hazardController.js:42-46", "server/services/hazardService.js:1268-1270"],
+        "evidence": "run() catch 归一为 res.json(error(-1, err.message))，直接把底层 PostgreSQL 错误消息回传前端。",
+        "impact": "可能暴露约束名/列名/类型等内部结构。",
+        "fixableInCurrentPatch": true,
+        "coveredByExistingTest": false
+      },
+      {
+        "id": "P2-2",
+        "area": "update 服务残留整改字段死分支",
+        "files": ["server/services/hazardService.js:1033-1036", "1054", "1062-1063"],
+        "evidence": "RECTIFY_ONLY_FIELDS 顶部守卫已拦截 rectification/rectifyDate/correctorId，但 setClauses 仍保留对应写入分支。",
+        "impact": "冗余死分支，后续改动若绕过顶部守卫可能误写整改字段。",
+        "fixableInCurrentPatch": true,
+        "coveredByExistingTest": false
+      },
+      {
+        "id": "P2-3",
+        "area": "创建审计为事务外 fire-and-forget",
+        "files": ["server/services/hazardService.js:1002"],
+        "evidence": "auditLog(...).catch(()=>{}) 未与主插入同事务；e2e 对幂等创建审计计数断言依赖异步落库时序。",
+        "impact": "极端情况下主记录已写而审计缺失；测试存在偶发不稳定可能。",
+        "fixableInCurrentPatch": true,
+        "coveredByExistingTest": false
+      },
+      {
+        "id": "P2-4",
+        "area": "员工关联 ID 无存在性校验",
+        "files": ["server/services/hazardService.js:849-854"],
+        "evidence": "finderId/responsibleId/correctorId/checkerId/fixerId 直接落库，未校验员工是否存在或在职。",
+        "impact": "可写入孤立员工 ID，关联完整性弱。",
+        "fixableInCurrentPatch": true,
+        "coveredByExistingTest": false
+      },
+      {
+        "id": "P2-5",
+        "area": "前端契约测试为静态字符串断言",
+        "files": ["安全看板vben/apps/web-naive/src/views/hazards/__tests__/business-loop-contract.spec.ts"],
+        "evidence": "用 toContain 源码字符串验证处理器与字段，不执行真实请求。",
+        "impact": "不能作为接口/字段一致性的独立运行时证据。",
+        "fixableInCurrentPatch": false,
+        "coveredByExistingTest": false
+      },
+      {
+        "id": "P2-6",
+        "area": "架构审计快照为静态派生",
+        "files": ["server/db/audit/t3-schema-compat-audit.json"],
+        "evidence": "HANDOFF-01 仅随测试 SQL 刷新该快照计数；未对真实 PG 库做只读指纹比对。",
+        "impact": "快照一致不等于数据库结构兼容已验证。",
+        "fixableInCurrentPatch": false,
+        "coveredByExistingTest": false
+      },
+      {
+        "id": "P2-7",
+        "area": "E2E 未在本轮执行",
+        "files": ["server/__tests__/e2e/hazardBusinessLoop.e2e.test.js", "安全看板vben/apps/web-naive/e2e/hazard-business-loop.spec.ts"],
+        "evidence": "测试依赖本机隔离库 test_bif_02_browser_e2e、固定端口与 E2E_TEST_PASSWORD；本轮只读未运行。",
+        "impact": "测试通过状态记 NOT_RUN，不得据源码阅读判为 PASS。",
+        "fixableInCurrentPatch": false,
+        "coveredByExistingTest": false
+      }
+    ]
+  },
+  "overallVerdict": "NOT_READY_FOR_PRODUCTION: 本轮为只读源码审查，未执行测试/构建/真实环境验证；PC 隐患闭环主链路未见 P0，但存在跨路径一致性 P1 待裁定，不能据此宣布生产 PASS。"
+}

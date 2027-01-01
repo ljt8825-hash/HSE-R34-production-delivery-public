@@ -1,0 +1,59 @@
+HSE-GO-LIVE-ACCELERATION-01 工作线A — 源码坐标与导出命令日志
+执行时间：2027-01-01（Asia/Shanghai）
+模式：只读；未修改任何候选源码、未 commit、未 push、未连接生产。
+仓库：F:\hse-production-acceleration-01\worktrees\go-live-acceleration-01
+git 版本：2.54.0.windows.1
+
+[1] HEAD / tree / parent / 分支
+命令: git -C <repo> rev-parse HEAD            退出码 0
+结果: edfbbcf847a766278a59b90e95be9c3955522c43
+命令: git -C <repo> rev-parse 'HEAD^{tree}'    退出码 0
+结果: 0ab7979f0b197a3a62d0dd86da96a52eb6d4f5b9
+命令: git -C <repo> rev-parse 'HEAD^'           退出码 0
+结果: 6b16b47fd60f37a439ec71f79b38190dfc1b981e
+命令: git -C <repo> branch --show-current      退出码 0
+结果: integration/hse-go-live-acceleration-01
+核对: HEAD/Tree/Parent 与任务给定固定坐标全部一致。
+
+[2] 工作区状态
+命令: git -C <repo> status --porcelain         退出码 0
+结果: 空（0 条未提交/未跟踪项），工作区干净。
+
+[3] 固定基线本地存在性
+命令: git -C <repo> rev-parse --verify --quiet <commit>^commit
+  8370f5c59f39ab80667ddda64691bdde61f75862  存在
+  917cd34771dc063c3ff6d00f5cd906252d3fd2ba  存在
+  6b16b47fd60f37a439ec71f79b38190dfc1b981e  存在
+  edfbbcf847a766278a59b90e95be9c3955522c43  存在
+
+[4] 提交范围
+命令: git -C <repo> log --oneline 8370f5c5..edfbbcf8
+  5 个提交: edfbbcf8, 6b16b47f, af6d8fed, 98e2afbe, 917cd347
+命令: git -C <repo> log --oneline 6b16b47f..edfbbcf8
+  1 个提交: edfbbcf8
+
+[5] 远端核对
+命令: git -C <repo> remote -v
+  github  https://github.com/ljt8825-hash/HSE.git
+命令: git -C <repo> ls-remote github integration/hse-go-live-acceleration-01 external-gate-handoff-01
+  结果: 20s 观察窗口内无响应（超时）；更早一次 120s 前台等待亦未完成。
+  结论: 远端是否包含候选分支/提交 NOT_CONFIRMED，不假设已推送。
+
+[6] 补丁导出（UTF-8，无 BOM）
+命令: git -C <repo> -c core.quotepath=false diff --output=PATCHES/diff-8370f5c55..edfbbcf8_hazard-loop.patch 8370f5c5 edfbbcf8  退出码 0
+命令: git -C <repo> -c core.quotepath=false diff --output=PATCHES/diff-6b16b47f..edfbbcf8_handoff0.patch 6b16b47f edfbbcf8      退出码 0
+命令: git -C <repo> -c core.quotepath=false show --format=fuller --output=PATCHES/0001-edfbbcf8-handoff01-review.patch edfbbcf8  退出码 0
+命令: git -C <repo> diff --stat / --name-status / log --oneline 已导出到 PATCHES/ 对应 *.txt
+字节/BOM 校验: 三个 .patch 文件首字节为 'd'/'c'（100/105/102），无 EF BB BF BOM。
+
+[7] 完整源码快照
+命令: git -C <repo> archive --format=tar.gz -o F:\hse-production-acceleration-01\source-snapshots\HSE-edfbbcf8.tar.gz edfbbcf8  退出码 0
+结果: 130,344,750 字节
+SHA256: A57A7F9AA55A5E2D526CDA30412A1A73381CA9E98DE61EBD4C097873EF49DFB6
+命令: tar -tzf <tar.gz>  条目数 10,513（含目录条目）
+清单: F:\hse-production-acceleration-01\source-snapshots\HSE-edfbbcf8.manifest.txt
+命令: git -C <repo> ls-tree -r --name-only edfbbcf8  跟踪文件数 9,183
+
+[8] diff 统计（真实数字）
+8370f5c5..edfbbcf8: 9 files changed, 1346 insertions(+), 39 deletions(-)
+6b16b47f..edfbbcf8: 3 files changed, 179 insertions(+), 181 deletions(-)

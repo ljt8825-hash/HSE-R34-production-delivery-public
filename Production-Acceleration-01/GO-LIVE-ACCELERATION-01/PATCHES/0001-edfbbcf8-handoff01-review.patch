@@ -1,0 +1,672 @@
+commit edfbbcf847a766278a59b90e95be9c3955522c43
+Author:     WP-E Verify <wp-e-verify@local>
+AuthorDate: Fri Jan 1 14:50:32 2027 +0800
+Commit:     WP-E Verify <wp-e-verify@local>
+CommitDate: Fri Jan 1 14:50:32 2027 +0800
+
+    fix(e2e): isolate BIF-02 cleanup with run-scoped accounts
+
+diff --git a/server/__tests__/e2e/hazardBusinessLoop.e2e.test.js b/server/__tests__/e2e/hazardBusinessLoop.e2e.test.js
+index c3382ea7..0300d1d3 100644
+--- a/server/__tests__/e2e/hazardBusinessLoop.e2e.test.js
++++ b/server/__tests__/e2e/hazardBusinessLoop.e2e.test.js
+@@ -8,29 +8,35 @@
+  * 通过真实 Express app → 路由/权限中间件 → hazardService → PostgreSQL 完整链路。
+  * 权威表：public.hazards（010 迁移 + schema-contract + hazardService 唯一正式状态机）。
+  *
+- * 测试污染治理（BIF-02 任务 D）：
+- * beforeAll 记录 sys_operation_log / pg_sync_outbox 基线最大 id；
+- * afterAll 等待异步副作用（hse_events / auditLog）落定后，仅按本轮创建的 hazard id、
+- * 本轮基线之后的审计行与本轮测试账号精确清理，并回读断言残留为 0；不宽泛 DELETE，不动非本轮数据。
++ * 测试污染治理（BIF-02 任务 D / HANDOFF-01 修正）：
++ * 每次运行生成唯一 RUN_ID，并基于模板账号复制本轮专属合成账号（qa_*_<RUN_ID>）；
++ * 本轮创建的隐患使用 RUN_ID 前缀的 clientRequestId / 描述标记，清理仅按本轮 RUN_ID
++ * 对应的账号、隐藏 id 与 clientRequestId 精确删除，并回读断言残留为 0；
++ * 不按共享测试账号、自增 id 基线范围做清理，不使用 MAX(id) 基线，支持同库并行运行互不误删。
+  */
+ process.env.JWT_SECRET = process.env.JWT_SECRET || 'bif-e2e-synthetic-secret';
+ process.env.JWT_REFRESH_SECRET = process.env.JWT_REFRESH_SECRET || 'bif-e2e-synthetic-refresh-secret';
+ process.env.ALLOW_INTEGRATION_TESTS = 'true';
+ 
++const crypto = require('crypto');
+ const request = require('supertest');
+ const app = require('../../app');
+ const db = require('../../config/db');
+ const { pool } = db;
+ 
+ const EXPECTED_DB = 'test_bif_02_browser_e2e';
+-const MARK = `BIF-E2E-${Date.now()}`;
++const RUN_ID = `BIF02E2E-${Date.now().toString(36)}-${process.pid.toString(36)}-${crypto.randomBytes(2).toString('hex')}`;
++const MARK = `BIF-E2E-${RUN_ID}`;
+ const PWD = 'Hse@2026Test';
+-const TEST_USERNAMES = ['qa_admin', 'qa_hse', 'qa_viewer'];
++const TEMPLATE_USERNAMES = { admin: 'qa_admin', hse: 'qa_hse', viewer: 'qa_viewer' };
++const RUN_USERNAMES = {
++  admin: `${TEMPLATE_USERNAMES.admin}_${RUN_ID}`,
++  hse: `${TEMPLATE_USERNAMES.hse}_${RUN_ID}`,
++  viewer: `${TEMPLATE_USERNAMES.viewer}_${RUN_ID}`,
++};
++const TEST_USERNAMES = Object.values(RUN_USERNAMES);
+ const createdHazards = [];
+-let auditBaselineId = 0;
+-let outboxBaselineId = 0;
+-let loginAttemptBaselineId = 0;
+-let lastLoginBaseline = {};
++const runUserIds = [];
+ let adminToken;
+ let hseToken;
+ let viewerToken;
+@@ -71,7 +77,29 @@ async function createHazard(payload) {
+   return data;
+ }
+ 
+-async function readResidue(executor, ids) {
++async function provisionRunUser(templateUsername, roleKey) {
++  const runUsername = RUN_USERNAMES[roleKey];
++  const inserted = await pool.query(
++    `INSERT INTO public.users
++       (username, password_hash, real_name, role, department, is_active, last_login_at,
++        created_at, updated_at, is_deleted, is_locked, failed_attempts,
++        employee_id, employee_no, must_change_password)
++     SELECT $1, password_hash, real_name, role, department, true, NULL,
++            CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, false, 0,
++            NULL, NULL, false
++       FROM public.users
++      WHERE username = $2 AND is_deleted = false
++     RETURNING id, username, role`,
++    [runUsername, templateUsername],
++  );
++  if (inserted.rows.length !== 1) {
++    throw new Error(`failed to provision run-scoped user ${runUsername} from ${templateUsername}`);
++  }
++  runUserIds.push(Number(inserted.rows[0].id));
++  return inserted.rows[0];
++}
++
++async function readResidue(executor, ids, usernames = TEST_USERNAMES) {
+   const textIds = ids.map(String);
+   const result = await executor.query(
+     `SELECT
+@@ -80,31 +108,25 @@ async function readResidue(executor, ids) {
+        (SELECT count(*)::int FROM public.hazard_attachments WHERE hazard_id = ANY($1::bigint[])) AS hazard_attachments,
+        (SELECT count(*)::int FROM public.hse_events WHERE source_table = 'hazards' AND source_id = ANY($1::bigint[])) AS hse_events,
+        (SELECT count(*)::int FROM public.notifications WHERE biz_type = 'hazard_expired' AND biz_id = ANY($2::text[])) AS notifications,
+-       (SELECT count(*)::int FROM public.sys_operation_log
+-          WHERE id > $3 AND username = ANY($4::text[])
+-            AND (module = 'hazards' OR (module = 'auth' AND action = 'login'))) AS sys_operation_log,
+-       (SELECT count(*)::int FROM public.pg_sync_outbox
+-          WHERE id > $5 AND aggregate_id = ANY($1::bigint[])) AS pg_sync_outbox,
+-       (SELECT count(*)::int FROM public.login_attempts
+-          WHERE id > $7 AND username = ANY($4::text[])) AS login_attempts,
+-       (SELECT count(*)::int FROM public.users u
+-          WHERE u.username = ANY($4::text[])
+-            AND u.last_login_at::text IS DISTINCT FROM (($6::jsonb) ->> u.username)) AS last_login_drift`,
+-    [ids, textIds, auditBaselineId, TEST_USERNAMES, outboxBaselineId, JSON.stringify(lastLoginBaseline), loginAttemptBaselineId],
++       (SELECT count(*)::int FROM public.sys_operation_log WHERE username = ANY($3::text[])) AS sys_operation_log,
++       (SELECT count(*)::int FROM public.pg_sync_outbox WHERE aggregate_id = ANY($1::bigint[])) AS pg_sync_outbox,
++       (SELECT count(*)::int FROM public.login_attempts WHERE username = ANY($3::text[])) AS login_attempts,
++       (SELECT count(*)::int FROM public.users WHERE username = ANY($3::text[])) AS users`,
++    [ids, textIds, usernames],
+   );
+   return result.rows[0];
+ }
+ 
+ /** 等待异步 hseEventSync / auditLog 落定（连续两次读数一致），避免“删完后异步副作用又写入”的假清理。 */
+-async function waitForAsyncSideEffects(ids, executor = pool) {
++async function waitForAsyncSideEffects(ids, executor = pool, usernames = TEST_USERNAMES) {
+   let previous = null;
+   for (let attempt = 0; attempt < 25; attempt += 1) {
+-    const current = await readResidue(executor, ids);
++    const current = await readResidue(executor, ids, usernames);
+     if (previous && JSON.stringify(previous) === JSON.stringify(current)) return current;
+     previous = current;
+     await new Promise((resolve) => setTimeout(resolve, 120));
+   }
+-  return readResidue(executor, ids);
++  return readResidue(executor, ids, usernames);
+ }
+ 
+ beforeAll(async () => {
+@@ -114,31 +136,25 @@ beforeAll(async () => {
+   if (dbName !== EXPECTED_DB) {
+     throw new Error(`Refusing DB ${dbName}; expected isolated DB ${EXPECTED_DB}`);
+   }
+-  auditBaselineId = Number(
+-    (await pool.query('SELECT COALESCE(MAX(id), 0)::bigint AS max_id FROM public.sys_operation_log')).rows[0]
+-      .max_id,
+-  );
+-  outboxBaselineId = Number(
+-    (await pool.query('SELECT COALESCE(MAX(id), 0)::bigint AS max_id FROM public.pg_sync_outbox')).rows[0]
+-      .max_id,
+-  );
+-  loginAttemptBaselineId = Number(
+-    (await pool.query('SELECT COALESCE(MAX(id), 0)::bigint AS max_id FROM public.login_attempts')).rows[0].max_id,
+-  );
+-  const lastLoginRows = await pool.query(
+-    'SELECT username, last_login_at::text AS last_login FROM public.users WHERE username = ANY($1::text[])',
+-    [TEST_USERNAMES],
+-  );
+-  lastLoginBaseline = Object.fromEntries(lastLoginRows.rows.map((row) => [row.username, row.last_login]));
+-  adminToken = expectOk(await login('qa_admin'), 'login admin').token;
+-  hseToken = expectOk(await login('qa_hse'), 'login hse').token;
+-  viewerToken = expectOk(await login('qa_viewer'), 'login viewer').token;
++  await provisionRunUser(TEMPLATE_USERNAMES.admin, 'admin');
++  await provisionRunUser(TEMPLATE_USERNAMES.hse, 'hse');
++  await provisionRunUser(TEMPLATE_USERNAMES.viewer, 'viewer');
++  adminToken = expectOk(await login(RUN_USERNAMES.admin), 'login admin').token;
++  hseToken = expectOk(await login(RUN_USERNAMES.hse), 'login hse').token;
++  viewerToken = expectOk(await login(RUN_USERNAMES.viewer), 'login viewer').token;
+ });
+ 
+ afterAll(async () => {
+   try {
+-    const ids = [...new Set(createdHazards.map(Number).filter((n) => Number.isFinite(n) && n > 0))];
+-    const before = ids.length ? await waitForAsyncSideEffects(ids) : await readResidue(pool, ids);
++    const ownRows = await pool.query(
++      `SELECT id FROM public.hazards
++        WHERE client_request_id LIKE $1 OR description LIKE $2`,
++      [`${RUN_ID}%`, `${MARK}%`],
++    );
++    const ids = [
++      ...new Set([...createdHazards, ...ownRows.rows.map((r) => Number(r.id))].filter((n) => Number.isFinite(n) && n > 0)),
++    ];
++    const before = await waitForAsyncSideEffects(ids, pool, TEST_USERNAMES);
+     const client = await pool.connect();
+     const deleted = {};
+     try {
+@@ -162,39 +178,23 @@ afterAll(async () => {
+         )
+       ).rowCount;
+       deleted.sys_operation_log = (
+-        await client.query(
+-          `DELETE FROM public.sys_operation_log
+-           WHERE id > $1 AND username = ANY($2::text[])
+-             AND (module = 'hazards' OR (module = 'auth' AND action = 'login'))`,
+-          [auditBaselineId, TEST_USERNAMES],
+-        )
++        await client.query('DELETE FROM public.sys_operation_log WHERE username = ANY($1::text[])', [TEST_USERNAMES])
+       ).rowCount;
+       deleted.login_attempts = (
+-        await client.query(
+-          'DELETE FROM public.login_attempts WHERE id > $1 AND username = ANY($2::text[])',
+-          [loginAttemptBaselineId, TEST_USERNAMES],
+-        )
++        await client.query('DELETE FROM public.login_attempts WHERE username = ANY($1::text[])', [TEST_USERNAMES])
+       ).rowCount;
+       deleted.pg_sync_outbox = (
+-        await client.query('DELETE FROM public.pg_sync_outbox WHERE id > $1 AND aggregate_id = ANY($2::bigint[])', [
+-          outboxBaselineId,
+-          ids,
+-        ])
++        await client.query('DELETE FROM public.pg_sync_outbox WHERE aggregate_id = ANY($1::bigint[])', [ids])
+       ).rowCount;
+       deleted.hazards = (
+         await client.query('DELETE FROM public.hazards WHERE id = ANY($1::bigint[])', [ids])
+       ).rowCount;
+-      let restoredLastLogin = 0;
+-      for (const [username, baseline] of Object.entries(lastLoginBaseline)) {
+-        const result = baseline == null
+-          ? await client.query('UPDATE public.users SET last_login_at = NULL WHERE username = $1', [username])
+-          : await client.query('UPDATE public.users SET last_login_at = $1::timestamp WHERE username = $2', [
+-              baseline,
+-              username,
+-            ]);
+-        restoredLastLogin += result.rowCount;
+-      }
+-      deleted.users_last_login_restored = restoredLastLogin;
++      deleted.users = (
++        await client.query('DELETE FROM public.users WHERE id = ANY($1::int[]) AND username = ANY($2::text[])', [
++          runUserIds,
++          TEST_USERNAMES,
++        ])
++      ).rowCount;
+       await client.query('COMMIT');
+     } catch (e) {
+       await client.query('ROLLBACK');
+@@ -204,15 +204,13 @@ afterAll(async () => {
+     }
+     // 清理后短暂复核，确认没有异步副作用在提交后继续写入。
+     await new Promise((resolve) => setTimeout(resolve, 200));
+-    const residual = await readResidue(pool, ids);
++    const residual = await readResidue(pool, ids, TEST_USERNAMES);
+     console.log(
+       JSON.stringify({
+         marker: 'BIF-02-CLEANUP',
++        runId: RUN_ID,
++        runUsernames: RUN_USERNAMES,
+         hazardsCreated: ids.length,
+-        auditBaselineId,
+-        outboxBaselineId,
+-        loginAttemptBaselineId,
+-        lastLoginBaseline,
+         before,
+         deleted,
+         residual,
+@@ -229,7 +227,7 @@ afterAll(async () => {
+ 
+ describe('BIF-01 第一条业务闭环（正式隐患 public.hazards）', () => {
+   test('完整状态机：登记→整改→提交复查→复查通过→正式关闭，权限/审计/展示同步', async () => {
+-    const clientRequestId = `bif-${Date.now()}-loop-001`;
++    const clientRequestId = `${RUN_ID}-loop-001`;
+     const created = await createHazard({
+       clientRequestId,
+       description: `${MARK} 灭火器压力不足`,
+@@ -383,7 +381,7 @@ describe('BIF-01 第一条业务闭环（正式隐患 public.hazards）', () =>
+   });
+ 
+   test('重复提交幂等：同 clientRequestId 并发创建返回同一记录且库中仅一条', async () => {
+-    const clientRequestId = `bif-${Date.now()}-idem-001`;
++    const clientRequestId = `${RUN_ID}-idem-001`;
+     const payload = {
+       description: `${MARK} 幂等测试隐患`,
+       measure: '幂等验证措施',
+@@ -396,7 +394,9 @@ describe('BIF-01 第一条业务闭环（正式隐患 public.hazards）', () =>
+       (
+         await pool.query(
+           `SELECT count(*)::int AS c FROM public.sys_operation_log
+-           WHERE module = 'hazards' AND action = 'create' AND description = '创建隐患记录'`,
++           WHERE module = 'hazards' AND action = 'create' AND description = '创建隐患记录'
++             AND username = $1`,
++          [RUN_USERNAMES.admin],
+         )
+       ).rows[0].c;
+     const auditsBefore = await countCreateAudits();
+diff --git a/server/db/audit/t3-schema-compat-audit.json b/server/db/audit/t3-schema-compat-audit.json
+index c653f095..59b4c936 100644
+--- a/server/db/audit/t3-schema-compat-audit.json
++++ b/server/db/audit/t3-schema-compat-audit.json
+@@ -68,7 +68,7 @@
+   "summary": {
+     "scannedJsFiles": 1127,
+     "scannedSqlSourceFiles": 212,
+-    "totalOccurrences": 3578,
++    "totalOccurrences": 3580,
+     "distinctTargetTablesWithReferences": [
+       "employee",
+       "employee_assignment",
+@@ -236,13 +236,13 @@
+         ]
+       },
+       "users": {
+-        "totalOccurrences": 350,
+-        "columnReferences": 82,
++        "totalOccurrences": 352,
++        "columnReferences": 84,
+         "tableReferences": 264,
+         "joinReferences": 4,
+         "runtimeStaticOccurrences": 166,
+         "runtimeDynamicOccurrences": 15,
+-        "testOnlyOccurrences": 169,
++        "testOnlyOccurrences": 171,
+         "distinctColumnsReferenced": [
+           "department",
+           "id"
+@@ -42426,24 +42426,24 @@
+       "table": "users",
+       "column": null,
+       "file": "server/__tests__/e2e/hazardBusinessLoop.e2e.test.js",
+-      "line": 90,
++      "line": 83,
+       "refType": "table",
+       "codeCategory": "test-only",
+       "attribution": "explicit-qualified",
+-      "sqlSnippet": "SELECT (SELECT count(*)::int FROM public.hazards WHERE id = ANY($1::bigint[])) AS hazards, (SELECT count(*)::int FROM public.hazard_versions WHERE hazard_id = ANY($1::bigint[])) AS hazard_versions, (SELECT count(*)::int FROM public.hazard_attachments WHERE hazard_id = ANY($1::bigint[])) AS hazard_attachments, (SELECT count(*)::int FROM public.hse_events WHER...",
++      "sqlSnippet": "INSERT INTO public.users (username, password_hash, real_name, role, department, is_active, last_login_at, created_at, updated_at, is_deleted, is_locked, failed_attempts, employee_id, employee_no, must_change_password) SELECT $1, password_hash, real_name, role, department, true, NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, false, 0, NULL, NULL, false FR...",
+       "sourceKind": "js-string-literal",
+       "area": "test",
+-      "clause": "FROM"
++      "clause": "INSERT"
+     },
+     {
+       "table": "users",
+       "column": null,
+       "file": "server/__tests__/e2e/hazardBusinessLoop.e2e.test.js",
+-      "line": 129,
++      "line": 90,
+       "refType": "table",
+       "codeCategory": "test-only",
+       "attribution": "explicit-qualified",
+-      "sqlSnippet": "SELECT username, last_login_at::text AS last_login FROM public.users WHERE username = ANY($1::text[])",
++      "sqlSnippet": "INSERT INTO public.users (username, password_hash, real_name, role, department, is_active, last_login_at, created_at, updated_at, is_deleted, is_locked, failed_attempts, employee_id, employee_no, must_change_password) SELECT $1, password_hash, real_name, role, department, true, NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, false, 0, NULL, NULL, false FR...",
+       "sourceKind": "js-string-literal",
+       "area": "test",
+       "clause": "FROM"
+@@ -42452,27 +42452,27 @@
+       "table": "users",
+       "column": null,
+       "file": "server/__tests__/e2e/hazardBusinessLoop.e2e.test.js",
+-      "line": 190,
++      "line": 114,
+       "refType": "table",
+       "codeCategory": "test-only",
+       "attribution": "explicit-qualified",
+-      "sqlSnippet": "UPDATE public.users SET last_login_at = NULL WHERE username = $1",
++      "sqlSnippet": "SELECT (SELECT count(*)::int FROM public.hazards WHERE id = ANY($1::bigint[])) AS hazards, (SELECT count(*)::int FROM public.hazard_versions WHERE hazard_id = ANY($1::bigint[])) AS hazard_versions, (SELECT count(*)::int FROM public.hazard_attachments WHERE hazard_id = ANY($1::bigint[])) AS hazard_attachments, (SELECT count(*)::int FROM public.hse_events WHER...",
+       "sourceKind": "js-string-literal",
+       "area": "test",
+-      "clause": "UPDATE"
++      "clause": "FROM"
+     },
+     {
+       "table": "users",
+       "column": null,
+       "file": "server/__tests__/e2e/hazardBusinessLoop.e2e.test.js",
+-      "line": 191,
++      "line": 193,
+       "refType": "table",
+       "codeCategory": "test-only",
+       "attribution": "explicit-qualified",
+-      "sqlSnippet": "UPDATE public.users SET last_login_at = $1::timestamp WHERE username = $2",
++      "sqlSnippet": "DELETE FROM public.users WHERE id = ANY($1::int[]) AND username = ANY($2::text[])",
+       "sourceKind": "js-string-literal",
+       "area": "test",
+-      "clause": "UPDATE"
++      "clause": "FROM"
+     },
+     {
+       "table": "users",
+@@ -46051,6 +46051,32 @@
+       "area": "other",
+       "clause": "FROM"
+     },
++    {
++      "table": "users",
++      "column": "department",
++      "file": "server/__tests__/e2e/hazardBusinessLoop.e2e.test.js",
++      "line": 84,
++      "refType": "column",
++      "codeCategory": "test-only",
++      "attribution": "single-table-unqualified",
++      "sqlSnippet": "INSERT INTO public.users (username, password_hash, real_name, role, department, is_active, last_login_at, created_at, updated_at, is_deleted, is_locked, failed_attempts, employee_id, employee_no, must_change_password) SELECT $1, password_hash, real_name, role, department, true, NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, false, 0, NULL, NULL, false FR...",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "INSERT"
++    },
++    {
++      "table": "users",
++      "column": "department",
++      "file": "server/__tests__/e2e/hazardBusinessLoop.e2e.test.js",
++      "line": 87,
++      "refType": "column",
++      "codeCategory": "test-only",
++      "attribution": "single-table-unqualified",
++      "sqlSnippet": "INSERT INTO public.users (username, password_hash, real_name, role, department, is_active, last_login_at, created_at, updated_at, is_deleted, is_locked, failed_attempts, employee_id, employee_no, must_change_password) SELECT $1, password_hash, real_name, role, department, true, NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, false, 0, NULL, NULL, false FR...",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "SELECT"
++    },
+     {
+       "table": "users",
+       "column": "department",
+@@ -51372,9 +51398,9 @@
+       "inferredFromLocalTestDb": false
+     },
+     "usersDepartment": {
+-      "totalOccurrences": 65,
++      "totalOccurrences": 67,
+       "runtimeJsSqlOccurrences": 28,
+-      "testOnlyOccurrences": 36,
++      "testOnlyOccurrences": 38,
+       "guaranteedByVersionedSql": true,
+       "creatingOrAlteringFiles": [
+         "sql/auth_schema.sql"
+diff --git a/安全看板vben/apps/web-naive/e2e/hazard-business-loop.spec.ts b/安全看板vben/apps/web-naive/e2e/hazard-business-loop.spec.ts
+index e146c1f0..ef3b1653 100644
+--- a/安全看板vben/apps/web-naive/e2e/hazard-business-loop.spec.ts
++++ b/安全看板vben/apps/web-naive/e2e/hazard-business-loop.spec.ts
+@@ -1,3 +1,4 @@
++import { randomBytes } from 'node:crypto';
+ import { createRequire } from 'node:module';
+ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+ import path from 'node:path';
+@@ -17,10 +18,10 @@ import type { Browser, BrowserContext, Page } from '@playwright/test';
+  *  3) 网络失败不产生记录，重试复用同一 clientRequestId 且仅 1 条；
+  *  4) 连续快速点击保存只发出 1 个 POST，库中仅 1 条（前端防重 + 后端幂等双保险）。
+  *
+- * 清理（任务 D 联动）：beforeAll 记录 sys_operation_log / pg_sync_outbox 基线；
+- * afterAll 按本轮唯一描述前缀 + 响应捕获 id 精确清理本轮创建的 hazards 及派生行
+- * （hazard_versions / hazard_attachments / hse_events / notifications / sys_operation_log /
+- * pg_sync_outbox），并回读断言残留为 0；不宽泛 DELETE，不触碰非本轮数据。
++ * 清理（HANDOFF-01 修正）：每次运行生成唯一 RUN_ID，基于模板账号复制本轮专属账号
++ * （qa_*_<RUN_ID>）；beforeAll 不再读取任何自增 id 基线；afterAll 仅按本轮唯一描述前缀、
++ * 响应捕获 id 与本轮专属账号精确清理 hazards 及派生行、sys_operation_log、login_attempts
++ * 和本轮账号，并回读断言残留为 0；不按共享账号或自增 id 范围删除，支持同库并行运行互不误删。
+  * 登录/Token 等敏感请求/响应正文不落盘（脱敏）；只记录 /api/hazards 合成业务正文。
+  */
+ 
+@@ -33,8 +34,19 @@ const DB_HOST = process.env.E2E_DB_HOST || '127.0.0.1';
+ const DB_PORT = Number(process.env.E2E_DB_PORT || 55437);
+ const DB_USER = process.env.E2E_DB_USER || 'postgres';
+ const TEST_PASSWORD = process.env.E2E_TEST_PASSWORD || '';
+-const TEST_USERNAMES = ['qa_admin', 'qa_hse', 'qa_viewer'];
+-const RUN_MARK = `BIF02-UI-${Date.now()}`;
++const RUN_ID = `BIF02UI-${Date.now().toString(36)}-${process.pid.toString(36)}-${randomBytes(2).toString('hex')}`;
++const TEMPLATE_USERNAMES: Record<string, string> = {
++  admin: 'qa_admin',
++  hse: 'qa_hse',
++  viewer: 'qa_viewer',
++};
++const RUN_USERNAMES: Record<string, string> = {
++  admin: `qa_admin_${RUN_ID}`,
++  hse: `qa_hse_${RUN_ID}`,
++  viewer: `qa_viewer_${RUN_ID}`,
++};
++const TEST_USERNAMES = Object.values(RUN_USERNAMES);
++const RUN_MARK = `BIF02-UI-${RUN_ID}`;
+ 
+ mkdirSync(ARTIFACT_DIR, { recursive: true });
+ 
+@@ -42,10 +54,6 @@ const workflowRoot = path.resolve(process.cwd(), '..');
+ const nodeRequire = createRequire(path.join(workflowRoot, '安全看板vben', 'package.json'));
+ 
+ let pg: any;
+-let auditBaselineId = 0;
+-let outboxBaselineId = 0;
+-let loginAttemptBaselineId = 0;
+-let lastLoginBaseline: Record<string, string | null> = {};
+ let mainHazardId: number | null = null;
+ 
+ const consoleLogs: Array<Record<string, unknown>> = [];
+@@ -173,7 +181,7 @@ interface RowResidue {
+   sys_operation_log: number;
+   pg_sync_outbox: number;
+   login_attempts: number;
+-  last_login_drift: number;
++  users: number;
+ }
+ 
+ async function readResidue(ids: number[]): Promise<RowResidue> {
+@@ -184,25 +192,11 @@ async function readResidue(ids: number[]): Promise<RowResidue> {
+        (SELECT count(*)::int FROM public.hazard_attachments WHERE hazard_id = ANY($1::bigint[])) AS hazard_attachments,
+        (SELECT count(*)::int FROM public.hse_events WHERE source_table = 'hazards' AND source_id = ANY($1::bigint[])) AS hse_events,
+        (SELECT count(*)::int FROM public.notifications WHERE biz_type = 'hazard_expired' AND biz_id = ANY($2::text[])) AS notifications,
+-       (SELECT count(*)::int FROM public.sys_operation_log
+-          WHERE id > $3 AND username = ANY($4::text[])
+-            AND (module = 'hazards' OR (module = 'auth' AND action = 'login'))) AS sys_operation_log,
+-       (SELECT count(*)::int FROM public.pg_sync_outbox
+-          WHERE id > $5 AND aggregate_id = ANY($1::bigint[])) AS pg_sync_outbox,
+-       (SELECT count(*)::int FROM public.login_attempts
+-          WHERE id > $7 AND username = ANY($4::text[])) AS login_attempts,
+-       (SELECT count(*)::int FROM public.users u
+-          WHERE u.username = ANY($4::text[])
+-            AND u.last_login_at::text IS DISTINCT FROM (($6::jsonb) ->> u.username)) AS last_login_drift`,
+-    [
+-      ids,
+-      ids.map(String),
+-      auditBaselineId,
+-      TEST_USERNAMES,
+-      outboxBaselineId,
+-      JSON.stringify(lastLoginBaseline),
+-      loginAttemptBaselineId,
+-    ],
++       (SELECT count(*)::int FROM public.sys_operation_log WHERE username = ANY($3::text[])) AS sys_operation_log,
++       (SELECT count(*)::int FROM public.pg_sync_outbox WHERE aggregate_id = ANY($1::bigint[])) AS pg_sync_outbox,
++       (SELECT count(*)::int FROM public.login_attempts WHERE username = ANY($3::text[])) AS login_attempts,
++       (SELECT count(*)::int FROM public.users WHERE username = ANY($3::text[])) AS users`,
++    [ids, ids.map(String), TEST_USERNAMES],
+   );
+   return result.rows[0] as RowResidue;
+ }
+@@ -251,40 +245,20 @@ async function cleanupDb(): Promise<Record<string, unknown>> {
+       )
+     ).rowCount;
+     deleted.sys_operation_log = (
+-      await pg.query(
+-        `DELETE FROM public.sys_operation_log
+-         WHERE id > $1 AND username = ANY($2::text[])
+-           AND (module = 'hazards' OR (module = 'auth' AND action = 'login'))`,
+-        [auditBaselineId, TEST_USERNAMES],
+-      )
++      await pg.query('DELETE FROM public.sys_operation_log WHERE username = ANY($1::text[])', [TEST_USERNAMES])
+     ).rowCount;
+     deleted.login_attempts = (
+-      await pg.query('DELETE FROM public.login_attempts WHERE id > $1 AND username = ANY($2::text[])', [
+-        loginAttemptBaselineId,
+-        TEST_USERNAMES,
+-      ])
++      await pg.query('DELETE FROM public.login_attempts WHERE username = ANY($1::text[])', [TEST_USERNAMES])
+     ).rowCount;
+     deleted.pg_sync_outbox = (
+-      await pg.query('DELETE FROM public.pg_sync_outbox WHERE id > $1 AND aggregate_id = ANY($2::bigint[])', [
+-        outboxBaselineId,
+-        ids,
+-      ])
++      await pg.query('DELETE FROM public.pg_sync_outbox WHERE aggregate_id = ANY($1::bigint[])', [ids])
+     ).rowCount;
+     deleted.hazards = (
+       await pg.query('DELETE FROM public.hazards WHERE id = ANY($1::bigint[])', [ids])
+     ).rowCount;
+-    let restoredLastLogin = 0;
+-    for (const [username, baseline] of Object.entries(lastLoginBaseline)) {
+-      const result =
+-        baseline == null
+-          ? await pg.query('UPDATE public.users SET last_login_at = NULL WHERE username = $1', [username])
+-          : await pg.query('UPDATE public.users SET last_login_at = $1::timestamp WHERE username = $2', [
+-              baseline,
+-              username,
+-            ]);
+-      restoredLastLogin += result.rowCount;
+-    }
+-    deleted.users_last_login_restored = restoredLastLogin;
++    deleted.users = (
++      await pg.query('DELETE FROM public.users WHERE username = ANY($1::text[])', [TEST_USERNAMES])
++    ).rowCount;
+     await pg.query('COMMIT');
+   } catch (error) {
+     await pg.query('ROLLBACK');
+@@ -293,12 +267,10 @@ async function cleanupDb(): Promise<Record<string, unknown>> {
+   await sleep(200);
+   const residual = await readResidue(ids);
+   return {
++    runId: RUN_ID,
++    runUsernames: RUN_USERNAMES,
+     hazardsCreated: ids.length,
+     ids,
+-    auditBaselineId,
+-    outboxBaselineId,
+-    loginAttemptBaselineId,
+-    lastLoginBaseline,
+     before,
+     deleted,
+     residual,
+@@ -408,24 +380,24 @@ test.describe('BIF-02 隐患业务闭环真实浏览器 E2E', () => {
+     await pg.connect();
+     const dbResult = await pg.query('SELECT current_database() AS db');
+     expect(dbResult.rows[0].db).toBe(DB_NAME);
+-    auditBaselineId = Number(
+-      (await pg.query('SELECT COALESCE(MAX(id), 0)::bigint AS max_id FROM public.sys_operation_log')).rows[0]
+-        .max_id,
+-    );
+-    outboxBaselineId = Number(
+-      (await pg.query('SELECT COALESCE(MAX(id), 0)::bigint AS max_id FROM public.pg_sync_outbox')).rows[0]
+-        .max_id,
+-    );
+-    loginAttemptBaselineId = Number(
+-      (await pg.query('SELECT COALESCE(MAX(id), 0)::bigint AS max_id FROM public.login_attempts')).rows[0].max_id,
+-    );
+-    const lastLoginRows = await pg.query(
+-      'SELECT username, last_login_at::text AS last_login FROM public.users WHERE username = ANY($1::text[])',
+-      [TEST_USERNAMES],
+-    );
+-    lastLoginBaseline = Object.fromEntries(
+-      lastLoginRows.rows.map((row: any) => [row.username, row.last_login]),
+-    );
++    for (const roleKey of ['admin', 'hse', 'viewer']) {
++      const inserted = await pg.query(
++        `INSERT INTO public.users
++           (username, password_hash, real_name, role, department, is_active, last_login_at,
++            created_at, updated_at, is_deleted, is_locked, failed_attempts,
++            employee_id, employee_no, must_change_password)
++         SELECT $1, password_hash, real_name, role, department, true, NULL,
++                CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, false, 0,
++                NULL, NULL, false
++           FROM public.users
++          WHERE username = $2 AND is_deleted = false
++         RETURNING id, username`,
++        [RUN_USERNAMES[roleKey], TEMPLATE_USERNAMES[roleKey]],
++      );
++      if (inserted.rows.length !== 1) {
++        throw new Error(`failed to provision run-scoped browser user ${RUN_USERNAMES[roleKey]}`);
++      }
++    }
+   });
+ 
+   test.afterAll(async () => {
+@@ -470,7 +442,7 @@ test.describe('BIF-02 隐患业务闭环真实浏览器 E2E', () => {
+       const rectifyText = '已清理消防通道并设置警示标识（真实浏览器操作）';
+ 
+       // qa_admin 真实 UI 登录（滑块）并新增隐患
+-      await loginViaUi(adminPage, 'qa_admin', '01-admin-login-success.png');
++      await loginViaUi(adminPage, RUN_USERNAMES.admin, '01-admin-login-success.png');
+       await gotoHazardsList(adminPage);
+       const createModal = await openCreateAndFill(adminPage, description);
+       await snap(adminPage, '02-create-modal-filled.png');
+@@ -492,7 +464,7 @@ test.describe('BIF-02 隐患业务闭环真实浏览器 E2E', () => {
+       expect(mainHazardId).toBeGreaterThan(0);
+ 
+       // qa_hse 真实 UI 登录：整改 + 提交复查
+-      await loginViaUi(hsePage, 'qa_hse', '04-hse-login-success.png');
++      await loginViaUi(hsePage, RUN_USERNAMES.hse, '04-hse-login-success.png');
+       await gotoHazardsList(hsePage);
+       const hseRow = hazardRow(hsePage, description);
+       await expect(hseRow).toBeVisible({ timeout: 20_000 });
+@@ -618,10 +590,10 @@ test.describe('BIF-02 隐患业务闭环真实浏览器 E2E', () => {
+       const audits = (
+         await pg.query(
+           `SELECT action, username FROM public.sys_operation_log
+-           WHERE id > $1 AND module = 'hazards'
++           WHERE module = 'hazards' AND username = $1
+              AND (description LIKE $2 OR description = '创建隐患记录')
+            ORDER BY id`,
+-          [auditBaselineId, `%ID=${mainHazardId}%`],
++          [RUN_USERNAMES.admin, `%ID=${mainHazardId}%`],
+         )
+       ).rows;
+       const auditActions = audits.map((r: any) => r.action);
+@@ -666,7 +638,7 @@ test.describe('BIF-02 隐患业务闭环真实浏览器 E2E', () => {
+     try {
+       const page = await context.newPage();
+       attachObservers(page, 'viewer');
+-      await loginViaUi(page, 'qa_viewer', '14-viewer-login-success.png');
++      await loginViaUi(page, RUN_USERNAMES.viewer, '14-viewer-login-success.png');
+       await gotoHazardsList(page);
+       await page.waitForTimeout(1200);
+       await snap(page, '15-viewer-hazards-list.png');
+@@ -756,7 +728,7 @@ test.describe('BIF-02 隐患业务闭环真实浏览器 E2E', () => {
+       };
+       page.on('request', collectBody);
+ 
+-      await loginViaUi(page, 'qa_admin');
++      await loginViaUi(page, RUN_USERNAMES.admin);
+       await gotoHazardsList(page);
+       let abortOnce = true;
+       const networkFailHandler = async (route: any) => {
+@@ -833,7 +805,7 @@ test.describe('BIF-02 隐患业务闭环真实浏览器 E2E', () => {
+         await route.continue();
+       };
+       await page.route('**/api/hazards', delayHandler);
+-      await loginViaUi(page, 'qa_admin');
++      await loginViaUi(page, RUN_USERNAMES.admin);
+       await gotoHazardsList(page);
+       const modal = await openCreateAndFill(page, description);
+       await snap(page, '19-duplicate-submit-modal.png');

@@ -1,0 +1,28 @@
+commit b4422d8fef0c00e9e7fdf834f29614f6736ce2f3
+Author:     WP-E Verify <wp-e-verify@local>
+AuthorDate: Fri Jan 1 16:57:17 2027 +0800
+Commit:     WP-E Verify <wp-e-verify@local>
+CommitDate: Fri Jan 1 16:57:17 2027 +0800
+
+    test(e2e): query audit actions across run-scoped accounts
+---
+ .../apps/web-naive/e2e/hazard-business-loop.spec.ts"                  | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git "a/\345\256\211\345\205\250\347\234\213\346\235\277vben/apps/web-naive/e2e/hazard-business-loop.spec.ts" "b/\345\256\211\345\205\250\347\234\213\346\235\277vben/apps/web-naive/e2e/hazard-business-loop.spec.ts"
+index ef3b1653..d1fb20a5 100644
+--- "a/\345\256\211\345\205\250\347\234\213\346\235\277vben/apps/web-naive/e2e/hazard-business-loop.spec.ts"
++++ "b/\345\256\211\345\205\250\347\234\213\346\235\277vben/apps/web-naive/e2e/hazard-business-loop.spec.ts"
+@@ -590,10 +590,10 @@ test.describe('BIF-02 隐患业务闭环真实浏览器 E2E', () => {
+       const audits = (
+         await pg.query(
+           `SELECT action, username FROM public.sys_operation_log
+-           WHERE module = 'hazards' AND username = $1
++           WHERE module = 'hazards' AND username = ANY($1::text[])
+              AND (description LIKE $2 OR description = '创建隐患记录')
+            ORDER BY id`,
+-          [RUN_USERNAMES.admin, `%ID=${mainHazardId}%`],
++          [TEST_USERNAMES, `%ID=${mainHazardId}%`],
+         )
+       ).rows;
+       const auditActions = audits.map((r: any) => r.action);

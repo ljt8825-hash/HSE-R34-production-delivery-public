@@ -1,0 +1,1675 @@
+diff --git a/docs/business-integration-frontend-01/TEST_REPORT.md b/docs/business-integration-frontend-01/TEST_REPORT.md
+new file mode 100644
+index 00000000..29a4fa8a
+--- /dev/null
++++ b/docs/business-integration-frontend-01/TEST_REPORT.md
+@@ -0,0 +1,95 @@
++# HSE-BUSINESS-INTEGRATION-FRONTEND-01 · 测试报告（绑定候选代码提交）
++
++## 1. 绑定对象与环境
++
++| 项目 | 值 |
++|---|---|
++| 仓库 | `ljt8825-hash/HSE` |
++| 分支 | `integration/hse-business-integration-frontend-01` |
++| 固定代码基线 | `093b92a183bd9fcb93539f1bd8487f8f407f5db7`（RG03 代码提交） |
++| 本轮候选代码提交（全部测试绑定） | `8370f5c59f39ab80667ddda64691bdde61f75862` |
++| 候选代码 Tree | `393864a39e0ecd09949855c193548c34c0e317dd` |
++| 候选代码提交父提交 | `093b92a183bd9fcb93539f1bd8487f8f407f5db7` |
++| 文档提交说明 | 本报告及后续交付元数据作为候选代码提交之上的 docs-only 提交保存；最终 HEAD/Tree 记录在交付包 `git/GIT_COORDINATES.txt` 与最终回执中。代码、测试与快照在候选代码提交后未再改动。 |
++| 本机环境 | Windows 11，Node `v22.23.2`，pnpm `10.33.4`，隔离 PostgreSQL `17.10` @ `127.0.0.1:55437` |
++| E2E 合成库 | `test_bif_01_hazard_e2e_v2`（由 `test_r3_template_01` 克隆，仅为合成测试账号与测试数据） |
++
++**证据口径**：除注明“未执行”的项目外，下列结果均为本机真实执行的命令输出；测试前后 `git status` 已核对，测试自动改写并还原的 FIX-09 evidence 文件不计入候选变更。
++
++## 2. 测试结果总表（全部绑定候选代码提交 `8370f5c5…`）
++
++| 序号 | 测试项 | 命令/范围 | 结果 | 日志 |
++|---:|---|---|---|---|
++| 1 | 第一条正式隐患闭环 E2E（真实 Express + PG） | `jest --config jest.integration.config.js --runInBand --runTestsByPath '__tests__/e2e/hazardBusinessLoop.e2e.test.js'` | **PASS**：1 suite / 3 tests / 3 passed，5.048s，exit 0 | `logs/hazard-e2e-final.log` |
++| 2 | 前端隐患 5 个 spec（含本轮业务闭环契约） | `vitest run --dom src/views/hazards/__tests__` | **PASS**：5 files / 48 tests / 48 passed，15.89s，exit 0 | `logs/vitest-hazards-final.log` |
++| 3 | 后端隐患相关单元测试（含本轮幂等单测） | `jest --runInBand --testPathPatterns='hazard.*\.unit\.test\.js$'` | **PASS**：14 suites / 154 tests / 154 passed，2.281s，exit 0 | `logs/jest-hazard-unit.log` |
++| 4 | T3 审计快照与 WPS 零漂移专项复跑 | `jest --runInBand --runTestsByPath '__tests__/r04-t3-schema-compat-audit.unit.test.js' '__tests__/wps-reverse-write-hard-ban.unit.test.js'` | **PASS**：2 suites / 67 tests / 67 passed，17.876s，exit 0 | `logs/jest-t3-wps-rerun.log` |
++| 5 | 全量 Jest 主套件回归 | `server` 下 `jest --runInBand`（`NODE_ENV=test`，清空 `DB_NAME`/`ALLOW_INTEGRATION_TESTS`） | **FAIL（既有日期敏感测试 1 suite / 5 tests）**：173 suites 中 172 passed、1 failed；2857 tests 中 2852 passed、5 failed；169.834s，exit 1 | `logs/jest-main-full.log`、`logs/jest-personnel-insurance.log` |
++| 6 | 前端生产构建 | `安全看板vben` 下 `pnpm --filter '@vben/web-naive' build` | **PASS**：exit 0，5m45s；`dist` 428 文件 / 7,827,070 字节 | `logs/frontend-build.log`、`logs/frontend-build-result.json` |
++
++## 3. 第一条闭环 E2E 实测覆盖
++
++测试文件：`server/__tests__/e2e/hazardBusinessLoop.e2e.test.js`（本轮新增，已提交）。真实 Express `app`（未 mock 路由/服务）→ JWT/权限中间件 → `hazardService` → 隔离 PostgreSQL 的 `public.hazards` 等正式表。
++
++1. **完整状态机/权限/审计/展示同步**：`qa_admin` 创建 `discovered`；`qa_viewer` 创建/整改/复查/关闭均 403；`qa_hse` 整改 `discovered→processing`、提交复查 `processing→pending_review`；未复查提前关闭被拒；`review pass` 后保持 `pending_review`；`close` 后为 `closed`；关闭后再次 rectify/submit-review/review/close 全部被拒；列表按 `status=closed&keyword` 可回读终态；`hazard_versions` 中 rectify/submit_review/review/close 各 1 条；`sys_operation_log` 审计记录齐全。
++2. **重复提交幂等**：同一 `clientRequestId` 并发两次 `POST /api/hazards` 返回同一 id；库中该幂等键仅 1 条；create 审计仅增加 1 条。
++3. **并发竞态与异常回滚**：同一隐患两并发 rectify 恰 1 成功 1 被拒，履历仅 1 条；非法 `rectifyDate=not-a-date` 触发数据库异常后事务回滚，状态仍 `discovered` 且无新增履历。
++
++**边界**：本 E2E 为 HTTP 全链路测试，不是浏览器按钮点击级 UI E2E；未访问生产库/生产数据。
++
++## 4. 全量 Jest 失败项如实说明（非本轮引入）
++
++**结果**：`Test Suites: 1 failed, 172 passed, 173 total`；`Tests: 5 failed, 2852 passed, 2857 total`；`Time: 169.834 s`；`JEST_MAIN_EXIT_CODE=1`。
++
++| 失败 suite | 失败 tests | 日志位置 |
++|---|---:|---|
++| `server/__tests__/personnel-insurance.unit.test.js` | 5 | `logs/jest-main-full.log` 末尾；单测复跑 `logs/jest-personnel-insurance.log`（1 failed suite / 5 failed / 158 passed / 163 total） |
++
++5 个失败用例均位于 `任务10：统一 active 判定与全写路径语义（提示词10）`：
++
++1. 创建 DB：未来保单在已有 active 时不查冲突、成功写入（不误拦）
++2. 创建内存：未来保单在已有 active 时不误拦、成功写入
++3. 更新 DB：续保/改期为未来区间时不被另一张 active 误拦（`excludeId` 仅对 active 生效）
++4. 更新内存：改期为未来区间时不撞已有 active（与 DB 一致）
++5. 直接导入内存：同批第二张同 employee/type active 被拒（`duplicate_active_policy`），未来保单不被误拦
++
++**根因（已核实）**：这些测试按固定“业务日 2026-08-05”编写（注释见测试文件 `:1840`“未来（业务日 2026-08-05）”），但测试请求/校验路径使用当前系统业务日；执行本轮测试时系统日期已滚动至 **2027-01-01**，固定写入的 `startDate: '2027-01-01'` 不再是未来保单，而被 active 冲突校验拦截。
++- 该测试文件在本轮**未被修改**：`git diff 093b92a… -- server/__tests__/personnel-insurance.unit.test.js` 为空，候选代码提交中无该文件。
++- 本轮代码改动（隐患 schema/service/前端页面）不涉及人员保险模块。
++- 按任务边界，**未删除、未跳过、未修改、未弱化任何断言**；该失败作为既有日期敏感测试债务如实列出，需后续以时钟注入/夹具日期更新等独立任务处理，不纳入本轮代码改动。
++
++**首轮全量 Jest 的两项已修复失败（透明记录）**：
++- 首轮运行（提交前）为 3 failed suites / 8 failed tests：除上述 5 个日期敏感用例外，`r04-t3-schema-compat-audit.unit.test.js`（2 tests）与 `wps-reverse-write-hard-ban.unit.test.js`（1 test）因本轮 `hazardService.js` 行号变化及新增 2 个 JS 测试文件导致已提交 T3 快照漂移。
++- 使用正式生成器重生成后提交，不使用任何排除或降断言：
++  `node server/scripts/audit-t3-schema-compat.cjs --out <new>` → 覆盖 `server/db/audit/t3-schema-compat-audit.json`。
++  变更核对：`scannedJsFiles` 1125→1127（+2 个新增测试 JS），`scannedSqlSourceFiles` 212→212，`occurrences` 3574→3574；旧/新快照保存在 `logs/t3-schema-compat-audit.old.json`、`logs/t3-schema-compat-audit.new.json`。
++- 重生成并在候选提交 `8370f5c5…` 上复跑上述 2 个 suite：67/67 PASS；最终全量回归只剩上述 1 个既有日期敏感 suite。
++
++## 5. 前端改造验证
++
++- **契约与既有隐患测试**：5 files / 48 tests PASS，覆盖：`business-loop-contract.spec.ts`（7 tests，新增幂等键生成/失败重试复用/成功清空/编辑清空、统一进度组件在隐患与三违详情使用、IoT/供应链占位指标已移除）、`ui-boundary.spec.ts`（15）、`fix09-permission-boundary.spec.ts`（8）、`ac-integration-contract.spec.ts`（9）、`edit-delete-boundary.spec.ts`（9）。
++- **生产构建**：`pnpm --filter @vben/web-naive build` 于候选工作树执行，exit 0，5m45s，产出 `dist` 428 文件 / 7,827,070 字节。非阻塞警告：`%VITE_APP_TITLE% is not defined`、部分 chunk >500 kB。构建成功只证明可编译打包，**不代表生产运行态或业务数据已验证**。
++- **未执行真实浏览器点击级 UI E2E**：本机未安装 Playwright 浏览器缓存，本轮不新增依赖；前端真实链路证据为源码契约测试、生产构建与后端真实 HTTP E2E 的组合。
++
++## 6. 迭代过程中的失败记录（已定位/已修复，不隐藏）
++
++| 迭代 | 失败现象 | 处理 | 结果 |
++|---|---|---|---|
++| E2E 首轮（`logs/iterations/hazard-e2e-run1.log`） | 审计查询模式 `LIKE '%ID=1'` 未匹配带后缀的 close 描述，1 项断言失败；幂等 create 审计断言受前次数据影响 | 修正为 `%ID=${id}%`；幂等审计改为前后计数差=1；重建隔离库 v2 后重跑 | 3/3 PASS（最终日志） |
++| 前端首跑（`logs/iterations/vitest-hazards.log`） | 从仓库根目录运行导致相对路径断言失败；进度文案含“复查确认”触发现有 ui-boundary 禁词 | 改为 `web-naive` 目录运行；文案改为“等待复查结果”（不放宽测试） | 48/48 PASS（最终日志） |
++| 全量 Jest 首轮 | 3 suites 失败（T3 快照漂移 2 + WPS 1 + 人员保险日期敏感 5 tests） | T3 按正式生成器重生成快照；人员保险失败保持原测试不动、如实记录 | 172/173 suites PASS；剩余 5 tests 为既有日期敏感债务 |
++
++## 7. 未执行/未确认项
++
++1. 真实浏览器点击级 UI E2E（Playwright 等）未执行。
++2. 生产数据库连接/只读基线/生产数据回读/生产 DDL/DML/迁移均未执行；E2E 仅使用本机隔离合成数据库 `test_bif_01_hazard_e2e_v2`。
++3. 真实飞书/COS/小程序/Cloudflare/外部 AI 服务未联调；`FEISHU_SYNC_ENABLED`、自动考核、D-1~D-6 保持关闭/未变更。
++4. 生产环境部署、重启、切流、Nginx/证书/配置未触碰。
++5. 旧 `hazard_record` 检查整改双轨、移动端直接 UPDATE `hazards`、统计权限/口径等业务规则未擅自修改，保持 `BUSINESS_RULE_PENDING`（见 `BUSINESS_RULES_PENDING.md` D-1~D-15）。
++
++## 8. 结论
++
++- 绑定本轮候选代码提交 `8370f5c59f39ab80667ddda64691bdde61f75862`：首条闭环 E2E **PASS 3/3**，前端隐患 5 spec **PASS 48/48**，隐患单测 **PASS 154/154**，T3/WPS 复跑 **PASS 67/67**，前端生产构建 **PASS**。
++- 全量 Jest 回归 **172/173 suites PASS（2852/2857 tests）**；剩余失败仅为既有 `personnel-insurance.unit.test.js` 的 5 个日期敏感测试（未修改、未跳过、未弱化），属于既有测试债务，不谎报全绿。
++- 技术状态：**PASS_WITH_GAPS**（缺真实浏览器 UI E2E、全量 Jest 尚有 5 个既有日期敏感失败、所有模块生产数据就绪性 `NOT_CONFIRMED`）。
++- 生产状态：**PRODUCTION_NOT_READY**；本轮未扩大到首发范围，未获得任何生产执行授权。
+diff --git a/server/__tests__/e2e/hazardBusinessLoop.e2e.test.js b/server/__tests__/e2e/hazardBusinessLoop.e2e.test.js
+index 1d9c2d19..0300d1d3 100644
+--- a/server/__tests__/e2e/hazardBusinessLoop.e2e.test.js
++++ b/server/__tests__/e2e/hazardBusinessLoop.e2e.test.js
+@@ -4,23 +4,39 @@
+  * HSE-BUSINESS-INTEGRATION-FRONTEND-01
+  * 第一条业务闭环 E2E：正式隐患登记 → 整改提交 → 提交复查 → 复查 → 正式关闭。
+  *
+- * 边界：仅允许连接本机隔离合成库 test_bif_01_hazard_e2e，全部数据为测试合成数据；
++ * 边界：仅允许连接本机隔离合成库 test_bif_02_browser_e2e，全部数据为测试合成数据；
+  * 通过真实 Express app → 路由/权限中间件 → hazardService → PostgreSQL 完整链路。
+  * 权威表：public.hazards（010 迁移 + schema-contract + hazardService 唯一正式状态机）。
++ *
++ * 测试污染治理（BIF-02 任务 D / HANDOFF-01 修正）：
++ * 每次运行生成唯一 RUN_ID，并基于模板账号复制本轮专属合成账号（qa_*_<RUN_ID>）；
++ * 本轮创建的隐患使用 RUN_ID 前缀的 clientRequestId / 描述标记，清理仅按本轮 RUN_ID
++ * 对应的账号、隐藏 id 与 clientRequestId 精确删除，并回读断言残留为 0；
++ * 不按共享测试账号、自增 id 基线范围做清理，不使用 MAX(id) 基线，支持同库并行运行互不误删。
+  */
+ process.env.JWT_SECRET = process.env.JWT_SECRET || 'bif-e2e-synthetic-secret';
+ process.env.JWT_REFRESH_SECRET = process.env.JWT_REFRESH_SECRET || 'bif-e2e-synthetic-refresh-secret';
+ process.env.ALLOW_INTEGRATION_TESTS = 'true';
+ 
++const crypto = require('crypto');
+ const request = require('supertest');
+ const app = require('../../app');
+ const db = require('../../config/db');
+ const { pool } = db;
+ 
+-const EXPECTED_DB = 'test_bif_01_hazard_e2e_v2';
+-const MARK = `BIF-E2E-${Date.now()}`;
++const EXPECTED_DB = 'test_bif_02_browser_e2e';
++const RUN_ID = `BIF02E2E-${Date.now().toString(36)}-${process.pid.toString(36)}-${crypto.randomBytes(2).toString('hex')}`;
++const MARK = `BIF-E2E-${RUN_ID}`;
+ const PWD = 'Hse@2026Test';
++const TEMPLATE_USERNAMES = { admin: 'qa_admin', hse: 'qa_hse', viewer: 'qa_viewer' };
++const RUN_USERNAMES = {
++  admin: `${TEMPLATE_USERNAMES.admin}_${RUN_ID}`,
++  hse: `${TEMPLATE_USERNAMES.hse}_${RUN_ID}`,
++  viewer: `${TEMPLATE_USERNAMES.viewer}_${RUN_ID}`,
++};
++const TEST_USERNAMES = Object.values(RUN_USERNAMES);
+ const createdHazards = [];
++const runUserIds = [];
+ let adminToken;
+ let hseToken;
+ let viewerToken;
+@@ -61,6 +77,58 @@ async function createHazard(payload) {
+   return data;
+ }
+ 
++async function provisionRunUser(templateUsername, roleKey) {
++  const runUsername = RUN_USERNAMES[roleKey];
++  const inserted = await pool.query(
++    `INSERT INTO public.users
++       (username, password_hash, real_name, role, department, is_active, last_login_at,
++        created_at, updated_at, is_deleted, is_locked, failed_attempts,
++        employee_id, employee_no, must_change_password)
++     SELECT $1, password_hash, real_name, role, department, true, NULL,
++            CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, false, 0,
++            NULL, NULL, false
++       FROM public.users
++      WHERE username = $2 AND is_deleted = false
++     RETURNING id, username, role`,
++    [runUsername, templateUsername],
++  );
++  if (inserted.rows.length !== 1) {
++    throw new Error(`failed to provision run-scoped user ${runUsername} from ${templateUsername}`);
++  }
++  runUserIds.push(Number(inserted.rows[0].id));
++  return inserted.rows[0];
++}
++
++async function readResidue(executor, ids, usernames = TEST_USERNAMES) {
++  const textIds = ids.map(String);
++  const result = await executor.query(
++    `SELECT
++       (SELECT count(*)::int FROM public.hazards WHERE id = ANY($1::bigint[])) AS hazards,
++       (SELECT count(*)::int FROM public.hazard_versions WHERE hazard_id = ANY($1::bigint[])) AS hazard_versions,
++       (SELECT count(*)::int FROM public.hazard_attachments WHERE hazard_id = ANY($1::bigint[])) AS hazard_attachments,
++       (SELECT count(*)::int FROM public.hse_events WHERE source_table = 'hazards' AND source_id = ANY($1::bigint[])) AS hse_events,
++       (SELECT count(*)::int FROM public.notifications WHERE biz_type = 'hazard_expired' AND biz_id = ANY($2::text[])) AS notifications,
++       (SELECT count(*)::int FROM public.sys_operation_log WHERE username = ANY($3::text[])) AS sys_operation_log,
++       (SELECT count(*)::int FROM public.pg_sync_outbox WHERE aggregate_id = ANY($1::bigint[])) AS pg_sync_outbox,
++       (SELECT count(*)::int FROM public.login_attempts WHERE username = ANY($3::text[])) AS login_attempts,
++       (SELECT count(*)::int FROM public.users WHERE username = ANY($3::text[])) AS users`,
++    [ids, textIds, usernames],
++  );
++  return result.rows[0];
++}
++
++/** 等待异步 hseEventSync / auditLog 落定（连续两次读数一致），避免“删完后异步副作用又写入”的假清理。 */
++async function waitForAsyncSideEffects(ids, executor = pool, usernames = TEST_USERNAMES) {
++  let previous = null;
++  for (let attempt = 0; attempt < 25; attempt += 1) {
++    const current = await readResidue(executor, ids, usernames);
++    if (previous && JSON.stringify(previous) === JSON.stringify(current)) return current;
++    previous = current;
++    await new Promise((resolve) => setTimeout(resolve, 120));
++  }
++  return readResidue(executor, ids, usernames);
++}
++
+ beforeAll(async () => {
+   await db.testConnection();
+   expect(db.isConnected()).toBe(true);
+@@ -68,30 +136,98 @@ beforeAll(async () => {
+   if (dbName !== EXPECTED_DB) {
+     throw new Error(`Refusing DB ${dbName}; expected isolated DB ${EXPECTED_DB}`);
+   }
+-  adminToken = expectOk(await login('qa_admin'), 'login admin').token;
+-  hseToken = expectOk(await login('qa_hse'), 'login hse').token;
+-  viewerToken = expectOk(await login('qa_viewer'), 'login viewer').token;
++  await provisionRunUser(TEMPLATE_USERNAMES.admin, 'admin');
++  await provisionRunUser(TEMPLATE_USERNAMES.hse, 'hse');
++  await provisionRunUser(TEMPLATE_USERNAMES.viewer, 'viewer');
++  adminToken = expectOk(await login(RUN_USERNAMES.admin), 'login admin').token;
++  hseToken = expectOk(await login(RUN_USERNAMES.hse), 'login hse').token;
++  viewerToken = expectOk(await login(RUN_USERNAMES.viewer), 'login viewer').token;
+ });
+ 
+ afterAll(async () => {
+   try {
+-    if (createdHazards.length) {
+-      await pool.query('DELETE FROM public.hazard_versions WHERE hazard_id = ANY($1::bigint[])', [
+-        createdHazards,
+-      ]).catch(() => {});
+-      await pool.query('DELETE FROM public.hazards WHERE id = ANY($1::bigint[])', [
+-        createdHazards,
+-      ]).catch(() => {});
++    const ownRows = await pool.query(
++      `SELECT id FROM public.hazards
++        WHERE client_request_id LIKE $1 OR description LIKE $2`,
++      [`${RUN_ID}%`, `${MARK}%`],
++    );
++    const ids = [
++      ...new Set([...createdHazards, ...ownRows.rows.map((r) => Number(r.id))].filter((n) => Number.isFinite(n) && n > 0)),
++    ];
++    const before = await waitForAsyncSideEffects(ids, pool, TEST_USERNAMES);
++    const client = await pool.connect();
++    const deleted = {};
++    try {
++      await client.query('BEGIN');
++      deleted.hazard_attachments = (
++        await client.query('DELETE FROM public.hazard_attachments WHERE hazard_id = ANY($1::bigint[])', [ids])
++      ).rowCount;
++      deleted.hazard_versions = (
++        await client.query('DELETE FROM public.hazard_versions WHERE hazard_id = ANY($1::bigint[])', [ids])
++      ).rowCount;
++      deleted.notifications = (
++        await client.query(
++          "DELETE FROM public.notifications WHERE biz_type = 'hazard_expired' AND biz_id = ANY($1::text[])",
++          [ids.map(String)],
++        )
++      ).rowCount;
++      deleted.hse_events = (
++        await client.query(
++          "DELETE FROM public.hse_events WHERE source_table = 'hazards' AND source_id = ANY($1::bigint[])",
++          [ids],
++        )
++      ).rowCount;
++      deleted.sys_operation_log = (
++        await client.query('DELETE FROM public.sys_operation_log WHERE username = ANY($1::text[])', [TEST_USERNAMES])
++      ).rowCount;
++      deleted.login_attempts = (
++        await client.query('DELETE FROM public.login_attempts WHERE username = ANY($1::text[])', [TEST_USERNAMES])
++      ).rowCount;
++      deleted.pg_sync_outbox = (
++        await client.query('DELETE FROM public.pg_sync_outbox WHERE aggregate_id = ANY($1::bigint[])', [ids])
++      ).rowCount;
++      deleted.hazards = (
++        await client.query('DELETE FROM public.hazards WHERE id = ANY($1::bigint[])', [ids])
++      ).rowCount;
++      deleted.users = (
++        await client.query('DELETE FROM public.users WHERE id = ANY($1::int[]) AND username = ANY($2::text[])', [
++          runUserIds,
++          TEST_USERNAMES,
++        ])
++      ).rowCount;
++      await client.query('COMMIT');
++    } catch (e) {
++      await client.query('ROLLBACK');
++      throw e;
++    } finally {
++      client.release();
++    }
++    // 清理后短暂复核，确认没有异步副作用在提交后继续写入。
++    await new Promise((resolve) => setTimeout(resolve, 200));
++    const residual = await readResidue(pool, ids, TEST_USERNAMES);
++    console.log(
++      JSON.stringify({
++        marker: 'BIF-02-CLEANUP',
++        runId: RUN_ID,
++        runUsernames: RUN_USERNAMES,
++        hazardsCreated: ids.length,
++        before,
++        deleted,
++        residual,
++      }),
++    );
++    const leaked = Object.entries(residual).filter(([, value]) => Number(value) > 0);
++    if (leaked.length > 0) {
++      throw new Error(`BIF-02 cleanup leaked rows: ${JSON.stringify(residual)}`);
+     }
+-  } catch (e) {
+-    console.error('[BIF-E2E] cleanup warning:', e.message);
++  } finally {
++    await pool.end();
+   }
+-  await pool.end();
+ });
+ 
+ describe('BIF-01 第一条业务闭环（正式隐患 public.hazards）', () => {
+   test('完整状态机：登记→整改→提交复查→复查通过→正式关闭，权限/审计/展示同步', async () => {
+-    const clientRequestId = `bif-${Date.now()}-loop-001`;
++    const clientRequestId = `${RUN_ID}-loop-001`;
+     const created = await createHazard({
+       clientRequestId,
+       description: `${MARK} 灭火器压力不足`,
+@@ -245,7 +381,7 @@ describe('BIF-01 第一条业务闭环（正式隐患 public.hazards）', () =>
+   });
+ 
+   test('重复提交幂等：同 clientRequestId 并发创建返回同一记录且库中仅一条', async () => {
+-    const clientRequestId = `bif-${Date.now()}-idem-001`;
++    const clientRequestId = `${RUN_ID}-idem-001`;
+     const payload = {
+       description: `${MARK} 幂等测试隐患`,
+       measure: '幂等验证措施',
+@@ -258,7 +394,9 @@ describe('BIF-01 第一条业务闭环（正式隐患 public.hazards）', () =>
+       (
+         await pool.query(
+           `SELECT count(*)::int AS c FROM public.sys_operation_log
+-           WHERE module = 'hazards' AND action = 'create' AND description = '创建隐患记录'`,
++           WHERE module = 'hazards' AND action = 'create' AND description = '创建隐患记录'
++             AND username = $1`,
++          [RUN_USERNAMES.admin],
+         )
+       ).rows[0].c;
+     const auditsBefore = await countCreateAudits();
+diff --git a/server/__tests__/personnel-insurance.unit.test.js b/server/__tests__/personnel-insurance.unit.test.js
+index 51966a32..82df21ad 100644
+--- a/server/__tests__/personnel-insurance.unit.test.js
++++ b/server/__tests__/personnel-insurance.unit.test.js
+@@ -1823,11 +1823,24 @@ describe('任务10：统一 active 判定与全写路径语义（提示词10）'
+   const auth = { Authorization: `Bearer ${signToken({ id: 1, username: 'admin', role: 'admin' })}` };
+   const { memoryStores } = require('../routes/insurance');
+ 
++  // 测试确定性：本 describe 的写路径用例按业务日 2026-08-05 设计（未来保单起期 2027-01-01），
++  // 默认业务日取自系统时钟（getBusinessDayStr() → new Date()）。冻结系统时钟到该业务日，
++  // 避免真实日期漂移后“未来”保单被误判为当前有效而触发冲突检查。仅冻结 Date，保留真实
++  // setTimeout/setImmediate 等定时器，不影响 supertest 异步请求。
++  const FIXED_BUSINESS_DAY = '2026-08-05T08:00:00Z'; // 上海 2026-08-05 16:00
+   beforeEach(() => {
++    jest.useFakeTimers({
++      now: new Date(FIXED_BUSINESS_DAY),
++      doNotFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'setImmediate', 'clearImmediate', 'requestAnimationFrame', 'cancelAnimationFrame', 'requestIdleCallback', 'cancelIdleCallback'],
++    });
+     pool.query.mockReset();
+     pool.connect = jest.fn();
+   });
+ 
++  afterEach(() => {
++    jest.useRealTimers();
++  });
++
+   // ---------- 2/3：创建 DB/内存 未来保单不被已有 active 误拦 ----------
+   test('创建 DB：未来保单在已有 active 时不查冲突、成功写入（不误拦）', async () => {
+     db.isConnected.mockReturnValue(true);
+diff --git a/server/db/audit/t3-schema-compat-audit.json b/server/db/audit/t3-schema-compat-audit.json
+index aba58d87..59b4c936 100644
+--- a/server/db/audit/t3-schema-compat-audit.json
++++ b/server/db/audit/t3-schema-compat-audit.json
+@@ -68,7 +68,7 @@
+   "summary": {
+     "scannedJsFiles": 1127,
+     "scannedSqlSourceFiles": 212,
+-    "totalOccurrences": 3574,
++    "totalOccurrences": 3580,
+     "distinctTargetTablesWithReferences": [
+       "employee",
+       "employee_assignment",
+@@ -236,13 +236,13 @@
+         ]
+       },
+       "users": {
+-        "totalOccurrences": 346,
+-        "columnReferences": 82,
+-        "tableReferences": 260,
++        "totalOccurrences": 352,
++        "columnReferences": 84,
++        "tableReferences": 264,
+         "joinReferences": 4,
+         "runtimeStaticOccurrences": 166,
+         "runtimeDynamicOccurrences": 15,
+-        "testOnlyOccurrences": 165,
++        "testOnlyOccurrences": 171,
+         "distinctColumnsReferenced": [
+           "department",
+           "id"
+@@ -42422,6 +42422,58 @@
+       "area": "test",
+       "clause": "FROM"
+     },
++    {
++      "table": "users",
++      "column": null,
++      "file": "server/__tests__/e2e/hazardBusinessLoop.e2e.test.js",
++      "line": 83,
++      "refType": "table",
++      "codeCategory": "test-only",
++      "attribution": "explicit-qualified",
++      "sqlSnippet": "INSERT INTO public.users (username, password_hash, real_name, role, department, is_active, last_login_at, created_at, updated_at, is_deleted, is_locked, failed_attempts, employee_id, employee_no, must_change_password) SELECT $1, password_hash, real_name, role, department, true, NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, false, 0, NULL, NULL, false FR...",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "INSERT"
++    },
++    {
++      "table": "users",
++      "column": null,
++      "file": "server/__tests__/e2e/hazardBusinessLoop.e2e.test.js",
++      "line": 90,
++      "refType": "table",
++      "codeCategory": "test-only",
++      "attribution": "explicit-qualified",
++      "sqlSnippet": "INSERT INTO public.users (username, password_hash, real_name, role, department, is_active, last_login_at, created_at, updated_at, is_deleted, is_locked, failed_attempts, employee_id, employee_no, must_change_password) SELECT $1, password_hash, real_name, role, department, true, NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, false, 0, NULL, NULL, false FR...",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "FROM"
++    },
++    {
++      "table": "users",
++      "column": null,
++      "file": "server/__tests__/e2e/hazardBusinessLoop.e2e.test.js",
++      "line": 114,
++      "refType": "table",
++      "codeCategory": "test-only",
++      "attribution": "explicit-qualified",
++      "sqlSnippet": "SELECT (SELECT count(*)::int FROM public.hazards WHERE id = ANY($1::bigint[])) AS hazards, (SELECT count(*)::int FROM public.hazard_versions WHERE hazard_id = ANY($1::bigint[])) AS hazard_versions, (SELECT count(*)::int FROM public.hazard_attachments WHERE hazard_id = ANY($1::bigint[])) AS hazard_attachments, (SELECT count(*)::int FROM public.hse_events WHER...",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "FROM"
++    },
++    {
++      "table": "users",
++      "column": null,
++      "file": "server/__tests__/e2e/hazardBusinessLoop.e2e.test.js",
++      "line": 193,
++      "refType": "table",
++      "codeCategory": "test-only",
++      "attribution": "explicit-qualified",
++      "sqlSnippet": "DELETE FROM public.users WHERE id = ANY($1::int[]) AND username = ANY($2::text[])",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "FROM"
++    },
+     {
+       "table": "users",
+       "column": null,
+@@ -45999,6 +46051,32 @@
+       "area": "other",
+       "clause": "FROM"
+     },
++    {
++      "table": "users",
++      "column": "department",
++      "file": "server/__tests__/e2e/hazardBusinessLoop.e2e.test.js",
++      "line": 84,
++      "refType": "column",
++      "codeCategory": "test-only",
++      "attribution": "single-table-unqualified",
++      "sqlSnippet": "INSERT INTO public.users (username, password_hash, real_name, role, department, is_active, last_login_at, created_at, updated_at, is_deleted, is_locked, failed_attempts, employee_id, employee_no, must_change_password) SELECT $1, password_hash, real_name, role, department, true, NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, false, 0, NULL, NULL, false FR...",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "INSERT"
++    },
++    {
++      "table": "users",
++      "column": "department",
++      "file": "server/__tests__/e2e/hazardBusinessLoop.e2e.test.js",
++      "line": 87,
++      "refType": "column",
++      "codeCategory": "test-only",
++      "attribution": "single-table-unqualified",
++      "sqlSnippet": "INSERT INTO public.users (username, password_hash, real_name, role, department, is_active, last_login_at, created_at, updated_at, is_deleted, is_locked, failed_attempts, employee_id, employee_no, must_change_password) SELECT $1, password_hash, real_name, role, department, true, NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, false, 0, NULL, NULL, false FR...",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "SELECT"
++    },
+     {
+       "table": "users",
+       "column": "department",
+@@ -51320,9 +51398,9 @@
+       "inferredFromLocalTestDb": false
+     },
+     "usersDepartment": {
+-      "totalOccurrences": 65,
++      "totalOccurrences": 67,
+       "runtimeJsSqlOccurrences": 28,
+-      "testOnlyOccurrences": 36,
++      "testOnlyOccurrences": 38,
+       "guaranteedByVersionedSql": true,
+       "creatingOrAlteringFiles": [
+         "sql/auth_schema.sql"
+diff --git "a/\345\256\211\345\205\250\347\234\213\346\235\277vben/apps/web-naive/e2e/hazard-business-loop.spec.ts" "b/\345\256\211\345\205\250\347\234\213\346\235\277vben/apps/web-naive/e2e/hazard-business-loop.spec.ts"
+new file mode 100644
+index 00000000..d1fb20a5
+--- /dev/null
++++ "b/\345\256\211\345\205\250\347\234\213\346\235\277vben/apps/web-naive/e2e/hazard-business-loop.spec.ts"
+@@ -0,0 +1,848 @@
++import { randomBytes } from 'node:crypto';
++import { createRequire } from 'node:module';
++import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
++import path from 'node:path';
++
++import { expect, test } from '@playwright/test';
++import type { Browser, BrowserContext, Page } from '@playwright/test';
++
++/**
++ * HSE-BUSINESS-INTEGRATION-FRONTEND-02 · 真实浏览器操作级隐患闭环 E2E
++ *
++ * 真实链路：真实 Chrome → web-naive Vite 页面（5174）→ /api Vite proxy → 本机 Express（5800）
++ *          → 路由/权限中间件 → hazardService → 本机隔离 PG test_bif_02_browser_e2e（合成数据）。
++ * 覆盖：
++ *  1) PC 真实 UI 登录（滑块）→ 新增 → qa_hse 整改/提交复查 → qa_admin 复查通过/正式关闭
++ *     → 重新进入列表/详情核对状态、整改结果、复查结果、操作历史；390x844 移动端尺寸基础检查；
++ *  2) qa_viewer：UI 无写入口 + 浏览器上下文内真实 API 越权全部 403；
++ *  3) 网络失败不产生记录，重试复用同一 clientRequestId 且仅 1 条；
++ *  4) 连续快速点击保存只发出 1 个 POST，库中仅 1 条（前端防重 + 后端幂等双保险）。
++ *
++ * 清理（HANDOFF-01 修正）：每次运行生成唯一 RUN_ID，基于模板账号复制本轮专属账号
++ * （qa_*_<RUN_ID>）；beforeAll 不再读取任何自增 id 基线；afterAll 仅按本轮唯一描述前缀、
++ * 响应捕获 id 与本轮专属账号精确清理 hazards 及派生行、sys_operation_log、login_attempts
++ * 和本轮账号，并回读断言残留为 0；不按共享账号或自增 id 范围删除，支持同库并行运行互不误删。
++ * 登录/Token 等敏感请求/响应正文不落盘（脱敏）；只记录 /api/hazards 合成业务正文。
++ */
++
++const BASE = process.env.E2E_WEB_NAIVE_URL || 'http://127.0.0.1:5174';
++const API_BASE = process.env.E2E_API_BASE || 'http://127.0.0.1:5800';
++const ARTIFACT_DIR =
++  process.env.E2E_ARTIFACT_DIR || path.resolve(process.cwd(), 'test-results', 'bif-02-browser-e2e');
++const DB_NAME = process.env.E2E_DB_NAME || 'test_bif_02_browser_e2e';
++const DB_HOST = process.env.E2E_DB_HOST || '127.0.0.1';
++const DB_PORT = Number(process.env.E2E_DB_PORT || 55437);
++const DB_USER = process.env.E2E_DB_USER || 'postgres';
++const TEST_PASSWORD = process.env.E2E_TEST_PASSWORD || '';
++const RUN_ID = `BIF02UI-${Date.now().toString(36)}-${process.pid.toString(36)}-${randomBytes(2).toString('hex')}`;
++const TEMPLATE_USERNAMES: Record<string, string> = {
++  admin: 'qa_admin',
++  hse: 'qa_hse',
++  viewer: 'qa_viewer',
++};
++const RUN_USERNAMES: Record<string, string> = {
++  admin: `qa_admin_${RUN_ID}`,
++  hse: `qa_hse_${RUN_ID}`,
++  viewer: `qa_viewer_${RUN_ID}`,
++};
++const TEST_USERNAMES = Object.values(RUN_USERNAMES);
++const RUN_MARK = `BIF02-UI-${RUN_ID}`;
++
++mkdirSync(ARTIFACT_DIR, { recursive: true });
++
++const workflowRoot = path.resolve(process.cwd(), '..');
++const nodeRequire = createRequire(path.join(workflowRoot, '安全看板vben', 'package.json'));
++
++let pg: any;
++let mainHazardId: number | null = null;
++
++const consoleLogs: Array<Record<string, unknown>> = [];
++const pageErrors: Array<Record<string, unknown>> = [];
++const networkLog: Array<Record<string, unknown>> = [];
++const stepScreenshots: string[] = [];
++const createdHazardIds = new Set<number>();
++
++function resolvePgModulePath(): string | null {
++  const candidates = [
++    path.resolve(process.cwd(), '..', 'server', 'node_modules', 'pg'),
++    path.resolve(process.cwd(), 'server', 'node_modules', 'pg'),
++    path.resolve(process.cwd(), '..', '..', 'server', 'node_modules', 'pg'),
++  ];
++  return candidates.find((candidate) => existsSync(candidate)) || null;
++}
++
++const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
++
++async function snap(page: Page, name: string) {
++  const file = path.join(ARTIFACT_DIR, name);
++  await page.screenshot({ path: file, fullPage: true });
++  stepScreenshots.push(name);
++}
++
++function attachObservers(page: Page, label: string) {
++  page.on('console', (msg) => {
++    consoleLogs.push({
++      test: label,
++      type: msg.type(),
++      text: msg.text().slice(0, 2000),
++      location: msg.location(),
++      ts: new Date().toISOString(),
++    });
++  });
++  page.on('pageerror', (err) => {
++    pageErrors.push({
++      test: label,
++      message: err.message,
++      stack: (err.stack || '').slice(0, 3000),
++      ts: new Date().toISOString(),
++    });
++  });
++  page.on('response', async (res) => {
++    const req = res.request();
++    let url: URL;
++    try {
++      url = new URL(res.url());
++    } catch {
++      return;
++    }
++    if (!url.pathname.startsWith('/api/')) return;
++    const isAuth = url.pathname.startsWith('/api/auth/');
++    const isHazard = url.pathname.startsWith('/api/hazards');
++    let responseSnippet = '';
++    if (isHazard) {
++      try {
++        const contentType = res.headers()['content-type'] || '';
++        if (contentType.includes('application/json')) {
++          const body = await res.json();
++          responseSnippet = JSON.stringify(body).slice(0, 400);
++          if (
++            req.method() === 'POST' &&
++            /^\/api\/hazards\/?$/.test(url.pathname) &&
++            res.status() >= 200 &&
++            res.status() < 300
++          ) {
++            const id = Number(body?.data?.id ?? body?.id);
++            if (Number.isFinite(id) && id > 0) createdHazardIds.add(id);
++          }
++        }
++      } catch {
++        responseSnippet = '[UNPARSEABLE_RESPONSE]';
++      }
++    }
++    networkLog.push({
++      test: label,
++      method: req.method(),
++      path: url.pathname + url.search,
++      status: res.status(),
++      failed: false,
++      requestBody: isAuth
++        ? '[REDACTED_AUTH_REQUEST]'
++        : isHazard
++          ? (req.postData() || '').slice(0, 800)
++          : '[OMITTED_NON_HAZARD_BODY]',
++      responseSnippet: isAuth ? '[REDACTED_AUTH_RESPONSE]' : responseSnippet,
++      ts: new Date().toISOString(),
++    });
++  });
++  page.on('requestfailed', (req) => {
++    let url: URL;
++    try {
++      url = new URL(req.url());
++    } catch {
++      return;
++    }
++    if (!url.pathname.startsWith('/api/')) return;
++    const isAuth = url.pathname.startsWith('/api/auth/');
++    const isHazard = url.pathname.startsWith('/api/hazards');
++    networkLog.push({
++      test: label,
++      method: req.method(),
++      path: url.pathname + url.search,
++      status: null,
++      failed: true,
++      failureText: req.failure()?.errorText || '',
++      requestBody: isAuth
++        ? '[REDACTED_AUTH_REQUEST]'
++        : isHazard
++          ? (req.postData() || '').slice(0, 800)
++          : '[OMITTED_NON_HAZARD_BODY]',
++      responseSnippet: '',
++      ts: new Date().toISOString(),
++    });
++  });
++}
++
++interface RowResidue {
++  hazards: number;
++  hazard_versions: number;
++  hazard_attachments: number;
++  hse_events: number;
++  notifications: number;
++  sys_operation_log: number;
++  pg_sync_outbox: number;
++  login_attempts: number;
++  users: number;
++}
++
++async function readResidue(ids: number[]): Promise<RowResidue> {
++  const result = await pg.query(
++    `SELECT
++       (SELECT count(*)::int FROM public.hazards WHERE id = ANY($1::bigint[])) AS hazards,
++       (SELECT count(*)::int FROM public.hazard_versions WHERE hazard_id = ANY($1::bigint[])) AS hazard_versions,
++       (SELECT count(*)::int FROM public.hazard_attachments WHERE hazard_id = ANY($1::bigint[])) AS hazard_attachments,
++       (SELECT count(*)::int FROM public.hse_events WHERE source_table = 'hazards' AND source_id = ANY($1::bigint[])) AS hse_events,
++       (SELECT count(*)::int FROM public.notifications WHERE biz_type = 'hazard_expired' AND biz_id = ANY($2::text[])) AS notifications,
++       (SELECT count(*)::int FROM public.sys_operation_log WHERE username = ANY($3::text[])) AS sys_operation_log,
++       (SELECT count(*)::int FROM public.pg_sync_outbox WHERE aggregate_id = ANY($1::bigint[])) AS pg_sync_outbox,
++       (SELECT count(*)::int FROM public.login_attempts WHERE username = ANY($3::text[])) AS login_attempts,
++       (SELECT count(*)::int FROM public.users WHERE username = ANY($3::text[])) AS users`,
++    [ids, ids.map(String), TEST_USERNAMES],
++  );
++  return result.rows[0] as RowResidue;
++}
++
++async function waitForAsyncSideEffects(ids: number[]): Promise<RowResidue> {
++  let previous: RowResidue | null = null;
++  for (let attempt = 0; attempt < 25; attempt += 1) {
++    const current = await readResidue(ids);
++    if (previous && JSON.stringify(previous) === JSON.stringify(current)) return current;
++    previous = current;
++    await sleep(120);
++  }
++  return readResidue(ids);
++}
++
++async function cleanupDb(): Promise<Record<string, unknown>> {
++  const markerRows = await pg.query('SELECT id FROM public.hazards WHERE description LIKE $1', [
++    `${RUN_MARK}%`,
++  ]);
++  const ids = [
++    ...new Set([...createdHazardIds, ...markerRows.rows.map((r: any) => Number(r.id))].map(Number)),
++  ].filter((n) => Number.isFinite(n) && n > 0);
++  const before = ids.length
++    ? await waitForAsyncSideEffects(ids)
++    : await readResidue(ids);
++  const textIds = ids.map(String);
++  const deleted: Record<string, number> = {};
++  await pg.query('BEGIN');
++  try {
++    deleted.hazard_attachments = (
++      await pg.query('DELETE FROM public.hazard_attachments WHERE hazard_id = ANY($1::bigint[])', [ids])
++    ).rowCount;
++    deleted.hazard_versions = (
++      await pg.query('DELETE FROM public.hazard_versions WHERE hazard_id = ANY($1::bigint[])', [ids])
++    ).rowCount;
++    deleted.notifications = (
++      await pg.query(
++        "DELETE FROM public.notifications WHERE biz_type = 'hazard_expired' AND biz_id = ANY($1::text[])",
++        [textIds],
++      )
++    ).rowCount;
++    deleted.hse_events = (
++      await pg.query(
++        "DELETE FROM public.hse_events WHERE source_table = 'hazards' AND source_id = ANY($1::bigint[])",
++        [ids],
++      )
++    ).rowCount;
++    deleted.sys_operation_log = (
++      await pg.query('DELETE FROM public.sys_operation_log WHERE username = ANY($1::text[])', [TEST_USERNAMES])
++    ).rowCount;
++    deleted.login_attempts = (
++      await pg.query('DELETE FROM public.login_attempts WHERE username = ANY($1::text[])', [TEST_USERNAMES])
++    ).rowCount;
++    deleted.pg_sync_outbox = (
++      await pg.query('DELETE FROM public.pg_sync_outbox WHERE aggregate_id = ANY($1::bigint[])', [ids])
++    ).rowCount;
++    deleted.hazards = (
++      await pg.query('DELETE FROM public.hazards WHERE id = ANY($1::bigint[])', [ids])
++    ).rowCount;
++    deleted.users = (
++      await pg.query('DELETE FROM public.users WHERE username = ANY($1::text[])', [TEST_USERNAMES])
++    ).rowCount;
++    await pg.query('COMMIT');
++  } catch (error) {
++    await pg.query('ROLLBACK');
++    throw error;
++  }
++  await sleep(200);
++  const residual = await readResidue(ids);
++  return {
++    runId: RUN_ID,
++    runUsernames: RUN_USERNAMES,
++    hazardsCreated: ids.length,
++    ids,
++    before,
++    deleted,
++    residual,
++  };
++}
++
++async function loginViaUi(page: Page, username: string, screenshotName?: string) {
++  await page.goto(`${BASE}/auth/login`, { waitUntil: 'domcontentloaded', timeout: 90_000 });
++  const usernameInput = page.locator('input[name="username"]');
++  await usernameInput.waitFor({ state: 'visible', timeout: 90_000 });
++  await usernameInput.fill(username);
++  await page.locator('input[name="password"]').fill(TEST_PASSWORD);
++  const action = page.locator('[name="captcha-action"]');
++  await action.waitFor({ state: 'visible', timeout: 15_000 });
++  const actionBox = await action.boundingBox();
++  if (!actionBox) throw new Error('captcha slider bounding box unavailable');
++  const parentHandle = await action.evaluateHandle((el) => el.parentElement);
++  const parentBox = await (parentHandle.asElement() as any)?.boundingBox();
++  if (!parentBox) throw new Error('captcha parent bounding box unavailable');
++  const startX = actionBox.x + actionBox.width / 2;
++  const startY = actionBox.y + actionBox.height / 2;
++  const endX = parentBox.x + parentBox.width - actionBox.width / 2 - 2;
++  await page.mouse.move(startX, startY);
++  await page.mouse.down();
++  for (let step = 1; step <= 15; step += 1) {
++    await page.mouse.move(startX + ((endX - startX) * step) / 15, startY, { steps: 2 });
++  }
++  await page.mouse.up();
++  await page.waitForTimeout(900);
++  const loginBtn = page.locator('button').filter({ hasText: /^\s*登录\s*$/ }).first();
++  await expect(loginBtn).toBeEnabled();
++  await loginBtn.click();
++  await page.waitForFunction(() => !location.pathname.includes('/auth/login'), null, {
++    timeout: 30_000,
++  });
++  await page.waitForTimeout(1800);
++  if (screenshotName) await snap(page, screenshotName);
++}
++
++async function gotoHazardsList(page: Page) {
++  const listResponse = page
++    .waitForResponse(
++      (res) => res.request().method() === 'GET' && new URL(res.url()).pathname === '/api/hazards',
++      { timeout: 30_000 },
++    )
++    .catch(() => null);
++  await page.goto(`${BASE}/hazards/list`, { waitUntil: 'domcontentloaded', timeout: 90_000 });
++  await listResponse;
++  await page.waitForTimeout(1500);
++}
++
++function hazardRow(page: Page, marker: string) {
++  return page.locator('.vxe-body--row').filter({ hasText: marker }).first();
++}
++
++/**
++ * 操作列 fixed:'right' 由 VXE 在固定列容器中渲染，可能与主表行不是同一 DOM 子树；
++ * 本闭环单场景同时仅一条被测隐患，使用页面可见按钮精确定位，避免跨固定列子树定位失败。
++ */
++function visibleButton(page: Page, text: string) {
++  return page.locator('button:visible').filter({ hasText: new RegExp(`^\\s*${text}\\s*$`) }).first();
++}
++
++async function selectInModal(page: Page, modal: any, formLabel: string, optionText: string) {
++  const item = modal.locator('.n-form-item').filter({ hasText: formLabel }).first();
++  await item.locator('.n-select').first().click();
++  const option = page.locator('.n-base-select-option:visible').filter({ hasText: optionText }).first();
++  await expect(option).toBeVisible({ timeout: 8000 });
++  await option.click();
++  await page.waitForTimeout(200);
++}
++
++async function openCreateAndFill(page: Page, description: string) {
++  const addButton = page.locator('button').filter({ hasText: /^\s*新增\s*$/ }).first();
++  await expect(addButton).toBeVisible({ timeout: 15_000 });
++  await addButton.click();
++  const modal = page.locator('.n-modal').filter({ hasText: '新增隐患' }).first();
++  await expect(modal).toBeVisible({ timeout: 10_000 });
++  await modal.getByPlaceholder('请输入隐患描述').fill(description);
++  await modal.getByPlaceholder('请输入整改措施').fill('立即清理消防通道并设置警示标识');
++  await selectInModal(page, modal, '隐患类型', '设施设备');
++  await selectInModal(page, modal, '风险等级', '二级');
++  return modal;
++}
++
++function expectNoPageErrors(label: string) {
++  const errors = pageErrors.filter((entry) => entry.test === label);
++  expect(errors, `browser pageerror detected in ${label}`).toEqual([]);
++}
++
++test.describe.configure({ mode: 'serial' });
++
++test.describe('BIF-02 隐患业务闭环真实浏览器 E2E', () => {
++  test.beforeAll(async () => {
++    if (!TEST_PASSWORD) {
++      throw new Error('E2E_TEST_PASSWORD is required (local synthetic template credential; do not commit real secrets)');
++    }
++    const healthResponse = await fetch(`${API_BASE}/api/health`);
++    expect(healthResponse.status).toBe(200);
++    const health: any = await healthResponse.json();
++    expect(health?.data?.status).toBe('ok');
++
++    const pgModulePath = resolvePgModulePath();
++    if (!pgModulePath) throw new Error('pg module not found under ../server/node_modules/pg');
++    const { Client } = nodeRequire(pgModulePath);
++    pg = new Client({ host: DB_HOST, port: DB_PORT, database: DB_NAME, user: DB_USER });
++    await pg.connect();
++    const dbResult = await pg.query('SELECT current_database() AS db');
++    expect(dbResult.rows[0].db).toBe(DB_NAME);
++    for (const roleKey of ['admin', 'hse', 'viewer']) {
++      const inserted = await pg.query(
++        `INSERT INTO public.users
++           (username, password_hash, real_name, role, department, is_active, last_login_at,
++            created_at, updated_at, is_deleted, is_locked, failed_attempts,
++            employee_id, employee_no, must_change_password)
++         SELECT $1, password_hash, real_name, role, department, true, NULL,
++                CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, false, 0,
++                NULL, NULL, false
++           FROM public.users
++          WHERE username = $2 AND is_deleted = false
++         RETURNING id, username`,
++        [RUN_USERNAMES[roleKey], TEMPLATE_USERNAMES[roleKey]],
++      );
++      if (inserted.rows.length !== 1) {
++        throw new Error(`failed to provision run-scoped browser user ${RUN_USERNAMES[roleKey]}`);
++      }
++    }
++  });
++
++  test.afterAll(async () => {
++    await sleep(300);
++    let cleanupRecord: Record<string, unknown> = {};
++    let cleanupError: unknown = null;
++    try {
++      cleanupRecord = await cleanupDb();
++    } catch (error) {
++      cleanupError = error;
++      cleanupRecord = { error: String((error as Error)?.stack || error) };
++    }
++    writeFileSync(path.join(ARTIFACT_DIR, 'console-log.json'), JSON.stringify(consoleLogs, null, 2));
++    writeFileSync(path.join(ARTIFACT_DIR, 'page-errors.json'), JSON.stringify(pageErrors, null, 2));
++    writeFileSync(path.join(ARTIFACT_DIR, 'network-log.json'), JSON.stringify(networkLog, null, 2));
++    writeFileSync(path.join(ARTIFACT_DIR, 'cleanup.json'), JSON.stringify(cleanupRecord, null, 2));
++    writeFileSync(
++      path.join(ARTIFACT_DIR, 'screenshots.json'),
++      JSON.stringify({ runMark: RUN_MARK, screenshots: stepScreenshots }, null, 2),
++    );
++    if (pg) await pg.end().catch(() => {});
++    if (cleanupError) throw new Error(`BIF-02 browser E2E cleanup failed: ${String(cleanupError)}`);
++    const residual = (cleanupRecord as any).residual || {};
++    const leaked = Object.entries(residual).filter(([, value]) => Number(value) > 0);
++    if (leaked.length > 0) {
++      throw new Error(`BIF-02 browser E2E cleanup leaked rows: ${JSON.stringify(residual)}`);
++    }
++  });
++
++  test('PC 真实 UI 登录→新增→整改→提交复查→复查通过→正式关闭→详情/操作历史；390x844 基础检查', async ({
++    browser,
++  }) => {
++    const adminContext: BrowserContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });
++    const hseContext: BrowserContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });
++    try {
++      const adminPage = await adminContext.newPage();
++      const hsePage = await hseContext.newPage();
++      attachObservers(adminPage, 'admin-main');
++      attachObservers(hsePage, 'hse-main');
++
++      const description = `${RUN_MARK} 主闭环 消防通道被占用`;
++      const rectifyText = '已清理消防通道并设置警示标识（真实浏览器操作）';
++
++      // qa_admin 真实 UI 登录（滑块）并新增隐患
++      await loginViaUi(adminPage, RUN_USERNAMES.admin, '01-admin-login-success.png');
++      await gotoHazardsList(adminPage);
++      const createModal = await openCreateAndFill(adminPage, description);
++      await snap(adminPage, '02-create-modal-filled.png');
++      const createResponsePromise = adminPage.waitForResponse(
++        (res) =>
++          res.request().method() === 'POST' && new URL(res.url()).pathname === '/api/hazards',
++        { timeout: 30_000 },
++      );
++      await createModal.locator('button').filter({ hasText: /^\s*保存\s*$/ }).first().click();
++      const createResponse = await createResponsePromise;
++      expect(createResponse.status()).toBe(200);
++      await expect(createModal).toBeHidden({ timeout: 15_000 });
++      await expect(hazardRow(adminPage, description)).toBeVisible({ timeout: 20_000 });
++      await snap(adminPage, '03-created-list.png');
++
++      const dbRows = await pg.query('SELECT id FROM public.hazards WHERE description = $1', [description]);
++      expect(dbRows.rows.length).toBe(1);
++      mainHazardId = Number(dbRows.rows[0].id);
++      expect(mainHazardId).toBeGreaterThan(0);
++
++      // qa_hse 真实 UI 登录：整改 + 提交复查
++      await loginViaUi(hsePage, RUN_USERNAMES.hse, '04-hse-login-success.png');
++      await gotoHazardsList(hsePage);
++      const hseRow = hazardRow(hsePage, description);
++      await expect(hseRow).toBeVisible({ timeout: 20_000 });
++      await visibleButton(hsePage, '整改').click();
++      const rectifyModal = hsePage.locator('.n-modal').filter({ hasText: '整改提交' }).first();
++      await expect(rectifyModal).toBeVisible({ timeout: 10_000 });
++
++      const correctorItem = rectifyModal.locator('.n-form-item').filter({ hasText: '整改人' }).first();
++      const correctorInput = correctorItem.locator('input').first();
++      await correctorInput.click();
++      await correctorInput.fill('本地测试责任人乙');
++      const correctorOption = hsePage
++        .locator('.n-base-select-option:visible')
++        .filter({ hasText: '本地测试责任人乙' })
++        .first();
++      await expect(correctorOption).toBeVisible({ timeout: 10_000 });
++      await correctorOption.click();
++      await rectifyModal.getByPlaceholder('请输入整改结果描述').fill(rectifyText);
++      await snap(hsePage, '05-rectify-modal-filled.png');
++
++      const rectifyResponsePromise = hsePage.waitForResponse(
++        (res) =>
++          res.request().method() === 'PUT' &&
++          new RegExp(`^/api/hazards/${mainHazardId}/rectify$`).test(new URL(res.url()).pathname),
++        { timeout: 30_000 },
++      );
++      await rectifyModal.locator('button').filter({ hasText: /^\s*提交\s*$/ }).first().click();
++      const rectifyResponse = await rectifyResponsePromise;
++      expect(rectifyResponse.status()).toBe(200);
++      await expect(rectifyModal).toBeHidden({ timeout: 15_000 });
++      await expect(hsePage.getByText('整改提交成功').first()).toBeVisible({ timeout: 15_000 });
++      await expect(visibleButton(hsePage, '提交复查')).toBeVisible({ timeout: 15_000 });
++      await snap(hsePage, '06-rectified-list.png');
++
++      const submitReviewResponsePromise = hsePage.waitForResponse(
++        (res) =>
++          res.request().method() === 'PUT' &&
++          new RegExp(`^/api/hazards/${mainHazardId}/submit-review$`).test(new URL(res.url()).pathname),
++        { timeout: 30_000 },
++      );
++      await visibleButton(hsePage, '提交复查').click();
++      const submitReviewResponse = await submitReviewResponsePromise;
++      expect(submitReviewResponse.status()).toBe(200);
++      await expect(hsePage.getByText('提交复查成功').first()).toBeVisible({ timeout: 15_000 });
++      await expect(
++        hsePage.locator('button:visible').filter({ hasText: /^\s*提交复查\s*$/ }),
++      ).toHaveCount(0, { timeout: 15_000 });
++      await snap(hsePage, '07-pending-review-list.png');
++
++      // qa_admin 复查通过 → 正式关闭
++      await gotoHazardsList(adminPage);
++      const adminRow = hazardRow(adminPage, description);
++      await expect(adminRow).toBeVisible({ timeout: 20_000 });
++      await visibleButton(adminPage, '复查通过').click();
++      const reviewPanel = adminPage.locator('.n-popconfirm__panel').filter({ hasText: '确认复查通过' }).first();
++      await expect(reviewPanel).toBeVisible({ timeout: 10_000 });
++      await snap(adminPage, '08-review-pass-popconfirm.png');
++      const reviewResponsePromise = adminPage.waitForResponse(
++        (res) =>
++          res.request().method() === 'PUT' &&
++          new RegExp(`^/api/hazards/${mainHazardId}/review$`).test(new URL(res.url()).pathname),
++        { timeout: 30_000 },
++      );
++      await reviewPanel.locator('button').last().click();
++      const reviewResponse = await reviewResponsePromise;
++      expect(reviewResponse.status()).toBe(200);
++      await expect(adminPage.getByText('复查合格，待正式关闭').first()).toBeVisible({ timeout: 15_000 });
++      await expect(visibleButton(adminPage, '正式关闭')).toBeVisible({ timeout: 15_000 });
++
++      await visibleButton(adminPage, '正式关闭').click();
++      const closePanel = adminPage.locator('.n-popconfirm__panel').filter({ hasText: '确认正式关闭' }).first();
++      await expect(closePanel).toBeVisible({ timeout: 10_000 });
++      const closeResponsePromise = adminPage.waitForResponse(
++        (res) =>
++          res.request().method() === 'PUT' &&
++          new RegExp(`^/api/hazards/${mainHazardId}/close$`).test(new URL(res.url()).pathname),
++        { timeout: 30_000 },
++      );
++      await closePanel.locator('button').last().click();
++      const closeResponse = await closeResponsePromise;
++      expect(closeResponse.status()).toBe(200);
++      await expect(adminPage.getByText('隐患正式关闭成功').first()).toBeVisible({ timeout: 15_000 });
++      await expect(visibleButton(adminPage, '正式关闭')).toHaveCount(0, { timeout: 15_000 });
++      await snap(adminPage, '09-closed-list.png');
++
++      // 重新进入详情：服务端权威详情 + 操作历史
++      await visibleButton(adminPage, '查看').click();
++      const drawer = adminPage.locator('.n-drawer').filter({ hasText: '隐患详情' }).first();
++      await expect(drawer).toBeVisible({ timeout: 10_000 });
++      await expect(drawer).toContainText('已关闭', { timeout: 15_000 });
++      await expect(drawer).toContainText(rectifyText, { timeout: 15_000 });
++      await expect(drawer).toContainText('合格', { timeout: 15_000 });
++      await snap(adminPage, '10-detail-closed-info.png');
++
++      await drawer.locator('.n-tabs-tab').filter({ hasText: '操作历史' }).first().click();
++      await expect(drawer).toContainText('整改提交', { timeout: 15_000 });
++      await expect(drawer).toContainText('提交复查', { timeout: 15_000 });
++      await expect(drawer).toContainText('复查结论', { timeout: 15_000 });
++      await expect(drawer).toContainText('正式关闭', { timeout: 15_000 });
++      await expect(drawer).toContainText('状态流转', { timeout: 15_000 });
++      await snap(adminPage, '11-detail-operation-history.png');
++
++      // 数据库权威核对（闭环状态、整改/复查、履历、审计）
++      const hazardDb = (
++        await pg.query(
++          'SELECT status, rectification, review_result, corrector_id FROM public.hazards WHERE id = $1',
++          [mainHazardId],
++        )
++      ).rows[0];
++      expect(hazardDb.status).toBe('closed');
++      expect(hazardDb.review_result).toBe('pass');
++      expect(hazardDb.rectification).toContain('已清理消防通道');
++      expect(Number(hazardDb.corrector_id)).toBe(6704);
++      const versions = (
++        await pg.query(
++          'SELECT change_type FROM public.hazard_versions WHERE hazard_id = $1 ORDER BY id',
++          [mainHazardId],
++        )
++      ).rows.map((r: any) => r.change_type);
++      for (const expectedType of ['rectify', 'submit_review', 'review', 'close']) {
++        expect(versions).toContain(expectedType);
++      }
++      const audits = (
++        await pg.query(
++          `SELECT action, username FROM public.sys_operation_log
++           WHERE module = 'hazards' AND username = ANY($1::text[])
++             AND (description LIKE $2 OR description = '创建隐患记录')
++           ORDER BY id`,
++          [TEST_USERNAMES, `%ID=${mainHazardId}%`],
++        )
++      ).rows;
++      const auditActions = audits.map((r: any) => r.action);
++      for (const expectedAction of ['create', 'rectify', 'submit_review', 'review', 'close']) {
++        expect(auditActions).toContain(expectedAction);
++      }
++
++      // 移动端尺寸（390x844）基础检查：列表无页面级横向溢出、详情抽屉不超出视口
++      await adminPage.setViewportSize({ width: 390, height: 844 });
++      await gotoHazardsList(adminPage);
++      await expect(hazardRow(adminPage, description)).toBeVisible({ timeout: 20_000 });
++      const overflow = await adminPage.evaluate(() => ({
++        documentScrollWidth: document.documentElement.scrollWidth,
++        bodyScrollWidth: document.body.scrollWidth,
++        innerWidth: window.innerWidth,
++      }));
++      expect(overflow.documentScrollWidth).toBeLessThanOrEqual(overflow.innerWidth + 1);
++      expect(overflow.bodyScrollWidth).toBeLessThanOrEqual(overflow.innerWidth + 1);
++      await snap(adminPage, '12-mobile-list-390x844.png');
++      await visibleButton(adminPage, '查看').click();
++      const mobileDrawer = adminPage.locator('.n-drawer').filter({ hasText: '隐患详情' }).first();
++      await expect(mobileDrawer).toBeVisible({ timeout: 10_000 });
++      await expect(mobileDrawer).toContainText('已关闭', { timeout: 15_000 });
++      const drawerBox = await mobileDrawer.boundingBox();
++      expect(drawerBox).not.toBeNull();
++      if (drawerBox) expect(drawerBox.width).toBeLessThanOrEqual(391);
++      await snap(adminPage, '13-mobile-detail-390x844.png');
++
++      expectNoPageErrors('admin-main');
++      expectNoPageErrors('hse-main');
++    } finally {
++      await adminContext.close().catch(() => {});
++      await hseContext.close().catch(() => {});
++    }
++  });
++
++  test('qa_viewer：UI 不展示写操作入口，浏览器上下文内真实 API 创建/整改/提交复查/复查/关闭全部 403', async ({
++    browser,
++  }) => {
++    expect(mainHazardId).toBeTruthy();
++    const context: BrowserContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });
++    try {
++      const page = await context.newPage();
++      attachObservers(page, 'viewer');
++      await loginViaUi(page, RUN_USERNAMES.viewer, '14-viewer-login-success.png');
++      await gotoHazardsList(page);
++      await page.waitForTimeout(1200);
++      await snap(page, '15-viewer-hazards-list.png');
++
++      const visibleButtonTexts = (await page.locator('button:visible').allTextContents())
++        .map((text) => text.trim())
++        .filter(Boolean);
++      for (const forbidden of ['新增', '编辑', '整改', '提交复查', '复查通过', '复查不合格', '正式关闭', '删除']) {
++        expect(visibleButtonTexts, `viewer should not see write button: ${forbidden}`).not.toContain(
++          forbidden,
++        );
++      }
++
++      const token = await page.evaluate(() => {
++        for (const key of Object.keys(localStorage)) {
++          try {
++            const parsed = JSON.parse(localStorage.getItem(key) || '');
++            if (parsed && typeof parsed === 'object' && parsed.accessToken) {
++              return String(parsed.accessToken);
++            }
++          } catch {
++            // ignore non-JSON localStorage values
++          }
++        }
++        return '';
++      });
++      expect(token.length).toBeGreaterThan(20);
++      const hazardId = mainHazardId as number;
++      const apiResults = await page.evaluate(
++        async ({ token: authToken, hazardId: targetId }) => {
++          const headers = {
++            'Content-Type': 'application/json',
++            Authorization: `Bearer ${authToken}`,
++          };
++          async function call(method: string, url: string, body?: Record<string, unknown>) {
++            const response = await fetch(url, {
++              method,
++              headers,
++              body: body ? JSON.stringify(body) : undefined,
++            });
++            const text = await response.text();
++            return { status: response.status, textSnippet: text.slice(0, 200) };
++          }
++          return {
++            create: await call('POST', '/api/hazards', {
++              description: 'BIF02-VIEWER-FORBIDDEN',
++              measure: 'should be forbidden',
++              checkDate: '2027-01-01',
++            }),
++            rectify: await call('PUT', `/api/hazards/${targetId}/rectify`, {
++              correctorId: 6704,
++              rectification: 'forbidden',
++              rectifyDate: '2027-01-01',
++            }),
++            submitReview: await call('PUT', `/api/hazards/${targetId}/submit-review`, {}),
++            review: await call('PUT', `/api/hazards/${targetId}/review`, { reviewResult: 'pass' }),
++            close: await call('PUT', `/api/hazards/${targetId}/close`, { closeNote: 'forbidden' }),
++          };
++        },
++        { token, hazardId },
++      );
++      for (const action of ['create', 'rectify', 'submitReview', 'review', 'close'] as const) {
++        expect(apiResults[action].status, `viewer ${action} must be 403`).toBe(403);
++        expect(apiResults[action].textSnippet).not.toContain('"success":true');
++      }
++      expectNoPageErrors('viewer');
++    } finally {
++      await context.close().catch(() => {});
++    }
++  });
++
++  test('网络失败：不产生记录；重试复用同一 clientRequestId 并仅落库 1 条', async ({ browser }) => {
++    const context: BrowserContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });
++    try {
++      const page = await context.newPage();
++      attachObservers(page, 'admin-network-failure');
++      const description = `${RUN_MARK} 网络失败重试 应急照明损坏`;
++      const postBodies: Array<Record<string, any>> = [];
++      const collectBody = (request: any) => {
++        if (request.method() !== 'POST') return;
++        try {
++          if (new URL(request.url()).pathname !== '/api/hazards') return;
++          postBodies.push(JSON.parse(request.postData() || '{}'));
++        } catch {
++          // ignore unparseable request body
++        }
++      };
++      page.on('request', collectBody);
++
++      await loginViaUi(page, RUN_USERNAMES.admin);
++      await gotoHazardsList(page);
++      let abortOnce = true;
++      const networkFailHandler = async (route: any) => {
++        const request = route.request();
++        if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/hazards' && abortOnce) {
++          abortOnce = false;
++          await route.abort('failed');
++          return;
++        }
++        await route.continue();
++      };
++      await page.route('**/api/hazards', networkFailHandler);
++      const modal = await openCreateAndFill(page, description);
++      await snap(page, '16-network-failure-modal-filled.png');
++      await modal.locator('button').filter({ hasText: /^\s*保存\s*$/ }).first().click();
++      await page.waitForTimeout(1500);
++      await expect(modal).toBeVisible({ timeout: 10_000 });
++      const countAfterFailure = (
++        await pg.query('SELECT count(*)::int AS c FROM public.hazards WHERE description = $1', [description])
++      ).rows[0].c;
++      expect(countAfterFailure).toBe(0);
++      await snap(page, '17-network-failure-modal-retained.png');
++
++      await page.unroute('**/api/hazards', networkFailHandler);
++      const retryResponsePromise = page.waitForResponse(
++        (res) => res.request().method() === 'POST' && new URL(res.url()).pathname === '/api/hazards',
++        { timeout: 30_000 },
++      );
++      await modal.locator('button').filter({ hasText: /^\s*保存\s*$/ }).first().click();
++      const retryResponse = await retryResponsePromise;
++      expect(retryResponse.status()).toBe(200);
++      await expect(modal).toBeHidden({ timeout: 15_000 });
++      await expect(hazardRow(page, description)).toBeVisible({ timeout: 20_000 });
++      const countAfterRetry = (
++        await pg.query('SELECT count(*)::int AS c FROM public.hazards WHERE description = $1', [description])
++      ).rows[0].c;
++      expect(countAfterRetry).toBe(1);
++
++      const attempts = postBodies.filter((body) => body.description === description);
++      expect(attempts.length).toBe(2);
++      expect(attempts[0].clientRequestId).toBeTruthy();
++      expect(attempts[0].clientRequestId).toBe(attempts[1].clientRequestId);
++      await snap(page, '18-network-retry-success.png');
++      page.off('request', collectBody);
++      expectNoPageErrors('admin-network-failure');
++    } finally {
++      await context.close().catch(() => {});
++    }
++  });
++
++  test('连续快速点击保存：仅发出 1 个 POST、库中仅 1 条（前端重复提交防护）', async ({ browser }) => {
++    const context: BrowserContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });
++    try {
++      const page = await context.newPage();
++      attachObservers(page, 'admin-duplicate-submit');
++      const description = `${RUN_MARK} 重复提交防护 配电箱未上锁`;
++      let duplicatePosts = 0;
++      const duplicateBodies: Array<Record<string, any>> = [];
++      const delayHandler = async (route: any) => {
++        const request = route.request();
++        if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/hazards') {
++          let body: Record<string, any> = {};
++          try {
++            body = JSON.parse(request.postData() || '{}');
++          } catch {
++            body = {};
++          }
++          if (body.description === description) {
++            duplicatePosts += 1;
++            duplicateBodies.push(body);
++            await sleep(700);
++          }
++        }
++        await route.continue();
++      };
++      await page.route('**/api/hazards', delayHandler);
++      await loginViaUi(page, RUN_USERNAMES.admin);
++      await gotoHazardsList(page);
++      const modal = await openCreateAndFill(page, description);
++      await snap(page, '19-duplicate-submit-modal.png');
++      const responsePromise = page.waitForResponse(
++        (res) => {
++          if (res.request().method() !== 'POST') return false;
++          if (new URL(res.url()).pathname !== '/api/hazards') return false;
++          try {
++            return JSON.parse(res.request().postData() || '{}').description === description;
++          } catch {
++            return false;
++          }
++        },
++        { timeout: 30_000 },
++      );
++      const saveButton = modal.locator('button').filter({ hasText: /^\s*保存\s*$/ }).first();
++      await saveButton.evaluate((el: any) => {
++        el.click();
++        el.click();
++        el.click();
++      });
++      const response = await responsePromise;
++      expect(response.status()).toBe(200);
++      await expect(modal).toBeHidden({ timeout: 15_000 });
++      await page.waitForTimeout(400);
++      expect(duplicatePosts).toBe(1);
++      expect(duplicateBodies.length).toBe(1);
++      const dbCount = (
++        await pg.query('SELECT count(*)::int AS c FROM public.hazards WHERE description = $1', [description])
++      ).rows[0].c;
++      expect(dbCount).toBe(1);
++      await expect(hazardRow(page, description)).toBeVisible({ timeout: 20_000 });
++      await page.unroute('**/api/hazards', delayHandler);
++      await snap(page, '20-duplicate-submit-single-record.png');
++      expectNoPageErrors('admin-duplicate-submit');
++    } finally {
++      await context.close().catch(() => {});
++    }
++  });
++});
+diff --git "a/\345\256\211\345\205\250\347\234\213\346\235\277vben/apps/web-naive/src/views/hazards/__tests__/ac-integration-contract.spec.ts" "b/\345\256\211\345\205\250\347\234\213\346\235\277vben/apps/web-naive/src/views/hazards/__tests__/ac-integration-contract.spec.ts"
+index b19c4920..aa252f9b 100644
+--- "a/\345\256\211\345\205\250\347\234\213\346\235\277vben/apps/web-naive/src/views/hazards/__tests__/ac-integration-contract.spec.ts"
++++ "b/\345\256\211\345\205\250\347\234\213\346\235\277vben/apps/web-naive/src/views/hazards/__tests__/ac-integration-contract.spec.ts"
+@@ -166,6 +166,7 @@ describe('页面真实处理器执行（从 index.vue 抽取函数体并注入
+ 
+   it('processing 提交复查成功：成功后重新读取服务端数据', async () => {
+     const deps = {
++      actionBusyKey: { value: null as string | null },
+       message: { success: vi.fn(), warning: vi.fn(), error: vi.fn() },
+       submitReviewHazard: vi.fn().mockResolvedValue({ code: 0 }),
+       onRefresh: vi.fn(),
+@@ -181,6 +182,7 @@ describe('页面真实处理器执行（从 index.vue 抽取函数体并注入
+   it('pending_review / closed 被服务端拒绝时提交复查无成功提示、无刷新', async () => {
+     for (const status of ['pending_review', 'closed']) {
+       const deps = {
++        actionBusyKey: { value: null as string | null },
+         message: { success: vi.fn(), warning: vi.fn(), error: vi.fn() },
+         submitReviewHazard: vi.fn().mockRejectedValueOnce(
+           Object.assign(new Error('状态不允许'), { response: { data: { code: -3 } } }),
+diff --git "a/\345\256\211\345\205\250\347\234\213\346\235\277vben/apps/web-naive/src/views/hazards/__tests__/business-loop-contract.spec.ts" "b/\345\256\211\345\205\250\347\234\213\346\235\277vben/apps/web-naive/src/views/hazards/__tests__/business-loop-contract.spec.ts"
+index d8002977..8ed78fef 100644
+--- "a/\345\256\211\345\205\250\347\234\213\346\235\277vben/apps/web-naive/src/views/hazards/__tests__/business-loop-contract.spec.ts"
++++ "b/\345\256\211\345\205\250\347\234\213\346\235\277vben/apps/web-naive/src/views/hazards/__tests__/business-loop-contract.spec.ts"
+@@ -76,3 +76,33 @@ describe('清理明显静态占位数据', () => {
+     }
+   });
+ });
++
++describe('BIF-02 隐患上报/整改/复查/关闭前端闭环补强', () => {
++  it('操作历史补齐整改/复查/关闭/状态流转标签，详情使用操作历史 Tab', () => {
++    expect(HAZARD_INDEX).toContain("rectify: '整改提交'");
++    expect(HAZARD_INDEX).toContain("submit_review: '提交复查'");
++    expect(HAZARD_INDEX).toContain("review: '复查结论'");
++    expect(HAZARD_INDEX).toContain("close: '正式关闭'");
++    expect(HAZARD_INDEX).toContain("status_change: '状态流转'");
++    expect(HAZARD_INDEX).toContain('<NTabPane name="versions" tab="操作历史">');
++  });
++
++  it('详情抽屉按服务端权威详情刷新（getHazardDetail），不把列表缓存当最新状态', () => {
++    expect(HAZARD_API).toContain('getHazardDetail');
++    expect(HAZARD_INDEX).toContain('const latest = await getHazardDetail(id);');
++    expect(HAZARD_INDEX).toContain('currentHazard.value?.id === id && latest');
++  });
++
++  it('提交/整改/复查/关闭入口存在防重复提交与互斥 loading，成功后等待刷新', () => {
++    expect(HAZARD_INDEX).toContain('if (formLoading.value) return;');
++    expect(HAZARD_INDEX).toContain('if (!rectifyTargetId.value || rectifyLoading.value) return;');
++    expect(HAZARD_INDEX).toContain('const actionBusyKey = ref<string | null>(null);');
++    expect(HAZARD_INDEX).toContain("const actionKey = `submit-review-${row.id}`;");
++    expect(HAZARD_INDEX).toContain("const actionKey = `review-${row.id}`;");
++    expect(HAZARD_INDEX).toContain("const actionKey = `close-${row.id}`;");
++    expect(HAZARD_INDEX).toContain(':loading="actionBusyKey === `submit-review-${row.id}`"');
++    expect(HAZARD_INDEX).toContain(':loading="actionBusyKey === `review-${row.id}`"');
++    expect(HAZARD_INDEX).toContain(':loading="actionBusyKey === `close-${row.id}`"');
++    expect(HAZARD_INDEX).toContain('await onRefresh();');
++  });
++});
+diff --git "a/\345\256\211\345\205\250\347\234\213\346\235\277vben/apps/web-naive/src/views/hazards/index.vue" "b/\345\256\211\345\205\250\347\234\213\346\235\277vben/apps/web-naive/src/views/hazards/index.vue"
+index 76d7ba09..65d6a920 100644
+--- "a/\345\256\211\345\205\250\347\234\213\346\235\277vben/apps/web-naive/src/views/hazards/index.vue"
++++ "b/\345\256\211\345\205\250\347\234\213\346\235\277vben/apps/web-naive/src/views/hazards/index.vue"
+@@ -51,6 +51,7 @@ import {
+   deleteHazardAttachment,
+   exportHazards,
+   getHazardAttachments,
++  getHazardDetail,
+   getHazardList,
+   getHazardStats,
+   getHazardVersions,
+@@ -402,6 +403,7 @@ function openEdit(row: HazardApi.HazardItem) {
+ }
+ 
+ async function onSubmit() {
++  if (formLoading.value) return;
+   if (!formModel.description?.trim()) {
+     message.warning('隐患描述不能为空');
+     return;
+@@ -489,6 +491,8 @@ const router = useRouter();
+ const rectifyModalVisible = ref(false);
+ const rectifyLoading = ref(false);
+ const rectifyTargetId = ref<number | null>(null);
++// 状态流转操作互斥键（action-id）：防止重复点击产生并发请求；后端状态机/行锁仍为最终权威。
++const actionBusyKey = ref<string | null>(null);
+ const rectifyForm = reactive({
+   correctorId: undefined as number | undefined,
+   rectification: '',
+@@ -504,7 +508,7 @@ function openRectify(row: HazardApi.HazardItem) {
+ }
+ 
+ async function onConfirmRectify() {
+-  if (!rectifyTargetId.value) return;
++  if (!rectifyTargetId.value || rectifyLoading.value) return;
+   if (!rectifyForm.rectification) {
+     message.warning('请输入整改结果');
+     return;
+@@ -518,43 +522,58 @@ async function onConfirmRectify() {
+     });
+     message.success('整改提交成功');
+     rectifyModalVisible.value = false;
+-    onRefresh();
++    await onRefresh();
+   } catch {
+-    // 拦截器已提示
++    // 拦截器已提示；保留弹窗内容，允许用户修正后重试（不显示成功）
+   } finally {
+     rectifyLoading.value = false;
+   }
+ }
+ 
+ async function onSubmitReview(row: HazardApi.HazardItem) {
++  const actionKey = `submit-review-${row.id}`;
++  if (actionBusyKey.value) return;
++  actionBusyKey.value = actionKey;
+   try {
+     await submitReviewHazard(row.id);
+     message.success('提交复查成功');
+-    onRefresh();
++    await onRefresh();
+   } catch {
+-    // 拦截器已提示
++    // 拦截器已提示；不显示成功
++  } finally {
++    if (actionBusyKey.value === actionKey) actionBusyKey.value = null;
+   }
+ }
+ 
+ // FIX-09：受权限控制的复查（pass/fail）与正式关闭入口。
+ // 仅 pending_review + 专用权限码时可见（单一真相源见 ./actions.ts）；后端 requirePermission 双保险。
+ async function onReview(row: HazardApi.HazardItem, reviewResult: 'pass' | 'fail') {
++  const actionKey = `review-${row.id}`;
++  if (actionBusyKey.value) return;
++  actionBusyKey.value = actionKey;
+   try {
+     await reviewHazard(row.id, { reviewResult });
+     message.success(reviewResult === 'pass' ? '复查合格，待正式关闭' : '复查不合格，已回退整改');
+-    onRefresh();
++    await onRefresh();
+   } catch {
+-    // 拦截器已提示
++    // 拦截器已提示；不显示成功
++  } finally {
++    if (actionBusyKey.value === actionKey) actionBusyKey.value = null;
+   }
+ }
+ 
+ async function onClose(row: HazardApi.HazardItem) {
++  const actionKey = `close-${row.id}`;
++  if (actionBusyKey.value) return;
++  actionBusyKey.value = actionKey;
+   try {
+     await closeHazard(row.id);
+     message.success('隐患正式关闭成功');
+-    onRefresh();
++    await onRefresh();
+   } catch {
+-    // 拦截器已提示
++    // 拦截器已提示；不显示成功
++  } finally {
++    if (actionBusyKey.value === actionKey) actionBusyKey.value = null;
+   }
+ }
+ 
+@@ -611,6 +630,27 @@ function openView(row: HazardApi.HazardItem) {
+     (row as unknown as { checkerId?: number }).checkerId,
+     (row as unknown as { fixerId?: number }).fixerId,
+   ]);
++  void refreshHazardDetail(row.id);
++}
++
++/** 详情打开时以服务端权威详情为准刷新，避免使用列表缓存展示非最新状态/复查结果。 */
++async function refreshHazardDetail(id: number) {
++  try {
++    const latest = await getHazardDetail(id);
++    if (detailDrawerVisible.value && currentHazard.value?.id === id && latest) {
++      currentHazard.value = latest;
++      await resolveEmployeeNames([
++        latest.finderId,
++        latest.responsibleId,
++        latest.correctorId,
++        latest.reviewerId,
++        (latest as unknown as { checkerId?: number }).checkerId,
++        (latest as unknown as { fixerId?: number }).fixerId,
++      ]);
++    }
++  } catch {
++    // 详情刷新失败时保留列表快照，由统一错误拦截器提示；不伪造成功状态
++  }
+ }
+ 
+ async function fetchRelatedRisk(id: number) {
+@@ -721,6 +761,11 @@ const CHANGE_TYPE_TAG: Record<string, 'success' | 'info' | 'warning' | 'error' |
+   import: 'warning',
+   revise: 'warning',
+   delete: 'error',
++  rectify: 'warning',
++  submit_review: 'info',
++  review: 'info',
++  close: 'success',
++  status_change: 'default',
+ };
+ const CHANGE_TYPE_LABEL: Record<string, string> = {
+   create: '新增',
+@@ -728,6 +773,11 @@ const CHANGE_TYPE_LABEL: Record<string, string> = {
+   import: '导入',
+   revise: '修订',
+   delete: '删除',
++  rectify: '整改提交',
++  submit_review: '提交复查',
++  review: '复查结论',
++  close: '正式关闭',
++  status_change: '状态流转',
+ };
+ 
+ // ===================== 统计分析抽屉（getHazardStats 增强字段） =====================
+@@ -1027,6 +1077,8 @@ onMounted(() => {
+             size="small"
+             type="primary"
+             quaternary
++            :loading="actionBusyKey === `submit-review-${row.id}`"
++            :disabled="!!actionBusyKey"
+             @click="onSubmitReview(row)"
+           >
+             提交复查
+@@ -1039,7 +1091,7 @@ onMounted(() => {
+             @positive-click="onReview(row, 'pass')"
+           >
+             <template #trigger>
+-              <NButton size="small" type="warning" quaternary>复查通过</NButton>
++              <NButton size="small" type="warning" quaternary :loading="actionBusyKey === `review-${row.id}`" :disabled="!!actionBusyKey">复查通过</NButton>
+             </template>
+             确认复查通过？通过后进入“待正式关闭”，需由关闭权限人正式关闭。
+           </NPopconfirm>
+@@ -1048,7 +1100,7 @@ onMounted(() => {
+             @positive-click="onReview(row, 'fail')"
+           >
+             <template #trigger>
+-              <NButton size="small" type="warning" quaternary>复查不合格</NButton>
++              <NButton size="small" type="warning" quaternary :loading="actionBusyKey === `review-${row.id}`" :disabled="!!actionBusyKey">复查不合格</NButton>
+             </template>
+             确认复查不合格？将回退“整改中”重新整改。
+           </NPopconfirm>
+@@ -1057,7 +1109,7 @@ onMounted(() => {
+             @positive-click="onClose(row)"
+           >
+             <template #trigger>
+-              <NButton size="small" type="success" quaternary>正式关闭</NButton>
++              <NButton size="small" type="success" quaternary :loading="actionBusyKey === `close-${row.id}`" :disabled="!!actionBusyKey">正式关闭</NButton>
+             </template>
+             确认正式关闭？仅在复查合格后可关闭，关闭后不可再被普通业务修改。
+           </NPopconfirm>
+@@ -1429,7 +1481,7 @@ onMounted(() => {
+             <NEmpty v-else description="暂无附件" />
+           </NTabPane>
+ 
+-          <NTabPane name="versions" tab="历史版本">
++          <NTabPane name="versions" tab="操作历史">
+             <HseDataGrid
+               v-if="versionList.length"
+               :columns="versionColumns"
+diff --git "a/\345\256\211\345\205\250\347\234\213\346\235\277vben/playwright.hazards.config.ts" "b/\345\256\211\345\205\250\347\234\213\346\235\277vben/playwright.hazards.config.ts"
+new file mode 100644
+index 00000000..621bd87b
+--- /dev/null
++++ "b/\345\256\211\345\205\250\347\234\213\346\235\277vben/playwright.hazards.config.ts"
+@@ -0,0 +1,51 @@
++import type { PlaywrightTestConfig } from '@playwright/test';
++
++import { defineConfig } from '@playwright/test';
++
++/**
++ * HSE-BUSINESS-INTEGRATION-FRONTEND-02 · web-naive 隐患业务闭环真实浏览器 E2E 配置
++ *
++ * - testDir 独立于旧 antd e2e（apps/web-naive/e2e），不修改旧配置/旧用例；
++ * - 使用系统 Chrome（本机 ms-playwright 缓存为空，不安装浏览器/依赖）；
++ * - 被测地址默认为本次隔离的 web-naive Vite dev server http://127.0.0.1:5174，
++ *   后端由 Vite proxy 转发至 http://127.0.0.1:5800（本机隔离合成库 test_bif_02_browser_e2e）；
++ * - 产物（截图/网络/console/清理证明）输出到 E2E_ARTIFACT_DIR（默认 test-results/bif-02-browser-e2e）。
++ */
++const artifactDir = process.env.E2E_ARTIFACT_DIR || 'test-results/bif-02-browser-e2e';
++
++const config: PlaywrightTestConfig = defineConfig({
++  testDir: './apps/web-naive/e2e',
++  testMatch: /hazard-business-loop\.spec\.ts/,
++  outputDir: `${artifactDir}/playwright-output`,
++  timeout: 180_000,
++  expect: {
++    timeout: 10_000,
++  },
++  retries: 0,
++  workers: 1,
++  fullyParallel: false,
++  forbidOnly: true,
++  reporter: [
++    ['list'],
++    ['json', { outputFile: `${artifactDir}/playwright-report.json` }],
++    ['html', { outputFolder: `${artifactDir}/html-report`, open: 'never' }],
++  ],
++  use: {
++    baseURL: process.env.E2E_WEB_NAIVE_URL || 'http://127.0.0.1:5174',
++    headless: true,
++    locale: 'zh-CN',
++    timezoneId: 'Asia/Shanghai',
++    viewport: { width: 1440, height: 900 },
++    actionTimeout: 15_000,
++    navigationTimeout: 90_000,
++    screenshot: 'only-on-failure',
++    trace: 'retain-on-failure',
++    video: 'off',
++    launchOptions: {
++      executablePath: process.env.E2E_CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe',
++      args: ['--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage'],
++    },
++  },
++});
++
++export default config;

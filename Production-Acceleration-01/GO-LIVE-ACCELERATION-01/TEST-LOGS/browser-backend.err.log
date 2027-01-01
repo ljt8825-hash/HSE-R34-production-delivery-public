@@ -1,0 +1,179 @@
+[CONFIG] 以下推荐变量未设置，将使用默认值: CORS_ORIGINS
+[FATAL] import.js: PYTHON_PATH 环境变量未设置，智能导入功能不可用
+[MaterialPrice] 数据库表初始化失败: Connection terminated due to connection timeout
+[file-records] 表初始化跳过: Connection terminated due to connection timeout
+[慢查询] 786ms | INSERT INTO sys_operation_log
+        (user_id, username, action, module, description, ip_address, user_agent, status_code, detail, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW()) | 参数: [63,"qa_admin_BIF02UI-mycra092-kzk-3a46","login","auth","用户登录","::ffff:127.0.0.1","Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWeb...(已截断)",200,null]
+[查询错误] 6ms | SELECT COUNT(*) AS total,
+            COUNT(*) FILTER (WHERE status <> 'closed') AS open_cnt,
+            COUNT(*) FILTER (WHERE status = 'closed') AS closed_cnt,
+            COUNT(*) FILTER (WHERE deadline_date IS NOT NULL AND deadline_date < CURRENT_DATE AND status <> 'closed') AS overdue_cnt,
+            COUNT(*) FILTER (WHERE org_unit_id IS NOT NULL) AS org_attributed,
+            COUNT(*) FILTER (WHERE org_unit_id IS NULL) AS org_unattributed
+     FROM hazards WHERE is_deleted = false | 错误: column "org_unit_id" does not exist
+[慢查询] 861ms | SELECT id, contract_no, title, version, status, contract_type, period_year,
+              org_unit_id, department, township, effective_date, created_at
+       FROM hse_target_contracts
+       WHERE is_deleted=false AND status='signed'
+         AND period_year=$1 AND contract_type = ANY($2::varchar[])
+       ORDER BY (contract_type='company_level') DESC, effective_date DESC NULLS LAST, created_at DESC
+       LIMIT 1 | 参数: [2027,["company_level","department_level","township_level","team_level"]]
+[慢查询] 1025ms | SELECT COALESCE(status, '未定') AS k, COUNT(*) AS v FROM training_plans
+     WHERE is_deleted = false GROUP BY 1
+[慢查询] 1334ms | SELECT COUNT(*) AS total FROM violation_records WHERE is_deleted = false
+[慢查询] 1636ms | SELECT COUNT(*) AS total,
+            COUNT(*) FILTER (WHERE deadline_date IS NOT NULL AND deadline_date < CURRENT_DATE AND actual_completion_date IS NULL) AS overdue_cnt,
+            COUNT(*) FILTER (WHERE actual_completion_date IS NOT NULL) AS completed_cnt
+     FROM rectification_task WHERE is_deleted = false
+[慢查询] 1676ms | SELECT COUNT(*) AS total,
+            COUNT(*) FILTER (WHERE need_rectification = '是') AS need_rectification,
+            COUNT(*) FILTER (WHERE need_rectification = '否') AS no_rectification
+     FROM grid_inspection_records
+[慢查询] 2044ms | SELECT COUNT(*) AS total,
+            COUNT(*) FILTER (WHERE status = 'open') AS open_cnt,
+            COUNT(*) FILTER (WHERE status = 'processing') AS processing_cnt,
+            COUNT(*) FILTER (WHERE review_status = 'pending') AS review_pending,
+            COUNT(*) FILTER (WHERE review_status = 'rejected') AS review_rejected,
+            COUNT(*) FILTER (WHERE is_closed = true) AS closed_cnt
+     FROM hazard_record WHERE is_deleted = false
+[慢查询] 589ms | SELECT COUNT(*) AS n FROM review_record WHERE is_deleted = false
+[慢查询] 3257ms | SELECT COUNT(*) AS total FROM accidents WHERE is_deleted = false
+[慢查询] 2255ms | SELECT COUNT(*) AS total,
+            COALESCE(SUM(hours_actual), 0) AS total_hours,
+            COUNT(DISTINCT employee_id) FILTER (WHERE employee_id IS NOT NULL) AS covered_employees
+     FROM training_records WHERE is_deleted = false
+[慢查询] 571ms | 
+    SELECT ou.org_name AS department_name, COUNT(*)::int AS total
+    FROM hazards h
+    LEFT JOIN hse_org_unit ou ON h.responsible_id = (
+      SELECT ear.org_unit_id FROM employee_assignment ear
+      WHERE ear.employee_id = h.responsible_id AND ear.is_current = true LIMIT 1
+    )
+    WHERE h.is_deleted = false AND h.responsible_id IS NOT NULL
+    GROUP BY ou.org_name
+    ORDER BY total DESC
+    LIMIT 20
+  
+[查询错误] 4ms | SELECT COUNT(*) AS total,
+            COUNT(*) FILTER (WHERE status <> 'closed') AS open_cnt,
+            COUNT(*) FILTER (WHERE status = 'closed') AS closed_cnt,
+            COUNT(*) FILTER (WHERE deadline_date IS NOT NULL AND deadline_date < CURRENT_DATE AND status <> 'closed') AS overdue_cnt,
+            COUNT(*) FILTER (WHERE org_unit_id IS NOT NULL) AS org_attributed,
+            COUNT(*) FILTER (WHERE org_unit_id IS NULL) AS org_unattributed
+     FROM hazards WHERE is_deleted = false | 错误: column "org_unit_id" does not exist
+[慢查询] 1188ms | SELECT employee_id, employee_code, name, NULL::text AS id_card, org_name AS department, position_name AS position
+       FROM v_employee_current WHERE employee_deleted=false AND assignment_status='active' AND ((employee_code ILIKE $1 OR name ILIKE $1)) ORDER BY org_name, employee_code LIMIT 50 | 参数: ["%本地测试责任人乙%"]
+[慢查询] 775ms | 
+    SELECT rs.id, rs.name, rs.level, rs.type, rs.location, rs.area, rs.status,
+           rs.measures, rs.assessment_date, rs.review_cycle,
+           rs.last_hazard_check_date, rs.hazard_count
+    FROM hazards h
+    JOIN risk_sources rs ON rs.id = h.related_risk_id AND rs.is_deleted = FALSE
+    WHERE h.id = $1 AND h.is_deleted = FALSE
+   | 参数: ["49"]
+[查询错误] 4ms | SELECT COUNT(*) AS total,
+            COUNT(*) FILTER (WHERE status <> 'closed') AS open_cnt,
+            COUNT(*) FILTER (WHERE status = 'closed') AS closed_cnt,
+            COUNT(*) FILTER (WHERE deadline_date IS NOT NULL AND deadline_date < CURRENT_DATE AND status <> 'closed') AS overdue_cnt,
+            COUNT(*) FILTER (WHERE org_unit_id IS NOT NULL) AS org_attributed,
+            COUNT(*) FILTER (WHERE org_unit_id IS NULL) AS org_unattributed
+     FROM hazards WHERE is_deleted = false | 错误: column "org_unit_id" does not exist
+[查询错误] 3ms | SELECT COUNT(*) AS total,
+            COUNT(*) FILTER (WHERE status <> 'closed') AS open_cnt,
+            COUNT(*) FILTER (WHERE status = 'closed') AS closed_cnt,
+            COUNT(*) FILTER (WHERE deadline_date IS NOT NULL AND deadline_date < CURRENT_DATE AND status <> 'closed') AS overdue_cnt,
+            COUNT(*) FILTER (WHERE org_unit_id IS NOT NULL) AS org_attributed,
+            COUNT(*) FILTER (WHERE org_unit_id IS NULL) AS org_unattributed
+     FROM hazards WHERE is_deleted = false | 错误: column "org_unit_id" does not exist
+[慢查询] 511ms | 
+    SELECT ou.org_name AS department_name, COUNT(*)::int AS total
+    FROM hazards h
+    LEFT JOIN hse_org_unit ou ON h.responsible_id = (
+      SELECT ear.org_unit_id FROM employee_assignment ear
+      WHERE ear.employee_id = h.responsible_id AND ear.is_current = true LIMIT 1
+    )
+    WHERE h.is_deleted = false AND h.responsible_id IS NOT NULL
+    GROUP BY ou.org_name
+    ORDER BY total DESC
+    LIMIT 20
+  
+[慢查询] 605ms | 
+    SELECT ou.org_name AS department_name, COUNT(*)::int AS total
+    FROM hazards h
+    LEFT JOIN hse_org_unit ou ON h.responsible_id = (
+      SELECT ear.org_unit_id FROM employee_assignment ear
+      WHERE ear.employee_id = h.responsible_id AND ear.is_current = true LIMIT 1
+    )
+    WHERE h.is_deleted = false AND h.responsible_id IS NOT NULL
+    GROUP BY ou.org_name
+    ORDER BY total DESC
+    LIMIT 20
+  
+[慢查询] 533ms | SELECT * FROM hazard_attachments WHERE hazard_id = $1 AND is_deleted = FALSE ORDER BY is_latest DESC, created_at DESC | 参数: ["50"]
+[慢查询] 1433ms | SELECT * FROM hazard_versions WHERE hazard_id = $1 ORDER BY created_at DESC | 参数: ["50"]
+[慢查询] 1759ms | 
+    SELECT rs.id, rs.name, rs.level, rs.type, rs.location, rs.area, rs.status,
+           rs.measures, rs.assessment_date, rs.review_cycle,
+           rs.last_hazard_check_date, rs.hazard_count
+    FROM hazards h
+    JOIN risk_sources rs ON rs.id = h.related_risk_id AND rs.is_deleted = FALSE
+    WHERE h.id = $1 AND h.is_deleted = FALSE
+   | 参数: ["50"]
+[查询错误] 2ms | SELECT COUNT(*) AS total,
+            COUNT(*) FILTER (WHERE status <> 'closed') AS open_cnt,
+            COUNT(*) FILTER (WHERE status = 'closed') AS closed_cnt,
+            COUNT(*) FILTER (WHERE deadline_date IS NOT NULL AND deadline_date < CURRENT_DATE AND status <> 'closed') AS overdue_cnt,
+            COUNT(*) FILTER (WHERE org_unit_id IS NOT NULL) AS org_attributed,
+            COUNT(*) FILTER (WHERE org_unit_id IS NULL) AS org_unattributed
+     FROM hazards WHERE is_deleted = false | 错误: column "org_unit_id" does not exist
+[查询错误] 1ms | SELECT COUNT(*) AS total,
+            COUNT(*) FILTER (WHERE status <> 'closed') AS open_cnt,
+            COUNT(*) FILTER (WHERE status = 'closed') AS closed_cnt,
+            COUNT(*) FILTER (WHERE deadline_date IS NOT NULL AND deadline_date < CURRENT_DATE AND status <> 'closed') AS overdue_cnt,
+            COUNT(*) FILTER (WHERE org_unit_id IS NOT NULL) AS org_attributed,
+            COUNT(*) FILTER (WHERE org_unit_id IS NULL) AS org_unattributed
+     FROM hazards WHERE is_deleted = false | 错误: column "org_unit_id" does not exist
+[查询错误] 2ms | SELECT COUNT(*) AS total,
+            COUNT(*) FILTER (WHERE status <> 'closed') AS open_cnt,
+            COUNT(*) FILTER (WHERE status = 'closed') AS closed_cnt,
+            COUNT(*) FILTER (WHERE deadline_date IS NOT NULL AND deadline_date < CURRENT_DATE AND status <> 'closed') AS overdue_cnt,
+            COUNT(*) FILTER (WHERE org_unit_id IS NOT NULL) AS org_attributed,
+            COUNT(*) FILTER (WHERE org_unit_id IS NULL) AS org_unattributed
+     FROM hazards WHERE is_deleted = false | 错误: column "org_unit_id" does not exist
+[查询错误] 3ms | SELECT COUNT(*) AS total,
+            COUNT(*) FILTER (WHERE status <> 'closed') AS open_cnt,
+            COUNT(*) FILTER (WHERE status = 'closed') AS closed_cnt,
+            COUNT(*) FILTER (WHERE deadline_date IS NOT NULL AND deadline_date < CURRENT_DATE AND status <> 'closed') AS overdue_cnt,
+            COUNT(*) FILTER (WHERE org_unit_id IS NOT NULL) AS org_attributed,
+            COUNT(*) FILTER (WHERE org_unit_id IS NULL) AS org_unattributed
+     FROM hazards WHERE is_deleted = false | 错误: column "org_unit_id" does not exist
+[查询错误] 2ms | SELECT COUNT(*) AS total,
+            COUNT(*) FILTER (WHERE status <> 'closed') AS open_cnt,
+            COUNT(*) FILTER (WHERE status = 'closed') AS closed_cnt,
+            COUNT(*) FILTER (WHERE deadline_date IS NOT NULL AND deadline_date < CURRENT_DATE AND status <> 'closed') AS overdue_cnt,
+            COUNT(*) FILTER (WHERE org_unit_id IS NOT NULL) AS org_attributed,
+            COUNT(*) FILTER (WHERE org_unit_id IS NULL) AS org_unattributed
+     FROM hazards WHERE is_deleted = false | 错误: column "org_unit_id" does not exist
+[查询错误] 2ms | SELECT COUNT(*) AS total,
+            COUNT(*) FILTER (WHERE status <> 'closed') AS open_cnt,
+            COUNT(*) FILTER (WHERE status = 'closed') AS closed_cnt,
+            COUNT(*) FILTER (WHERE deadline_date IS NOT NULL AND deadline_date < CURRENT_DATE AND status <> 'closed') AS overdue_cnt,
+            COUNT(*) FILTER (WHERE org_unit_id IS NOT NULL) AS org_attributed,
+            COUNT(*) FILTER (WHERE org_unit_id IS NULL) AS org_unattributed
+     FROM hazards WHERE is_deleted = false | 错误: column "org_unit_id" does not exist
+[查询错误] 2ms | SELECT COUNT(*) AS total,
+            COUNT(*) FILTER (WHERE status <> 'closed') AS open_cnt,
+            COUNT(*) FILTER (WHERE status = 'closed') AS closed_cnt,
+            COUNT(*) FILTER (WHERE deadline_date IS NOT NULL AND deadline_date < CURRENT_DATE AND status <> 'closed') AS overdue_cnt,
+            COUNT(*) FILTER (WHERE org_unit_id IS NOT NULL) AS org_attributed,
+            COUNT(*) FILTER (WHERE org_unit_id IS NULL) AS org_unattributed
+     FROM hazards WHERE is_deleted = false | 错误: column "org_unit_id" does not exist
+[慢查询] 501ms | SELECT COUNT(*)::int AS total FROM hazards WHERE is_deleted = false
+[查询错误] 2ms | SELECT COUNT(*) AS total,
+            COUNT(*) FILTER (WHERE status <> 'closed') AS open_cnt,
+            COUNT(*) FILTER (WHERE status = 'closed') AS closed_cnt,
+            COUNT(*) FILTER (WHERE deadline_date IS NOT NULL AND deadline_date < CURRENT_DATE AND status <> 'closed') AS overdue_cnt,
+            COUNT(*) FILTER (WHERE org_unit_id IS NOT NULL) AS org_attributed,
+            COUNT(*) FILTER (WHERE org_unit_id IS NULL) AS org_unattributed
+     FROM hazards WHERE is_deleted = false | 错误: column "org_unit_id" does not exist
