@@ -1,0 +1,1772 @@
+commit 1bd42c075abca03e14d93d65ff862ef90229bfe4
+Author:     WP-E Verify <wp-e-verify@local>
+AuthorDate: Fri Jan 1 16:57:46 2027 +0800
+Commit:     WP-E Verify <wp-e-verify@local>
+CommitDate: Fri Jan 1 16:57:46 2027 +0800
+
+    fix(security): fail closed manual review recovery and harden run manifest durability
+---
+ .../fix03-run-manifest-durability.unit.test.js     | 241 ++++++++++++
+ server/__tests__/fix03-test-db-safety.unit.test.js |  11 +-
+ server/db/audit/t3-schema-compat-audit.json        | 131 ++++++-
+ .../scripts/fix03-interruption-recovery-tests.cjs  | 385 +++++++++++++++----
+ server/scripts/fix03-miniprogram-release-e2e.cjs   |   9 +
+ server/scripts/fix03-recover-run-manifests.cjs     |  41 +-
+ server/scripts/fix03-safety-cleanup-child.cjs      |  29 +-
+ server/scripts/lib/fix03-run-manifest.cjs          | 412 +++++++++++++++++----
+ 8 files changed, 1082 insertions(+), 177 deletions(-)
+
+diff --git a/server/__tests__/fix03-run-manifest-durability.unit.test.js b/server/__tests__/fix03-run-manifest-durability.unit.test.js
+new file mode 100644
+index 00000000..c962e1e3
+--- /dev/null
++++ b/server/__tests__/fix03-run-manifest-durability.unit.test.js
+@@ -0,0 +1,241 @@
++'use strict';
++
++const fs = require('fs');
++const os = require('os');
++const path = require('path');
++const safety = require('../scripts/lib/fix03-test-safety.cjs');
++const runManifest = require('../scripts/lib/fix03-run-manifest.cjs');
++
++const DB = safety.validateTargetConfig({ host: '127.0.0.1', port: 55433, user: 'postgres', database: 'test_hse_fix03_safety' });
++
++function tmpDir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'fix03-durability-')); }
++function rmrf(p) { try { fs.rmSync(p, { recursive: true, force: true }); } catch (_) {} }
++function makeManifest(tag) {
++  const ident = safety.makeTestIdentities(tag, 1700000000000);
++  return runManifest.createManifest({ runTag: tag, db: DB, appid: ident.appid, identities: ident });
++}
++function eio(stage) {
++  const e = new Error(`INJECTED_${stage}_EIO`);
++  e.code = 'EIO';
++  return e;
++}
++function makeRecordingIo() {
++  const calls = [];
++  const io = {
++    __wrapsRealFs: true,
++    calls,
++    openSync(p, flags, mode) { calls.push({ op: 'open', path: p, flags }); return fs.openSync(p, flags, mode); },
++    writeFileSync(fd, data, enc) { calls.push({ op: 'write' }); return fs.writeFileSync(fd, data, enc); },
++    fsyncSync(fd) { calls.push({ op: 'fsync' }); return fs.fsyncSync(fd); },
++    closeSync(fd) { calls.push({ op: 'close' }); return fs.closeSync(fd); },
++    renameSync(from, to) { calls.push({ op: 'rename', from, to }); return fs.renameSync(from, to); },
++    existsSync(p) { return fs.existsSync(p); },
++    unlinkSync(p) { calls.push({ op: 'unlink', path: p }); return fs.unlinkSync(p); },
++  };
++  return io;
++}
++
++describe('FIX03 WP-B durable manifest writes and schema validation', () => {
++  let dir;
++  beforeEach(() => { dir = tmpDir(); });
++  afterEach(() => { rmrf(dir); });
++
++  test('atomic write fsyncs temp file before rename and fsyncs directory after rename', () => {
++    const tag = 'FIX03-DUR-OK-1';
++    const file = path.join(dir, `${tag}.json`);
++    const m = makeManifest(tag);
++    const io = makeRecordingIo();
++    expect(runManifest.writeManifestAtomic(file, m, { fs: io })).toBe(file);
++    const ops = io.calls.map((c) => c.op);
++    const firstFsync = ops.indexOf('fsync');
++    const rename = ops.indexOf('rename');
++    const secondFsync = ops.indexOf('fsync', firstFsync + 1);
++    expect(firstFsync).toBeGreaterThan(ops.indexOf('write'));
++    expect(rename).toBeGreaterThan(firstFsync);
++    expect(secondFsync).toBeGreaterThan(rename);
++    const dirOpen = io.calls.find((c, i) => c.op === 'open' && i > rename && c.path === dir && c.flags === 'r');
++    expect(dirOpen).toBeTruthy();
++    expect(fs.existsSync(file)).toBe(true);
++    expect(runManifest.readManifest(file).runTag).toBe(tag);
++    expect(fs.readdirSync(dir).filter((f) => f.endsWith('.tmp'))).toHaveLength(0);
++  });
++
++  test('temp file write failure fails safely, keeps original manifest and removes temp file', () => {
++    const tag = 'FIX03-DUR-WFAIL';
++    const file = path.join(dir, `${tag}.json`);
++    const original = makeManifest(tag);
++    original.status = 'active';
++    original.note = 'ORIGINAL';
++    runManifest.writeManifestAtomic(file, original);
++    const before = fs.readFileSync(file, 'utf8');
++    const changed = makeManifest(tag);
++    changed.note = 'SHOULD_NOT_PERSIST';
++    const io = makeRecordingIo();
++    io.writeFileSync = () => { throw eio('write'); };
++    expect(() => runManifest.writeManifestAtomic(file, changed, { fs: io })).toThrow(expect.objectContaining({ code: 'MANIFEST_WRITE_FAILED' }));
++    expect(fs.readFileSync(file, 'utf8')).toBe(before);
++    expect(fs.readdirSync(dir)).toEqual([`${tag}.json`]);
++  });
++
++  test('temp file fsync failure fails safely, keeps original manifest and cleans temp file', () => {
++    const tag = 'FIX03-DUR-FFAIL';
++    const file = path.join(dir, `${tag}.json`);
++    const original = makeManifest(tag);
++    original.note = 'ORIGINAL';
++    runManifest.writeManifestAtomic(file, original);
++    const before = fs.readFileSync(file, 'utf8');
++    const changed = makeManifest(tag);
++    changed.note = 'SHOULD_NOT_PERSIST';
++    const io = makeRecordingIo();
++    io.fsyncSync = () => { throw eio('fsync_file'); };
++    expect(() => runManifest.writeManifestAtomic(file, changed, { fs: io })).toThrow(expect.objectContaining({ code: 'MANIFEST_FSYNC_FILE_FAILED' }));
++    expect(fs.readFileSync(file, 'utf8')).toBe(before);
++    expect(fs.readdirSync(dir)).toEqual([`${tag}.json`]);
++  });
++
++  test('rename failure fails safely, keeps original manifest and removes temp file', () => {
++    const tag = 'FIX03-DUR-RFAIL';
++    const file = path.join(dir, `${tag}.json`);
++    const original = makeManifest(tag);
++    original.note = 'ORIGINAL';
++    runManifest.writeManifestAtomic(file, original);
++    const before = fs.readFileSync(file, 'utf8');
++    const changed = makeManifest(tag);
++    changed.note = 'SHOULD_NOT_PERSIST';
++    const io = makeRecordingIo();
++    io.renameSync = () => { throw eio('rename'); };
++    expect(() => runManifest.writeManifestAtomic(file, changed, { fs: io })).toThrow(expect.objectContaining({ code: 'MANIFEST_RENAME_FAILED' }));
++    expect(fs.readFileSync(file, 'utf8')).toBe(before);
++    expect(fs.readdirSync(dir)).toEqual([`${tag}.json`]);
++  });
++
++  test('directory fsync failure is reported as failure, never silent success', () => {
++    const tag = 'FIX03-DUR-DFAIL';
++    const file = path.join(dir, `${tag}.json`);
++    const changed = makeManifest(tag);
++    const io = makeRecordingIo();
++    let fsyncCalls = 0;
++    io.fsyncSync = () => { fsyncCalls += 1; if (fsyncCalls === 2) throw eio('fsync_dir'); };
++    expect(() => runManifest.writeManifestAtomic(file, changed, { fs: io })).toThrow(expect.objectContaining({ code: 'MANIFEST_FSYNC_DIR_FAILED' }));
++    expect(fsyncCalls).toBe(2);
++    // Rename already happened; failure is surfaced so callers never treat it as durable success.
++    expect(fs.existsSync(file)).toBe(true);
++    expect(fs.readdirSync(dir).filter((f) => f.endsWith('.tmp'))).toHaveLength(0);
++  });
++
++  test('write rejects invalid manifest before touching disk', () => {
++    const tag = 'FIX03-DUR-INVALID';
++    const file = path.join(dir, `${tag}.json`);
++    const m = makeManifest(tag);
++    m.status = 'unknown_status';
++    expect(() => runManifest.writeManifestAtomic(file, m)).toThrow(expect.objectContaining({ code: 'MANIFEST_SCHEMA_INVALID' }));
++    expect(fs.existsSync(file)).toBe(false);
++    expect(fs.readdirSync(dir)).toHaveLength(0);
++  });
++
++  test.each([
++    ['truncated json', (tag) => `{"schemaVersion":"x","runTag":"${tag}",`, 'MANIFEST_JSON_INVALID'],
++    ['missing records', (tag) => { const m = makeManifest(tag); delete m.records; return JSON.stringify(m); }, 'MANIFEST_SCHEMA_INVALID'],
++    ['missing appid', (tag) => { const m = makeManifest(tag); delete m.appid; return JSON.stringify(m); }, 'MANIFEST_SCHEMA_INVALID'],
++    ['invalid record id', (tag) => { const m = makeManifest(tag); m.records.hazard.push({ id: 'abc' }); return JSON.stringify(m); }, 'MANIFEST_SCHEMA_INVALID'],
++    ['unsupported schema', (tag) => { const m = makeManifest(tag); m.schemaVersion = 'UNKNOWN-0'; return JSON.stringify(m); }, 'MANIFEST_SCHEMA_VERSION_UNSUPPORTED'],
++    ['runTag file mismatch', (tag) => JSON.stringify(makeManifest(`${tag}-OTHER`)), 'MANIFEST_RUN_TAG_MISMATCH'],
++  ])('readManifest fails closed on %s', (_name, makeRaw, code) => {
++    const tag = 'FIX03-DUR-BAD';
++    const file = path.join(dir, `${tag}.json`);
++    fs.writeFileSync(file, makeRaw(tag), 'utf8');
++    expect(() => runManifest.readManifest(file)).toThrow(expect.objectContaining({ code }));
++  });
++
++  test('legacy FIX02 schema manifest remains readable but new manifests use FIX03 schema', () => {
++    const tag = 'FIX03-DUR-LEGACY';
++    const file = path.join(dir, `${tag}.json`);
++    const m = makeManifest(tag);
++    expect(m.schemaVersion).toBe(runManifest.MANIFEST_SCHEMA_VERSION);
++    m.schemaVersion = 'HSE-FIX03-ACCEPTANCE-FIX02-RUN-MANIFEST-1.0.0';
++    runManifest.writeManifestAtomic(file, m);
++    expect(runManifest.readManifest(file).schemaVersion).toBe('HSE-FIX03-ACCEPTANCE-FIX02-RUN-MANIFEST-1.0.0');
++  });
++});
++
++describe('FIX03 WP-A recovery aggregate status and exit codes', () => {
++  const { OVERALL_STATUS, RECOVERY_EXIT_CODES, summarizeRecoveryResults } = runManifest;
++  const auto = { skipped: false, ok: true, manualReviewRequired: false, status: 'recovered' };
++  const manual = { skipped: false, ok: false, manualReviewRequired: true, status: 'manual_review' };
++  const failed = { skipped: false, ok: false, manualReviewRequired: false, status: 'active', error: 'boom' };
++  const inputErr = { skipped: false, ok: false, manualReviewRequired: false, inputError: true, errorCode: 'MANIFEST_JSON_INVALID' };
++  const skippedRecovered = { skipped: true, ok: true, manualReviewRequired: false, status: 'recovered', reason: 'status=recovered' };
++  const skippedManual = { skipped: true, ok: false, manualReviewRequired: true, status: 'manual_review', reason: 'status=manual_review' };
++
++  test('all automatic recoveries => allOk=true exit 0', () => {
++    const r = summarizeRecoveryResults([auto, auto]);
++    expect(r.overallStatus).toBe(OVERALL_STATUS.ALL_AUTO_SUCCESS);
++    expect(r.allOk).toBe(true);
++    expect(r.exitCode).toBe(0);
++    expect(RECOVERY_EXIT_CODES[OVERALL_STATUS.ALL_AUTO_SUCCESS]).toBe(0);
++  });
++
++  test('manual review present => allOk=false and non-zero exit 3', () => {
++    const r = summarizeRecoveryResults([manual]);
++    expect(r.allOk).toBe(false);
++    expect(r.overallStatus).toBe(OVERALL_STATUS.MANUAL_REVIEW_REQUIRED);
++    expect(r.exitCode).toBe(RECOVERY_EXIT_CODES[OVERALL_STATUS.MANUAL_REVIEW_REQUIRED]);
++    expect(r.exitCode).toBe(3);
++    expect(r.manualReviewRequired).toBe(1);
++    expect(r.failed).toBe(0);
++  });
++
++  test('partial success + partial manual => allOk=false, recovered counted, exit 3', () => {
++    const r = summarizeRecoveryResults([auto, manual]);
++    expect(r.allOk).toBe(false);
++    expect(r.recovered).toBe(1);
++    expect(r.manualReviewRequired).toBe(1);
++    expect(r.failed).toBe(0);
++    expect(r.exitCode).toBe(3);
++  });
++
++  test('previously recovered skipped task plus another manual-review task => still not allOk, recovered not reprocessed', () => {
++    const r = summarizeRecoveryResults([skippedRecovered, manual]);
++    expect(r.allOk).toBe(false);
++    expect(r.recovered).toBe(0);
++    expect(r.skipped).toBe(1);
++    expect(r.manualReviewRequired).toBe(1);
++    expect(r.exitCode).toBe(3);
++  });
++
++  test('skipped manual_review manifest remains unresolved => allOk=false exit 3', () => {
++    const r = summarizeRecoveryResults([skippedManual]);
++    expect(r.allOk).toBe(false);
++    expect(r.manualReviewRequired).toBe(1);
++    expect(r.exitCode).toBe(3);
++  });
++
++  test('recovery failure => exit 1; failure dominates manual-review-only exit', () => {
++    const r1 = summarizeRecoveryResults([auto, failed]);
++    expect(r1.allOk).toBe(false);
++    expect(r1.failed).toBe(1);
++    expect(r1.exitCode).toBe(1);
++    expect(r1.overallStatus).toBe(OVERALL_STATUS.RECOVERY_FAILED);
++    const r2 = summarizeRecoveryResults([manual, failed]);
++    expect(r2.manualReviewRequired).toBe(1);
++    expect(r2.failed).toBe(1);
++    expect(r2.exitCode).toBe(1);
++  });
++
++  test('input / identity error => exit 2 dominates other statuses', () => {
++    const r = summarizeRecoveryResults([inputErr, manual, failed]);
++    expect(r.allOk).toBe(false);
++    expect(r.inputErrors).toBe(1);
++    expect(r.manualReviewRequired).toBe(1);
++    expect(r.failed).toBe(1);
++    expect(r.overallStatus).toBe(OVERALL_STATUS.INPUT_OR_IDENTITY_ERROR);
++    expect(r.exitCode).toBe(2);
++  });
++
++  test('zero manifests is a truthful no-op success', () => {
++    const r = summarizeRecoveryResults([]);
++    expect(r.allOk).toBe(true);
++    expect(r.exitCode).toBe(0);
++    expect(r.scanned).toBe(0);
++  });
++});
+diff --git a/server/__tests__/fix03-test-db-safety.unit.test.js b/server/__tests__/fix03-test-db-safety.unit.test.js
+index 8fd40659..142220c6 100644
+--- a/server/__tests__/fix03-test-db-safety.unit.test.js
++++ b/server/__tests__/fix03-test-db-safety.unit.test.js
+@@ -87,13 +87,22 @@ describe('FIX03 acceptance fix01 WP-A test database safety guards', () => {
+     const c = {
+       async query(sql) {
+         calls.push({ sql: String(sql) });
++        if (/FROM public\.hazards WHERE description LIKE/.test(sql)) return { rows: [] };
++        if (/SELECT id, phone, employee_code FROM public\.employee/.test(sql)) return { rows: [] };
++        if (/SELECT id, username, phone, employee_id FROM public\.users/.test(sql)) return { rows: [] };
++        if (/SELECT id, appid, openid, user_id, employee_id FROM public\.wechat_user_bindings/.test(sql)) return { rows: [] };
++        if (/SELECT id, client_request_id, submitter_employee_id FROM public\.grid_inspection_records WHERE submitter_employee_id/.test(sql)) return { rows: [] };
++        if (/SELECT id, uploader_user_id, object_key FROM public\.biz_attachments WHERE uploader_user_id/.test(sql)) return { rows: [] };
+         if (/SELECT id, description, client_request_id FROM public\.hazards/.test(sql)) return { rows: [{ id: 301, description: 'OTHER OWNER', client_request_id: 'cid-x' }] };
+         if (/SELECT count\(\*\)::int AS n/.test(sql)) return { rows: [{ n: 0 }] };
+         return { rows: [], rowCount: 0 };
+       },
+     };
+     const r = await runManifest.cleanupRunStrict(c, m);
+-    expect(r.ok).toBe(true);
++    // FIX03 WP-A: preserved rows require manual review and must not be
++    // reported as automatic success; residual set is empty for owned rows.
++    expect(r.ok).toBe(false);
++    expect(r.residualZero).toBe(true);
+     expect(r.manualReviewRequired).toBe(true);
+     expect(r.preservedUncertain).toEqual([expect.objectContaining({ kind: 'hazard', id: 301 })]);
+     expect(calls.some((x) => /DELETE FROM public\.hazards/.test(x.sql))).toBe(false);
+diff --git a/server/db/audit/t3-schema-compat-audit.json b/server/db/audit/t3-schema-compat-audit.json
+index 4bab9772..7c259e09 100644
+--- a/server/db/audit/t3-schema-compat-audit.json
++++ b/server/db/audit/t3-schema-compat-audit.json
+@@ -66,9 +66,9 @@
+     ]
+   },
+   "summary": {
+-    "scannedJsFiles": 1125,
++    "scannedJsFiles": 1126,
+     "scannedSqlSourceFiles": 206,
+-    "totalOccurrences": 3704,
++    "totalOccurrences": 3711,
+     "distinctTargetTablesWithReferences": [
+       "employee",
+       "employee_assignment",
+@@ -82,13 +82,13 @@
+     ],
+     "tables": {
+       "employee": {
+-        "totalOccurrences": 713,
++        "totalOccurrences": 717,
+         "columnReferences": 122,
+-        "tableReferences": 321,
++        "tableReferences": 325,
+         "joinReferences": 270,
+-        "runtimeStaticOccurrences": 422,
++        "runtimeStaticOccurrences": 423,
+         "runtimeDynamicOccurrences": 46,
+-        "testOnlyOccurrences": 245,
++        "testOnlyOccurrences": 248,
+         "distinctColumnsReferenced": [
+           "department",
+           "employee_code",
+@@ -232,13 +232,13 @@
+         ]
+       },
+       "users": {
+-        "totalOccurrences": 357,
++        "totalOccurrences": 360,
+         "columnReferences": 82,
+-        "tableReferences": 270,
++        "tableReferences": 273,
+         "joinReferences": 5,
+-        "runtimeStaticOccurrences": 181,
++        "runtimeStaticOccurrences": 182,
+         "runtimeDynamicOccurrences": 17,
+-        "testOnlyOccurrences": 159,
++        "testOnlyOccurrences": 161,
+         "distinctColumnsReferenced": [
+           "department",
+           "id"
+@@ -2453,7 +2453,7 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/scripts/fix03-interruption-recovery-tests.cjs",
+-      "line": 48,
++      "line": 43,
+       "refType": "table",
+       "codeCategory": "test-only",
+       "attribution": "explicit-qualified",
+@@ -2466,7 +2466,7 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/scripts/fix03-interruption-recovery-tests.cjs",
+-      "line": 64,
++      "line": 52,
+       "refType": "table",
+       "codeCategory": "test-only",
+       "attribution": "explicit-qualified",
+@@ -2475,6 +2475,45 @@
+       "area": "test",
+       "clause": "FROM"
+     },
++    {
++      "table": "employee",
++      "column": null,
++      "file": "server/scripts/fix03-interruption-recovery-tests.cjs",
++      "line": 244,
++      "refType": "table",
++      "codeCategory": "test-only",
++      "attribution": "explicit-qualified",
++      "sqlSnippet": "SELECT phone FROM public.employee WHERE id=$1",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "FROM"
++    },
++    {
++      "table": "employee",
++      "column": null,
++      "file": "server/scripts/fix03-interruption-recovery-tests.cjs",
++      "line": 431,
++      "refType": "table",
++      "codeCategory": "test-only",
++      "attribution": "explicit-qualified",
++      "sqlSnippet": "SELECT (SELECT count(*) FROM public.employee) + (SELECT count(*) FROM public.users) + (SELECT count(*) FROM public.hazards) AS n",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "FROM"
++    },
++    {
++      "table": "employee",
++      "column": null,
++      "file": "server/scripts/fix03-interruption-recovery-tests.cjs",
++      "line": 434,
++      "refType": "table",
++      "codeCategory": "test-only",
++      "attribution": "explicit-qualified",
++      "sqlSnippet": "SELECT (SELECT count(*) FROM public.employee) + (SELECT count(*) FROM public.users) + (SELECT count(*) FROM public.hazards) AS n",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "FROM"
++    },
+     {
+       "table": "employee",
+       "column": null,
+@@ -2583,7 +2622,20 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/scripts/lib/fix03-run-manifest.cjs",
+-      "line": 219,
++      "line": 266,
++      "refType": "table",
++      "codeCategory": "runtime-static",
++      "attribution": "explicit-qualified",
++      "sqlSnippet": "SELECT id, phone, employee_code FROM public.employee WHERE phone = ANY($1::text[]) AND employee_code = ANY($2::text[])",
++      "sourceKind": "js-string-literal",
++      "area": "scripts",
++      "clause": "FROM"
++    },
++    {
++      "table": "employee",
++      "column": null,
++      "file": "server/scripts/lib/fix03-run-manifest.cjs",
++      "line": 437,
+       "refType": "table",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -2596,7 +2648,7 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/scripts/lib/fix03-run-manifest.cjs",
+-      "line": 231,
++      "line": 449,
+       "refType": "table",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -2609,7 +2661,7 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/scripts/lib/fix03-run-manifest.cjs",
+-      "line": 249,
++      "line": 467,
+       "refType": "table",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -46895,7 +46947,7 @@
+       "table": "users",
+       "column": null,
+       "file": "server/scripts/fix03-interruption-recovery-tests.cjs",
+-      "line": 49,
++      "line": 44,
+       "refType": "table",
+       "codeCategory": "test-only",
+       "attribution": "explicit-qualified",
+@@ -46904,6 +46956,32 @@
+       "area": "test",
+       "clause": "FROM"
+     },
++    {
++      "table": "users",
++      "column": null,
++      "file": "server/scripts/fix03-interruption-recovery-tests.cjs",
++      "line": 431,
++      "refType": "table",
++      "codeCategory": "test-only",
++      "attribution": "explicit-qualified",
++      "sqlSnippet": "SELECT (SELECT count(*) FROM public.employee) + (SELECT count(*) FROM public.users) + (SELECT count(*) FROM public.hazards) AS n",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "FROM"
++    },
++    {
++      "table": "users",
++      "column": null,
++      "file": "server/scripts/fix03-interruption-recovery-tests.cjs",
++      "line": 434,
++      "refType": "table",
++      "codeCategory": "test-only",
++      "attribution": "explicit-qualified",
++      "sqlSnippet": "SELECT (SELECT count(*) FROM public.employee) + (SELECT count(*) FROM public.users) + (SELECT count(*) FROM public.hazards) AS n",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "FROM"
++    },
+     {
+       "table": "users",
+       "column": null,
+@@ -46921,7 +46999,7 @@
+       "table": "users",
+       "column": null,
+       "file": "server/scripts/fix03-miniprogram-release-e2e.cjs",
+-      "line": 276,
++      "line": 285,
+       "refType": "join",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -46960,7 +47038,20 @@
+       "table": "users",
+       "column": null,
+       "file": "server/scripts/lib/fix03-run-manifest.cjs",
+-      "line": 199,
++      "line": 277,
++      "refType": "table",
++      "codeCategory": "runtime-static",
++      "attribution": "explicit-qualified",
++      "sqlSnippet": "SELECT id, username, phone, employee_id FROM public.users WHERE username = ANY($1::text[]) AND phone = ANY($1::text[])",
++      "sourceKind": "js-string-literal",
++      "area": "scripts",
++      "clause": "FROM"
++    },
++    {
++      "table": "users",
++      "column": null,
++      "file": "server/scripts/lib/fix03-run-manifest.cjs",
++      "line": 417,
+       "refType": "table",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -46973,7 +47064,7 @@
+       "table": "users",
+       "column": null,
+       "file": "server/scripts/lib/fix03-run-manifest.cjs",
+-      "line": 212,
++      "line": 430,
+       "refType": "table",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -46986,7 +47077,7 @@
+       "table": "users",
+       "column": null,
+       "file": "server/scripts/lib/fix03-run-manifest.cjs",
+-      "line": 250,
++      "line": 468,
+       "refType": "table",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+diff --git a/server/scripts/fix03-interruption-recovery-tests.cjs b/server/scripts/fix03-interruption-recovery-tests.cjs
+index e7995080..a53eb96f 100644
+--- a/server/scripts/fix03-interruption-recovery-tests.cjs
++++ b/server/scripts/fix03-interruption-recovery-tests.cjs
+@@ -1,14 +1,9 @@
+ 'use strict';
+ 
+ /**
+- * FIX03-ACCEPTANCE-FIX02 WP-B integration proof for real process interruption:
+- *  - forced termination (child.kill) leaves persistent manifest + rows;
+- *  - external recovery detects residuals, re-verifies DB identity, cleans
+- *    only proven run-owned rows;
+- *  - repeated recovery is idempotent;
+- *  - cleanup failure rolls back and leaves manifest recoverable;
+- *  - concurrent recovery is serialized by advisory lock;
+- *  - ownership-proof mismatch preserves the row and requires manual review.
++ * FIX03-ACCEPTANCE-FIX03 WP-A/WP-B integration proof for truthful recovery
++ * status, durable write-ahead manifests, committed-before-manifest discovery,
++ * real process termination and fail-closed malformed input handling.
+  *
+  * Whitelisted local DB test_hse_fix03_safety @ 127.0.0.1:55433 only.
+  */
+@@ -20,14 +15,14 @@ const safety = require('./lib/fix03-test-safety.cjs');
+ const runManifest = require('./lib/fix03-run-manifest.cjs');
+ 
+ const DB = safety.validateTargetConfig({ host: '127.0.0.1', port: 55433, user: 'postgres', database: 'test_hse_fix03_safety' });
+-const SERVER_DIR = path.join(__dirname, '..');
+ const args = process.argv.slice(2);
+ const getArg = (n, d) => { const i = args.indexOf(n); return i >= 0 && args[i + 1] ? args[i + 1] : d; };
+ const OUT = getArg('--report', null);
+-const TMP = getArg('--tmp', 'F:\\hse-preproduction-fix03\\tmp\\fix02-recovery');
++const TMP = getArg('--tmp', 'F:\\hse-preproduction-fix03\\tmp\\fix03-recovery');
+ const MANIFEST_DIR = getArg('--dir', path.join(TMP, 'manifests'));
+ const CHILD = path.join(__dirname, 'fix03-safety-cleanup-child.cjs');
+ const RECOVER = path.join(__dirname, 'fix03-recover-run-manifests.cjs');
++const { OVERALL_STATUS, RECOVERY_EXIT_CODES } = runManifest;
+ 
+ function rmrf(p) { try { fs.rmSync(p, { recursive: true, force: true }); } catch (_) {} }
+ function wait(ms) { return new Promise((r) => setTimeout(r, ms)); }
+@@ -44,63 +39,80 @@ async function waitFile(p, timeoutMs) {
+ 
+ async function countSeeded(client, seeded) {
+   const out = {};
+-  for (const [k, sql] of Object.entries({
+-    employee: 'SELECT count(*)::int AS n FROM public.employee WHERE id=$1',
+-    user: 'SELECT count(*)::int AS n FROM public.users WHERE id=$1',
+-    binding: 'SELECT count(*)::int AS n FROM public.wechat_user_bindings WHERE id=$1',
+-    hazard: 'SELECT count(*)::int AS n FROM public.hazards WHERE id=$1',
+-    attachment: 'SELECT count(*)::int AS n FROM public.biz_attachments WHERE id=$1',
+-    patrol: 'SELECT count(*)::int AS n FROM public.grid_inspection_records WHERE id=$1',
+-    outbox: "SELECT count(*)::int AS n FROM public.pg_sync_outbox WHERE aggregate_type='hazard' AND aggregate_id=$1",
+-    versions: 'SELECT count(*)::int AS n FROM public.hazard_versions WHERE hazard_id=$1',
+-    audit: "SELECT count(*)::int AS n FROM public.sys_operation_log WHERE target_type='hazard' AND target_id=$1 AND action='fix02_audit'",
+-    login: 'SELECT count(*)::int AS n FROM public.login_attempts WHERE username=$1',
+-  })) {
+-    const val = ['hazard', 'outbox', 'versions', 'audit'].includes(k) ? seeded.hazard
+-      : k === 'login' ? null : seeded[k];
+-    if (k === 'login') {
+-      const row = await client.query('SELECT ml_username FROM (SELECT $1::text AS ml_username) x', [null]);
+-      void row;
+-      out[k] = (await client.query('SELECT count(*)::int AS n FROM public.login_attempts WHERE username = (SELECT phone FROM public.employee WHERE id=$1)', [seeded.employee])).rows[0].n;
+-    } else {
+-      out[k] = (await client.query(sql, [val])).rows[0].n;
+-    }
+-  }
++  const q = async (sql, params) => (await client.query(sql, params)).rows[0].n;
++  out.employee = await q('SELECT count(*)::int AS n FROM public.employee WHERE id=$1', [seeded.employee]);
++  out.user = await q('SELECT count(*)::int AS n FROM public.users WHERE id=$1', [seeded.user]);
++  out.binding = await q('SELECT count(*)::int AS n FROM public.wechat_user_bindings WHERE id=$1', [seeded.binding]);
++  out.hazard = await q('SELECT count(*)::int AS n FROM public.hazards WHERE id=$1', [seeded.hazard]);
++  out.attachment = await q('SELECT count(*)::int AS n FROM public.biz_attachments WHERE id=$1', [seeded.attachment]);
++  out.patrol = await q('SELECT count(*)::int AS n FROM public.grid_inspection_records WHERE id=$1', [seeded.patrol]);
++  out.outbox = await q("SELECT count(*)::int AS n FROM public.pg_sync_outbox WHERE aggregate_type='hazard' AND aggregate_id=$1", [seeded.hazard]);
++  out.versions = await q('SELECT count(*)::int AS n FROM public.hazard_versions WHERE hazard_id=$1', [seeded.hazard]);
++  out.audit = await q("SELECT count(*)::int AS n FROM public.sys_operation_log WHERE target_type='hazard' AND target_id=$1 AND action='fix02_audit'", [seeded.hazard]);
++  out.login = await q('SELECT count(*)::int AS n FROM public.login_attempts WHERE username = (SELECT phone FROM public.employee WHERE id=$1)', [seeded.employee]);
++  return out;
++}
++
++async function countSeededWhenEmployeeGone(client, seeded, before) {
++  const out = await countSeeded(client, seeded);
++  // After employee deletion, the login lookup subquery returns NULL; verify
++  // remaining dependent rows directly by captured IDs / runTag-independent IDs.
++  out.outbox = (await client.query("SELECT count(*)::int AS n FROM public.pg_sync_outbox WHERE aggregate_type='hazard' AND aggregate_id=$1", [seeded.hazard])).rows[0].n;
++  out.versions = (await client.query('SELECT count(*)::int AS n FROM public.hazard_versions WHERE hazard_id=$1', [seeded.hazard])).rows[0].n;
++  out.audit = (await client.query("SELECT count(*)::int AS n FROM public.sys_operation_log WHERE target_type='hazard' AND target_id=$1 AND action='fix02_audit'", [seeded.hazard])).rows[0].n;
++  out.login = before && before.login ? (await client.query('SELECT count(*)::int AS n FROM public.login_attempts WHERE username=$1', [before.loginPhone])).rows[0].n : 0;
+   return out;
+ }
+ 
+-function spawnCrashChild(tagPrefix) {
++function spawnChild(mode, tagPrefix, manifestDir = MANIFEST_DIR) {
+   const marker = path.join(TMP, `${tagPrefix}-marker.json`);
+   const result = path.join(TMP, `${tagPrefix}-result.json`);
+   for (const p of [marker, result]) { try { fs.unlinkSync(p); } catch (_) {} }
+-  const child = spawn(process.execPath, [CHILD, 'crash', marker, result, MANIFEST_DIR], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
++  const child = spawn(process.execPath, [CHILD, mode, marker, result, manifestDir], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+   let stderr = '';
+   child.stderr.on('data', (d) => { stderr += String(d); });
+-  return { child, marker, result, stderr: () => stderr };
++  const exitPromise = new Promise((resolve) => child.on('exit', (code, signal) => resolve({ code, signal })));
++  return { child, marker, result, exitPromise, stderr: () => stderr };
+ }
+ 
+-async function forceKillAndConfirmOrphan(client, tagPrefix) {
+-  const c = spawnCrashChild(tagPrefix);
++async function forceKillAndConfirmOrphan(client, tagPrefix, manifestDir = MANIFEST_DIR) {
++  const c = spawnChild('crash', tagPrefix, manifestDir);
+   const marker = await waitFile(c.marker, 20000);
+-  const exitPromise = new Promise((resolve) => c.child.on('exit', (code, signal) => resolve({ code, signal })));
+   // Forcible termination without running any user cleanup handler.
+   try { c.child.kill('SIGKILL'); } catch (_) { try { c.child.kill(); } catch (_) {} }
+-  const exit = await exitPromise;
++  const exit = await c.exitPromise;
+   await wait(200);
+   const manifest = runManifest.readManifest(marker.manifestPath);
+   const residualBefore = await countSeeded(client, marker.seeded);
+   return { marker, exit, manifest, residualBefore, stderr: c.stderr() };
+ }
+ 
+-function runRecoverCli(tag) {
+-  return spawnSync(process.execPath, [RECOVER, '--dir', MANIFEST_DIR, '--tag', tag, '--report', path.join(TMP, `recover-${tag}.json`)], { encoding: 'utf8', timeout: 60000, windowsHide: true });
++function runRecoverCli({ tag = null, dir = MANIFEST_DIR, reportPath }) {
++  const cliArgs = [RECOVER, '--dir', dir];
++  if (tag) cliArgs.push('--tag', tag);
++  cliArgs.push('--report', reportPath);
++  const res = spawnSync(process.execPath, cliArgs, { encoding: 'utf8', timeout: 60000, windowsHide: true });
++  let report = null;
++  if (fs.existsSync(reportPath)) {
++    try { report = JSON.parse(fs.readFileSync(reportPath, 'utf8')); } catch (_) {}
++  }
++  return { cli: res, report };
+ }
+ 
++function cliReportPath(name) { return path.join(TMP, `recover-${name}-${Date.now()}.json`); }
++
+ (async () => {
+   rmrf(TMP); fs.mkdirSync(MANIFEST_DIR, { recursive: true });
+-  const report = { generatedAt: new Date().toISOString(), database: DB.database, platform: process.platform, manifestDir: MANIFEST_DIR, cases: {}, allPass: true };
++  const report = {
++    generatedAt: new Date().toISOString(), database: DB.database, platform: process.platform,
++    node: process.version, manifestDir: MANIFEST_DIR, exitCodes: RECOVERY_EXIT_CODES, cases: {}, allPass: true,
++  };
+   const client = new Client({ ...DB, connectionTimeoutMillis: 5000 });
+   await client.connect();
++  const setCase = (name, detail) => {
++    report.cases[name] = detail;
++    if (!detail.pass) report.allPass = false;
++  };
+   try {
+     report.identity = await safety.verifyDatabaseIdentity(client, DB);
+ 
+@@ -109,29 +121,26 @@ function runRecoverCli(tag) {
+       const run = await forceKillAndConfirmOrphan(client, 'crash1');
+       const seededAll = Object.values(run.residualBefore).every((n) => n >= 1);
+       const activeManifest = run.manifest.status === 'active';
+-      const cli = runRecoverCli(run.marker.runTag);
+-      const cliReport = cli.status === 0 ? JSON.parse(fs.readFileSync(path.join(TMP, `recover-${run.marker.runTag}.json`), 'utf8')) : null;
++      const rp = cliReportPath('case1');
++      const { cli, report: cliReport } = runRecoverCli({ tag: run.marker.runTag, reportPath: rp });
+       const after = await countSeeded(client, run.marker.seeded);
+       const residualAfter = Object.values(after).every((n) => n === 0);
+       const recoveredManifest = runManifest.readManifest(run.marker.manifestPath);
+       const del = (cliReport && cliReport.results && cliReport.results[0] && cliReport.results[0].cleanup && cliReport.results[0].cleanup.deleted) || {};
+       const deletedAllKinds = ['employees', 'users', 'bindings', 'hazards', 'attachments', 'patrols', 'outbox', 'versions', 'hazardAudit', 'loginAttempts'].every((k) => (del[k] || 0) >= 1);
+-      const pass = run.exit.code !== 0 || run.exit.signal !== null ? (seededAll && activeManifest && cli.status === 0 && cliReport.processed === 1 && cliReport.recovered === 1 && residualAfter && recoveredManifest.status === 'recovered' && deletedAllKinds) : false;
+-      report.cases.forcedKillOrphanRecovery = {
++      const pass = run.exit.code !== 0 || run.exit.signal !== null ? (seededAll && activeManifest && cli.status === 0 && cliReport && cliReport.allOk === true && cliReport.overallStatus === OVERALL_STATUS.ALL_AUTO_SUCCESS && cliReport.exitCode === 0 && cliReport.processed === 1 && cliReport.recovered === 1 && cliReport.manualReviewRequired === 0 && residualAfter && recoveredManifest.status === 'recovered' && deletedAllKinds) : false;
++      setCase('forcedKillOrphanRecovery', {
+         pass, runTag: run.marker.runTag, childExit: run.exit, manifestStatusBefore: run.manifest.status, residualBefore: run.residualBefore,
+-        recoveredCountBefore: Object.values(run.residualBefore).reduce((a, b) => a + b, 0),
+-        recoveryExitCode: cli.status, recoverySummary: cliReport && { scanned: cliReport.scanned, processed: cliReport.processed, recovered: cliReport.recovered, failed: cliReport.failed, skipped: cliReport.skipped, allOk: cliReport.allOk },
++        recoveryExitCode: cli.status, recoverySummary: cliReport && { scanned: cliReport.scanned, processed: cliReport.processed, recovered: cliReport.recovered, failed: cliReport.failed, manualReviewRequired: cliReport.manualReviewRequired, skipped: cliReport.skipped, allOk: cliReport.allOk, overallStatus: cliReport.overallStatus, exitCode: cliReport.exitCode },
+         recoveryResult: cliReport && cliReport.results && cliReport.results[0] && { skipped: cliReport.results[0].skipped, ok: cliReport.results[0].ok, status: cliReport.results[0].status, deleted: del, residual: cliReport.results[0].cleanup && cliReport.results[0].cleanup.residual },
+-        residualAfter, manifestStatusAfter: recoveredManifest.status, deletedAllKinds, stderr: run.stderr,
+-      };
+-      if (!pass) report.allPass = false;
++        residualAfter, manifestStatusAfter: recoveredManifest.status, deletedAllKinds, stderr: run.stderr, reportPath: rp,
++      });
+ 
+       // ---- Case 2: repeated recovery is idempotent ----
+-      const againCli = runRecoverCli(run.marker.runTag);
+-      const againReport = againCli.status === 0 ? JSON.parse(fs.readFileSync(path.join(TMP, `recover-${run.marker.runTag}.json`), 'utf8')) : null;
+-      const repeatPass = againCli.status === 0 && againReport && againReport.results.length === 1 && againReport.results[0].skipped === true && /status=recovered/.test(againReport.results[0].reason || '');
+-      report.cases.repeatedRecoveryIdempotent = { pass: repeatPass, exitCode: againCli.status, result: againReport && againReport.results[0], residualAfter: await countSeeded(client, run.marker.seeded) };
+-      if (!repeatPass) report.allPass = false;
++      const rp2 = cliReportPath('case2');
++      const again = runRecoverCli({ tag: run.marker.runTag, reportPath: rp2 });
++      const repeatPass = again.cli.status === 0 && again.report && again.report.allOk === true && again.report.results.length === 1 && again.report.results[0].skipped === true && /status=recovered/.test(again.report.results[0].reason || '');
++      setCase('repeatedRecoveryIdempotent', { pass: repeatPass, exitCode: again.cli.status, summary: again.report && { allOk: again.report.allOk, overallStatus: again.report.overallStatus, exitCode: again.report.exitCode }, result: again.report && again.report.results[0], residualAfter: await countSeeded(client, run.marker.seeded), reportPath: rp2 });
+     }
+ 
+     // ---- Case 3: cleanup failure rolls back all deletes; manifest stays active; later recovery succeeds ----
+@@ -155,15 +164,16 @@ function runRecoverCli(tag) {
+       const afterFailure = await countSeeded(client, run.marker.seeded);
+       const unchangedAfterFailure = Object.entries(afterFailure).every(([k, v]) => v === run.residualBefore[k]);
+       const manifestStillActive = runManifest.readManifest(run.marker.manifestPath).status === 'active';
+-      const cli = runRecoverCli(run.marker.runTag);
+-      const cliReport = cli.status === 0 ? JSON.parse(fs.readFileSync(path.join(TMP, `recover-${run.marker.runTag}.json`), 'utf8')) : null;
++      const rp = cliReportPath('case3');
++      const { cli, report: cliReport } = runRecoverCli({ tag: run.marker.runTag, reportPath: rp });
+       const afterRecover = await countSeeded(client, run.marker.seeded);
+-      const pass = injected && errCode === 'INJECTED_CLEANUP_FAILURE' && unchangedAfterFailure && manifestStillActive && cli.status === 0 && cliReport.recovered === 1 && Object.values(afterRecover).every((n) => n === 0);
+-      report.cases.cleanupFailureRollbackThenRecover = {
++      const pass = injected && errCode === 'INJECTED_CLEANUP_FAILURE' && unchangedAfterFailure && manifestStillActive && cli.status === 0 && cliReport && cliReport.allOk === true && cliReport.recovered === 1 && Object.values(afterRecover).every((n) => n === 0);
++      setCase('cleanupFailureRollbackThenRecover', {
+         pass, runTag: run.marker.runTag, injectedErrorCode: errCode, rowsBeforeFailure: run.residualBefore, rowsAfterFailure: afterFailure,
+-        allRowsUnchangedAfterRollback: unchangedAfterFailure, manifestStillActive, recoveryExitCode: cli.status, recoverySummary: cliReport && { processed: cliReport.processed, recovered: cliReport.recovered, failed: cliReport.failed, allOk: cliReport.allOk }, rowsAfterRecovery: afterRecover,
+-      };
+-      if (!pass) report.allPass = false;
++        allRowsUnchangedAfterRollback: unchangedAfterFailure, manifestStillActive, recoveryExitCode: cli.status,
++        recoverySummary: cliReport && { processed: cliReport.processed, recovered: cliReport.recovered, failed: cliReport.failed, allOk: cliReport.allOk, overallStatus: cliReport.overallStatus, exitCode: cliReport.exitCode },
++        rowsAfterRecovery: afterRecover, reportPath: rp,
++      });
+     }
+ 
+     // ---- Case 4: concurrent recovery serialized by advisory lock; one recovers, other skips ----
+@@ -184,41 +194,254 @@ function runRecoverCli(tag) {
+       const skippedCount = all.filter((x) => x.skipped === true).length;
+       const after = await countSeeded(client, run.marker.seeded);
+       const manifest = runManifest.readManifest(run.marker.manifestPath);
+-      const pass = a.code === 0 && b.code === 0 && ra && rb && ra.failed === 0 && rb.failed === 0 && recoveredCount === 1 && skippedCount >= 1 && all.every((x) => x.ok !== false) && Object.values(after).every((n) => n === 0) && manifest.status === 'recovered';
+-      report.cases.concurrentRecovery = {
++      const pass = a.code === 0 && b.code === 0 && ra && rb && ra.failed === 0 && rb.failed === 0 && ra.allOk === true && rb.allOk === true && recoveredCount === 1 && skippedCount >= 1 && all.every((x) => x.ok !== false) && Object.values(after).every((n) => n === 0) && manifest.status === 'recovered';
++      setCase('concurrentRecovery', {
+         pass, runTag: run.marker.runTag, exitA: a.code, exitB: b.code, resultsA: ra && ra.results, resultsB: rb && rb.results,
+         recoveredCount, skippedCount, rowsAfter: after, manifestStatusAfter: manifest.status, stderrA: a.err, stderrB: b.err,
+-      };
+-      if (!pass) report.allPass = false;
++      });
+     }
+ 
+-    // ---- Case 5: ownership proof mismatch preserves row, never auto-deletes, requires manual review ----
++    // ---- Case 4b: concurrent recovery of DIFFERENT tasks never cross-deletes a bystander task ----
++    {
++      const concDir = path.join(TMP, 'concurrent-diff');
++      fs.mkdirSync(concDir, { recursive: true });
++      const runA = await forceKillAndConfirmOrphan(client, 'diff-a', concDir);
++      const runB = await forceKillAndConfirmOrphan(client, 'diff-b', concDir);
++      const bystander = await forceKillAndConfirmOrphan(client, 'diff-bystander', concDir);
++      const spawnTagged = (tag, reportPath) => new Promise((resolve) => {
++        const c = spawn(process.execPath, [RECOVER, '--dir', concDir, '--tag', tag, '--report', reportPath], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
++        let err = ''; c.stderr.on('data', (d) => { err += String(d); });
++        c.on('exit', (code) => resolve({ code, err }));
++      });
++      const rpA = path.join(TMP, 'diff-a-report.json');
++      const rpB = path.join(TMP, 'diff-b-report.json');
++      const [a, b] = await Promise.all([spawnTagged(runA.marker.runTag, rpA), spawnTagged(runB.marker.runTag, rpB)]);
++      const ra = fs.existsSync(rpA) ? JSON.parse(fs.readFileSync(rpA, 'utf8')) : null;
++      const rb = fs.existsSync(rpB) ? JSON.parse(fs.readFileSync(rpB, 'utf8')) : null;
++      const afterA = await countSeeded(client, runA.marker.seeded);
++      const afterB = await countSeeded(client, runB.marker.seeded);
++      const bystanderAfter = await countSeeded(client, bystander.marker.seeded);
++      const bystanderManifest = runManifest.readManifest(bystander.marker.manifestPath);
++      const pass = a.code === 0 && b.code === 0 && ra && rb && ra.allOk === true && rb.allOk === true
++        && Object.values(afterA).every((n) => n === 0) && Object.values(afterB).every((n) => n === 0)
++        && Object.values(bystanderAfter).every((n) => n >= 1) && bystanderManifest.status === 'active';
++      const cleanupRp = path.join(TMP, 'diff-bystander-report.json');
++      const cleanup = runRecoverCli({ tag: bystander.marker.runTag, dir: concDir, reportPath: cleanupRp });
++      const bystanderFinal = await countSeeded(client, bystander.marker.seeded);
++      setCase('concurrentDifferentTasksNoCrossDeletion', {
++        pass: pass && cleanup.cli.status === 0 && cleanup.report && cleanup.report.allOk === true && Object.values(bystanderFinal).every((n) => n === 0),
++        runTagA: runA.marker.runTag, runTagB: runB.marker.runTag, bystanderTag: bystander.marker.runTag,
++        exitA: a.code, exitB: b.code, rowsAfterA: afterA, rowsAfterB: afterB,
++        bystanderRowsBeforeOwnRecovery: bystanderAfter, bystanderManifestStatus: bystanderManifest.status,
++        bystanderCleanupExitCode: cleanup.cli.status, bystanderRowsAfterOwnRecovery: bystanderFinal,
++      });
++    }
++
++    // ---- Case 5: ownership proof mismatch preserves row, exits 3, allOk=false, requires manual review ----
+     {
+       const run = await forceKillAndConfirmOrphan(client, 'crash4');
++      const before = await countSeeded(client, run.marker.seeded);
++      before.loginPhone = (await client.query('SELECT phone FROM public.employee WHERE id=$1', [run.marker.seeded.employee])).rows[0].phone;
+       const originalDesc = `${run.marker.runTag} 合成隐患：中断恢复演练`;
+       await client.query('UPDATE public.hazards SET description=$1 WHERE id=$2', ['NOT_OWNED_PROOF_MISMATCH', run.marker.seeded.hazard]);
+-      const cli = runRecoverCli(run.marker.runTag);
+-      const cliReport = cli.status === 0 ? JSON.parse(fs.readFileSync(path.join(TMP, `recover-${run.marker.runTag}.json`), 'utf8')) : null;
+-      const after = await countSeeded(client, run.marker.seeded);
++      const rp = cliReportPath('case5');
++      const { cli, report: cliReport } = runRecoverCli({ tag: run.marker.runTag, reportPath: rp });
++      const after = await countSeededWhenEmployeeGone(client, run.marker.seeded, before);
+       const manifest = runManifest.readManifest(run.marker.manifestPath);
+       const result = cliReport && cliReport.results && cliReport.results[0];
+       const preserved = result && result.cleanup && result.cleanup.preservedUncertain || [];
+       const hazardPreserved = preserved.some((x) => x.kind === 'hazard' && Number(x.id) === Number(run.marker.seeded.hazard));
+-      const pass = cli.status === 0 && result && result.manualReviewRequired === true && result.cleanup.manualReviewRequired === true && hazardPreserved && after.hazard === 1 && manifest.status === 'manual_review';
+-      // Test teardown: restore proof and delete exact known test rows via explicit manual-review resolution.
++      const pass = cli.status === RECOVERY_EXIT_CODES[OVERALL_STATUS.MANUAL_REVIEW_REQUIRED]
++        && cliReport && cliReport.allOk === false && cliReport.overallStatus === OVERALL_STATUS.MANUAL_REVIEW_REQUIRED
++        && cliReport.exitCode === 3 && cliReport.manualReviewRequired === 1 && cliReport.failed === 0
++        && result && result.ok === false && result.manualReviewRequired === true && result.cleanup.manualReviewRequired === true
++        && result.cleanup.ok === false && hazardPreserved && after.hazard === 1 && manifest.status === 'manual_review';
++      // Test teardown: restore proof and explicitly resolve manual review, then recover.
+       await client.query('UPDATE public.hazards SET description=$1 WHERE id=$2', [originalDesc, run.marker.seeded.hazard]);
+       const m2 = runManifest.readManifest(run.marker.manifestPath);
+       m2.status = 'active';
+       runManifest.writeManifestAtomic(run.marker.manifestPath, m2);
+-      const finalCli = runRecoverCli(run.marker.runTag);
++      const rpFinal = cliReportPath('case5-final');
++      const finalRun = runRecoverCli({ tag: run.marker.runTag, reportPath: rpFinal });
+       const finalAfter = await countSeeded(client, run.marker.seeded);
+-      report.cases.ownershipProofMismatchPreserved = {
+-        pass: pass && finalCli.status === 0 && Object.values(finalAfter).every((n) => n === 0),
+-        runTag: run.marker.runTag, recoveryExitCode: cli.status, recoverySummary: cliReport && { processed: cliReport.processed, recovered: cliReport.recovered, manualReviewRequired: cliReport.manualReviewRequired, failed: cliReport.failed, allOk: cliReport.allOk },
+-        statusAfterFirstRecovery: manifest.status, preservedUncertain: preserved, rowsAfterFirstRecovery: after,
+-        manualReviewResolutionExitCode: finalCli.status, rowsAfterManualResolution: finalAfter,
+-      };
+-      if (!report.cases.ownershipProofMismatchPreserved.pass) report.allPass = false;
++      setCase('ownershipProofMismatchPreserved', {
++        pass: pass && finalRun.cli.status === 0 && finalRun.report && finalRun.report.allOk === true && Object.values(finalAfter).every((n) => n === 0),
++        runTag: run.marker.runTag, recoveryExitCode: cli.status, recoverySummary: cliReport && { processed: cliReport.processed, recovered: cliReport.recovered, manualReviewRequired: cliReport.manualReviewRequired, failed: cliReport.failed, inputErrors: cliReport.inputErrors, allOk: cliReport.allOk, overallStatus: cliReport.overallStatus, exitCode: cliReport.exitCode },
++        resultOk: result && result.ok, resultStatus: result && result.status, statusAfterFirstRecovery: manifest.status,
++        preservedUncertain: preserved, rowsAfterFirstRecovery: after,
++        manualReviewResolutionExitCode: finalRun.cli.status, rowsAfterManualResolution: finalAfter, reportPath: rp,
++      });
++    }
++
++    // ---- Case 6: multi-task partial auto success + partial manual review; aggregate truth and no reprocessing ----
++    {
++      const multiDir = path.join(TMP, 'multi');
++      fs.mkdirSync(multiDir, { recursive: true });
++      const okRun = await forceKillAndConfirmOrphan(client, 'multi-ok', multiDir);
++      const manRun = await forceKillAndConfirmOrphan(client, 'multi-manual', multiDir);
++      await client.query('UPDATE public.hazards SET description=$1 WHERE id=$2', ['NOT_OWNED_PROOF_MISMATCH_MULTI', manRun.marker.seeded.hazard]);
++      const rp = cliReportPath('multi-1');
++      const first = runRecoverCli({ dir: multiDir, reportPath: rp });
++      const okManifestAfterFirst = runManifest.readManifest(okRun.marker.manifestPath);
++      const manualManifestAfterFirst = runManifest.readManifest(manRun.marker.manifestPath);
++      const okAfter = await countSeeded(client, okRun.marker.seeded);
++      const manualAfter = await countSeeded(client, manRun.marker.seeded);
++      const firstPass = first.cli.status === 3 && first.report && first.report.allOk === false && first.report.overallStatus === OVERALL_STATUS.MANUAL_REVIEW_REQUIRED
++        && first.report.recovered === 1 && first.report.manualReviewRequired === 1 && first.report.failed === 0 && first.report.exitCode === 3
++        && okManifestAfterFirst.status === 'recovered' && Object.values(okAfter).every((n) => n === 0)
++        && manualManifestAfterFirst.status === 'manual_review' && manualAfter.hazard === 1;
++      const rp2 = cliReportPath('multi-2');
++      const second = runRecoverCli({ dir: multiDir, reportPath: rp2 });
++      const okManifestAfterSecond = runManifest.readManifest(okRun.marker.manifestPath);
++      // add a corrupt manifest to the same directory: aggregate input error must
++      // not reprocess already-recovered tasks and manual_review remains pending.
++      const corrupt = path.join(multiDir, 'FIX03-CORRUPT-SIBLING.json');
++      fs.writeFileSync(corrupt, '{"truncated":', 'utf8');
++      const rp2b = cliReportPath('multi-2b');
++      const third = runRecoverCli({ dir: multiDir, reportPath: rp2b });
++      const okManifestAfterThird = runManifest.readManifest(okRun.marker.manifestPath);
++      const secondPass = second.cli.status === 3 && second.report && second.report.allOk === false && second.report.manualReviewRequired === 1
++        && second.report.recovered === 0 && second.report.skipped >= 2 && second.report.failed === 0
++        && okManifestAfterSecond.status === 'recovered' && okManifestAfterSecond.recoveredAt === okManifestAfterFirst.recoveredAt;
++      const thirdPass = third.cli.status === 2 && third.report && third.report.allOk === false && third.report.overallStatus === OVERALL_STATUS.INPUT_OR_IDENTITY_ERROR
++        && third.report.inputErrors === 1 && third.report.manualReviewRequired === 1 && third.report.recovered === 0
++        && okManifestAfterThird.status === 'recovered' && okManifestAfterThird.recoveredAt === okManifestAfterFirst.recoveredAt;
++      try { fs.unlinkSync(corrupt); } catch (_) {}
++      // cleanup test rows: resolve manual after restoring proof
++      const originalDesc = `${manRun.marker.runTag} 合成隐患：中断恢复演练`;
++      await client.query('UPDATE public.hazards SET description=$1 WHERE id=$2', [originalDesc, manRun.marker.seeded.hazard]);
++      const mm = runManifest.readManifest(manRun.marker.manifestPath);
++      mm.status = 'active';
++      runManifest.writeManifestAtomic(manRun.marker.manifestPath, mm);
++      const rp3 = cliReportPath('multi-3');
++      const final = runRecoverCli({ tag: manRun.marker.runTag, dir: multiDir, reportPath: rp3 });
++      const manualFinal = await countSeeded(client, manRun.marker.seeded);
++      setCase('multiTaskPartialManualReview', {
++        pass: firstPass && secondPass && thirdPass && final.cli.status === 0 && final.report && final.report.allOk === true && Object.values(manualFinal).every((n) => n === 0),
++        exitCodeFirst: first.cli.status, summaryFirst: first.report && { scanned: first.report.scanned, processed: first.report.processed, recovered: first.report.recovered, manualReviewRequired: first.report.manualReviewRequired, failed: first.report.failed, allOk: first.report.allOk, overallStatus: first.report.overallStatus, exitCode: first.report.exitCode },
++        statusesAfterFirst: { ok: okManifestAfterFirst.status, manual: manualManifestAfterFirst.status },
++        rowsAfterFirst: { ok: okAfter, manual: manualAfter },
++        exitCodeSecond: second.cli.status, summarySecond: second.report && { scanned: second.report.scanned, processed: second.report.processed, recovered: second.report.recovered, manualReviewRequired: second.report.manualReviewRequired, skipped: second.report.skipped, allOk: second.report.allOk, overallStatus: second.report.overallStatus, exitCode: second.report.exitCode },
++        okManifestUntouchedOnSecondRun: okManifestAfterSecond.recoveredAt === okManifestAfterFirst.recoveredAt,
++        exitCodeWithCorruptSibling: third.cli.status, summaryWithCorruptSibling: third.report && { scanned: third.report.scanned, processed: third.report.processed, recovered: third.report.recovered, manualReviewRequired: third.report.manualReviewRequired, inputErrors: third.report.inputErrors, skipped: third.report.skipped, allOk: third.report.allOk, overallStatus: third.report.overallStatus, exitCode: third.report.exitCode },
++        okManifestUntouchedWithCorruptSibling: okManifestAfterThird.recoveredAt === okManifestAfterFirst.recoveredAt,
++        finalResolutionExitCode: final.cli.status, finalRows: manualFinal, reportPath: rp,
++      });
++    }
++
++    // ---- Case 7: crash BEFORE DB commit: WAL manifest has IDs, DB rolled back, recovery handles absent rows ----
++    {
++      const c = spawnChild('crash_before_commit', 'wal-before');
++      const marker = await waitFile(c.marker, 20000);
++      const exit = await c.exitPromise;
++      await wait(300);
++      const manifestBefore = runManifest.readManifest(marker.manifestPath);
++      const dbBefore = await countSeeded(client, marker.seeded);
++      const rp = cliReportPath('wal-before');
++      const { cli, report: cliReport } = runRecoverCli({ tag: marker.runTag, reportPath: rp });
++      const manifestAfter = runManifest.readManifest(marker.manifestPath);
++      const dbAfter = await countSeeded(client, marker.seeded);
++      const pass = exit.code === 86 && marker.phase === 'manifest_recorded_before_commit'
++        && manifestBefore.status === 'pending_commit' && manifestBefore.records.hazard.length === 1
++        && Object.values(dbBefore).every((n) => n === 0)
++        && cli.status === 0 && cliReport && cliReport.allOk === true && cliReport.recovered === 1
++        && manifestAfter.status === 'recovered' && Object.values(dbAfter).every((n) => n === 0);
++      setCase('crashBeforeCommitWalAbsentRows', {
++        pass, runTag: marker.runTag, childExit: exit, phase: marker.phase, manifestStatusBefore: manifestBefore.status,
++        manifestRecordedHazardIds: manifestBefore.records.hazard.length, dbRowsBeforeRecovery: dbBefore,
++        recoveryExitCode: cli.status, recoverySummary: cliReport && { processed: cliReport.processed, recovered: cliReport.recovered, allOk: cliReport.allOk, overallStatus: cliReport.overallStatus, exitCode: cliReport.exitCode },
++        skippedAbsent: cliReport && cliReport.results && cliReport.results[0] && cliReport.results[0].cleanup && cliReport.results[0].cleanup.skippedAbsent,
++        manifestStatusAfter: manifestAfter.status, dbRowsAfterRecovery: dbAfter, reportPath: rp,
++      });
++    }
++
++    // ---- Case 8: abrupt exit AFTER DB COMMIT but BEFORE final manifest write; WAL has IDs, recovery cleans ----
++    {
++      const c = spawnChild('crash_after_commit', 'wal-after');
++      const marker = await waitFile(c.marker, 20000);
++      const exit = await c.exitPromise;
++      await wait(200);
++      const manifestBefore = runManifest.readManifest(marker.manifestPath);
++      const dbBefore = await countSeeded(client, marker.seeded);
++      const rp = cliReportPath('wal-after');
++      const { cli, report: cliReport } = runRecoverCli({ tag: marker.runTag, reportPath: rp });
++      const manifestAfter = runManifest.readManifest(marker.manifestPath);
++      const dbAfter = await countSeeded(client, marker.seeded);
++      const pass = exit.code === 87 && marker.phase === 'committed_before_final_manifest'
++        && manifestBefore.status === 'pending_commit' && manifestBefore.records.hazard.length === 1
++        && Object.values(dbBefore).every((n) => n >= 1)
++        && cli.status === 0 && cliReport && cliReport.allOk === true && cliReport.recovered === 1
++        && manifestAfter.status === 'recovered' && Object.values(dbAfter).every((n) => n === 0);
++      setCase('crashAfterCommitBeforeFinalManifestRecovered', {
++        pass, runTag: marker.runTag, childExit: exit, phase: marker.phase, manifestStatusBefore: manifestBefore.status,
++        manifestRecordedHazardIds: manifestBefore.records.hazard.length, dbRowsAfterCommitBeforeRecovery: dbBefore,
++        recoveryExitCode: cli.status, recoverySummary: cliReport && { processed: cliReport.processed, recovered: cliReport.recovered, allOk: cliReport.allOk, overallStatus: cliReport.overallStatus, exitCode: cliReport.exitCode },
++        manifestStatusAfter: manifestAfter.status, dbRowsAfterRecovery: dbAfter, reportPath: rp,
++      });
++    }
++
++    // ---- Case 9: committed rows exist but manifest has NO recorded IDs (simulated total loss); run-scoped proof discovery recovers ----
++    {
++      const c = spawnChild('crash_after_commit', 'discovery');
++      const marker = await waitFile(c.marker, 20000);
++      const exit = await c.exitPromise;
++      await wait(200);
++      const dbBefore = await countSeeded(client, marker.seeded);
++      const m = runManifest.readManifest(marker.manifestPath);
++      m.records = { employee: [], user: [], binding: [], hazard: [], patrol: [], attachment: [] };
++      m.employeeIds = []; m.userIds = []; m.bindingIds = []; m.hazardIds = []; m.patrolIds = []; m.attachmentIds = [];
++      runManifest.writeManifestAtomic(marker.manifestPath, m);
++      const rp = cliReportPath('discovery');
++      const { cli, report: cliReport } = runRecoverCli({ tag: marker.runTag, reportPath: rp });
++      const manifestAfter = runManifest.readManifest(marker.manifestPath);
++      const dbAfter = await countSeeded(client, marker.seeded);
++      const cleanup = cliReport && cliReport.results && cliReport.results[0] && cliReport.results[0].cleanup;
++      const discoveredKinds = new Set((cleanup && cleanup.discoveredUnrecorded && cleanup.discoveredUnrecorded.entries || []).map((e) => e.kind));
++      const pass = exit.code === 87 && Object.values(dbBefore).every((n) => n >= 1)
++        && cli.status === 0 && cliReport && cliReport.allOk === true && cliReport.recovered === 1
++        && cleanup && cleanup.discoveredUnrecorded.total >= 6
++        && ['employee', 'user', 'binding', 'hazard', 'patrol', 'attachment'].every((k) => discoveredKinds.has(k))
++        && manifestAfter.status === 'recovered' && Object.values(dbAfter).every((n) => n === 0);
++      setCase('committedRowsMissingManifestIdsDiscoveredByProof', {
++        pass, runTag: marker.runTag, childExit: exit, dbRowsBeforeRecovery: dbBefore,
++        manifestRecordsCleared: true, recoveryExitCode: cli.status,
++        discoverySummary: cleanup && cleanup.discoveredUnrecorded, deleted: cleanup && cleanup.deleted,
++        recoverySummary: cliReport && { recovered: cliReport.recovered, allOk: cliReport.allOk, overallStatus: cliReport.overallStatus, exitCode: cliReport.exitCode },
++        manifestStatusAfter: manifestAfter.status, dbRowsAfterRecovery: dbAfter, reportPath: rp,
++      });
++    }
++
++    // ---- Case 10: corrupted/truncated/missing-field manifest and non-whitelisted DB fail closed with exit 2 and no writes ----
++    {
++      const inputDir = path.join(TMP, 'input');
++      fs.mkdirSync(inputDir, { recursive: true });
++      const badJson = path.join(inputDir, 'FIX03-BAD-JSON.json');
++      fs.writeFileSync(badJson, '{"schemaVersion":"HSE-FIX03-ACCEPTANCE-FIX03-RUN-MANIFEST-1.1.0","runTag":"FIX03-BAD-JSON",', 'utf8');
++      const missingField = path.join(inputDir, 'FIX03-MISSING-FIELD.json');
++      const baseIdent = safety.makeTestIdentities('FIX03-MISSING-FIELD', 1700000000000);
++      const mMissing = runManifest.createManifest({ runTag: 'FIX03-MISSING-FIELD', db: DB, appid: baseIdent.appid, identities: baseIdent });
++      delete mMissing.records;
++      fs.writeFileSync(missingField, JSON.stringify(mMissing), 'utf8');
++      const prodDb = path.join(inputDir, 'FIX03-PROD-DB.json');
++      const identProd = safety.makeTestIdentities('FIX03-PROD-DB', 1700000000001);
++      const mProd = runManifest.createManifest({ runTag: 'FIX03-PROD-DB', db: DB, appid: identProd.appid, identities: identProd });
++      mProd.database.database = 'hse_production';
++      fs.writeFileSync(prodDb, JSON.stringify(mProd), 'utf8');
++      const beforeRaw = { badJson: fs.readFileSync(badJson, 'utf8'), missingField: fs.readFileSync(missingField, 'utf8'), prodDb: fs.readFileSync(prodDb, 'utf8') };
++      const totalBefore = (await client.query("SELECT (SELECT count(*) FROM public.employee) + (SELECT count(*) FROM public.users) + (SELECT count(*) FROM public.hazards) AS n")).rows[0].n;
++      const rp = cliReportPath('input');
++      const { cli, report: cliReport } = runRecoverCli({ dir: inputDir, reportPath: rp });
++      const totalAfter = (await client.query("SELECT (SELECT count(*) FROM public.employee) + (SELECT count(*) FROM public.users) + (SELECT count(*) FROM public.hazards) AS n")).rows[0].n;
++      const codes = (cliReport && cliReport.results || []).map((r) => r.errorCode).sort();
++      const unchanged = fs.readFileSync(badJson, 'utf8') === beforeRaw.badJson && fs.readFileSync(missingField, 'utf8') === beforeRaw.missingField && fs.readFileSync(prodDb, 'utf8') === beforeRaw.prodDb;
++      const pass = cli.status === 2 && cliReport && cliReport.allOk === false && cliReport.overallStatus === OVERALL_STATUS.INPUT_OR_IDENTITY_ERROR
++        && cliReport.exitCode === 2 && cliReport.inputErrors === 3 && cliReport.manualReviewRequired === 0
++        && codes.join(',') === ['MANIFEST_JSON_INVALID', 'MANIFEST_SCHEMA_INVALID', 'TEST_DB_NAME_REJECTED'].sort().join(',')
++        && totalBefore === totalAfter && unchanged;
++      setCase('malformedManifestAndInvalidDbFailClosed', {
++        pass, exitCode: cli.status, summary: cliReport && { scanned: cliReport.scanned, processed: cliReport.processed, recovered: cliReport.recovered, failed: cliReport.failed, inputErrors: cliReport.inputErrors, manualReviewRequired: cliReport.manualReviewRequired, allOk: cliReport.allOk, overallStatus: cliReport.overallStatus, exitCode: cliReport.exitCode },
++        errorCodes: codes, dbTotalRowsBefore: totalBefore, dbTotalRowsAfter: totalAfter, dbTotalsUnchanged: totalBefore === totalAfter, inputFilesUnchanged: unchanged, reportPath: rp,
++      });
+     }
+   } catch (e) {
+     report.allPass = false;
+diff --git a/server/scripts/fix03-miniprogram-release-e2e.cjs b/server/scripts/fix03-miniprogram-release-e2e.cjs
+index 10f33c94..1e95c1ff 100644
+--- a/server/scripts/fix03-miniprogram-release-e2e.cjs
++++ b/server/scripts/fix03-miniprogram-release-e2e.cjs
+@@ -233,7 +233,16 @@ async function main() {
+       runManifest.addRecord(manifest, 'binding', { id: Number(br.rows[0].id), appid: APPID, openid: b[0], userId: Number(b[1]), employeeId: Number(b[2]) }, 'bindingIds');
+       persistManifest();
+     }
++    // Write-ahead manifest before COMMIT: if DB commits and the process dies
++    // before any post-commit manifest update, every seeded ID + proof is
++    // already durable under pending_commit.
++    manifest.status = 'pending_commit';
++    manifest.manifestRecordedBeforeCommitAt = new Date().toISOString();
++    persistManifest();
+     await db.query('COMMIT');
++    manifest.status = 'active';
++    manifest.committedAt = new Date().toISOString();
++    persistManifest();
+   } catch (e) {
+     await db.query('ROLLBACK').catch(() => {});
+     throw e;
+diff --git a/server/scripts/fix03-recover-run-manifests.cjs b/server/scripts/fix03-recover-run-manifests.cjs
+index fee655fc..4c1744fb 100644
+--- a/server/scripts/fix03-recover-run-manifests.cjs
++++ b/server/scripts/fix03-recover-run-manifests.cjs
+@@ -1,14 +1,21 @@
+ 'use strict';
+ 
+ /**
+- * FIX03-ACCEPTANCE-FIX02 WP-B: recover active/interrupted E2E run manifests.
++ * FIX03-ACCEPTANCE-FIX03 WP-A: recover active/interrupted E2E run manifests.
+  *
+  * Usage:
+  *   node fix03-recover-run-manifests.cjs [--dir <manifestDir>] [--tag <runTag>] [--report <file>]
+  *
+- * Every manifest is recovered only after re-verifying whitelisted local
+- * PostgreSQL identity. Rows whose ownership proof fails are preserved and
+- * reported for manual review; they are never auto-deleted.
++ * Exit codes (truthful aggregate):
++ *   0 = all automatic recovery succeeded
++ *   1 = recovery failed (cleanup/residual/IO failure while processing)
++ *   2 = input, manifest schema, database identity or configuration error
++ *   3 = at least one manifest requires manual review (data preserved; not success)
++ *
++ * Every manifest is recovered only after validating its schema and
++ * re-verifying whitelisted local PostgreSQL identity. Rows whose ownership
++ * proof fails are preserved and reported for manual review; they are never
++ * auto-deleted and must never be reported as allOk=true.
+  */
+ const fs = require('fs');
+ const path = require('path');
+@@ -20,10 +27,32 @@ const runManifest = require('./lib/fix03-run-manifest.cjs');
+   const dir = get('--dir', runManifest.resolveManifestDir(path.join(__dirname, '..')));
+   const tag = get('--tag', null);
+   const reportPath = get('--report', null);
+-  const report = await runManifest.recoverPendingManifests({ manifestDir: dir, tag });
++  let report;
++  try {
++    report = await runManifest.recoverPendingManifests({ manifestDir: dir, tag });
++  } catch (e) {
++    report = {
++      generatedAt: new Date().toISOString(),
++      manifestDir: dir,
++      scanned: 0,
++      processed: 0,
++      recovered: 0,
++      manualReviewRequired: 0,
++      failed: 0,
++      inputErrors: 1,
++      skipped: 0,
++      overallStatus: runManifest.OVERALL_STATUS.INPUT_OR_IDENTITY_ERROR,
++      allOk: false,
++      exitCode: runManifest.RECOVERY_EXIT_CODES[runManifest.OVERALL_STATUS.INPUT_OR_IDENTITY_ERROR],
++      fatalError: { code: e && e.code || null, message: String(e && e.message || e) },
++      results: [],
++    };
++  }
+   console.log(JSON.stringify(report, null, 2));
+   if (reportPath) fs.writeFileSync(reportPath, JSON.stringify(report, null, 2) + '\n', 'utf8');
+-  process.exitCode = report.allOk ? 0 : 1;
++  process.exitCode = typeof report.exitCode === 'number'
++    ? report.exitCode
++    : (report.allOk ? 0 : runManifest.RECOVERY_EXIT_CODES.recovery_failed);
+ })().catch((e) => {
+   console.error(e && e.stack || e);
+   process.exitCode = 2;
+diff --git a/server/scripts/fix03-safety-cleanup-child.cjs b/server/scripts/fix03-safety-cleanup-child.cjs
+index 99b89d4e..cd0c017e 100644
+--- a/server/scripts/fix03-safety-cleanup-child.cjs
++++ b/server/scripts/fix03-safety-cleanup-child.cjs
+@@ -56,15 +56,36 @@ const manifestFile = runManifest.manifestFilePath(manifestDir, runTag);
+     await client.query("INSERT INTO public.pg_sync_outbox (aggregate_type, aggregate_id, sync_revision, event_type) VALUES ('hazard',$1,1,'upsert')", [hr.rows[0].id]);
+     await client.query("INSERT INTO public.sys_operation_log (module, action, target_type, target_id) VALUES ('hazards','fix02_audit','hazard',$1)", [hr.rows[0].id]);
+     await client.query('INSERT INTO public.login_attempts (username, ip_address, success) VALUES ($1,$2,true)', [ident.phones[0], '127.0.0.1']);
+-    await client.query('COMMIT');
+     seeded = { employee: Number(er.rows[0].id), user: Number(ur.rows[0].id), binding: Number(br.rows[0].id), hazard: Number(hr.rows[0].id), attachment: Number(ar.rows[0].id), patrol: Number(pr.rows[0].id) };
++
++    // WP-B write-ahead manifest: all IDs + immutable proofs are durably
++    // persisted BEFORE the DB transaction commits. If this write fails, the
++    // transaction rolls back and no DB rows leak. If the process dies after
++    // COMMIT but before the post-commit status update, recovery still has the
++    // complete record list under status pending_commit.
++    manifest.status = 'pending_commit';
++    manifest.manifestRecordedBeforeCommitAt = new Date().toISOString();
++    persist();
++    if (mode === 'crash_before_commit') {
++      fs.writeFileSync(markerPath, JSON.stringify({ ready: true, mode, phase: 'manifest_recorded_before_commit', runTag, manifestPath: manifestFile, manifestStatus: manifest.status, seeded, databaseIdentity: identity }, null, 2));
++      // Abrupt process termination: PostgreSQL rolls back the uncommitted tx.
++      process.exit(86);
++    }
++    await client.query('COMMIT');
++    if (mode === 'crash_after_commit') {
++      // Simulated abrupt termination in the exact window after DB COMMIT and
++      // before the manifest is advanced to active. No cleanup handler runs.
++      fs.writeFileSync(markerPath, JSON.stringify({ ready: true, mode, phase: 'committed_before_final_manifest', runTag, manifestPath: manifestFile, manifestStatus: manifest.status, seeded, databaseIdentity: identity }, null, 2));
++      process.exit(87);
++    }
++    manifest.status = 'active';
++    manifest.committedAt = new Date().toISOString();
++    persist();
+   } catch (e) {
+     await client.query('ROLLBACK').catch(() => {});
+     throw e;
+   }
+-  // Persist all captured records (IDs + immutable proofs) right after commit.
+-  persist();
+-  fs.writeFileSync(markerPath, JSON.stringify({ ready: true, mode, runTag, manifestPath: manifestFile, seeded, databaseIdentity: identity }, null, 2));
++  fs.writeFileSync(markerPath, JSON.stringify({ ready: true, mode, phase: 'active', runTag, manifestPath: manifestFile, manifestStatus: manifest.status, seeded, databaseIdentity: identity }, null, 2));
+ 
+   if (mode === 'crash') {
+     // Stay alive until the parent forcibly terminates this process.
+diff --git a/server/scripts/lib/fix03-run-manifest.cjs b/server/scripts/lib/fix03-run-manifest.cjs
+index 3637ba80..b48e2e67 100644
+--- a/server/scripts/lib/fix03-run-manifest.cjs
++++ b/server/scripts/lib/fix03-run-manifest.cjs
+@@ -1,38 +1,115 @@
+ 'use strict';
+ 
+ /**
+- * FIX03-ACCEPTANCE-FIX02 WP-B: persistent run manifests and proof-based
+- * crash recovery for isolated E2E runs.
++ * FIX03-ACCEPTANCE-FIX03 WP-A/WP-B: persistent run manifests, durable atomic
++ * writes, proof-based crash recovery and truthful aggregate status.
+  *
+  * Safety invariants:
+- * - A manifest is written atomically before/after each captured test record.
+- * - Recovery ALWAYS re-validates the live PostgreSQL identity through
+- *   fix03-test-safety before any DELETE.
+- * - Only rows whose captured ID AND immutable run proof still match are
+- *   deleted. Rows that cannot be proven to belong to this run are preserved
+- *   and reported as preservedUncertain; they are never auto-deleted.
+- * - Per-run advisory lock serialises concurrent recovery; repeated recovery is
+- *   idempotent because cleaned/recovered manifests are skipped.
++ * - A manifest is written durably (fsync temp file -> atomic rename -> fsync
++ *   parent directory where supported) before/after captured records. On
++ *   Windows, directory fsync is unsupported by Node and is explicitly
++ *   reported as unsupported rather than being treated as proven durability.
++ * - Transactional seeders persist IDs + immutable proofs BEFORE COMMIT, so a
++ *   crash after COMMIT but before any post-commit manifest write is still
++ *   recoverable. If a committed row is missing from the manifest, cleanup can
++ *   discover it only through unique run-scoped ownership proofs.
++ * - Recovery ALWAYS re-validates schema and live PostgreSQL identity before
++ *   any DELETE. Only rows whose captured ID AND immutable run proof match are
++ *   deleted. Rows that cannot be proven are preserved and reported as
++ *   preservedUncertain; they are never auto-deleted.
++ * - Any manifest requiring manual review never yields allOk=true and never
++ *   yields exit code 0.
+  */
+ 
+ const fs = require('fs');
+ const path = require('path');
++const crypto = require('crypto');
+ const safety = require('./fix03-test-safety.cjs');
+ 
+-const MANIFEST_SCHEMA_VERSION = 'HSE-FIX03-ACCEPTANCE-FIX02-RUN-MANIFEST-1.0.0';
++const MANIFEST_SCHEMA_VERSION = 'HSE-FIX03-ACCEPTANCE-FIX03-RUN-MANIFEST-1.1.0';
++const SUPPORTED_MANIFEST_SCHEMA_VERSIONS = Object.freeze([
++  'HSE-FIX03-ACCEPTANCE-FIX02-RUN-MANIFEST-1.0.0',
++  MANIFEST_SCHEMA_VERSION,
++]);
++const MANIFEST_STATUSES = Object.freeze(['active', 'pending_commit', 'cleaned', 'recovered', 'manual_review']);
++const TERMINAL_STATUSES = Object.freeze(['cleaned', 'recovered', 'manual_review']);
++const RECORD_KINDS = Object.freeze(['employee', 'user', 'binding', 'hazard', 'patrol', 'attachment']);
++const OVERALL_STATUS = Object.freeze({
++  ALL_AUTO_SUCCESS: 'all_auto_success',
++  MANUAL_REVIEW_REQUIRED: 'manual_review_required',
++  RECOVERY_FAILED: 'recovery_failed',
++  INPUT_OR_IDENTITY_ERROR: 'input_or_identity_error',
++});
++const RECOVERY_EXIT_CODES = Object.freeze({
++  [OVERALL_STATUS.ALL_AUTO_SUCCESS]: 0,
++  [OVERALL_STATUS.RECOVERY_FAILED]: 1,
++  [OVERALL_STATUS.INPUT_OR_IDENTITY_ERROR]: 2,
++  [OVERALL_STATUS.MANUAL_REVIEW_REQUIRED]: 3,
++});
+ const EMPTY_RECORDS = () => ({ employee: [], user: [], binding: [], hazard: [], patrol: [], attachment: [] });
+ 
+ function nowIso() { return new Date().toISOString(); }
+ 
++function manifestError(code, message, cause) {
++  const err = new Error(message);
++  err.code = code;
++  if (cause) {
++    err.causeCode = cause.code || null;
++    err.originalMessage = cause.message || String(cause);
++  }
++  return err;
++}
++
++function assertManifest(condition, code, message, cause) {
++  if (!condition) throw manifestError(code, message, cause);
++}
++
+ function resolveManifestDir(serverDir) {
+   return process.env.FIX03_MANIFEST_DIR || path.resolve(serverDir || path.join(__dirname, '..', '..'), '..', '..', 'run-manifests');
+ }
+ 
+ function manifestFilePath(dir, runTag) {
+-  if (!/^[A-Za-z0-9_.-]+$/.test(String(runTag || ''))) throw new Error('invalid runTag for manifest path');
++  if (!/^[A-Za-z0-9_.-]+$/.test(String(runTag || ''))) throw manifestError('MANIFEST_INVALID_RUN_TAG', 'invalid runTag for manifest path');
+   return path.join(dir, `${runTag}.json`);
+ }
+ 
++function isPlainObject(v) { return !!v && typeof v === 'object' && !Array.isArray(v); }
++
++function validateManifest(manifest, options = {}) {
++  assertManifest(isPlainObject(manifest), 'MANIFEST_SCHEMA_INVALID', 'manifest must be a JSON object');
++  assertManifest(SUPPORTED_MANIFEST_SCHEMA_VERSIONS.includes(manifest.schemaVersion), 'MANIFEST_SCHEMA_VERSION_UNSUPPORTED', `unsupported manifest schemaVersion: ${manifest.schemaVersion}`);
++  assertManifest(typeof manifest.runTag === 'string' && /^[A-Za-z0-9_.-]+$/.test(manifest.runTag), 'MANIFEST_SCHEMA_INVALID', 'manifest.runTag missing or invalid');
++  if (options.expectedRunTag) {
++    assertManifest(manifest.runTag === options.expectedRunTag, 'MANIFEST_RUN_TAG_MISMATCH', `manifest runTag ${manifest.runTag} does not match file ${options.expectedRunTag}`);
++  }
++  assertManifest(MANIFEST_STATUSES.includes(manifest.status), 'MANIFEST_SCHEMA_INVALID', `manifest.status invalid: ${manifest.status}`);
++  assertManifest(isPlainObject(manifest.database), 'MANIFEST_SCHEMA_INVALID', 'manifest.database missing');
++  assertManifest(typeof manifest.database.host === 'string' && manifest.database.host.length > 0, 'MANIFEST_SCHEMA_INVALID', 'manifest.database.host missing');
++  assertManifest(Number.isInteger(Number(manifest.database.port)), 'MANIFEST_SCHEMA_INVALID', 'manifest.database.port invalid');
++  assertManifest(typeof manifest.database.user === 'string' && manifest.database.user.length > 0, 'MANIFEST_SCHEMA_INVALID', 'manifest.database.user missing');
++  assertManifest(typeof manifest.database.database === 'string' && manifest.database.database.length > 0, 'MANIFEST_SCHEMA_INVALID', 'manifest.database.database missing');
++  assertManifest(typeof manifest.appid === 'string' && manifest.appid.length > 0, 'MANIFEST_SCHEMA_INVALID', 'manifest.appid missing');
++  for (const key of ['phones', 'employeeCodes', 'openids']) {
++    assertManifest(Array.isArray(manifest[key]) && manifest[key].length > 0 && manifest[key].every((x) => typeof x === 'string' && x.length > 0), 'MANIFEST_SCHEMA_INVALID', `manifest.${key} must be a non-empty string array`);
++  }
++  assertManifest(isPlainObject(manifest.records), 'MANIFEST_SCHEMA_INVALID', 'manifest.records missing');
++  for (const kind of RECORD_KINDS) {
++    const arr = manifest.records[kind];
++    assertManifest(Array.isArray(arr), 'MANIFEST_SCHEMA_INVALID', `manifest.records.${kind} must be an array`);
++    for (const rec of arr) {
++      assertManifest(isPlainObject(rec), 'MANIFEST_SCHEMA_INVALID', `manifest.records.${kind} entry must be an object`);
++      const id = Number(rec.id);
++      assertManifest(Number.isFinite(id) && Number.isInteger(id) && id > 0, 'MANIFEST_SCHEMA_INVALID', `manifest.records.${kind} entry has invalid id`);
++    }
++  }
++  assertManifest(manifest.attempts === undefined || (Number.isInteger(manifest.attempts) && manifest.attempts >= 0), 'MANIFEST_SCHEMA_INVALID', 'manifest.attempts invalid');
++  assertManifest(manifest.cleanupHistory === undefined || Array.isArray(manifest.cleanupHistory), 'MANIFEST_SCHEMA_INVALID', 'manifest.cleanupHistory invalid');
++  for (const legacy of ['employeeIds', 'userIds', 'bindingIds', 'hazardIds', 'patrolIds', 'attachmentIds']) {
++    assertManifest(manifest[legacy] === undefined || Array.isArray(manifest[legacy]), 'MANIFEST_SCHEMA_INVALID', `manifest.${legacy} invalid`);
++  }
++  return manifest;
++}
++
+ function createManifest({ runTag, db, appid, identities }) {
+   const base = {
+     schemaVersion: MANIFEST_SCHEMA_VERSION,
+@@ -48,24 +125,79 @@ function createManifest({ runTag, db, appid, identities }) {
+     openids: Object.values(identities.openids),
+     records: EMPTY_RECORDS(),
+     // Legacy flat arrays are informational only; strict cleanup uses records
+-    // with proofs. They are kept in sync for human-readable evidence.
++    // with proofs and run-scoped discovery. They are kept in sync for humans.
+     employeeIds: [], userIds: [], bindingIds: [], hazardIds: [], patrolIds: [], attachmentIds: [],
+     attempts: 0,
+     cleanupHistory: [],
+   };
+-  return base;
++  return validateManifest(base);
++}
++
++function fsyncDirectory(dir, io, options = {}) {
++  let dfd = null;
++  try {
++    dfd = io.openSync(dir, 'r');
++    io.fsyncSync(dfd);
++    io.closeSync(dfd);
++    return { supported: true, synced: true, reason: null };
++  } catch (e) {
++    if (dfd !== null) { try { io.closeSync(dfd); } catch (_) {} }
++    // Windows Node cannot fsync a directory handle (EPERM). Surface this as
++    // unsupported capability; never claim directory-entry durability there.
++    if ((io === fs || io.__wrapsRealFs === true || options.fsWrapsRealFs === true) && process.platform === 'win32' && ['EPERM', 'EACCES', 'EISDIR', 'EINVAL', 'ENOTSUP', 'EBADF'].includes(e && e.code)) {
++      return { supported: false, synced: false, reason: 'windows_directory_fsync_unsupported', errorCode: e.code };
++    }
++    throw e;
++  }
+ }
+ 
+-function writeManifestAtomic(file, manifest) {
++function writeManifestAtomic(file, manifest, options = {}) {
++  validateManifest(manifest);
+   manifest.updatedAt = nowIso();
+-  const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
+-  fs.writeFileSync(tmp, JSON.stringify(manifest, null, 2) + '\n', 'utf8');
+-  fs.renameSync(tmp, file);
+-  return file;
++  const io = options.fs || fs;
++  const dir = path.dirname(file);
++  const tmp = `${file}.${process.pid}.${Date.now()}.${crypto.randomBytes(4).toString('hex')}.tmp`;
++  const data = JSON.stringify(manifest, null, 2) + '\n';
++  let fd = null;
++  let stage = 'write';
++  try {
++    fd = io.openSync(tmp, 'wx', 0o600);
++    io.writeFileSync(fd, data, 'utf8');
++    stage = 'fsync_file';
++    io.fsyncSync(fd);
++    io.closeSync(fd);
++    fd = null;
++    stage = 'rename';
++    io.renameSync(tmp, file);
++    stage = 'fsync_dir';
++    fsyncDirectory(dir, io, options);
++    return file;
++  } catch (e) {
++    if (fd !== null) { try { io.closeSync(fd); } catch (_) {} }
++    try { if (io.existsSync(tmp)) io.unlinkSync(tmp); } catch (_) {}
++    if (e && typeof e.code === 'string' && e.code.startsWith('MANIFEST_')) throw e;
++    const code = stage === 'write' ? 'MANIFEST_WRITE_FAILED'
++      : stage === 'fsync_file' ? 'MANIFEST_FSYNC_FILE_FAILED'
++        : stage === 'rename' ? 'MANIFEST_RENAME_FAILED' : 'MANIFEST_FSYNC_DIR_FAILED';
++    throw manifestError(code, `durable manifest write failed at stage ${stage}: ${e && e.message || e}`, e);
++  }
+ }
+ 
+ function readManifest(file) {
+-  return JSON.parse(fs.readFileSync(file, 'utf8'));
++  let raw;
++  try {
++    raw = fs.readFileSync(file, 'utf8');
++  } catch (e) {
++    throw manifestError('MANIFEST_READ_FAILED', `cannot read manifest ${file}: ${e.message}`, e);
++  }
++  let manifest;
++  try {
++    manifest = JSON.parse(raw);
++  } catch (e) {
++    throw manifestError('MANIFEST_JSON_INVALID', `manifest is not valid JSON (${file}): ${e.message}`, e);
++  }
++  const expectedRunTag = path.basename(file).endsWith('.json') ? path.basename(file, '.json') : null;
++  return validateManifest(manifest, { expectedRunTag });
+ }
+ 
+ function addRecord(manifest, kind, record, legacyKey) {
+@@ -87,27 +219,113 @@ function recordsOf(manifest, kind) {
+ 
+ function inList(v, arr) { return arr.map(Number).includes(Number(v)); }
+ 
+-async function cleanupRunStrict(client, manifest) {
+-  if (!manifest || !manifest.runTag || !manifest.database) {
+-    throw new Error('strict cleanup requires a FIX02 manifest with runTag and database identity');
++function mergeCandidates(manifestKindRecords, discoveredRows, toRecord, proofLabel) {
++  const candidates = [];
++  const added = [];
++  const seen = new Set();
++  for (const rec of manifestKindRecords) {
++    candidates.push(rec);
++    seen.add(Number(rec.id));
++  }
++  for (const row of discoveredRows) {
++    const rec = toRecord(row);
++    const id = Number(rec.id);
++    if (!seen.has(id)) {
++      candidates.push(rec);
++      seen.add(id);
++      added.push({ kind: proofLabel.kind, id, proof: proofLabel.proof });
++    }
+   }
++  return { candidates, added };
++}
++
++async function cleanupRunStrict(client, manifest) {
++  validateManifest(manifest);
+   safety.validateTargetConfig(manifest.database);
+   const runTag = manifest.runTag;
+   const phones = manifest.phones || [];
+   const openids = manifest.openids || [];
++  const employeeCodes = manifest.employeeCodes || [];
+   const deleted = {
+     outbox: 0, versions: 0, hazardAudit: 0, hazards: 0, patrolOutbox: 0, patrols: 0,
+     attachments: 0, bindings: 0, loginAttempts: 0, users: 0, employees: 0,
+   };
+   const preservedUncertain = [];
+   const skippedAbsent = [];
++  const discoveredUnrecorded = [];
+   const residual = { employees: 0, users: 0, bindings: 0, hazards: 0, patrols: 0, attachments: 0, outbox: 0, versions: 0 };
+   const owned = { employee: [], user: [], binding: [], hazard: [], patrol: [], attachment: [] };
+ 
+   await client.query('BEGIN');
+   try {
++    // ---- run-scoped discovery: covers committed rows whose IDs were not yet
++    // persisted in the manifest (e.g. crash between DB COMMIT and manifest
++    // write). Discovery uses only unique run identities/proofs; rows that
++    // already have a manifest record keep that record for strict proof check.
++    const dEmp = (await client.query(
++      'SELECT id, phone, employee_code FROM public.employee WHERE phone = ANY($1::text[]) AND employee_code = ANY($2::text[])',
++      [phones, employeeCodes]
++    )).rows;
++    const empMerge = mergeCandidates(recordsOf(manifest, 'employee'), dEmp,
++      (row) => ({ id: Number(row.id), phone: row.phone, employeeCode: row.employee_code }),
++      { kind: 'employee', proof: 'phone+employee_code in run manifest' });
++    discoveredUnrecorded.push(...empMerge.added);
++    const empCandidates = empMerge.candidates;
++    const allEmpIds = empCandidates.map((e) => Number(e.id));
++
++    const dUser = (await client.query(
++      'SELECT id, username, phone, employee_id FROM public.users WHERE username = ANY($1::text[]) AND phone = ANY($1::text[])',
++      [phones]
++    )).rows;
++    const userMerge = mergeCandidates(recordsOf(manifest, 'user'), dUser,
++      (row) => ({ id: Number(row.id), username: row.username, phone: row.phone, employeeId: Number(row.employee_id) }),
++      { kind: 'user', proof: 'username+phone in run manifest' });
++    discoveredUnrecorded.push(...userMerge.added);
++    const userCandidates = userMerge.candidates;
++    const allUserIds = userCandidates.map((u) => Number(u.id));
++
++    const dBind = (await client.query(
++      'SELECT id, appid, openid, user_id, employee_id FROM public.wechat_user_bindings WHERE appid = $1 AND openid = ANY($2::text[])',
++      [manifest.appid, openids]
++    )).rows;
++    const bindMerge = mergeCandidates(recordsOf(manifest, 'binding'), dBind,
++      (row) => ({ id: Number(row.id), appid: row.appid, openid: row.openid, userId: Number(row.user_id), employeeId: Number(row.employee_id) }),
++      { kind: 'binding', proof: 'appid+openid in run manifest' });
++    discoveredUnrecorded.push(...bindMerge.added);
++    const bindCandidates = bindMerge.candidates;
++
++    const dHaz = (await client.query(
++      'SELECT id, description, client_request_id FROM public.hazards WHERE description LIKE $1',
++      [runTag + '%']
++    )).rows;
++    const hazMerge = mergeCandidates(recordsOf(manifest, 'hazard'), dHaz,
++      (row) => ({ id: Number(row.id), descriptionPrefix: runTag, clientRequestId: row.client_request_id }),
++      { kind: 'hazard', proof: 'description prefix equals runTag' });
++    discoveredUnrecorded.push(...hazMerge.added);
++    const hazCandidates = hazMerge.candidates;
++
++    const dPatrol = allEmpIds.length ? (await client.query(
++      'SELECT id, client_request_id, submitter_employee_id FROM public.grid_inspection_records WHERE submitter_employee_id = ANY($1::bigint[])',
++      [allEmpIds]
++    )).rows : [];
++    const patrolMerge = mergeCandidates(recordsOf(manifest, 'patrol'), dPatrol,
++      (row) => ({ id: Number(row.id), clientRequestId: row.client_request_id, submitterEmployeeId: Number(row.submitter_employee_id) }),
++      { kind: 'patrol', proof: 'submitter_employee_id proven run employee' });
++    discoveredUnrecorded.push(...patrolMerge.added);
++    const patrolCandidates = patrolMerge.candidates;
++
++    const dAtt = allUserIds.length ? (await client.query(
++      'SELECT id, uploader_user_id, object_key FROM public.biz_attachments WHERE uploader_user_id = ANY($1::int[])',
++      [allUserIds]
++    )).rows : [];
++    const attMerge = mergeCandidates(recordsOf(manifest, 'attachment'), dAtt,
++      (row) => ({ id: Number(row.id), uploaderUserId: Number(row.uploader_user_id), objectKey: row.object_key }),
++      { kind: 'attachment', proof: 'uploader_user_id proven run user' });
++    discoveredUnrecorded.push(...attMerge.added);
++    const attCandidates = attMerge.candidates;
++
+     // ---- classify hazards (proof: id + description prefix + client_request_id) ----
+-    const hRecs = recordsOf(manifest, 'hazard');
++    const hRecs = hazCandidates;
+     if (hRecs.length) {
+       const rows = (await client.query('SELECT id, description, client_request_id FROM public.hazards WHERE id = ANY($1::bigint[])', [hRecs.map((r) => r.id)])).rows;
+       const byId = new Map(rows.map((r) => [Number(r.id), r]));
+@@ -133,11 +351,11 @@ async function cleanupRunStrict(client, manifest) {
+     }
+ 
+     // ---- classify patrols (proof: id + client_request_id + submitter in run employees) ----
+-    const pRecs = recordsOf(manifest, 'patrol');
++    const pRecs = patrolCandidates;
+     if (pRecs.length) {
+       const rows = (await client.query('SELECT id, client_request_id, submitter_employee_id FROM public.grid_inspection_records WHERE id = ANY($1::bigint[])', [pRecs.map((r) => r.id)])).rows;
+       const byId = new Map(rows.map((r) => [Number(r.id), r]));
+-      const empIds = recordsOf(manifest, 'employee').map((e) => e.id);
++      const empIds = allEmpIds;
+       for (const rec of pRecs) {
+         const row = byId.get(Number(rec.id));
+         if (!row) { skippedAbsent.push({ kind: 'patrol', id: rec.id }); continue; }
+@@ -155,11 +373,11 @@ async function cleanupRunStrict(client, manifest) {
+     }
+ 
+     // ---- classify attachments (proof: id + uploader_user_id in run users + object_key) ----
+-    const aRecs = recordsOf(manifest, 'attachment');
++    const aRecs = attCandidates;
+     if (aRecs.length) {
+       const rows = (await client.query('SELECT id, uploader_user_id, object_key FROM public.biz_attachments WHERE id = ANY($1::bigint[])', [aRecs.map((r) => r.id)])).rows;
+       const byId = new Map(rows.map((r) => [Number(r.id), r]));
+-      const userIds = recordsOf(manifest, 'user').map((u) => u.id);
++      const userIds = allUserIds;
+       for (const rec of aRecs) {
+         const row = byId.get(Number(rec.id));
+         if (!row) { skippedAbsent.push({ kind: 'attachment', id: rec.id }); continue; }
+@@ -175,7 +393,7 @@ async function cleanupRunStrict(client, manifest) {
+     }
+ 
+     // ---- classify bindings (proof: id + appid + run openid) ----
+-    const bRecs = recordsOf(manifest, 'binding');
++    const bRecs = bindCandidates;
+     if (bRecs.length) {
+       const rows = (await client.query('SELECT id, appid, openid, user_id, employee_id FROM public.wechat_user_bindings WHERE id = ANY($1::bigint[])', [bRecs.map((r) => r.id)])).rows;
+       const byId = new Map(rows.map((r) => [Number(r.id), r]));
+@@ -194,7 +412,7 @@ async function cleanupRunStrict(client, manifest) {
+     }
+ 
+     // ---- classify users (proof: id + username/phone captured for this run) ----
+-    const uRecs = recordsOf(manifest, 'user');
++    const uRecs = userCandidates;
+     if (uRecs.length) {
+       const rows = (await client.query('SELECT id, username, phone, employee_id FROM public.users WHERE id = ANY($1::int[])', [uRecs.map((r) => r.id)])).rows;
+       const byId = new Map(rows.map((r) => [Number(r.id), r]));
+@@ -214,7 +432,7 @@ async function cleanupRunStrict(client, manifest) {
+     }
+ 
+     // ---- classify employees (proof: id + phone + employee_code) ----
+-    const eRecs = recordsOf(manifest, 'employee');
++    const eRecs = empCandidates;
+     if (eRecs.length) {
+       const rows = (await client.query('SELECT id, phone, employee_code FROM public.employee WHERE id = ANY($1::bigint[])', [eRecs.map((r) => r.id)])).rows;
+       const byId = new Map(rows.map((r) => [Number(r.id), r]));
+@@ -222,7 +440,7 @@ async function cleanupRunStrict(client, manifest) {
+         const row = byId.get(Number(rec.id));
+         if (!row) { skippedAbsent.push({ kind: 'employee', id: rec.id }); continue; }
+         const phoneOk = row.phone === rec.phone && phones.includes(row.phone);
+-        const codeOk = row.employee_code === rec.employeeCode && (manifest.employeeCodes || []).includes(row.employee_code);
++        const codeOk = row.employee_code === rec.employeeCode && employeeCodes.includes(row.employee_code);
+         if (phoneOk && codeOk) owned.employee.push({ ...rec, row });
+         else preservedUncertain.push({ kind: 'employee', id: rec.id, reason: 'phone/employee_code proof mismatch', observed: { phone: row.phone, employee_code: row.employee_code } });
+       }
+@@ -260,16 +478,19 @@ async function cleanupRunStrict(client, manifest) {
+     throw e;
+   }
+   const residualTotal = Object.values(residual).reduce((a, b) => a + b, 0);
++  const manualReviewRequired = preservedUncertain.length > 0;
+   return {
+     skipped: false,
+     runTag,
+     deleted,
+     ownedCounts: Object.fromEntries(Object.entries(owned).map(([k, v]) => [k, v.length])),
+     skippedAbsent,
++    discoveredUnrecorded: { total: discoveredUnrecorded.length, entries: discoveredUnrecorded },
+     preservedUncertain,
+-    manualReviewRequired: preservedUncertain.length > 0,
++    manualReviewRequired,
+     residual,
+-    ok: residualTotal === 0,
++    residualZero: residualTotal === 0,
++    ok: residualTotal === 0 && !manualReviewRequired,
+   };
+ }
+ 
+@@ -279,6 +500,20 @@ function appendHistory(manifest, entry) {
+   if (manifest.cleanupHistory.length > 20) manifest.cleanupHistory = manifest.cleanupHistory.slice(-20);
+ }
+ 
++function terminalResult(file, manifest, reason) {
++  if (manifest.status === 'manual_review') {
++    return {
++      file, runTag: manifest.runTag, skipped: true, ok: false, manualReviewRequired: true,
++      status: 'manual_review', reason: reason || 'status=manual_review',
++      cleanup: manifest.lastCleanup || null,
++    };
++  }
++  return {
++    file, runTag: manifest.runTag, skipped: true, ok: true, manualReviewRequired: false,
++    status: manifest.status, reason: reason || `status=${manifest.status}`,
++  };
++}
++
+ /**
+  * Recover one manifest file. Caller must pass a connected pg client or null;
+  * when config is passed, a fresh connection is opened. The database identity
+@@ -287,8 +522,8 @@ function appendHistory(manifest, entry) {
+ async function recoverManifestFile(file, options = {}) {
+   const { Client } = require('../../node_modules/pg');
+   let manifest = readManifest(file);
+-  if (['cleaned', 'recovered', 'manual_review'].includes(manifest.status)) {
+-    return { file, runTag: manifest.runTag, skipped: true, reason: `status=${manifest.status}` };
++  if (TERMINAL_STATUSES.includes(manifest.status)) {
++    return terminalResult(file, manifest);
+   }
+   const dbCfg = safety.validateTargetConfig(manifest.database);
+   const client = options.client || new Client({ ...dbCfg, connectionTimeoutMillis: 5000 });
+@@ -304,33 +539,52 @@ async function recoverManifestFile(file, options = {}) {
+     }
+     // Re-read under the advisory lock: another recovery may have finished.
+     manifest = readManifest(file);
+-    if (['cleaned', 'recovered', 'manual_review'].includes(manifest.status)) {
+-      return { file, runTag: manifest.runTag, skipped: true, reason: `status_after_lock=${manifest.status}`, databaseIdentity: identity };
++    if (TERMINAL_STATUSES.includes(manifest.status)) {
++      const r = terminalResult(file, manifest, `status_after_lock=${manifest.status}`);
++      r.databaseIdentity = identity;
++      return r;
+     }
+     manifest.attempts = Number(manifest.attempts || 0) + 1;
+     manifest.lastRecoveryAttemptAt = nowIso();
+     try {
+       const cleanup = await cleanupRunStrict(client, manifest);
+-      appendHistory(manifest, { action: 'recovery', ok: cleanup.ok, manualReviewRequired: cleanup.manualReviewRequired, deleted: cleanup.deleted, residual: cleanup.residual });
+-      if (!cleanup.ok) {
++      appendHistory(manifest, {
++        action: 'recovery', ok: cleanup.ok, manualReviewRequired: cleanup.manualReviewRequired,
++        deleted: cleanup.deleted, residual: cleanup.residual,
++        discoveredUnrecorded: cleanup.discoveredUnrecorded.total,
++        preservedUncertain: cleanup.preservedUncertain.length,
++      });
++      if (cleanup.manualReviewRequired) {
++        // Data preservation is intentional, but this is NOT an automatic
++        // success. Keep an explicit manual_review state and non-zero result.
++        manifest.status = 'manual_review';
++        manifest.manualReviewRequiredAt = nowIso();
++        manifest.manualReviewReason = 'ownership proof mismatch; unproven rows preserved';
++        delete manifest.lastError;
++      } else if (!cleanup.ok) {
+         manifest.status = 'active';
+         manifest.lastError = 'residual rows remain after recovery';
+-      } else if (cleanup.manualReviewRequired) {
+-        manifest.status = 'manual_review';
+-        manifest.recoveredAt = nowIso();
+       } else {
+         manifest.status = 'recovered';
+         manifest.recoveredAt = nowIso();
++        delete manifest.lastError;
+       }
+       manifest.lastCleanup = cleanup;
+       writeManifestAtomic(file, manifest);
+-      return { file, runTag: manifest.runTag, skipped: false, ok: cleanup.ok, manualReviewRequired: cleanup.manualReviewRequired, status: manifest.status, cleanup, databaseIdentity: identity };
++      return {
++        file, runTag: manifest.runTag, skipped: false,
++        ok: cleanup.ok === true && cleanup.manualReviewRequired === false,
++        manualReviewRequired: cleanup.manualReviewRequired === true,
++        status: manifest.status, cleanup, databaseIdentity: identity,
++      };
+     } catch (e) {
+       manifest.lastError = String(e && e.message || e);
+-      appendHistory(manifest, { action: 'recovery', ok: false, error: manifest.lastError });
+-      manifest.status = manifest.status === 'cleaned' ? 'cleaned' : 'active';
+-      writeManifestAtomic(file, manifest);
+-      return { file, runTag: manifest.runTag, skipped: false, ok: false, error: manifest.lastError, status: manifest.status, databaseIdentity: identity };
++      appendHistory(manifest, { action: 'recovery', ok: false, error: manifest.lastError, errorCode: e && e.code || null });
++      if (manifest.status !== 'manual_review') manifest.status = 'active';
++      try { writeManifestAtomic(file, manifest); } catch (writeErr) {
++        manifest.lastError += `; manifest_persist_failed=${writeErr && writeErr.code || writeErr && writeErr.message}`;
++      }
++      return { file, runTag: manifest.runTag, skipped: false, ok: false, manualReviewRequired: false, error: manifest.lastError, errorCode: e && e.code || null, status: manifest.status, databaseIdentity: identity };
+     }
+   } finally {
+     if (locked) await client.query('SELECT pg_advisory_unlock(hashtext($1))', [`FIX02-RECOVER:${manifest.runTag}`]).catch(() => {});
+@@ -338,6 +592,39 @@ async function recoverManifestFile(file, options = {}) {
+   }
+ }
+ 
++function isInputOrIdentityError(e) {
++  const code = e && e.code;
++  return typeof code === 'string' && (code.startsWith('MANIFEST_') || code.startsWith('TEST_DB_'));
++}
++
++function summarizeRecoveryResults(results, meta = {}) {
++  const processed = results.filter((r) => !r.skipped);
++  const inputErrors = results.filter((r) => r.inputError === true);
++  const manual = results.filter((r) => r.manualReviewRequired === true);
++  const failed = results.filter((r) => !r.skipped && r.ok !== true && r.manualReviewRequired !== true && r.inputError !== true);
++  const recovered = results.filter((r) => !r.skipped && r.ok === true && r.manualReviewRequired !== true && r.inputError !== true);
++  let overallStatus = OVERALL_STATUS.ALL_AUTO_SUCCESS;
++  if (inputErrors.length > 0) overallStatus = OVERALL_STATUS.INPUT_OR_IDENTITY_ERROR;
++  else if (failed.length > 0) overallStatus = OVERALL_STATUS.RECOVERY_FAILED;
++  else if (manual.length > 0) overallStatus = OVERALL_STATUS.MANUAL_REVIEW_REQUIRED;
++  const exitCode = RECOVERY_EXIT_CODES[overallStatus];
++  return {
++    generatedAt: nowIso(),
++    ...meta,
++    scanned: results.length,
++    processed: processed.length,
++    recovered: recovered.length,
++    manualReviewRequired: manual.length,
++    failed: failed.length,
++    inputErrors: inputErrors.length,
++    skipped: results.filter((r) => r.skipped === true).length,
++    overallStatus,
++    allOk: overallStatus === OVERALL_STATUS.ALL_AUTO_SUCCESS,
++    exitCode,
++    results,
++  };
++}
++
+ async function recoverPendingManifests({ manifestDir, tag = null }) {
+   fs.mkdirSync(manifestDir, { recursive: true });
+   const files = fs.readdirSync(manifestDir).filter((f) => f.endsWith('.json') && (!tag || f === `${tag}.json`)).sort().map((f) => path.join(manifestDir, f));
+@@ -347,31 +634,25 @@ async function recoverPendingManifests({ manifestDir, tag = null }) {
+       const r = await recoverManifestFile(file);
+       results.push(r);
+     } catch (e) {
+-      results.push({ file, skipped: false, ok: false, error: String(e && e.message || e), errorCode: e && e.code });
++      const inputError = isInputOrIdentityError(e);
++      results.push({
++        file, skipped: false, ok: false, manualReviewRequired: false,
++        inputError, errorCode: e && e.code || null, error: String(e && e.message || e),
++      });
+     }
+   }
+-  const processed = results.filter((r) => !r.skipped);
+-  const failed = processed.filter((r) => !r.ok);
+-  const manual = processed.filter((r) => r.manualReviewRequired);
+-  const recovered = processed.filter((r) => r.ok && !r.manualReviewRequired);
+-  return {
+-    generatedAt: nowIso(),
+-    manifestDir,
+-    scanned: files.length,
+-    processed: processed.length,
+-    recovered: recovered.length,
+-    manualReviewRequired: manual.length,
+-    failed: failed.length,
+-    skipped: results.filter((r) => r.skipped).length,
+-    allOk: failed.length === 0,
+-    results,
+-  };
++  return summarizeRecoveryResults(results, { manifestDir });
+ }
+ 
+ module.exports = {
+   MANIFEST_SCHEMA_VERSION,
++  SUPPORTED_MANIFEST_SCHEMA_VERSIONS,
++  MANIFEST_STATUSES,
++  OVERALL_STATUS,
++  RECOVERY_EXIT_CODES,
+   resolveManifestDir,
+   createManifest,
++  validateManifest,
+   manifestFilePath,
+   writeManifestAtomic,
+   readManifest,
+@@ -379,5 +660,6 @@ module.exports = {
+   cleanupRunStrict,
+   recoverManifestFile,
+   recoverPendingManifests,
++  summarizeRecoveryResults,
+   appendHistory,
+ };

@@ -1,0 +1,56 @@
+PASS __tests__/fix03-run-manifest-durability.unit.test.js
+  FIX03 WP-B durable manifest writes and schema validation
+    √ atomic write fsyncs temp file before rename and fsyncs directory after rename (14 ms)
+    √ temp file write failure fails safely, keeps original manifest and removes temp file (31 ms)
+    √ temp file fsync failure fails safely, keeps original manifest and cleans temp file (12 ms)
+    √ rename failure fails safely, keeps original manifest and removes temp file (16 ms)
+    √ directory fsync failure is reported as failure, never silent success (4 ms)
+    √ write rejects invalid manifest before touching disk (2 ms)
+    √ readManifest fails closed on truncated json (4 ms)
+    √ readManifest fails closed on missing records (10 ms)
+    √ readManifest fails closed on missing appid (10 ms)
+    √ readManifest fails closed on invalid record id (8 ms)
+    √ readManifest fails closed on unsupported schema (9 ms)
+    √ readManifest fails closed on runTag file mismatch (10 ms)
+    √ legacy FIX02 schema manifest remains readable but new manifests use FIX03 schema (13 ms)
+  FIX03 WP-A recovery aggregate status and exit codes
+    √ all automatic recoveries => allOk=true exit 0
+    √ manual review present => allOk=false and non-zero exit 3
+    √ partial success + partial manual => allOk=false, recovered counted, exit 3
+    √ previously recovered skipped task plus another manual-review task => still not allOk, recovered not reprocessed
+    √ skipped manual_review manifest remains unresolved => allOk=false exit 3
+    √ recovery failure => exit 1; failure dominates manual-review-only exit
+    √ input / identity error => exit 2 dominates other statuses (1 ms)
+    √ zero manifests is a truthful no-op success
+
+PASS __tests__/fix03-test-db-safety.unit.test.js
+  FIX03 acceptance fix01 WP-A test database safety guards
+    √ rejects non-whitelisted DB names and production DB before connection (12 ms)
+    √ rejects remote host, non-whitelisted port and non-whitelisted user (3 ms)
+    √ valid target returns normalized config (1 ms)
+    √ verifies live identity using SELECT only before any write (2 ms)
+    √ rejects unknown identity before any write SQL (1 ms)
+    √ rejects database mismatch before any write SQL
+    √ rejects remote server / port forwarding before any write SQL (1 ms)
+    √ rejects null server addr (unconfirmed identity) before any write SQL (1 ms)
+    √ rejects port mismatch before any write SQL (1 ms)
+    √ rejects listening port mismatch before any write SQL
+    √ rejects user mismatch before any write SQL (1 ms)
+    √ rejects non-PG17 version before any write SQL (1 ms)
+    √ rejects standby instance before any write SQL
+    √ namespace collision rejects and issues SELECT-only probes
+    √ legacy ID-only manifest is rejected before any cleanup SQL
+    √ strict cleanup preserves rows whose ownership proof does not match (3 ms)
+
+PASS __tests__/fix02-schema-fingerprint-pk.unit.test.js
+  FIX02 WP-A bidirectional primary key fingerprint comparison
+    √ missing primary key is rejected (1 ms)
+    √ changed primary key is rejected
+    √ extra primary key on a baseline table without PK is fail-closed (1 ms)
+    √ extra primary key only passes when explicitly mapped; MANUAL_BLOCK still fails (1 ms)
+
+Test Suites: 3 passed, 3 total
+Tests:       41 passed, 41 total
+Snapshots:   0 total
+Time:        0.628 s, estimated 10 s
+Ran all test suites matching __tests__/fix03-test-db-safety.unit.test.js|__tests__/fix03-run-manifest-durability.unit.test.js|__tests__/fix02-schema-fingerprint-pk.unit.test.js.

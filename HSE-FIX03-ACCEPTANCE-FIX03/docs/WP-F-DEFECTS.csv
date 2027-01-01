@@ -1,0 +1,16 @@
+id,severity,status,summary,owner,blocking_release,next_action
+FIX03-D-001,P0,FIXED,manual_review存在时allOk仍为true且recoveryExitCode=0导致自动误判成功,dev,yes,已修复cleanupRunStrict/recoverManifestFile/summarizeRecoveryResults/CLI退出码3；11/11恢复测试与单测PASS
+FIX03-D-002,P0,FIXED,清单原子写未证明文件fsync与父目录fsync且Windows不支持目录fsync,dev,yes,已实现临时文件fsync+目录fsync与分阶段错误码；Linux真实fsync报告PASS；Windows明确unsupported不虚报
+FIX03-D-003,P0,FIXED,数据库COMMIT与清单记录ID之间存在崩溃丢失窗口,dev,yes,已实现pending_commit写前清单+crash_before_commit/after_commit+run-scoped discovery；用例PASS
+FIX03-D-004,P0,FIXED,损坏/截断/缺字段清单可能触发错误清理,dev,yes,已严格schema/字段/文件名校验，inputErrors exit2，DB与文件不变
+FIX03-D-005,P1,FIXED,新增修改脚本导致T3静态审计JSON漂移风险,dev,yes,已重生成audit JSON；全量Jest 176/2860 PASS
+FIX03-D-006,P0,OPEN,缺真实生产腾讯云PG只读审计与生产兼容/迁移/回滚授权,项目所有者+DBA,yes,按生产阻断矩阵提交方案与只读审计申请，等待明确批准
+FIX03-D-007,P0,OPEN,缺真实微信AppID/AppSecret/测试微信号/开发者工具登录态/HTTPS域名白名单,项目所有者,yes,提供最小授权资源后由执行方真实编译与绑定联调
+FIX03-D-008,P1,OPEN,缺真实飞书测试租户/多维表格/仅测试范围API权限,项目所有者,yes,提供测试资源后真实联调，不得用生产凭证替代
+FIX03-D-009,P1,OPEN,历史飞书/H5数据迁移回填未在生产数据上验证,数据负责人+DBA,yes,先做生产只读盘点与迁移校验/回滚方案审批
+FIX03-D-010,P1,OPEN,PC与小程序巡检/培训/任务/密码修改等跨端真实PG E2E覆盖不足,前端+后端+测试,yes,补页面API权限矩阵与跨端真实PG E2E
+FIX03-D-011,P1,OPEN,附件真实对象存储权限与越权未验证,后端+运维,yes,隔离对象存储联调并补权限测试
+FIX03-D-012,P1,OPEN,生产部署/监控/备份恢复/回滚演练未验证,运维+DBA,yes,提交方案与演练证据，等待生产审批
+FIX03-D-013,P1,OPEN,真实断电/机器重启持久性未验证；Windows目录fsync不支持,开发+独立验收,yes,如需在隔离环境做断电重启演练；保持未验证声明
+FIX03-D-014,P2,OPEN,Linux真实信号测试使用最小fixture非完整迁移schema,dev,no,可在完整迁移schema复跑POSIX信号测试
+FIX03-D-015,P2,OPEN,Vben PC构建/UI自动化与微信tsc vendored typing错误未处理,dev,yes,发布前补测试与升级typings
