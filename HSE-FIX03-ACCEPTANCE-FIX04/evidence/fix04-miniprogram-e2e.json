@@ -1,0 +1,644 @@
+{
+  "generatedAt": "2027-01-01T09:21:15.333Z",
+  "environment": {
+    "node": "v22.23.2",
+    "os": "win32",
+    "db": {
+      "host": "127.0.0.1",
+      "port": 55433,
+      "user": "postgres",
+      "database": "test_hse_fix03_e2e"
+    },
+    "apiPort": 5697,
+    "dbDownPort": 5698,
+    "appid": "wx_local_fix03_95266288",
+    "run": "FIX03-E2E-1798795266288-7a2dd42f"
+  },
+  "summary": {
+    "total": 36,
+    "passed": 36,
+    "failed": 0
+  },
+  "observations": {
+    "hazardId": "24",
+    "firstHazard": {
+      "versions": [
+        {
+          "version": "1.0",
+          "changed_by": "FIX03预演新绑定员工",
+          "change_type": "mobile_hazard_submit"
+        },
+        {
+          "version": "1.1",
+          "changed_by": "FIX03预演管理员",
+          "change_type": "mobile_hazard_assign"
+        },
+        {
+          "version": "1.2",
+          "changed_by": "FIX03预演新绑定员工",
+          "change_type": "mobile_hazard_rectify"
+        },
+        {
+          "version": "1.3",
+          "changed_by": "FIX03预演管理员",
+          "change_type": "mobile_hazard_review_pass"
+        }
+      ],
+      "outboxRows": [
+        {
+          "id": "101",
+          "status": "pending",
+          "sync_revision": "1"
+        },
+        {
+          "id": "102",
+          "status": "pending",
+          "sync_revision": "2"
+        },
+        {
+          "id": "103",
+          "status": "pending",
+          "sync_revision": "3"
+        },
+        {
+          "id": "104",
+          "status": "pending",
+          "sync_revision": "4"
+        }
+      ],
+      "audits": [
+        {
+          "action": "mobile_hazard_submit",
+          "username": "FIX03预演新绑定员工"
+        },
+        {
+          "action": "mobile_hazard_assign",
+          "username": "FIX03预演管理员"
+        },
+        {
+          "action": "mobile_hazard_rectify",
+          "username": "FIX03预演新绑定员工"
+        },
+        {
+          "action": "mobile_hazard_review_pass",
+          "username": "FIX03预演管理员"
+        }
+      ],
+      "finalStatus": "closed"
+    },
+    "hazard2Id": "25",
+    "loginAttemptsCaptured": 4,
+    "dbTotals": {
+      "hazards": 2,
+      "outbox": 9,
+      "versions": 11,
+      "attachments": 1
+    },
+    "cleanup": {
+      "skipped": false,
+      "runTag": "FIX03-E2E-1798795266288-7a2dd42f",
+      "deleted": {
+        "outbox": 9,
+        "versions": 11,
+        "hazardAudit": 7,
+        "hazards": 2,
+        "patrolOutbox": 0,
+        "patrols": 1,
+        "attachments": 1,
+        "bindings": 4,
+        "loginAttempts": 4,
+        "users": 5,
+        "employees": 5
+      },
+      "ownedCounts": {
+        "employee": 5,
+        "user": 5,
+        "binding": 4,
+        "hazard": 2,
+        "patrol": 1,
+        "attachment": 1,
+        "loginAttempt": 4,
+        "outbox": 9,
+        "version": 11,
+        "audit": 7
+      },
+      "skippedAbsent": [],
+      "discoveredUnrecorded": {
+        "total": 0,
+        "entries": []
+      },
+      "preservedUncertain": [],
+      "manualReviewRequired": false,
+      "residual": {
+        "employees": 0,
+        "users": 0,
+        "bindings": 0,
+        "hazards": 0,
+        "patrols": 0,
+        "attachments": 0,
+        "outbox": 0,
+        "versions": 0,
+        "audit": 0,
+        "loginAttempts": 0
+      },
+      "residualZero": true,
+      "ok": true,
+      "databaseIdentity": {
+        "database": "test_hse_fix03_e2e",
+        "username": "postgres",
+        "serverAddr": "127.0.0.1/32",
+        "serverPort": 55433,
+        "listeningPort": 55433,
+        "version": "PostgreSQL 17.10 on x86_64-windows",
+        "inRecovery": false,
+        "verifiedBeforeWrite": true
+      },
+      "manifestPath": "F:\\hse-preproduction-fix03\\worktrees\\run-manifests\\FIX03-E2E-1798795266288-7a2dd42f.json",
+      "manifestDurability": {
+        "file": "F:\\hse-preproduction-fix03\\worktrees\\run-manifests\\FIX03-E2E-1798795266288-7a2dd42f.json",
+        "directoryFsyncSupported": false,
+        "directoryFsyncSynced": false,
+        "directoryFsyncReason": "windows_directory_fsync_unsupported",
+        "directoryFsyncErrorCode": "EPERM",
+        "platform": "win32"
+      }
+    },
+    "dbIdentity": {
+      "database": "test_hse_fix03_e2e",
+      "username": "postgres",
+      "serverAddr": "127.0.0.1/32",
+      "serverPort": 55433,
+      "listeningPort": 55433,
+      "version": "PostgreSQL 17.10 on x86_64-windows",
+      "inRecovery": false,
+      "verifiedBeforeWrite": true
+    }
+  },
+  "checks": [
+    {
+      "name": "health_200",
+      "ok": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "wechat_login_unbound_returns_bind_ticket",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "bound": false
+      }
+    },
+    {
+      "name": "wechat_bind_wrong_password_rejected_no_binding",
+      "ok": true,
+      "detail": {
+        "status": 401,
+        "bindings": 0
+      }
+    },
+    {
+      "name": "wechat_bind_success_employee_consistent",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "binding": {
+          "id": "63",
+          "user_id": 9236,
+          "employee_id": "9236",
+          "bind_status": "active",
+          "user_employee_id": "9236"
+        }
+      }
+    },
+    {
+      "name": "wechat_login_bound_success",
+      "ok": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "wechat_login_bound_admin_success",
+      "ok": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "mobile_v1_me_server_identity",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "employeeCode": "E266288NEW",
+        "employeeId": 9236,
+        "permissionCount": 6
+      }
+    },
+    {
+      "name": "mobile_v1_me_no_token_401",
+      "ok": true,
+      "detail": {
+        "status": 401
+      }
+    },
+    {
+      "name": "mobile_v1_unbound_password_token_rejected",
+      "ok": true,
+      "detail": {
+        "loginStatus": 200,
+        "guardStatus": 401,
+        "errorCode": "WECHAT_BINDING_REQUIRED"
+      }
+    },
+    {
+      "name": "wechat_login_disabled_employee_403",
+      "ok": true,
+      "detail": {
+        "status": 403
+      }
+    },
+    {
+      "name": "wechat_login_employee_mismatch_409",
+      "ok": true,
+      "detail": {
+        "status": 409,
+        "errorCode": "EMPLOYEE_MISMATCH"
+      }
+    },
+    {
+      "name": "attachment_upload_201_and_metadata",
+      "ok": true,
+      "detail": {
+        "status": 201,
+        "attachmentId": "15",
+        "metadata": {
+          "id": "15",
+          "biz_type": null,
+          "uploader_user_id": 9236,
+          "object_key": "hse/test/FIX03-E2E-1798795266288-7a2dd42f/abd6383aa686.png",
+          "mime_type": "image/png",
+          "size_bytes": "68"
+        }
+      }
+    },
+    {
+      "name": "attachment_authorized_url_200_local_only",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "urlPrefix": "http://127.0.0.1:5697/test-private-bucket/hse/test/FIX03-E2E-1798795266288-7a2dd42f/abd6383aa686.png"
+      }
+    },
+    {
+      "name": "attachment_legacy_token_mapped_url_200",
+      "ok": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "attachment_legacy_token_unknown_404",
+      "ok": true,
+      "detail": {
+        "status": 404,
+        "errorCode": "LEGACY_ATTACHMENT_NOT_MIGRATED"
+      }
+    },
+    {
+      "name": "mobile_hazard_submit_preserves_payload_and_actor",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "hazardId": "24",
+        "dbActorUserId": 9236,
+        "dbActorEmployeeId": "9236",
+        "dbStatus": "discovered"
+      }
+    },
+    {
+      "name": "mobile_hazard_submit_version_outbox_audit_atomic",
+      "ok": true,
+      "detail": {
+        "versions": [
+          {
+            "version": "1.0",
+            "changed_by": "FIX03预演新绑定员工",
+            "change_type": "mobile_hazard_submit"
+          }
+        ],
+        "outbox": [
+          {
+            "id": "101",
+            "status": "pending",
+            "sync_revision": "1",
+            "aggregate_type": "hazard",
+            "aggregate_id": "24"
+          }
+        ],
+        "auditCount": 1
+      }
+    },
+    {
+      "name": "mobile_hazard_submit_idempotent_no_duplicate_side_effects",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "hazardCount": 1,
+        "versionCount": 1,
+        "outboxCount": 1
+      }
+    },
+    {
+      "name": "mobile_hazard_assign_admin_only",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "dbStatus": "processing",
+        "assignee": "9236"
+      }
+    },
+    {
+      "name": "mobile_hazard_assign_employee_403",
+      "ok": true,
+      "detail": {
+        "status": 403
+      }
+    },
+    {
+      "name": "mobile_hazard_rectify_assignee_with_photo",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "dbStatus": "pending_review",
+        "photoCount": 1
+      }
+    },
+    {
+      "name": "mobile_hazard_review_non_hse_403",
+      "ok": true,
+      "detail": {
+        "status": 403
+      }
+    },
+    {
+      "name": "mobile_hazard_review_pass_closed",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "dbStatus": "closed",
+        "reviewResult": "通过",
+        "reviewerEmployeeId": "9237"
+      }
+    },
+    {
+      "name": "hazard_versions_increment_1_to_4_and_actor_truth",
+      "ok": true,
+      "detail": {
+        "versions": [
+          {
+            "version": "1.0",
+            "action": "mobile_hazard_submit",
+            "actor": "FIX03预演新绑定员工"
+          },
+          {
+            "version": "1.1",
+            "action": "mobile_hazard_assign",
+            "actor": "FIX03预演管理员"
+          },
+          {
+            "version": "1.2",
+            "action": "mobile_hazard_rectify",
+            "actor": "FIX03预演新绑定员工"
+          },
+          {
+            "version": "1.3",
+            "action": "mobile_hazard_review_pass",
+            "actor": "FIX03预演管理员"
+          }
+        ]
+      }
+    },
+    {
+      "name": "hazard_lifecycle_outbox_same_tx_and_distinct_revisions",
+      "ok": true,
+      "detail": {
+        "outbox": [
+          {
+            "id": "101",
+            "status": "pending",
+            "sync_revision": "1"
+          },
+          {
+            "id": "102",
+            "status": "pending",
+            "sync_revision": "2"
+          },
+          {
+            "id": "103",
+            "status": "pending",
+            "sync_revision": "3"
+          },
+          {
+            "id": "104",
+            "status": "pending",
+            "sync_revision": "4"
+          }
+        ],
+        "audits": [
+          "mobile_hazard_submit",
+          "mobile_hazard_assign",
+          "mobile_hazard_rectify",
+          "mobile_hazard_review_pass"
+        ]
+      }
+    },
+    {
+      "name": "pc_login_200_admin",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "role": "admin"
+      }
+    },
+    {
+      "name": "pc_can_read_miniprogram_hazard_same_id_and_status",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "pcDetailId": "24",
+        "containsDescription": true,
+        "statusMentionsClosed": true
+      }
+    },
+    {
+      "name": "pc_list_contains_miniprogram_hazard",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "listHasId": true
+      }
+    },
+    {
+      "name": "pc_review_and_close_then_miniprogram_reads_consistent_closed",
+      "ok": true,
+      "detail": {
+        "submitStatus": 200,
+        "assignStatus": 200,
+        "rectifyStatus": 200,
+        "pcReviewStatus": 200,
+        "pcReviewBody": "复查合格，待正式关闭",
+        "pcCloseStatus": 200,
+        "pcCloseBody": "隐患正式关闭成功（复查合格后关闭）",
+        "dbStatus": "closed",
+        "dbReviewResult": "pass",
+        "mobileReadStatus": "已闭环",
+        "mobileReadHttp": 200,
+        "pcReadHttp": 200
+      }
+    },
+    {
+      "name": "mobile_hazard_read_endpoints_200_and_consistent",
+      "ok": true,
+      "detail": {
+        "listStatus": 200,
+        "listContainsBoth": true,
+        "detailStatus": 200,
+        "detailShowsClosed": true,
+        "todosStatus": 200,
+        "assignableStatus": 200
+      }
+    },
+    {
+      "name": "mobile_hazard_ai_fill_explicit_unconfigured_not_fake",
+      "ok": true,
+      "detail": {
+        "status": 503,
+        "errorCode": "AI_PROVIDER_NOT_CONFIGURED"
+      }
+    },
+    {
+      "name": "mobile_patrol_submit_with_photo_pg",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "patrolId": 9,
+        "photos": [
+          "15"
+        ]
+      }
+    },
+    {
+      "name": "mobile_read_and_training_endpoints_all_200",
+      "ok": true,
+      "detail": {
+        "endpoints": [
+          {
+            "path": "/api/mobile/v1/patrol/meta",
+            "method": "GET",
+            "status": 200,
+            "ok": true
+          },
+          {
+            "path": "/api/mobile/v1/patrol/records",
+            "method": "GET",
+            "status": 200,
+            "ok": true
+          },
+          {
+            "path": "/api/mobile/v1/summary",
+            "method": "GET",
+            "status": 200,
+            "ok": true
+          },
+          {
+            "path": "/api/mobile/v1/inbox",
+            "method": "GET",
+            "status": 200,
+            "ok": true
+          },
+          {
+            "path": "/api/mobile/v1/dispatched",
+            "method": "GET",
+            "status": 200,
+            "ok": true
+          },
+          {
+            "path": "/api/mobile/v1/roster",
+            "method": "GET",
+            "status": 200,
+            "ok": true
+          },
+          {
+            "path": "/api/mobile/v1/org/subordinates",
+            "method": "GET",
+            "status": 200,
+            "ok": true
+          },
+          {
+            "path": "/api/mobile/v1/training/list",
+            "method": "POST",
+            "status": 200,
+            "ok": true
+          },
+          {
+            "path": "/api/mobile/v1/training/todos",
+            "method": "POST",
+            "status": 200,
+            "ok": true
+          },
+          {
+            "path": "/api/mobile/v1/training/summary",
+            "method": "POST",
+            "status": 200,
+            "ok": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "db_unavailable_business_request_fail_closed_no_fake_success",
+      "ok": true,
+      "detail": {
+        "status": 503,
+        "message": "认证服务暂不可用",
+        "createdRows": 0
+      }
+    },
+    {
+      "name": "final_database_reconciliation",
+      "ok": true,
+      "detail": {
+        "hazards": 2,
+        "outbox": 9,
+        "versions": 11,
+        "attachments": 1
+      }
+    },
+    {
+      "name": "run_scoped_cleanup_complete",
+      "ok": true,
+      "detail": {
+        "runTag": "FIX03-E2E-1798795266288-7a2dd42f",
+        "residual": {
+          "employees": 0,
+          "users": 0,
+          "bindings": 0,
+          "hazards": 0,
+          "patrols": 0,
+          "attachments": 0,
+          "outbox": 0,
+          "versions": 0,
+          "audit": 0,
+          "loginAttempts": 0
+        }
+      }
+    }
+  ],
+  "logs": {
+    "main": "F:\\hse-preproduction-fix03\\worktrees\\logs\\fix03-server-5697.log",
+    "dbDown": "F:\\hse-preproduction-fix03\\worktrees\\logs\\fix03-server-5698-db-down.log"
+  },
+  "failed": []
+}

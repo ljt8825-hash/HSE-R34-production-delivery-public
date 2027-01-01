@@ -1,0 +1,868 @@
+{
+  "generatedAt": "2027-01-01T09:20:40.220Z",
+  "database": "test_hse_fix03_safety",
+  "platform": "win32",
+  "node": "v22.23.2",
+  "manifestDir": "F:\\hse-preproduction-fix03\\tmp\\fix04-recovery\\manifests",
+  "exitCodes": {
+    "all_auto_success": 0,
+    "recovery_failed": 1,
+    "input_or_identity_error": 2,
+    "manual_review_required": 3,
+    "lock_busy_retry_required": 4
+  },
+  "cases": {
+    "forcedKillOrphanRecovery": {
+      "pass": true,
+      "runTag": "FIX03-E2E-1798795240405-66cb3d74",
+      "childExit": {
+        "code": null,
+        "signal": "SIGKILL"
+      },
+      "manifestStatusBefore": "active",
+      "residualBefore": {
+        "employee": 1,
+        "user": 1,
+        "binding": 1,
+        "hazard": 1,
+        "attachment": 1,
+        "patrol": 1,
+        "outbox": 1,
+        "versions": 1,
+        "audit": 1,
+        "login": 1
+      },
+      "recoveryExitCode": 0,
+      "recoverySummary": {
+        "scanned": 1,
+        "processed": 1,
+        "recovered": 1,
+        "failed": 0,
+        "manualReviewRequired": 0,
+        "skipped": 0,
+        "allOk": true,
+        "overallStatus": "all_auto_success",
+        "exitCode": 0
+      },
+      "recoveryResult": {
+        "skipped": false,
+        "ok": true,
+        "status": "recovered",
+        "deleted": {
+          "outbox": 1,
+          "versions": 1,
+          "hazardAudit": 1,
+          "hazards": 1,
+          "patrolOutbox": 0,
+          "patrols": 1,
+          "attachments": 1,
+          "bindings": 1,
+          "loginAttempts": 1,
+          "users": 1,
+          "employees": 1
+        },
+        "residual": {
+          "employees": 0,
+          "users": 0,
+          "bindings": 0,
+          "hazards": 0,
+          "patrols": 0,
+          "attachments": 0,
+          "outbox": 0,
+          "versions": 0,
+          "audit": 0,
+          "loginAttempts": 0
+        }
+      },
+      "residualAfter": true,
+      "manifestStatusAfter": "recovered",
+      "deletedAllKinds": true,
+      "stderr": "",
+      "reportPath": "F:\\hse-preproduction-fix03\\tmp\\fix04-recovery\\recover-case1-1798795241694.json"
+    },
+    "repeatedRecoveryIdempotent": {
+      "pass": true,
+      "exitCode": 0,
+      "summary": {
+        "allOk": true,
+        "overallStatus": "all_auto_success",
+        "exitCode": 0
+      },
+      "result": {
+        "file": "F:\\hse-preproduction-fix03\\tmp\\fix04-recovery\\manifests\\FIX03-E2E-1798795240405-66cb3d74.json",
+        "runTag": "FIX03-E2E-1798795240405-66cb3d74",
+        "skipped": true,
+        "terminal": true,
+        "ok": true,
+        "manualReviewRequired": false,
+        "status": "recovered",
+        "reason": "status=recovered"
+      },
+      "residualAfter": {
+        "employee": 0,
+        "user": 0,
+        "binding": 0,
+        "hazard": 0,
+        "attachment": 0,
+        "patrol": 0,
+        "outbox": 0,
+        "versions": 0,
+        "audit": 0,
+        "login": 0
+      },
+      "reportPath": "F:\\hse-preproduction-fix03\\tmp\\fix04-recovery\\recover-case2-1798795242394.json"
+    },
+    "cleanupFailureRollbackThenRecover": {
+      "pass": true,
+      "runTag": "FIX03-E2E-1798795242930-806ba12d",
+      "injectedErrorCode": "INJECTED_CLEANUP_FAILURE",
+      "rowsBeforeFailure": {
+        "employee": 1,
+        "user": 1,
+        "binding": 1,
+        "hazard": 1,
+        "attachment": 1,
+        "patrol": 1,
+        "outbox": 1,
+        "versions": 1,
+        "audit": 1,
+        "login": 1
+      },
+      "rowsAfterFailure": {
+        "employee": 1,
+        "user": 1,
+        "binding": 1,
+        "hazard": 1,
+        "attachment": 1,
+        "patrol": 1,
+        "outbox": 1,
+        "versions": 1,
+        "audit": 1,
+        "login": 1
+      },
+      "allRowsUnchangedAfterRollback": true,
+      "manifestStillActive": true,
+      "recoveryExitCode": 0,
+      "recoverySummary": {
+        "processed": 1,
+        "recovered": 1,
+        "failed": 0,
+        "allOk": true,
+        "overallStatus": "all_auto_success",
+        "exitCode": 0
+      },
+      "rowsAfterRecovery": {
+        "employee": 0,
+        "user": 0,
+        "binding": 0,
+        "hazard": 0,
+        "attachment": 0,
+        "patrol": 0,
+        "outbox": 0,
+        "versions": 0,
+        "audit": 0,
+        "login": 0
+      },
+      "reportPath": "F:\\hse-preproduction-fix03\\tmp\\fix04-recovery\\recover-case3-1798795243861.json"
+    },
+    "concurrentRecovery": {
+      "pass": true,
+      "runTag": "FIX03-E2E-1798795244586-70587b10",
+      "exitA": 0,
+      "exitB": 4,
+      "summaryA": {
+        "allOk": true,
+        "overallStatus": "all_auto_success",
+        "exitCode": 0,
+        "recovered": 1,
+        "lockBusy": 0
+      },
+      "summaryB": {
+        "allOk": false,
+        "overallStatus": "lock_busy_retry_required",
+        "exitCode": 4,
+        "recovered": 0,
+        "lockBusy": 1
+      },
+      "resultsA": [
+        {
+          "file": "F:\\hse-preproduction-fix03\\tmp\\fix04-recovery\\manifests\\FIX03-E2E-1798795244586-70587b10.json",
+          "runTag": "FIX03-E2E-1798795244586-70587b10",
+          "skipped": false,
+          "ok": true,
+          "manualReviewRequired": false,
+          "status": "recovered",
+          "cleanup": {
+            "skipped": false,
+            "runTag": "FIX03-E2E-1798795244586-70587b10",
+            "deleted": {
+              "outbox": 1,
+              "versions": 1,
+              "hazardAudit": 1,
+              "hazards": 1,
+              "patrolOutbox": 0,
+              "patrols": 1,
+              "attachments": 1,
+              "bindings": 1,
+              "loginAttempts": 1,
+              "users": 1,
+              "employees": 1
+            },
+            "ownedCounts": {
+              "employee": 1,
+              "user": 1,
+              "binding": 1,
+              "hazard": 1,
+              "patrol": 1,
+              "attachment": 1,
+              "loginAttempt": 1,
+              "outbox": 1,
+              "version": 1,
+              "audit": 1
+            },
+            "skippedAbsent": [],
+            "discoveredUnrecorded": {
+              "total": 0,
+              "entries": []
+            },
+            "preservedUncertain": [],
+            "manualReviewRequired": false,
+            "residual": {
+              "employees": 0,
+              "users": 0,
+              "bindings": 0,
+              "hazards": 0,
+              "patrols": 0,
+              "attachments": 0,
+              "outbox": 0,
+              "versions": 0,
+              "audit": 0,
+              "loginAttempts": 0
+            },
+            "residualZero": true,
+            "ok": true
+          },
+          "databaseIdentity": {
+            "database": "test_hse_fix03_safety",
+            "username": "postgres",
+            "serverAddr": "127.0.0.1/32",
+            "serverPort": 55433,
+            "listeningPort": 55433,
+            "version": "PostgreSQL 17.10 on x86_64-windows",
+            "inRecovery": false,
+            "verifiedBeforeWrite": true
+          },
+          "manifestDurability": {
+            "directoryFsyncSupported": false,
+            "directoryFsyncSynced": false,
+            "directoryFsyncReason": "windows_directory_fsync_unsupported",
+            "directoryFsyncErrorCode": "EPERM",
+            "platform": "win32"
+          }
+        }
+      ],
+      "resultsB": [
+        {
+          "file": "F:\\hse-preproduction-fix03\\tmp\\fix04-recovery\\manifests\\FIX03-E2E-1798795244586-70587b10.json",
+          "runTag": "FIX03-E2E-1798795244586-70587b10",
+          "skipped": true,
+          "terminal": false,
+          "lockBusy": true,
+          "retryable": true,
+          "ok": false,
+          "manualReviewRequired": false,
+          "status": "in_progress_other_process",
+          "reason": "concurrent_recovery_lock_busy",
+          "databaseIdentity": {
+            "database": "test_hse_fix03_safety",
+            "username": "postgres",
+            "serverAddr": "127.0.0.1/32",
+            "serverPort": 55433,
+            "listeningPort": 55433,
+            "version": "PostgreSQL 17.10 on x86_64-windows",
+            "inRecovery": false,
+            "verifiedBeforeWrite": true
+          }
+        }
+      ],
+      "recoveredCount": 1,
+      "skippedCount": 1,
+      "rowsAfter": {
+        "employee": 0,
+        "user": 0,
+        "binding": 0,
+        "hazard": 0,
+        "attachment": 0,
+        "patrol": 0,
+        "outbox": 0,
+        "versions": 0,
+        "audit": 0,
+        "login": 0
+      },
+      "manifestStatusAfter": "recovered",
+      "stderrA": "",
+      "stderrB": ""
+    },
+    "allTasksLockBusyNotReportedAsSuccess": {
+      "pass": true,
+      "runTag": "FIX03-E2E-1798795246419-e9525280",
+      "busyExitCode": 4,
+      "busySummary": {
+        "allOk": false,
+        "overallStatus": "lock_busy_retry_required",
+        "exitCode": 4,
+        "recovered": 0,
+        "lockBusy": 1,
+        "processed": 0,
+        "results": [
+          {
+            "file": "F:\\hse-preproduction-fix03\\tmp\\fix04-recovery\\manifests\\FIX03-E2E-1798795246419-e9525280.json",
+            "runTag": "FIX03-E2E-1798795246419-e9525280",
+            "skipped": true,
+            "terminal": false,
+            "lockBusy": true,
+            "retryable": true,
+            "ok": false,
+            "manualReviewRequired": false,
+            "status": "in_progress_other_process",
+            "reason": "concurrent_recovery_lock_busy",
+            "databaseIdentity": {
+              "database": "test_hse_fix03_safety",
+              "username": "postgres",
+              "serverAddr": "127.0.0.1/32",
+              "serverPort": 55433,
+              "listeningPort": 55433,
+              "version": "PostgreSQL 17.10 on x86_64-windows",
+              "inRecovery": false,
+              "verifiedBeforeWrite": true
+            }
+          }
+        ]
+      },
+      "rowsWhileBusy": {
+        "employee": 1,
+        "user": 1,
+        "binding": 1,
+        "hazard": 1,
+        "attachment": 1,
+        "patrol": 1,
+        "outbox": 1,
+        "versions": 1,
+        "audit": 1,
+        "login": 1
+      },
+      "manifestStatusWhileBusy": "active",
+      "retryExitCode": 0,
+      "retrySummary": {
+        "allOk": true,
+        "overallStatus": "all_auto_success",
+        "exitCode": 0,
+        "recovered": 1,
+        "lockBusy": 0
+      },
+      "rowsAfterRetry": {
+        "employee": 0,
+        "user": 0,
+        "binding": 0,
+        "hazard": 0,
+        "attachment": 0,
+        "patrol": 0,
+        "outbox": 0,
+        "versions": 0,
+        "audit": 0,
+        "login": 0
+      },
+      "reportPaths": [
+        "F:\\hse-preproduction-fix03\\tmp\\fix04-recovery\\recover-lockbusy-1798795247064.json",
+        "F:\\hse-preproduction-fix03\\tmp\\fix04-recovery\\recover-lockbusy-retry-1798795247302.json"
+      ]
+    },
+    "concurrentDifferentTasksNoCrossDeletion": {
+      "pass": true,
+      "runTagA": "FIX03-E2E-1798795248289-8f9dc875",
+      "runTagB": "FIX03-E2E-1798795249422-a5d9aaaf",
+      "bystanderTag": "FIX03-E2E-1798795250755-712036e5",
+      "exitA": 0,
+      "exitB": 0,
+      "rowsAfterA": {
+        "employee": 0,
+        "user": 0,
+        "binding": 0,
+        "hazard": 0,
+        "attachment": 0,
+        "patrol": 0,
+        "outbox": 0,
+        "versions": 0,
+        "audit": 0,
+        "login": 0
+      },
+      "rowsAfterB": {
+        "employee": 0,
+        "user": 0,
+        "binding": 0,
+        "hazard": 0,
+        "attachment": 0,
+        "patrol": 0,
+        "outbox": 0,
+        "versions": 0,
+        "audit": 0,
+        "login": 0
+      },
+      "bystanderRowsBeforeOwnRecovery": {
+        "employee": 1,
+        "user": 1,
+        "binding": 1,
+        "hazard": 1,
+        "attachment": 1,
+        "patrol": 1,
+        "outbox": 1,
+        "versions": 1,
+        "audit": 1,
+        "login": 1
+      },
+      "bystanderManifestStatus": "active",
+      "bystanderCleanupExitCode": 0,
+      "bystanderRowsAfterOwnRecovery": {
+        "employee": 0,
+        "user": 0,
+        "binding": 0,
+        "hazard": 0,
+        "attachment": 0,
+        "patrol": 0,
+        "outbox": 0,
+        "versions": 0,
+        "audit": 0,
+        "login": 0
+      }
+    },
+    "ownershipProofMismatchPreserved": {
+      "pass": true,
+      "runTag": "FIX03-E2E-1798795252725-b153b57c",
+      "recoveryExitCode": 3,
+      "recoverySummary": {
+        "processed": 1,
+        "recovered": 0,
+        "manualReviewRequired": 1,
+        "failed": 0,
+        "inputErrors": 0,
+        "allOk": false,
+        "overallStatus": "manual_review_required",
+        "exitCode": 3
+      },
+      "resultOk": false,
+      "resultStatus": "manual_review",
+      "statusAfterFirstRecovery": "manual_review",
+      "preservedUncertain": [
+        {
+          "kind": "hazard",
+          "id": 79,
+          "reason": "description/client_request_id proof mismatch",
+          "observed": {
+            "description": "NOT_OWNED_PROOF_MISMATCH",
+            "client_request_id": "fix02-FIX03-E2E-1798795252725-b153b57c"
+          }
+        },
+        {
+          "kind": "outbox",
+          "id": 85,
+          "reason": "outbox id/aggregate/revision/event proof mismatch",
+          "observed": {
+            "aggregate_type": "hazard",
+            "aggregate_id": "79",
+            "sync_revision": "1",
+            "event_type": "upsert"
+          }
+        },
+        {
+          "kind": "version",
+          "id": 79,
+          "reason": "hazard_version id/hazard/version/change proof mismatch",
+          "observed": {
+            "hazard_id": "79",
+            "version": "1.0",
+            "change_type": "create",
+            "changed_by": null
+          }
+        },
+        {
+          "kind": "audit",
+          "id": 81,
+          "reason": "sys_operation_log id/module/action/target proof mismatch",
+          "observed": {
+            "module": "hazards",
+            "action": "fix02_audit",
+            "target_type": "hazard",
+            "target_id": "79"
+          }
+        }
+      ],
+      "rowsAfterFirstRecovery": {
+        "employee": 0,
+        "user": 0,
+        "binding": 0,
+        "hazard": 1,
+        "attachment": 0,
+        "patrol": 0,
+        "outbox": 1,
+        "versions": 1,
+        "audit": 1,
+        "login": 0
+      },
+      "manualReviewResolutionExitCode": 0,
+      "rowsAfterManualResolution": {
+        "employee": 0,
+        "user": 0,
+        "binding": 0,
+        "hazard": 0,
+        "attachment": 0,
+        "patrol": 0,
+        "outbox": 0,
+        "versions": 0,
+        "audit": 0,
+        "login": 0
+      },
+      "reportPath": "F:\\hse-preproduction-fix03\\tmp\\fix04-recovery\\recover-case5-1798795253629.json"
+    },
+    "multiTaskPartialManualReview": {
+      "pass": true,
+      "exitCodeFirst": 3,
+      "summaryFirst": {
+        "scanned": 2,
+        "processed": 2,
+        "recovered": 1,
+        "manualReviewRequired": 1,
+        "failed": 0,
+        "allOk": false,
+        "overallStatus": "manual_review_required",
+        "exitCode": 3
+      },
+      "statusesAfterFirst": {
+        "ok": "recovered",
+        "manual": "manual_review"
+      },
+      "rowsAfterFirst": {
+        "ok": {
+          "employee": 0,
+          "user": 0,
+          "binding": 0,
+          "hazard": 0,
+          "attachment": 0,
+          "patrol": 0,
+          "outbox": 0,
+          "versions": 0,
+          "audit": 0,
+          "login": 0
+        },
+        "manual": {
+          "employee": 0,
+          "user": 0,
+          "binding": 0,
+          "hazard": 1,
+          "attachment": 0,
+          "patrol": 0,
+          "outbox": 1,
+          "versions": 1,
+          "audit": 1,
+          "login": 0
+        }
+      },
+      "exitCodeSecond": 3,
+      "summarySecond": {
+        "scanned": 2,
+        "processed": 0,
+        "recovered": 0,
+        "manualReviewRequired": 1,
+        "skipped": 2,
+        "allOk": false,
+        "overallStatus": "manual_review_required",
+        "exitCode": 3
+      },
+      "okManifestUntouchedOnSecondRun": true,
+      "exitCodeWithCorruptSibling": 2,
+      "summaryWithCorruptSibling": {
+        "scanned": 3,
+        "processed": 1,
+        "recovered": 0,
+        "manualReviewRequired": 1,
+        "inputErrors": 1,
+        "skipped": 2,
+        "allOk": false,
+        "overallStatus": "input_or_identity_error",
+        "exitCode": 2
+      },
+      "okManifestUntouchedWithCorruptSibling": true,
+      "finalResolutionExitCode": 0,
+      "finalRows": {
+        "employee": 0,
+        "user": 0,
+        "binding": 0,
+        "hazard": 0,
+        "attachment": 0,
+        "patrol": 0,
+        "outbox": 0,
+        "versions": 0,
+        "audit": 0,
+        "login": 0
+      },
+      "reportPath": "F:\\hse-preproduction-fix03\\tmp\\fix04-recovery\\recover-multi-1-1798795256357.json"
+    },
+    "crashBeforeCommitWalAbsentRows": {
+      "pass": true,
+      "runTag": "FIX03-E2E-1798795258426-5bffce23",
+      "childExit": {
+        "code": 86,
+        "signal": null
+      },
+      "phase": "manifest_recorded_before_commit",
+      "manifestStatusBefore": "pending_commit",
+      "manifestRecordedHazardIds": 1,
+      "dbRowsBeforeRecovery": {
+        "employee": 0,
+        "user": 0,
+        "binding": 0,
+        "hazard": 0,
+        "attachment": 0,
+        "patrol": 0,
+        "outbox": 0,
+        "versions": 0,
+        "audit": 0,
+        "login": 0
+      },
+      "recoveryExitCode": 0,
+      "recoverySummary": {
+        "processed": 1,
+        "recovered": 1,
+        "allOk": true,
+        "overallStatus": "all_auto_success",
+        "exitCode": 0
+      },
+      "skippedAbsent": [
+        {
+          "kind": "employee",
+          "id": 93
+        },
+        {
+          "kind": "user",
+          "id": 88
+        },
+        {
+          "kind": "binding",
+          "id": 82
+        },
+        {
+          "kind": "hazard",
+          "id": 82
+        },
+        {
+          "kind": "patrol",
+          "id": 88
+        },
+        {
+          "kind": "attachment",
+          "id": 91
+        },
+        {
+          "kind": "loginAttempt",
+          "id": 89
+        },
+        {
+          "kind": "outbox",
+          "id": 88
+        },
+        {
+          "kind": "version",
+          "id": 82
+        },
+        {
+          "kind": "audit",
+          "id": 84
+        }
+      ],
+      "manifestStatusAfter": "recovered",
+      "dbRowsAfterRecovery": {
+        "employee": 0,
+        "user": 0,
+        "binding": 0,
+        "hazard": 0,
+        "attachment": 0,
+        "patrol": 0,
+        "outbox": 0,
+        "versions": 0,
+        "audit": 0,
+        "login": 0
+      },
+      "reportPath": "F:\\hse-preproduction-fix03\\tmp\\fix04-recovery\\recover-wal-before-1798795259178.json"
+    },
+    "crashAfterCommitBeforeFinalManifestRecovered": {
+      "pass": true,
+      "runTag": "FIX03-E2E-1798795259674-c4acac34",
+      "childExit": {
+        "code": 87,
+        "signal": null
+      },
+      "phase": "committed_before_final_manifest",
+      "manifestStatusBefore": "pending_commit",
+      "manifestRecordedHazardIds": 1,
+      "dbRowsAfterCommitBeforeRecovery": {
+        "employee": 1,
+        "user": 1,
+        "binding": 1,
+        "hazard": 1,
+        "attachment": 1,
+        "patrol": 1,
+        "outbox": 1,
+        "versions": 1,
+        "audit": 1,
+        "login": 1
+      },
+      "recoveryExitCode": 0,
+      "recoverySummary": {
+        "processed": 1,
+        "recovered": 1,
+        "allOk": true,
+        "overallStatus": "all_auto_success",
+        "exitCode": 0
+      },
+      "manifestStatusAfter": "recovered",
+      "dbRowsAfterRecovery": {
+        "employee": 0,
+        "user": 0,
+        "binding": 0,
+        "hazard": 0,
+        "attachment": 0,
+        "patrol": 0,
+        "outbox": 0,
+        "versions": 0,
+        "audit": 0,
+        "login": 0
+      },
+      "reportPath": "F:\\hse-preproduction-fix03\\tmp\\fix04-recovery\\recover-wal-after-1798795260327.json"
+    },
+    "committedRowsMissingManifestIdsDiscoveredByProof": {
+      "pass": true,
+      "runTag": "FIX03-E2E-1798795260944-95612b38",
+      "childExit": {
+        "code": 87,
+        "signal": null
+      },
+      "dbRowsBeforeRecovery": {
+        "employee": 1,
+        "user": 1,
+        "binding": 1,
+        "hazard": 1,
+        "attachment": 1,
+        "patrol": 1,
+        "outbox": 1,
+        "versions": 1,
+        "audit": 1,
+        "login": 1
+      },
+      "manifestRecordsCleared": true,
+      "recoveryExitCode": 0,
+      "discoverySummary": {
+        "total": 6,
+        "entries": [
+          {
+            "kind": "employee",
+            "id": 95,
+            "proof": "candidate via run phone/employee_code; exact pair must match manifest identityPairs"
+          },
+          {
+            "kind": "user",
+            "id": 90,
+            "proof": "candidate via run username/phone/employee; exact triple must match manifest identityPairs"
+          },
+          {
+            "kind": "binding",
+            "id": 84,
+            "proof": "candidate via run appid/identity; exact quadruple must match manifest identityPairs"
+          },
+          {
+            "kind": "hazard",
+            "id": 84,
+            "proof": "candidate via description prefix=runTag; exact client_request_id must match manifest record"
+          },
+          {
+            "kind": "patrol",
+            "id": 90,
+            "proof": "candidate via run employee; client_request_id must carry exact runTag token and match manifest"
+          },
+          {
+            "kind": "attachment",
+            "id": 93,
+            "proof": "candidate via run uploader; object_key must carry exact runTag namespace and match manifest"
+          }
+        ]
+      },
+      "deleted": {
+        "outbox": 1,
+        "versions": 1,
+        "hazardAudit": 1,
+        "hazards": 1,
+        "patrolOutbox": 0,
+        "patrols": 1,
+        "attachments": 1,
+        "bindings": 1,
+        "loginAttempts": 1,
+        "users": 1,
+        "employees": 1
+      },
+      "recoverySummary": {
+        "recovered": 1,
+        "allOk": true,
+        "overallStatus": "all_auto_success",
+        "exitCode": 0
+      },
+      "manifestStatusAfter": "recovered",
+      "dbRowsAfterRecovery": {
+        "employee": 0,
+        "user": 0,
+        "binding": 0,
+        "hazard": 0,
+        "attachment": 0,
+        "patrol": 0,
+        "outbox": 0,
+        "versions": 0,
+        "audit": 0,
+        "login": 0
+      },
+      "reportPath": "F:\\hse-preproduction-fix03\\tmp\\fix04-recovery\\recover-discovery-1798795261659.json"
+    },
+    "malformedManifestAndInvalidDbFailClosed": {
+      "pass": true,
+      "exitCode": 2,
+      "summary": {
+        "scanned": 3,
+        "processed": 3,
+        "recovered": 0,
+        "failed": 0,
+        "inputErrors": 3,
+        "manualReviewRequired": 0,
+        "allOk": false,
+        "overallStatus": "input_or_identity_error",
+        "exitCode": 2
+      },
+      "errorCodes": [
+        "MANIFEST_JSON_INVALID",
+        "MANIFEST_SCHEMA_INVALID",
+        "TEST_DB_NAME_REJECTED"
+      ],
+      "dbTotalRowsBefore": "0",
+      "dbTotalRowsAfter": "0",
+      "dbTotalsUnchanged": true,
+      "inputFilesUnchanged": true,
+      "reportPath": "F:\\hse-preproduction-fix03\\tmp\\fix04-recovery\\recover-input-1798795262155.json"
+    }
+  },
+  "allPass": true,
+  "identity": {
+    "database": "test_hse_fix03_safety",
+    "username": "postgres",
+    "serverAddr": "127.0.0.1/32",
+    "serverPort": 55433,
+    "listeningPort": 55433,
+    "version": "PostgreSQL 17.10 on x86_64-windows",
+    "inRecovery": false,
+    "verifiedBeforeWrite": true
+  }
+}

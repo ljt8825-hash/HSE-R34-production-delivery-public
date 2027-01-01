@@ -1,0 +1,31 @@
+# FIX04 全量自动删除路径审计表
+
+审计对象：`cleanupRunStrict()`（`server/scripts/lib/fix03-run-manifest.cjs`）中所有会对数据库执行 `DELETE` 的路径，以及发现但**不删除**的数据路径。所有 DELETE 位于同一数据库事务，先按子表→父表顺序，最后对已尝试删除的记录做 resident 检查；任一未证明行都会使 `manualReviewRequired=true`、`ok=false`、`status=manual_review`。
+
+> 说明：测试脚本内的 `forceDeleteRunRows` / 夹具精确清理仅用于隔离测试库测试后清场，不属于自动恢复清理路径，不读取生产库。`cleanupRunStrict` 不调用对象存储删除。
+
+| 表 / 对象 | discovery 条件 | manifest 原始证明（记录字段） | 数据库二次核验 | DELETE WHERE | 是否可能删除其他 runTag 数据 | 仅凭父记录/用户归属误删子记录风险 | 未证明时动作 |
+|---|---|---|---|---|---|---|---|
+| `public.employee` | `phone=ANY($phones) OR employee_code=ANY($codes)`（来自本轮 phones/employeeCodes 及 trusted pairs） | `records.employee {id, phone, employeeCode}` + `identityPairs.employees` 精确 pair | 行 `id` 存在；`row.phone===rec.phone AND row.employee_code===rec.employeeCode`；pair 命中 trusted | `id=$1 AND phone=$2 AND employee_code=$3` | 否：跨配对 phone/code 不会同时满足 manifest pair 与行字段 | 若保留的 user/binding/attachment 仍引用该 employee，FK-safe 将其保留 | 保留 + `preservedUncertain`（exact pair mismatch / FK-safe） |
+| `public.users` | `username=ANY(...) OR phone=ANY(...) OR employee_id=ANY(candidateEmpIds)` | `records.user {id, username, phone, employeeId}` + `identityPairs.users` 精确 triple | 行 `username/phone/employee_id` 三元精确等于记录；triple 命中 trusted | `id=$1 AND username=$2 AND phone=$3 AND employee_id=$4` | 否：仅同 phone 但 employee_id/username 不同不匹配 | 若保留的 attachment/binding 引用该 user，或其 employee 被保留，FK-safe 保留 | 保留 + `preservedUncertain` |
+| `public.wechat_user_bindings` | `appid=$manifest.appid AND (openid=ANY OR user_id=ANY OR employee_id=ANY)` | `records.binding {id, appid, openid, userId, employeeId}` + `identityPairs.bindings` 四元组 | 行四字段精确相等；trusted 命中；`user_id` ∈ proven users 且 `employee_id` ∈ proven employees | `id=$1 AND appid=$2 AND openid=$3 AND user_id=$4 AND employee_id=$5` | 否：appid + 四元证明 | 显式要求 user 与 employee 均为已证明 owned；不凭单一 openid/父记录推断 | 保留 + `preservedUncertain` |
+| `public.hazards` | `description LIKE runTag%` | `records.hazard {id, descriptionPrefix, clientRequestId}` | `row.description` 以 `runTag` 开头；`row.client_request_id===rec.clientRequestId` 且非空 | `id=$1 AND description LIKE (runTag+'%') AND client_request_id=$3` | 否：必须 runTag 前缀且精确 manifest client_request_id | 若其子表（outbox/version/audit）有未记录行或被证明不匹配，taint 该 hazard，父与子行均保留 | 子行异常时 taint 父记录并保留全部相关行；否则保留 + `preservedUncertain` |
+| `public.grid_inspection_records` | 仅 `submitter_employee_id=ANY(provenEmpIds)` | `records.patrol {id, clientRequestId, submitterEmployeeId}` | `row.client_request_id===rec.clientRequestId`，且该值以分隔 token 包含当前 runTag（`hasDelimitedToken`）；`row.submitter_employee_id===rec.submitterEmployeeId` 且 ∈ proven employees | `id=$1 AND client_request_id=$2 AND submitter_employee_id=$3` | 否：本轮员工名下历史巡检无本轮 runTag token 不匹配 | 不按员工推断可删；候选后仍逐行证明。Outbox 不随巡检自动级联，独立按 outbox 规则 | 保留巡检；其 Outbox 不被该路径删除；入 `preservedUncertain` |
+| `public.biz_attachments` | 仅 `uploader_user_id=ANY(provenUserIds)` | `records.attachment {id, uploaderUserId, objectKey}` | `row.uploader_user_id===rec.uploaderUserId` ∈ proven users；`row.object_key===rec.objectKey`；且 `objectKey` 具有精确 `/runTag/` 路径段（`hasRunTagPathSegment`） | `id=$1 AND uploader_user_id=$2 AND object_key=$3` | 否：同用户下其他 runTag / 仅含 runTag 子串的 key 不匹配 | 不按上传用户推断可删；保留附件引用 owned user/employee 时 FK-safe 保留父行 | 保留附件（不调用对象存储删除）；FK 关联父行一并保留；入 `manual_review` |
+| `public.login_attempts` | 仅查询 `username=ANY(allowedUsernames)` 用于发现/对账；**不作删除候选全集** | 仅 `records.loginAttempt {id, username, ipAddress, success, attemptTime}`（插入时 RETURNING 精确字段写入 manifest）；旧清单无此记录 | 记录 ID 命中；`row.username===rec.username`；`row.attempt_time::text===rec.attemptTime`；`Boolean(row.success)===rec.success`；`ip_address IS NOT DISTINCT FROM rec.ipAddress`；username ∈ allowed | `id=$1 AND username=$2 AND ip_address IS NOT DISTINCT FROM $3 AND success=$4 AND attempt_time::text=$5` | 否：禁止 `WHERE username=ANY` 批量删除；未记录的历史/同手机号记录不删 | 无父记录推断；每条必须 manifest ID 精确记录 | 同手机号下未记录或证明不匹配的全部保留 + `preservedUncertain` + manual_review |
+| `public.pg_sync_outbox` | 两类：①按 `records.outbox` ID 取行；②对 owned hazard/patrol 查询 `aggregate_type + aggregate_id` 发现**未记录**子行 | `records.outbox {id, aggregateType, aggregateId, syncRevision, eventType}` | 行 `aggregate_type/aggregate_id/sync_revision/event_type` 全等；父 aggregate 类型为 hazard/patrol 且父已证明 owned 且未被 taint | `id=$1 AND aggregate_type=$2 AND aggregate_id=$3 AND sync_revision=$4 AND event_type=$5` | 否：全字段证明 + 父 owned | 对 owned 父下**未记录** outbox（任何 revision/event）taint 父记录，保留全部 | 保留 outbox 与父记录及同父其他子行；入 `preservedUncertain` / `manual_review` |
+| `public.hazard_versions` | 按 `records.version` ID 取行；并对 owned hazard 查询 `hazard_id` 发现未记录子行 | `records.version {id, hazardId, version, changeType, changedBy}` | 行 `hazard_id/version/change_type/changed_by`（`IS NOT DISTINCT FROM`）全等；父 hazard owned 且未 taint | `id=$1 AND hazard_id=$2 AND version=$3 AND change_type=$4 AND changed_by IS NOT DISTINCT FROM $5` | 否 | owned hazard 下未记录 version taint 父；不按父 hazard 级联删除版本 | 保留 version 与父及同父其他子行；`manual_review` |
+| `public.sys_operation_log` | 按 `records.audit` ID 取行；并对 owned hazard 查询 `target_type='hazard' AND target_id` 发现未记录审计行 | `records.audit {id, module, action, targetType, targetId}` | `target_type='hazard'`、`target_id`、`module`、`action` 全等；父 hazard owned 且未 taint | `id=$1 AND target_type=$2 AND target_id=$3 AND module=$4 AND action=$5` | 否：只覆盖 target_type=hazard 且 target_id 为 owned hazard 的已记录行 | owned hazard 下未记录 audit taint 父；不删除其他模块/目标的审计日志 | 保留 audit 与父及同父其他子行；`manual_review` |
+| 对象存储（COS/附件对象） | 无 | 无 | 无 | **无删除调用** | 无 | 无 | `objectStorageDeleteOperations=0`；不删除任何对象 |
+| 其余表（如培训、任务、其他业务表、非 hazard 审计） | 不在 `cleanupRunStrict` 删除路径 | — | — | 无 DELETE | 无 | 无 | 保持原样；本轮不改正式业务逻辑 |
+
+## 事务与并发安全
+
+- 所有上述 DELETE 在单个 `BEGIN ... COMMIT` 中执行；任何 DB 错误（如 FK）触发 `ROLLBACK`，manifest 保持 `active` 并记录 `lastError`。
+- 恢复前用 `pg_try_advisory_lock(hashtext('FIX02-RECOVER:'+runTag))` 做按任务互斥；拿锁后二次读取 manifest 确认非终态再执行；不同 runTag 锁不同，不跨任务删除。
+- 已终态（`recovered`/`manual_review`）manifest 直接返回 terminal 结果，不重新执行清理；`manual_review` 仍返回 `ok=false`、整体非成功。
+- 并发锁忙返回 `lockBusy=true, terminal=false, retryable=true, ok=false, status=in_progress_other_process`；汇总 `overallStatus=lock_busy_retry_required`、`allOk=false`、exit 4，不报告为自动恢复成功。
+
+## 审计结论
+
+所有自动 DELETE 均满足：**记录 ID 匹配 + 记录自身本轮归属证明匹配 + 数据库行二次核验匹配 +（依赖子表）父记录也已证明**。不存在仅凭手机号、上传用户、提交员工、关联用户/员工或父记录归属就批量删除的路径。任何不匹配/未记录数据均保留并进入人工复核。

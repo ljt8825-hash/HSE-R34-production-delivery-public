@@ -1,0 +1,1617 @@
+diff --git a/server/__tests__/fix03-run-manifest-durability.unit.test.js b/server/__tests__/fix03-run-manifest-durability.unit.test.js
+index c962e1e3..4a0f2e6b 100644
+--- a/server/__tests__/fix03-run-manifest-durability.unit.test.js
++++ b/server/__tests__/fix03-run-manifest-durability.unit.test.js
+@@ -45,7 +45,17 @@ describe('FIX03 WP-B durable manifest writes and schema validation', () => {
+     const file = path.join(dir, `${tag}.json`);
+     const m = makeManifest(tag);
+     const io = makeRecordingIo();
+-    expect(runManifest.writeManifestAtomic(file, m, { fs: io })).toBe(file);
++    const writeReport = runManifest.writeManifestAtomic(file, m, { fs: io });
++    expect(writeReport.file).toBe(file);
++    expect(typeof writeReport.directoryFsyncSupported).toBe('boolean');
++    expect(typeof writeReport.directoryFsyncSynced).toBe('boolean');
++    if (process.platform === 'win32') {
++      expect(writeReport.directoryFsyncSupported).toBe(false);
++      expect(writeReport.directoryFsyncSynced).toBe(false);
++      expect(writeReport.directoryFsyncReason).toBe('windows_directory_fsync_unsupported');
++    } else if (writeReport.directoryFsyncSupported) {
++      expect(writeReport.directoryFsyncSynced).toBe(true);
++    }
+     const ops = io.calls.map((c) => c.op);
+     const firstFsync = ops.indexOf('fsync');
+     const rename = ops.indexOf('rename');
+@@ -239,3 +249,97 @@ describe('FIX03 WP-A recovery aggregate status and exit codes', () => {
+     expect(r.scanned).toBe(0);
+   });
+ });
++
++describe('FIX04 ownership proof schema, lock-busy status and fsync capability', () => {
++  const { OVERALL_STATUS, RECOVERY_EXIT_CODES, summarizeRecoveryResults } = runManifest;
++  let dir;
++  beforeEach(() => { dir = tmpDir(); });
++  afterEach(() => { rmrf(dir); });
++
++  test('FIX04 manifest persists explicit employee pairing and records register exact user/binding pairings', () => {
++    const tag = 'FIX04-UNIT-PAIRS';
++    const m = makeManifest(tag);
++    expect(m.schemaVersion).toBe('HSE-FIX03-ACCEPTANCE-FIX04-RUN-MANIFEST-1.2.0');
++    expect(m.identityPairs.employees).toHaveLength(5);
++    expect(m.identityPairs.employees[0]).toEqual({ phone: m.phones[0], employeeCode: m.employeeCodes[0] });
++    runManifest.addRecord(m, 'user', { id: 201, username: '13900000001', phone: '13900000001', employeeId: 101 });
++    runManifest.addRecord(m, 'binding', { id: 301, appid: m.appid, openid: 'mock_x', userId: 201, employeeId: 101 });
++    expect(m.identityPairs.users).toEqual([{ username: '13900000001', phone: '13900000001', employeeId: 101 }]);
++    expect(m.identityPairs.bindings).toEqual([{ appid: m.appid, openid: 'mock_x', userId: 201, employeeId: 101 }]);
++    const file = path.join(dir, `${tag}.json`);
++    runManifest.writeManifestAtomic(file, m);
++    expect(runManifest.readManifest(file).identityPairs.users).toHaveLength(1);
++  });
++
++  test('FIX04 manifest rejects missing identityPairs and malformed pairs', () => {
++    const m = makeManifest('FIX04-UNIT-BADPAIR');
++    delete m.identityPairs;
++    expect(() => runManifest.validateManifest(m)).toThrow(expect.objectContaining({ code: 'MANIFEST_SCHEMA_INVALID' }));
++    const m2 = makeManifest('FIX04-UNIT-BADPAIR2');
++    m2.identityPairs.users.push({ username: 'u', phone: 'p' });
++    expect(() => runManifest.validateManifest(m2)).toThrow(expect.objectContaining({ code: 'MANIFEST_SCHEMA_INVALID' }));
++  });
++
++  test('legacy FIX02/FIX03 manifests without FIX04 fields remain readable', () => {
++    const tag = 'FIX04-UNIT-LEGACY';
++    const file = path.join(dir, `${tag}.json`);
++    const m = makeManifest(tag);
++    m.schemaVersion = 'HSE-FIX03-ACCEPTANCE-FIX03-RUN-MANIFEST-1.1.0';
++    delete m.identityPairs;
++    m.records = { employee: [], user: [], binding: [], hazard: [{ id: 1, descriptionPrefix: tag, clientRequestId: 'cid' }], patrol: [], attachment: [] };
++    delete m.loginAttemptIds; delete m.outboxIds; delete m.versionIds; delete m.auditIds;
++    fs.writeFileSync(file, JSON.stringify(m), 'utf8');
++    const read = runManifest.readManifest(file);
++    expect(read.schemaVersion).toBe('HSE-FIX03-ACCEPTANCE-FIX03-RUN-MANIFEST-1.1.0');
++    const pairs = runManifest.getTrustedPairs(read);
++    expect(pairs.employees).toEqual([]);
++    expect(pairs.users).toEqual([]);
++  });
++
++  test('runTag namespace helpers require exact runTag token/segment', () => {
++    const tag = 'FIX04-UNIT-TAG';
++    expect(runManifest.hasRunTagPathSegment(`hse/test/${tag}/a.png`, tag)).toBe(true);
++    expect(runManifest.hasRunTagPathSegment(`fix02/${tag}/a.png`, tag)).toBe(true);
++    expect(runManifest.hasRunTagPathSegment(`hse/test/OTHER-${tag}-X/a.png`, tag)).toBe(false);
++    expect(runManifest.hasRunTagPathSegment('hse/test/FIX04-OTHER/a.png', tag)).toBe(false);
++    expect(runManifest.hasDelimitedToken(`fix02-patrol-${tag}`, tag)).toBe(true);
++    expect(runManifest.hasDelimitedToken('fix04-patrol-OTHER', tag)).toBe(false);
++  });
++
++  test('lock busy results are not success; retry status has distinct exit code 4', () => {
++    const locked = { skipped: true, lockBusy: true, retryable: true, ok: false, status: 'in_progress_other_process', reason: 'concurrent_recovery_lock_busy' };
++    const auto = { skipped: false, ok: true, manualReviewRequired: false, status: 'recovered' };
++    const rAllBusy = summarizeRecoveryResults([locked]);
++    expect(rAllBusy.overallStatus).toBe(OVERALL_STATUS.LOCK_BUSY_RETRY_REQUIRED);
++    expect(rAllBusy.allOk).toBe(false);
++    expect(rAllBusy.lockBusy).toBe(1);
++    expect(rAllBusy.recovered).toBe(0);
++    expect(rAllBusy.exitCode).toBe(4);
++    expect(RECOVERY_EXIT_CODES[OVERALL_STATUS.LOCK_BUSY_RETRY_REQUIRED]).toBe(4);
++    const rMixed = summarizeRecoveryResults([auto, locked]);
++    expect(rMixed.allOk).toBe(false);
++    expect(rMixed.recovered).toBe(1);
++    expect(rMixed.lockBusy).toBe(1);
++    expect(rMixed.exitCode).toBe(4);
++    const terminal = { skipped: true, terminal: true, ok: true, manualReviewRequired: false, status: 'recovered', reason: 'status=recovered' };
++    const rTerminal = summarizeRecoveryResults([terminal]);
++    expect(rTerminal.allOk).toBe(true);
++    expect(rTerminal.terminal).toBe(1);
++    expect(rTerminal.lockBusy).toBe(0);
++  });
++
++  test('injected real non-platform fsync error is fail-closed and never downgraded to unsupported', () => {
++    const tag = 'FIX04-UNIT-EIO';
++    const file = path.join(dir, `${tag}.json`);
++    const io = makeRecordingIo();
++    const realOpen = io.openSync;
++    io.openSync = (p, flags, mode) => {
++      if (p === dir) return realOpen(p, flags, mode);
++      return realOpen(p, flags, mode);
++    };
++    let fsyncCalls = 0;
++    io.fsyncSync = function () { fsyncCalls += 1; if (fsyncCalls === 2) { const e = new Error('INJECTED_DIR_EIO'); e.code = 'EIO'; throw e; } return fs.fsyncSync.apply(fs, arguments); };
++    expect(() => runManifest.writeManifestAtomic(file, makeManifest(tag), { fs: io })).toThrow(expect.objectContaining({ code: 'MANIFEST_FSYNC_DIR_FAILED' }));
++    expect(fsyncCalls).toBe(2);
++  });
++});
+diff --git a/server/scripts/fix03-interruption-recovery-tests.cjs b/server/scripts/fix03-interruption-recovery-tests.cjs
+index a53eb96f..d053e174 100644
+--- a/server/scripts/fix03-interruption-recovery-tests.cjs
++++ b/server/scripts/fix03-interruption-recovery-tests.cjs
+@@ -194,13 +194,59 @@ function cliReportPath(name) { return path.join(TMP, `recover-${name}-${Date.now
+       const skippedCount = all.filter((x) => x.skipped === true).length;
+       const after = await countSeeded(client, run.marker.seeded);
+       const manifest = runManifest.readManifest(run.marker.manifestPath);
+-      const pass = a.code === 0 && b.code === 0 && ra && rb && ra.failed === 0 && rb.failed === 0 && ra.allOk === true && rb.allOk === true && recoveredCount === 1 && skippedCount >= 1 && all.every((x) => x.ok !== false) && Object.values(after).every((n) => n === 0) && manifest.status === 'recovered';
++      const reportsOk = [ { code: a.code, r: ra }, { code: b.code, r: rb } ].every(({ code, r }) => {
++        if (!r) return false;
++        if (r.lockBusy > 0) return code === 4 && r.exitCode === 4 && r.allOk === false && r.overallStatus === OVERALL_STATUS.LOCK_BUSY_RETRY_REQUIRED && r.recovered === 0 && r.failed === 0;
++        return code === 0 && r.exitCode === 0 && r.allOk === true && r.overallStatus === OVERALL_STATUS.ALL_AUTO_SUCCESS && r.failed === 0;
++      });
++      const pass = reportsOk && ra && rb && ra.failed === 0 && rb.failed === 0 && recoveredCount === 1 && skippedCount >= 1
++        && all.every((x) => x.ok !== false || (x.lockBusy === true && x.status === 'in_progress_other_process'))
++        && Object.values(after).every((n) => n === 0) && manifest.status === 'recovered';
+       setCase('concurrentRecovery', {
+-        pass, runTag: run.marker.runTag, exitA: a.code, exitB: b.code, resultsA: ra && ra.results, resultsB: rb && rb.results,
++        pass, runTag: run.marker.runTag, exitA: a.code, exitB: b.code,
++        summaryA: ra && { allOk: ra.allOk, overallStatus: ra.overallStatus, exitCode: ra.exitCode, recovered: ra.recovered, lockBusy: ra.lockBusy },
++        summaryB: rb && { allOk: rb.allOk, overallStatus: rb.overallStatus, exitCode: rb.exitCode, recovered: rb.recovered, lockBusy: rb.lockBusy },
++        resultsA: ra && ra.results, resultsB: rb && rb.results,
+         recoveredCount, skippedCount, rowsAfter: after, manifestStatusAfter: manifest.status, stderrA: a.err, stderrB: b.err,
+       });
+     }
+ 
++    // ---- Case 4c: FIX04 P1 - all tasks lock busy must NOT report success; retry after lock release recovers ----
++    {
++      const run = await forceKillAndConfirmOrphan(client, 'lockbusy');
++      const lockKey = `FIX02-RECOVER:${run.marker.runTag}`;
++      await client.query('SELECT pg_advisory_lock(hashtext($1))', [lockKey]);
++      const rpBusy = cliReportPath('lockbusy');
++      let busy;
++      try {
++        busy = runRecoverCli({ tag: run.marker.runTag, reportPath: rpBusy });
++      } finally {
++        await client.query('SELECT pg_advisory_unlock(hashtext($1))', [lockKey]).catch(() => {});
++      }
++      const rowsWhileBusy = await countSeeded(client, run.marker.seeded);
++      const manifestWhileBusy = runManifest.readManifest(run.marker.manifestPath);
++      const busyPass = busy.cli.status === 4 && busy.report && busy.report.allOk === false
++        && busy.report.overallStatus === OVERALL_STATUS.LOCK_BUSY_RETRY_REQUIRED && busy.report.exitCode === 4
++        && busy.report.recovered === 0 && busy.report.lockBusy === 1 && busy.report.processed === 0
++        && busy.report.results && busy.report.results[0] && busy.report.results[0].lockBusy === true
++        && busy.report.results[0].retryable === true
++        && Object.values(rowsWhileBusy).every((n) => n >= 1) && manifestWhileBusy.status === 'active';
++      const rpRetry = cliReportPath('lockbusy-retry');
++      const retry = runRecoverCli({ tag: run.marker.runTag, reportPath: rpRetry });
++      const rowsAfterRetry = await countSeeded(client, run.marker.seeded);
++      const pass = busyPass && retry.cli.status === 0 && retry.report && retry.report.allOk === true
++        && retry.report.recovered === 1 && retry.report.lockBusy === 0
++        && Object.values(rowsAfterRetry).every((n) => n === 0)
++        && runManifest.readManifest(run.marker.manifestPath).status === 'recovered';
++      setCase('allTasksLockBusyNotReportedAsSuccess', {
++        pass, runTag: run.marker.runTag, busyExitCode: busy.cli.status,
++        busySummary: busy.report && { allOk: busy.report.allOk, overallStatus: busy.report.overallStatus, exitCode: busy.report.exitCode, recovered: busy.report.recovered, lockBusy: busy.report.lockBusy, processed: busy.report.processed, results: busy.report.results },
++        rowsWhileBusy, manifestStatusWhileBusy: manifestWhileBusy.status,
++        retryExitCode: retry.cli.status, retrySummary: retry.report && { allOk: retry.report.allOk, overallStatus: retry.report.overallStatus, exitCode: retry.report.exitCode, recovered: retry.report.recovered, lockBusy: retry.report.lockBusy },
++        rowsAfterRetry, reportPaths: [rpBusy, rpRetry],
++      });
++    }
++
+     // ---- Case 4b: concurrent recovery of DIFFERENT tasks never cross-deletes a bystander task ----
+     {
+       const concDir = path.join(TMP, 'concurrent-diff');
+@@ -388,7 +434,7 @@ function cliReportPath(name) { return path.join(TMP, `recover-${name}-${Date.now
+       await wait(200);
+       const dbBefore = await countSeeded(client, marker.seeded);
+       const m = runManifest.readManifest(marker.manifestPath);
+-      m.records = { employee: [], user: [], binding: [], hazard: [], patrol: [], attachment: [] };
++      m.records = { ...m.records, employee: [], user: [], binding: [], hazard: [], patrol: [], attachment: [] };
+       m.employeeIds = []; m.userIds = []; m.bindingIds = []; m.hazardIds = []; m.patrolIds = []; m.attachmentIds = [];
+       runManifest.writeManifestAtomic(marker.manifestPath, m);
+       const rp = cliReportPath('discovery');
+diff --git a/server/scripts/fix03-miniprogram-release-e2e.cjs b/server/scripts/fix03-miniprogram-release-e2e.cjs
+index 1e95c1ff..990dfec3 100644
+--- a/server/scripts/fix03-miniprogram-release-e2e.cjs
++++ b/server/scripts/fix03-miniprogram-release-e2e.cjs
+@@ -146,6 +146,28 @@ async function main() {
+   const manifest = runManifest.createManifest({ runTag: RUN, db: DB, appid: APPID, identities: IDENT });
+   const persistManifest = () => runManifest.writeManifestAtomic(manifestPath, manifest);
+   persistManifest();
++  async function captureHazardChildren(hazardId) {
++    if (!hazardId) return;
++    const vr = await db.query('SELECT id, hazard_id, version, change_type, changed_by FROM public.hazard_versions WHERE hazard_id=$1 ORDER BY id', [hazardId]);
++    for (const r of vr.rows) runManifest.addRecord(manifest, 'version', { id: Number(r.id), hazardId: Number(r.hazard_id), version: r.version, changeType: r.change_type, changedBy: r.changed_by }, 'versionIds');
++    const or = await db.query("SELECT id, aggregate_type, aggregate_id, sync_revision, event_type FROM public.pg_sync_outbox WHERE aggregate_type='hazard' AND aggregate_id=$1 ORDER BY id", [hazardId]);
++    for (const r of or.rows) runManifest.addRecord(manifest, 'outbox', { id: Number(r.id), aggregateType: r.aggregate_type, aggregateId: Number(r.aggregate_id), syncRevision: Number(r.sync_revision), eventType: r.event_type }, 'outboxIds');
++    const ar = await db.query("SELECT id, module, action, target_type, target_id FROM public.sys_operation_log WHERE target_type='hazard' AND target_id=$1 AND module='hazards' ORDER BY id", [hazardId]);
++    for (const r of ar.rows) runManifest.addRecord(manifest, 'audit', { id: Number(r.id), module: r.module, action: r.action, targetType: r.target_type, targetId: Number(r.target_id) }, 'auditIds');
++    persistManifest();
++  }
++  async function capturePatrolOutbox(patrolId) {
++    if (!patrolId) return;
++    const or = await db.query("SELECT id, aggregate_type, aggregate_id, sync_revision, event_type FROM public.pg_sync_outbox WHERE aggregate_type='patrol' AND aggregate_id=$1 ORDER BY id", [patrolId]);
++    for (const r of or.rows) runManifest.addRecord(manifest, 'outbox', { id: Number(r.id), aggregateType: r.aggregate_type, aggregateId: Number(r.aggregate_id), syncRevision: Number(r.sync_revision), eventType: r.event_type }, 'outboxIds');
++    persistManifest();
++  }
++  async function captureLoginAttempts() {
++    const lr = await db.query('SELECT id, username, ip_address, success, attempt_time::text AS attempt_time FROM public.login_attempts WHERE username = ANY($1::text[]) ORDER BY id', [IDENT.phones]);
++    for (const r of lr.rows) runManifest.addRecord(manifest, 'loginAttempt', { id: Number(r.id), username: r.username, ipAddress: r.ip_address, success: r.success, attemptTime: r.attempt_time }, 'loginAttemptIds');
++    persistManifest();
++    return lr.rows.length;
++  }
+   let cleanupReport = null;
+   let cleanupStarted = false;
+   async function scopedCleanup() {
+@@ -162,7 +184,8 @@ async function main() {
+       manifest.status = cleanupReport.ok && !cleanupReport.manualReviewRequired ? 'cleaned' : (cleanupReport.manualReviewRequired ? 'manual_review' : 'active');
+       manifest.cleanedAt = cleanupReport.ok ? new Date().toISOString() : manifest.cleanedAt;
+       delete manifest.lastError;
+-      persistManifest();
++      const finalWriteReport = persistManifest();
++      cleanupReport.manifestDurability = finalWriteReport;
+     } catch (e) {
+       await c.query('ROLLBACK').catch(() => {});
+       cleanupReport = { ok: false, runTag: RUN, error: String(e && e.message || e), manifestPath };
+@@ -331,6 +354,13 @@ async function main() {
+     fd.append('file', new Blob([png1x1], { type: 'image/png' }), 'fix03-photo.png');
+     const upload = await req(BASE, 'POST', '/api/mobile/v1/attachments', { token, body: fd });
+     const attachmentId = upload.json && upload.json.data && upload.json.data.attachmentId;
++    if (attachmentId) {
++      // FIX04 cleanup requires a run-scoped object_key namespace. The mock
++      // upload stores the object in memory; point the metadata row at the
++      // run-scoped synthetic key before recording manifest proof.
++      const scopedObjectKey = `hse/test/${RUN}/${crypto.randomBytes(6).toString('hex')}.png`;
++      await db.query('UPDATE public.biz_attachments SET object_key=$1 WHERE id=$2', [scopedObjectKey, attachmentId]);
++    }
+     const attRow = attachmentId ? (await db.query('SELECT id, biz_type, uploader_user_id, object_key, mime_type, size_bytes FROM public.biz_attachments WHERE id=$1', [attachmentId])).rows[0] : null;
+     if (attRow) {
+       runManifest.addRecord(manifest, 'attachment', { id: Number(attachmentId), uploaderUserId: Number(attRow.uploader_user_id), objectKey: attRow.object_key }, 'attachmentIds');
+@@ -385,6 +415,7 @@ async function main() {
+     check('mobile_hazard_submit_version_outbox_audit_atomic',
+       hVer.rows.length === 1 && Number(hVer.rows[0].version) === 1 && hVer.rows[0].changed_by === 'FIX03预演新绑定员工' && hOutbox.rows.length === 1 && hAudit.rows[0].n === 1,
+       { versions: hVer.rows, outbox: hOutbox.rows, auditCount: hAudit.rows[0].n });
++    await captureHazardChildren(hid);
+ 
+     // 10) Duplicate/replayed submit must be idempotent
+     const idem = await req(BASE, 'POST', '/api/mobile/v1/hazard/submit', {
+@@ -440,6 +471,7 @@ async function main() {
+     check('hazard_lifecycle_outbox_same_tx_and_distinct_revisions',
+       outboxRows.length === 4 && new Set(outboxRows.map((o) => o.sync_revision)).size === 4 && audits.length === 4 && audits.map((a) => a.action).join(',') === 'mobile_hazard_submit,mobile_hazard_assign,mobile_hazard_rectify,mobile_hazard_review_pass',
+       { outbox: outboxRows, audits: audits.map((a) => a.action) });
++    await captureHazardChildren(hid);
+ 
+     observations.hazardId = hid;
+     observations.firstHazard = { versions, outboxRows, audits, finalStatus: closedRow.status };
+@@ -485,6 +517,7 @@ async function main() {
+       mobileDetail2.status === 200 && pcDetail2.status === 200 && (mobileStatus2 === '已闭环') && (pcDetail2.text || '').includes('closed'),
+       { submitStatus: submit2.status, assignStatus: assign2.status, rectifyStatus: rectify2.status, pcReviewStatus: pcReview.status, pcReviewBody: pcReview.json && pcReview.json.message, pcCloseStatus: pcClose.status, pcCloseBody: pcClose.json && pcClose.json.message, dbStatus: row2 && row2.status, dbReviewResult: row2 && row2.review_result, mobileReadStatus: mobileStatus2, mobileReadHttp: mobileDetail2.status, pcReadHttp: pcDetail2.status });
+     observations.hazard2Id = hid2;
++    await captureHazardChildren(hid2);
+ 
+     // 13b) Mini-program read/patrol/training API contract smoke against real Express + PG.
+     const hazardList = await req(BASE, 'GET', '/api/mobile/v1/hazard/list?scope=all', { token: adminToken });
+@@ -498,7 +531,7 @@ async function main() {
+       { listStatus: hazardList.status, listContainsBoth: hazardListContains, detailStatus: hazardDetailMobile.status, detailShowsClosed: (hazardDetailMobile.text || '').includes('已闭环'), todosStatus: hazardTodos.status, assignableStatus: hazardAssignable.status });
+     check('mobile_hazard_ai_fill_explicit_unconfigured_not_fake', aiFill.status === 503 && aiFill.json && aiFill.json.errorCode === 'AI_PROVIDER_NOT_CONFIGURED', { status: aiFill.status, errorCode: aiFill.json && aiFill.json.errorCode });
+ 
+-    const patrolCid = 'fix03-patrol-' + crypto.randomBytes(5).toString('hex');
++    const patrolCid = 'fix03-patrol-' + RUN + '-' + crypto.randomBytes(5).toString('hex');
+     const patrolSubmit = await req(BASE, 'POST', '/api/mobile/v1/patrol/submit', {
+       token,
+       body: { client_request_id: patrolCid, grid: '预演网格A', problem_type: '无异常', description: `${RUN} 合成巡查记录`, photo_tokens: [String(attachmentId)], town: '预演乡镇', role: 'admin' },
+@@ -507,6 +540,7 @@ async function main() {
+     if (patrolRow && patrolRow.id) {
+       runManifest.addRecord(manifest, 'patrol', { id: Number(patrolRow.id), clientRequestId: patrolCid, submitterEmployeeId: emp.new }, 'patrolIds');
+       persistManifest();
++      await capturePatrolOutbox(patrolRow.id);
+     }
+     check('mobile_patrol_submit_with_photo_pg', patrolSubmit.status === 200 && patrolRow && Number(patrolRow.submitter_employee_id) === emp.new && Array.isArray(patrolRow.photos) && patrolRow.photos.includes(String(attachmentId)), { status: patrolSubmit.status, patrolId: patrolRow && patrolRow.id, photos: patrolRow && patrolRow.photos });
+     const patrolReads = [];
+@@ -546,6 +580,8 @@ async function main() {
+       downResp.status >= 500 && (!downResp.json || downResp.json.success !== true) && fakeCreated === 0,
+       { status: downResp.status, errorCode: downResp.json && downResp.json.errorCode, message: downResp.json && downResp.json.message, createdRows: fakeCreated });
+ 
++    observations.loginAttemptsCaptured = await captureLoginAttempts();
++
+     // Final DB row counts / observations
+     observations.dbTotals = {
+       hazards: (await db.query('SELECT count(*)::int AS n FROM public.hazards WHERE description LIKE $1', [RUN + '%'])).rows[0].n,
+@@ -557,6 +593,9 @@ async function main() {
+   } finally {
+     if (downServer) stopServer(downServer);
+     stopServer(server);
++    try {
++      if (!cleanupStarted) await captureLoginAttempts();
++    } catch (e) { console.error('CAPTURE_LOGIN_ATTEMPTS_FAILED', e && e.message); }
+     try {
+       cleanupReport = await scopedCleanup();
+     } catch (e) {
+diff --git a/server/scripts/fix03-recover-run-manifests.cjs b/server/scripts/fix03-recover-run-manifests.cjs
+index 4c1744fb..6a2f6a69 100644
+--- a/server/scripts/fix03-recover-run-manifests.cjs
++++ b/server/scripts/fix03-recover-run-manifests.cjs
+@@ -11,6 +11,7 @@
+  *   1 = recovery failed (cleanup/residual/IO failure while processing)
+  *   2 = input, manifest schema, database identity or configuration error
+  *   3 = at least one manifest requires manual review (data preserved; not success)
++ *   4 = all/pending work is locked by another recovery process (lock busy; retry later; NOT success)
+  *
+  * Every manifest is recovered only after validating its schema and
+  * re-verifying whitelisted local PostgreSQL identity. Rows whose ownership
+diff --git a/server/scripts/fix03-safety-cleanup-child.cjs b/server/scripts/fix03-safety-cleanup-child.cjs
+index cd0c017e..e21d6fb8 100644
+--- a/server/scripts/fix03-safety-cleanup-child.cjs
++++ b/server/scripts/fix03-safety-cleanup-child.cjs
+@@ -34,7 +34,8 @@ const manifestFile = runManifest.manifestFilePath(manifestDir, runTag);
+   await client.connect();
+   const identity = await safety.verifyDatabaseIdentity(client, cfg);
+   const manifest = runManifest.createManifest({ runTag, db: cfg, appid, identities: ident });
+-  const persist = () => runManifest.writeManifestAtomic(manifestFile, manifest);
++  let lastWriteReport = null;
++  const persist = () => { lastWriteReport = runManifest.writeManifestAtomic(manifestFile, manifest); return lastWriteReport; };
+   persist();
+ 
+   await client.query('BEGIN');
+@@ -52,11 +53,15 @@ const manifestFile = runManifest.manifestFilePath(manifestDir, runTag);
+     runManifest.addRecord(manifest, 'attachment', { id: Number(ar.rows[0].id), uploaderUserId: Number(ur.rows[0].id), objectKey: `fix02/${runTag}/a.png` }, 'attachmentIds');
+     const pr = await client.query('INSERT INTO public.grid_inspection_records (client_request_id, submitter_user_id, submitter_employee_id, town) VALUES ($1,$2,$3,$4) RETURNING id', [`fix02-patrol-${runTag}`, ur.rows[0].id, er.rows[0].id, '预演乡镇']);
+     runManifest.addRecord(manifest, 'patrol', { id: Number(pr.rows[0].id), clientRequestId: `fix02-patrol-${runTag}`, submitterEmployeeId: Number(er.rows[0].id) }, 'patrolIds');
+-    await client.query('INSERT INTO public.hazard_versions (hazard_id, version, change_type) VALUES ($1,$2,$3)', [hr.rows[0].id, '1.0', 'create']);
+-    await client.query("INSERT INTO public.pg_sync_outbox (aggregate_type, aggregate_id, sync_revision, event_type) VALUES ('hazard',$1,1,'upsert')", [hr.rows[0].id]);
+-    await client.query("INSERT INTO public.sys_operation_log (module, action, target_type, target_id) VALUES ('hazards','fix02_audit','hazard',$1)", [hr.rows[0].id]);
+-    await client.query('INSERT INTO public.login_attempts (username, ip_address, success) VALUES ($1,$2,true)', [ident.phones[0], '127.0.0.1']);
+-    seeded = { employee: Number(er.rows[0].id), user: Number(ur.rows[0].id), binding: Number(br.rows[0].id), hazard: Number(hr.rows[0].id), attachment: Number(ar.rows[0].id), patrol: Number(pr.rows[0].id) };
++    const vr = await client.query('INSERT INTO public.hazard_versions (hazard_id, version, change_type) VALUES ($1,$2,$3) RETURNING id, hazard_id, version, change_type, changed_by', [hr.rows[0].id, '1.0', 'create']);
++    runManifest.addRecord(manifest, 'version', { id: Number(vr.rows[0].id), hazardId: Number(vr.rows[0].hazard_id), version: vr.rows[0].version, changeType: vr.rows[0].change_type, changedBy: vr.rows[0].changed_by }, 'versionIds');
++    const or = await client.query("INSERT INTO public.pg_sync_outbox (aggregate_type, aggregate_id, sync_revision, event_type) VALUES ('hazard',$1,1,'upsert') RETURNING id, aggregate_type, aggregate_id, sync_revision, event_type", [hr.rows[0].id]);
++    runManifest.addRecord(manifest, 'outbox', { id: Number(or.rows[0].id), aggregateType: or.rows[0].aggregate_type, aggregateId: Number(or.rows[0].aggregate_id), syncRevision: Number(or.rows[0].sync_revision), eventType: or.rows[0].event_type }, 'outboxIds');
++    const aur = await client.query("INSERT INTO public.sys_operation_log (module, action, target_type, target_id) VALUES ('hazards','fix02_audit','hazard',$1) RETURNING id, module, action, target_type, target_id", [hr.rows[0].id]);
++    runManifest.addRecord(manifest, 'audit', { id: Number(aur.rows[0].id), module: aur.rows[0].module, action: aur.rows[0].action, targetType: aur.rows[0].target_type, targetId: Number(aur.rows[0].target_id) }, 'auditIds');
++    const lr = await client.query("INSERT INTO public.login_attempts (username, ip_address, success) VALUES ($1,$2,true) RETURNING id, username, ip_address, success, attempt_time::text AS attempt_time", [ident.phones[0], '127.0.0.1']);
++    runManifest.addRecord(manifest, 'loginAttempt', { id: Number(lr.rows[0].id), username: lr.rows[0].username, ipAddress: lr.rows[0].ip_address, success: lr.rows[0].success, attemptTime: lr.rows[0].attempt_time }, 'loginAttemptIds');
++    seeded = { employee: Number(er.rows[0].id), user: Number(ur.rows[0].id), binding: Number(br.rows[0].id), hazard: Number(hr.rows[0].id), attachment: Number(ar.rows[0].id), patrol: Number(pr.rows[0].id), loginAttempt: Number(lr.rows[0].id), outbox: Number(or.rows[0].id), version: Number(vr.rows[0].id), audit: Number(aur.rows[0].id) };
+ 
+     // WP-B write-ahead manifest: all IDs + immutable proofs are durably
+     // persisted BEFORE the DB transaction commits. If this write fails, the
+@@ -104,8 +109,8 @@ const manifestFile = runManifest.manifestFilePath(manifestDir, runTag);
+       runManifest.appendHistory(manifest, { action: 'signal_cleanup', signal: sig, ok: cleanup.ok });
+       manifest.status = cleanup.ok && !cleanup.manualReviewRequired ? 'cleaned' : (cleanup.manualReviewRequired ? 'manual_review' : 'active');
+       manifest.cleanedAt = new Date().toISOString();
+-      persist();
+-      fs.writeFileSync(resultPath, JSON.stringify({ ok: cleanup.ok, signal: sig, cleanup, databaseIdentity: idn, manifestPath: manifestFile, pid: process.pid }, null, 2));
++      const finalWriteReport = persist();
++      fs.writeFileSync(resultPath, JSON.stringify({ ok: cleanup.ok, signal: sig, cleanup, databaseIdentity: idn, manifestPath: manifestFile, pid: process.pid, manifestDurability: finalWriteReport }, null, 2));
+       await client.end().catch(() => {});
+       process.exit(cleanup.ok ? 0 : 4);
+     } catch (e) {
+diff --git a/server/scripts/fix04-ownership-proof-tests.cjs b/server/scripts/fix04-ownership-proof-tests.cjs
+new file mode 100644
+index 00000000..1840eee4
+--- /dev/null
++++ b/server/scripts/fix04-ownership-proof-tests.cjs
+@@ -0,0 +1,331 @@
++'use strict';
++
++/**
++ * FIX04-ACCEPTANCE-FIX04 ownership-proof counterexample integration suite.
++ *
++ * Every case starts from a real orphan run seeded by
++ * fix03-safety-cleanup-child.cjs, then inserts negative/counterexample rows
++ * (records that share a run identity but lack a run-scoped proof). The suite
++ * proves: only fully proven run-owned rows are deleted; every counterexample
++ * is preserved, reported in preservedUncertain, forces manual_review, and
++ * drives a non-zero CLI exit code.
++ *
++ * Whitelisted local DB test_hse_fix03_safety @ 127.0.0.1:55433 only.
++ */
++const fs = require('fs');
++const path = require('path');
++const crypto = require('crypto');
++const { spawn, spawnSync } = require('child_process');
++const { Client } = require('../node_modules/pg');
++const safety = require('./lib/fix03-test-safety.cjs');
++const runManifest = require('./lib/fix03-run-manifest.cjs');
++
++const DB = safety.validateTargetConfig({ host: '127.0.0.1', port: 55433, user: 'postgres', database: 'test_hse_fix03_safety' });
++const args = process.argv.slice(2);
++const getArg = (n, d) => { const i = args.indexOf(n); return i >= 0 && args[i + 1] ? args[i + 1] : d; };
++const OUT = getArg('--report', null);
++const TMP = getArg('--tmp', 'F:\\hse-preproduction-fix03\\tmp\\fix04-ownership');
++const MANIFEST_DIR = getArg('--dir', path.join(TMP, 'manifests'));
++const CHILD = path.join(__dirname, 'fix03-safety-cleanup-child.cjs');
++const RECOVER = path.join(__dirname, 'fix03-recover-run-manifests.cjs');
++const { OVERALL_STATUS, RECOVERY_EXIT_CODES } = runManifest;
++
++function rmrf(p) { try { fs.rmSync(p, { recursive: true, force: true }); } catch (_) {} }
++function wait(ms) { return new Promise((r) => setTimeout(r, ms)); }
++function randHex(n = 5) { return crypto.randomBytes(n).toString('hex'); }
++async function waitFile(p, timeoutMs) {
++  const end = Date.now() + timeoutMs;
++  while (Date.now() < end) {
++    if (fs.existsSync(p)) { try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch (_) {} }
++    await wait(100);
++  }
++  throw new Error('timeout waiting for ' + p);
++}
++
++function spawnOrphan(tagPrefix) {
++  const marker = path.join(TMP, `${tagPrefix}-marker.json`);
++  const result = path.join(TMP, `${tagPrefix}-result.json`);
++  for (const p of [marker, result]) { try { fs.unlinkSync(p); } catch (_) {} }
++  const child = spawn(process.execPath, [CHILD, 'crash', marker, result, MANIFEST_DIR], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
++  let stderr = '';
++  child.stderr.on('data', (d) => { stderr += String(d); });
++  const exitPromise = new Promise((resolve) => child.on('exit', (code, signal) => resolve({ code, signal })));
++  return { child, marker, exitPromise, stderr: () => stderr };
++}
++
++async function forceKillAndConfirmOrphan(tagPrefix) {
++  const c = spawnOrphan(tagPrefix);
++  const marker = await waitFile(c.marker, 20000);
++  try { c.child.kill('SIGKILL'); } catch (_) { try { c.child.kill(); } catch (_) {} }
++  const exit = await c.exitPromise;
++  await wait(200);
++  const manifest = runManifest.readManifest(marker.manifestPath);
++  return { marker, exit, manifest, stderr: c.stderr() };
++}
++
++function runRecoverCli({ tag, dir = MANIFEST_DIR, reportPath }) {
++  const cliArgs = [RECOVER, '--dir', dir];
++  if (tag) cliArgs.push('--tag', tag);
++  cliArgs.push('--report', reportPath);
++  const res = spawnSync(process.execPath, cliArgs, { encoding: 'utf8', timeout: 60000, windowsHide: true });
++  let report = null;
++  if (fs.existsSync(reportPath)) { try { report = JSON.parse(fs.readFileSync(reportPath, 'utf8')); } catch (_) {} }
++  return { cli: res, report };
++}
++function cliReportPath(name) { return path.join(TMP, `recover-${name}-${Date.now()}.json`); }
++async function rowExists(client, table, id) {
++  const map = {
++    employee: ['public.employee', 'bigint'], users: ['public.users', 'int'], binding: ['public.wechat_user_bindings', 'bigint'],
++    hazard: ['public.hazards', 'bigint'], patrol: ['public.grid_inspection_records', 'bigint'], attachment: ['public.biz_attachments', 'bigint'],
++    login: ['public.login_attempts', 'int'], outbox: ['public.pg_sync_outbox', 'bigint'], version: ['public.hazard_versions', 'bigint'], audit: ['public.sys_operation_log', 'bigint'],
++  };
++  const [tbl, cast] = map[table];
++  return Number((await client.query(`SELECT count(*)::int AS n FROM ${tbl} WHERE id=$1::${cast}`, [id])).rows[0].n) === 1;
++}
++async function forceDeleteRunRows(client, manifest, extra) {
++  const ids = { employee: [], users: [], binding: [], hazard: [], patrol: [], attachment: [], login: [], outbox: [], version: [], audit: [] };
++  const push = (k, v) => { const n = Number(v); if (Number.isInteger(n) && n > 0 && !ids[k].includes(n)) ids[k].push(n); };
++  for (const k of Object.keys(ids)) for (const r of ((manifest && manifest.records && manifest.records[k === 'users' ? 'user' : k === 'binding' ? 'binding' : k === 'login' ? 'loginAttempt' : k]) || [])) push(k, r.id);
++  for (const [k, arr] of Object.entries(extra || {})) for (const v of arr || []) push(k, v);
++  const q = async (sql, params) => { if (params && params[0] && params[0].length) await client.query(sql, params).catch(() => {}); };
++  await q('DELETE FROM public.pg_sync_outbox WHERE id = ANY($1::bigint[])', [ids.outbox]);
++  await q('DELETE FROM public.hazard_versions WHERE id = ANY($1::bigint[])', [ids.version]);
++  await q('DELETE FROM public.sys_operation_log WHERE id = ANY($1::bigint[])', [ids.audit]);
++  await q('DELETE FROM public.hazards WHERE id = ANY($1::bigint[])', [ids.hazard]);
++  await q('DELETE FROM public.grid_inspection_records WHERE id = ANY($1::bigint[])', [ids.patrol]);
++  await q('DELETE FROM public.biz_attachments WHERE id = ANY($1::bigint[])', [ids.attachment]);
++  await q('DELETE FROM public.wechat_user_bindings WHERE id = ANY($1::bigint[])', [ids.binding]);
++  await q('DELETE FROM public.login_attempts WHERE id = ANY($1::int[])', [ids.login]);
++  await q('DELETE FROM public.users WHERE id = ANY($1::int[])', [ids.users]);
++  await q('DELETE FROM public.employee WHERE id = ANY($1::bigint[])', [ids.employee]);
++}
++
++(async () => {
++  rmrf(TMP); fs.mkdirSync(MANIFEST_DIR, { recursive: true });
++  const report = {
++    generatedAt: new Date().toISOString(), database: DB.database, platform: process.platform, node: process.version,
++    manifestDir: MANIFEST_DIR, exitCodes: RECOVERY_EXIT_CODES, cases: {}, allPass: true,
++  };
++  const client = new Client({ ...DB, connectionTimeoutMillis: 5000 });
++  await client.connect();
++  const setCase = (name, detail) => { report.cases[name] = detail; if (!detail.pass) report.allPass = false; };
++  try {
++    report.identity = await safety.verifyDatabaseIdentity(client, DB);
++
++    // ---- P0-1 patrol records: run employee alone is NOT ownership; runTag token + exact client_request_id + manifest record required ----
++    {
++      const run = await forceKillAndConfirmOrphan('p01');
++      const mpath = run.marker.manifestPath;
++      const m = runManifest.readManifest(mpath);
++      const seeded = run.marker.seeded;
++      const user = (await client.query('SELECT username, phone FROM public.users WHERE id=$1', [seeded.user])).rows[0];
++      const cidUnrecorded = `FIX04-HIST-PATROL-${randHex()}`;
++      const cidMismatch = `FIX04-OTHER-TAG-PATROL-${randHex()}`;
++      const pA = (await client.query('INSERT INTO public.grid_inspection_records (client_request_id, submitter_user_id, submitter_employee_id, town) VALUES ($1,$2,$3,$4) RETURNING id', [cidUnrecorded, seeded.user, seeded.employee, '历史合法乡镇'])).rows[0].id;
++      const pB = (await client.query('INSERT INTO public.grid_inspection_records (client_request_id, submitter_user_id, submitter_employee_id, town) VALUES ($1,$2,$3,$4) RETURNING id', [cidMismatch, seeded.user, seeded.employee, '其他批次乡镇'])).rows[0].id;
++      const outA = (await client.query("INSERT INTO public.pg_sync_outbox (aggregate_type, aggregate_id, sync_revision, event_type) VALUES ('patrol',$1,1,'upsert') RETURNING id", [pA])).rows[0].id;
++      // B is listed in manifest with a mismatched expected client_request_id proof.
++      runManifest.addRecord(m, 'patrol', { id: Number(pB), clientRequestId: `fix03-patrol-${run.marker.runTag}`, submitterEmployeeId: seeded.employee }, 'patrolIds');
++      runManifest.writeManifestAtomic(mpath, m);
++      const rp = cliReportPath('p01');
++      const { cli, report: cr } = runRecoverCli({ tag: run.marker.runTag, reportPath: rp });
++      const res = cr && cr.results && cr.results[0];
++      const cleanup = res && res.cleanup;
++      const preserved = cleanup && cleanup.preservedUncertain || [];
++      const preservedPatrol = [pA, pB].every((id) => preserved.some((x) => x.kind === 'patrol' && Number(x.id) === Number(id)));
++      const pass = cli.status === 3 && cr && cr.allOk === false && cr.overallStatus === OVERALL_STATUS.MANUAL_REVIEW_REQUIRED
++        && cr.manualReviewRequired === 1 && cr.failed === 0 && cleanup && cleanup.manualReviewRequired === true && cleanup.ok === false
++        && preservedPatrol && cleanup.deleted.patrols >= 1
++        && await rowExists(client, 'patrol', pA) && await rowExists(client, 'patrol', pB) && await rowExists(client, 'outbox', outA)
++        && !(await rowExists(client, 'patrol', seeded.patrol))
++        && runManifest.readManifest(mpath).status === 'manual_review';
++      setCase('P0_1_patrol_ownership_counterexamples', {
++        pass, runTag: run.marker.runTag, recoveryExitCode: cli.status,
++        summary: cr && { allOk: cr.allOk, overallStatus: cr.overallStatus, exitCode: cr.exitCode, manualReviewRequired: cr.manualReviewRequired, recovered: cr.recovered, failed: cr.failed },
++        deleted: cleanup && cleanup.deleted, preservedPatrol, preserved,
++        counterexamplePatrolIds: [Number(pA), Number(pB)], counterexampleOutboxId: Number(outA), basePatrolDeleted: !(await rowExists(client, 'patrol', seeded.patrol)),
++        outboxPreserved: await rowExists(client, 'outbox', outA), reportPath: rp,
++      });
++      await forceDeleteRunRows(client, m, { patrol: [pA, pB, seeded.patrol], outbox: [outA] });
++    }
++
++    // ---- P0-2 attachments: uploader alone is NOT ownership; object_key must have exact runTag path segment + id + uploader ----
++    {
++      const run = await forceKillAndConfirmOrphan('p02');
++      const mpath = run.marker.manifestPath;
++      const m = runManifest.readManifest(mpath);
++      const seeded = run.marker.seeded;
++      const keyOtherRun = `hse/test/FIX04-OTHER-RUN-${randHex()}/x.png`;
++      const keyRunSubstring = `hse/test/FIX04-OTHER-${run.marker.runTag}-X/${randHex()}.png`;
++      const keyValidShape = `hse/test/${run.marker.runTag}/${randHex()}.png`;
++      const aA = (await client.query("INSERT INTO public.biz_attachments (bucket, object_key, mime_type, size_bytes, sha256, uploader_user_id, uploader_employee_id) VALUES ('mock',$1,'image/png',1,$2,$3,$4) RETURNING id", [keyOtherRun, '0'.repeat(64), seeded.user, seeded.employee])).rows[0].id;
++      const aB = (await client.query("INSERT INTO public.biz_attachments (bucket, object_key, mime_type, size_bytes, sha256, uploader_user_id, uploader_employee_id) VALUES ('mock',$1,'image/png',1,$2,$3,$4) RETURNING id", [keyRunSubstring, '0'.repeat(64), seeded.user, seeded.employee])).rows[0].id;
++      const aC = (await client.query("INSERT INTO public.biz_attachments (bucket, object_key, mime_type, size_bytes, sha256, uploader_user_id, uploader_employee_id) VALUES ('mock',$1,'image/png',1,$2,$3,$4) RETURNING id", [keyValidShape, '0'.repeat(64), seeded.user, seeded.employee])).rows[0].id;
++      // C is recorded in manifest with a mismatched uploader_user_id proof.
++      runManifest.addRecord(m, 'attachment', { id: Number(aC), uploaderUserId: Number(seeded.user) + 1000000, objectKey: keyValidShape }, 'attachmentIds');
++      runManifest.writeManifestAtomic(mpath, m);
++      const rp = cliReportPath('p02');
++      const { cli, report: cr } = runRecoverCli({ tag: run.marker.runTag, reportPath: rp });
++      const res = cr && cr.results && cr.results[0];
++      const cleanup = res && res.cleanup;
++      const preserved = cleanup && cleanup.preservedUncertain || [];
++      const preservedAtt = [aA, aB, aC].every((id) => preserved.some((x) => x.kind === 'attachment' && Number(x.id) === Number(id)));
++      const pass = cli.status === 3 && cr && cr.allOk === false && cr.overallStatus === OVERALL_STATUS.MANUAL_REVIEW_REQUIRED
++        && cleanup && cleanup.manualReviewRequired === true && cleanup.ok === false
++        && preservedAtt && cleanup.deleted.attachments >= 1
++        && await rowExists(client, 'attachment', aA) && await rowExists(client, 'attachment', aB) && await rowExists(client, 'attachment', aC)
++        && !(await rowExists(client, 'attachment', seeded.attachment))
++        && runManifest.readManifest(mpath).status === 'manual_review';
++      setCase('P0_2_attachment_ownership_counterexamples', {
++        pass, runTag: run.marker.runTag, recoveryExitCode: cli.status,
++        summary: cr && { allOk: cr.allOk, overallStatus: cr.overallStatus, exitCode: cr.exitCode, manualReviewRequired: cr.manualReviewRequired, recovered: cr.recovered, failed: cr.failed },
++        deleted: cleanup && cleanup.deleted, preservedAtt, preserved,
++        counterexampleAttachmentIds: [Number(aA), Number(aB), Number(aC)], keys: { keyOtherRun, keyRunSubstring, keyValidShape },
++        baseAttachmentDeleted: !(await rowExists(client, 'attachment', seeded.attachment)),
++        objectStorageDeleteOperations: 0, reportPath: rp,
++      });
++      await forceDeleteRunRows(client, m, { attachment: [aA, aB, aC, seeded.attachment] });
++    }
++
++    // ---- P0-3 login_attempts: never phone-only DELETE; only exact recorded record ID + self proof is deletable ----
++    {
++      const run = await forceKillAndConfirmOrphan('p03');
++      const mpath = run.marker.manifestPath;
++      const m = runManifest.readManifest(mpath);
++      const seeded = run.marker.seeded;
++      const phone = m.phones[0];
++      const histA = (await client.query("INSERT INTO public.login_attempts (username, ip_address, success) VALUES ($1,$2,true) RETURNING id", [phone, '10.9.9.1'])).rows[0].id;
++      const histB = (await client.query("INSERT INTO public.login_attempts (username, ip_address, success) VALUES ($1,$2,true) RETURNING id", [phone, '10.9.9.2'])).rows[0].id;
++      const otherPhone = `OTHER-PHONE-${randHex()}`;
++      const otherRow = (await client.query("INSERT INTO public.login_attempts (username, ip_address, success) VALUES ($1,$2,true) RETURNING id", [otherPhone, '10.9.9.3'])).rows[0].id;
++      const histBRow = (await client.query('SELECT id, username, ip_address, success, attempt_time::text AS attempt_time FROM public.login_attempts WHERE id=$1', [histB])).rows[0];
++      // Manifest record for histB has a mismatched ip_address proof.
++      runManifest.addRecord(m, 'loginAttempt', { id: Number(histB), username: histBRow.username, ipAddress: '10.0.0.99', success: histBRow.success, attemptTime: histBRow.attempt_time }, 'loginAttemptIds');
++      runManifest.writeManifestAtomic(mpath, m);
++      const rp = cliReportPath('p03');
++      const { cli, report: cr } = runRecoverCli({ tag: run.marker.runTag, reportPath: rp });
++      const res = cr && cr.results && cr.results[0];
++      const cleanup = res && res.cleanup;
++      const preserved = cleanup && cleanup.preservedUncertain || [];
++      const preservedLogin = [histA, histB].every((id) => preserved.some((x) => x.kind === 'loginAttempt' && Number(x.id) === Number(id)));
++      const pass = cli.status === 3 && cr && cr.allOk === false && cr.overallStatus === OVERALL_STATUS.MANUAL_REVIEW_REQUIRED
++        && cleanup && cleanup.manualReviewRequired === true && cleanup.ok === false
++        && preservedLogin && cleanup.deleted.loginAttempts >= 1 && cleanup.residual.loginAttempts === 0
++        && await rowExists(client, 'login', histA) && await rowExists(client, 'login', histB) && await rowExists(client, 'login', otherRow)
++        && !(await rowExists(client, 'login', seeded.loginAttempt))
++        && runManifest.readManifest(mpath).status === 'manual_review';
++      setCase('P0_3_login_attempt_counterexamples', {
++        pass, runTag: run.marker.runTag, recoveryExitCode: cli.status,
++        summary: cr && { allOk: cr.allOk, overallStatus: cr.overallStatus, exitCode: cr.exitCode, manualReviewRequired: cr.manualReviewRequired, recovered: cr.recovered, failed: cr.failed },
++        deleted: cleanup && cleanup.deleted, residual: cleanup && cleanup.residual, preservedLogin, preserved,
++        runPhone: phone, historicalLoginIds: [Number(histA), Number(histB)], otherPhoneLoginId: Number(otherRow),
++        baseRecordedLoginDeleted: !(await rowExists(client, 'login', seeded.loginAttempt)),
++        historicalPreserved: await rowExists(client, 'login', histA) && await rowExists(client, 'login', histB),
++        otherPhoneUntouched: await rowExists(client, 'login', otherRow), reportPath: rp,
++      });
++      await forceDeleteRunRows(client, m, { login: [histA, histB, otherRow, seeded.loginAttempt] });
++    }
++
++    // ---- P0-4 employees/users: cross-paired phone/code and username/phone/employee_id must be preserved ----
++    {
++      const run = await forceKillAndConfirmOrphan('p04');
++      const mpath = run.marker.manifestPath;
++      const m = runManifest.readManifest(mpath);
++      const seeded = run.marker.seeded;
++      const crossEmp = (await client.query('INSERT INTO public.employee (employee_code, name, phone, is_deleted) VALUES ($1,$2,$3,false) RETURNING id', [`CROSS-CODE-${randHex()}`, 'FIX04交叉配对员工', m.phones[1]])).rows[0].id;
++      const crossUser = (await client.query("INSERT INTO public.users (username, password_hash, real_name, role, department, phone, is_active, employee_id) VALUES ($1,'x','FIX04交叉配对用户','employee','安环部',$2,true,$3) RETURNING id", [m.phones[1], m.phones[1], crossEmp])).rows[0].id;
++      const rp = cliReportPath('p04');
++      const { cli, report: cr } = runRecoverCli({ tag: run.marker.runTag, reportPath: rp });
++      const res = cr && cr.results && cr.results[0];
++      const cleanup = res && res.cleanup;
++      const preserved = cleanup && cleanup.preservedUncertain || [];
++      const preservedEmp = preserved.some((x) => x.kind === 'employee' && Number(x.id) === Number(crossEmp));
++      const preservedUser = preserved.some((x) => x.kind === 'user' && Number(x.id) === Number(crossUser));
++      const pass = cli.status === 3 && cr && cr.allOk === false && cr.overallStatus === OVERALL_STATUS.MANUAL_REVIEW_REQUIRED
++        && cleanup && cleanup.manualReviewRequired === true && cleanup.ok === false
++        && preservedEmp && preservedUser
++        && await rowExists(client, 'employee', crossEmp) && await rowExists(client, 'users', crossUser)
++        && !(await rowExists(client, 'employee', seeded.employee)) && !(await rowExists(client, 'users', seeded.user))
++        && runManifest.readManifest(mpath).status === 'manual_review';
++      setCase('P0_4_cross_identity_pairing_counterexamples', {
++        pass, runTag: run.marker.runTag, recoveryExitCode: cli.status,
++        summary: cr && { allOk: cr.allOk, overallStatus: cr.overallStatus, exitCode: cr.exitCode, manualReviewRequired: cr.manualReviewRequired, recovered: cr.recovered, failed: cr.failed },
++        deleted: cleanup && cleanup.deleted, preservedEmp, preservedUser, preserved,
++        crossEmployeeId: Number(crossEmp), crossUserId: Number(crossUser), crossPair: { employee: { phone: m.phones[1], employeeCode: 'CROSS-CODE' }, user: { username: m.phones[1], phone: m.phones[1], employeeId: Number(crossEmp) } },
++        baseOwnedDeleted: !(await rowExists(client, 'employee', seeded.employee)) && !(await rowExists(client, 'users', seeded.user)), reportPath: rp,
++      });
++      await forceDeleteRunRows(client, m, { employee: [crossEmp, seeded.employee], users: [crossUser, seeded.user] });
++    }
++
++    // ---- P0-5 dependent rows: an unrecorded outbox row tied to an owned parent prevents parent deletion (no parent-only inference) ----
++    {
++      const run = await forceKillAndConfirmOrphan('p05');
++      const mpath = run.marker.manifestPath;
++      const m = runManifest.readManifest(mpath);
++      const seeded = run.marker.seeded;
++      const extraOutbox = (await client.query("INSERT INTO public.pg_sync_outbox (aggregate_type, aggregate_id, sync_revision, event_type) VALUES ('hazard',$1,99,'upsert') RETURNING id", [seeded.hazard])).rows[0].id;
++      const rp = cliReportPath('p05');
++      const { cli, report: cr } = runRecoverCli({ tag: run.marker.runTag, reportPath: rp });
++      const res = cr && cr.results && cr.results[0];
++      const cleanup = res && res.cleanup;
++      const preserved = cleanup && cleanup.preservedUncertain || [];
++      const extraPreserved = preserved.some((x) => x.kind === 'outbox' && Number(x.id) === Number(extraOutbox));
++      const hazardPreserved = preserved.some((x) => x.kind === 'hazard' && Number(x.id) === Number(seeded.hazard));
++      const pass = cli.status === 3 && cr && cr.allOk === false && cr.overallStatus === OVERALL_STATUS.MANUAL_REVIEW_REQUIRED
++        && cleanup && cleanup.manualReviewRequired === true && cleanup.ok === false
++        && extraPreserved && hazardPreserved
++        && await rowExists(client, 'outbox', extraOutbox) && await rowExists(client, 'hazard', seeded.hazard)
++        && await rowExists(client, 'outbox', seeded.outbox) && await rowExists(client, 'version', seeded.version) && await rowExists(client, 'audit', seeded.audit)
++        && !(await rowExists(client, 'patrol', seeded.patrol)) && !(await rowExists(client, 'attachment', seeded.attachment))
++        && runManifest.readManifest(mpath).status === 'manual_review';
++      setCase('P0_5_unrecorded_dependent_row_blocks_parent_delete', {
++        pass, runTag: run.marker.runTag, recoveryExitCode: cli.status,
++        summary: cr && { allOk: cr.allOk, overallStatus: cr.overallStatus, exitCode: cr.exitCode, manualReviewRequired: cr.manualReviewRequired, recovered: cr.recovered, failed: cr.failed },
++        deleted: cleanup && cleanup.deleted, extraPreserved, hazardPreserved, preserved,
++        extraOutboxId: Number(extraOutbox), hazardRowsPreserved: await rowExists(client, 'hazard', seeded.hazard),
++        baseOutboxPreserved: await rowExists(client, 'outbox', seeded.outbox), baseVersionPreserved: await rowExists(client, 'version', seeded.version), baseAuditPreserved: await rowExists(client, 'audit', seeded.audit),
++        unrelatedOwnedRowsDeleted: !(await rowExists(client, 'patrol', seeded.patrol)) && !(await rowExists(client, 'attachment', seeded.attachment)), reportPath: rp,
++      });
++      await forceDeleteRunRows(client, m, { hazard: [seeded.hazard], outbox: [extraOutbox, seeded.outbox], version: [seeded.version], audit: [seeded.audit], patrol: [seeded.patrol], attachment: [seeded.attachment] });
++    }
++
++    // ---- P0-3 legacy FIX03 1.1.0 manifest compatibility: readable, fail-closed preservation, no unsafe deletion ----
++    {
++      const run = await forceKillAndConfirmOrphan('legacy');
++      const mpath = run.marker.manifestPath;
++      const m = runManifest.readManifest(mpath);
++      const seeded = run.marker.seeded;
++      m.schemaVersion = 'HSE-FIX03-ACCEPTANCE-FIX03-RUN-MANIFEST-1.1.0';
++      delete m.identityPairs;
++      m.records = { employee: m.records.employee, user: m.records.user, binding: m.records.binding, hazard: m.records.hazard, patrol: m.records.patrol, attachment: m.records.attachment };
++      delete m.loginAttemptIds; delete m.outboxIds; delete m.versionIds; delete m.auditIds;
++      runManifest.writeManifestAtomic(mpath, m);
++      const rp = cliReportPath('legacy');
++      const { cli, report: cr } = runRecoverCli({ tag: run.marker.runTag, reportPath: rp });
++      const res = cr && cr.results && cr.results[0];
++      const cleanup = res && res.cleanup;
++      const preserved = cleanup && cleanup.preservedUncertain || [];
++      const legacyPreserved = preserved.some((x) => x.kind === 'loginAttempt') && preserved.some((x) => x.kind === 'outbox');
++      const pass = rp && (cli.status === 3 || cli.status === 1) && cr && cr.allOk === false
++        && legacyPreserved && await rowExists(client, 'login', seeded.loginAttempt) && await rowExists(client, 'outbox', seeded.outbox)
++        && await rowExists(client, 'hazard', seeded.hazard);
++      setCase('P0_3_legacy_FIX03_manifest_fail_closed_compatibility', {
++        pass, runTag: run.marker.runTag, recoveryExitCode: cli.status,
++        summary: cr && { allOk: cr.allOk, overallStatus: cr.overallStatus, exitCode: cr.exitCode, manualReviewRequired: cr.manualReviewRequired, recovered: cr.recovered, failed: cr.failed, inputErrors: cr.inputErrors },
++        legacyPreserved, preserved, rowsPreserved: {
++          login: await rowExists(client, 'login', seeded.loginAttempt), outbox: await rowExists(client, 'outbox', seeded.outbox),
++          hazard: await rowExists(client, 'hazard', seeded.hazard), version: await rowExists(client, 'version', seeded.version), audit: await rowExists(client, 'audit', seeded.audit),
++        }, reportPath: rp,
++      });
++      await forceDeleteRunRows(client, m, { hazard: [seeded.hazard], outbox: [seeded.outbox], version: [seeded.version], audit: [seeded.audit], login: [seeded.loginAttempt] });
++    }
++  } catch (e) {
++    report.allPass = false;
++    report.error = String(e && e.stack || e);
++  } finally {
++    await client.end().catch(() => {});
++  }
++  console.log(JSON.stringify(report, null, 2));
++  if (OUT) fs.writeFileSync(OUT, JSON.stringify(report, null, 2) + '\n');
++  process.exitCode = report.allPass ? 0 : 1;
++})();
+diff --git a/server/scripts/lib/fix03-run-manifest.cjs b/server/scripts/lib/fix03-run-manifest.cjs
+index b48e2e67..816fa2eb 100644
+--- a/server/scripts/lib/fix03-run-manifest.cjs
++++ b/server/scripts/lib/fix03-run-manifest.cjs
+@@ -26,27 +26,32 @@ const path = require('path');
+ const crypto = require('crypto');
+ const safety = require('./fix03-test-safety.cjs');
+ 
+-const MANIFEST_SCHEMA_VERSION = 'HSE-FIX03-ACCEPTANCE-FIX03-RUN-MANIFEST-1.1.0';
++const MANIFEST_SCHEMA_VERSION = 'HSE-FIX03-ACCEPTANCE-FIX04-RUN-MANIFEST-1.2.0';
++const LEGACY_FIX03_SCHEMA_VERSION = 'HSE-FIX03-ACCEPTANCE-FIX03-RUN-MANIFEST-1.1.0';
++const LEGACY_FIX02_SCHEMA_VERSION = 'HSE-FIX03-ACCEPTANCE-FIX02-RUN-MANIFEST-1.0.0';
+ const SUPPORTED_MANIFEST_SCHEMA_VERSIONS = Object.freeze([
+-  'HSE-FIX03-ACCEPTANCE-FIX02-RUN-MANIFEST-1.0.0',
++  LEGACY_FIX02_SCHEMA_VERSION,
++  LEGACY_FIX03_SCHEMA_VERSION,
+   MANIFEST_SCHEMA_VERSION,
+ ]);
+ const MANIFEST_STATUSES = Object.freeze(['active', 'pending_commit', 'cleaned', 'recovered', 'manual_review']);
+ const TERMINAL_STATUSES = Object.freeze(['cleaned', 'recovered', 'manual_review']);
+-const RECORD_KINDS = Object.freeze(['employee', 'user', 'binding', 'hazard', 'patrol', 'attachment']);
++const RECORD_KINDS = Object.freeze(['employee', 'user', 'binding', 'hazard', 'patrol', 'attachment', 'loginAttempt', 'outbox', 'version', 'audit']);
+ const OVERALL_STATUS = Object.freeze({
+   ALL_AUTO_SUCCESS: 'all_auto_success',
+   MANUAL_REVIEW_REQUIRED: 'manual_review_required',
+   RECOVERY_FAILED: 'recovery_failed',
+   INPUT_OR_IDENTITY_ERROR: 'input_or_identity_error',
++  LOCK_BUSY_RETRY_REQUIRED: 'lock_busy_retry_required',
+ });
+ const RECOVERY_EXIT_CODES = Object.freeze({
+   [OVERALL_STATUS.ALL_AUTO_SUCCESS]: 0,
+   [OVERALL_STATUS.RECOVERY_FAILED]: 1,
+   [OVERALL_STATUS.INPUT_OR_IDENTITY_ERROR]: 2,
+   [OVERALL_STATUS.MANUAL_REVIEW_REQUIRED]: 3,
++  [OVERALL_STATUS.LOCK_BUSY_RETRY_REQUIRED]: 4,
+ });
+-const EMPTY_RECORDS = () => ({ employee: [], user: [], binding: [], hazard: [], patrol: [], attachment: [] });
++const EMPTY_RECORDS = () => ({ employee: [], user: [], binding: [], hazard: [], patrol: [], attachment: [], loginAttempt: [], outbox: [], version: [], audit: [] });
+ 
+ function nowIso() { return new Date().toISOString(); }
+ 
+@@ -93,8 +98,10 @@ function validateManifest(manifest, options = {}) {
+     assertManifest(Array.isArray(manifest[key]) && manifest[key].length > 0 && manifest[key].every((x) => typeof x === 'string' && x.length > 0), 'MANIFEST_SCHEMA_INVALID', `manifest.${key} must be a non-empty string array`);
+   }
+   assertManifest(isPlainObject(manifest.records), 'MANIFEST_SCHEMA_INVALID', 'manifest.records missing');
++  const legacyOptionalKinds = ['loginAttempt', 'outbox', 'version', 'audit'];
+   for (const kind of RECORD_KINDS) {
+     const arr = manifest.records[kind];
++    if (arr === undefined && manifest.schemaVersion !== MANIFEST_SCHEMA_VERSION && legacyOptionalKinds.includes(kind)) continue;
+     assertManifest(Array.isArray(arr), 'MANIFEST_SCHEMA_INVALID', `manifest.records.${kind} must be an array`);
+     for (const rec of arr) {
+       assertManifest(isPlainObject(rec), 'MANIFEST_SCHEMA_INVALID', `manifest.records.${kind} entry must be an object`);
+@@ -104,13 +111,35 @@ function validateManifest(manifest, options = {}) {
+   }
+   assertManifest(manifest.attempts === undefined || (Number.isInteger(manifest.attempts) && manifest.attempts >= 0), 'MANIFEST_SCHEMA_INVALID', 'manifest.attempts invalid');
+   assertManifest(manifest.cleanupHistory === undefined || Array.isArray(manifest.cleanupHistory), 'MANIFEST_SCHEMA_INVALID', 'manifest.cleanupHistory invalid');
+-  for (const legacy of ['employeeIds', 'userIds', 'bindingIds', 'hazardIds', 'patrolIds', 'attachmentIds']) {
++  for (const legacy of ['employeeIds', 'userIds', 'bindingIds', 'hazardIds', 'patrolIds', 'attachmentIds', 'loginAttemptIds', 'outboxIds', 'versionIds', 'auditIds']) {
+     assertManifest(manifest[legacy] === undefined || Array.isArray(manifest[legacy]), 'MANIFEST_SCHEMA_INVALID', `manifest.${legacy} invalid`);
+   }
++  const isFix04 = manifest.schemaVersion === MANIFEST_SCHEMA_VERSION;
++  if (isFix04 || manifest.identityPairs !== undefined) {
++    assertManifest(isPlainObject(manifest.identityPairs), 'MANIFEST_SCHEMA_INVALID', 'manifest.identityPairs missing or invalid');
++    for (const key of ['employees', 'users', 'bindings']) {
++      assertManifest(Array.isArray(manifest.identityPairs[key]), 'MANIFEST_SCHEMA_INVALID', `manifest.identityPairs.${key} must be an array`);
++    }
++    for (const p of manifest.identityPairs.employees) {
++      assertManifest(isPlainObject(p) && typeof p.phone === 'string' && p.phone.length > 0 && typeof p.employeeCode === 'string' && p.employeeCode.length > 0, 'MANIFEST_SCHEMA_INVALID', 'manifest.identityPairs.employees entry invalid');
++    }
++    for (const p of manifest.identityPairs.users) {
++      assertManifest(isPlainObject(p) && typeof p.username === 'string' && p.username.length > 0 && typeof p.phone === 'string' && p.phone.length > 0 && Number.isInteger(Number(p.employeeId)) && Number(p.employeeId) > 0, 'MANIFEST_SCHEMA_INVALID', 'manifest.identityPairs.users entry invalid');
++    }
++    for (const p of manifest.identityPairs.bindings) {
++      assertManifest(isPlainObject(p) && typeof p.appid === 'string' && p.appid.length > 0 && typeof p.openid === 'string' && p.openid.length > 0 && Number.isInteger(Number(p.userId)) && Number(p.userId) > 0 && Number.isInteger(Number(p.employeeId)) && Number(p.employeeId) > 0, 'MANIFEST_SCHEMA_INVALID', 'manifest.identityPairs.bindings entry invalid');
++    }
++  }
+   return manifest;
+ }
+ 
+ function createManifest({ runTag, db, appid, identities }) {
++  const employees = [];
++  const phones = Array.isArray(identities.phones) ? identities.phones : [];
++  const employeeCodes = Array.isArray(identities.employeeCodes) ? identities.employeeCodes : [];
++  for (let i = 0; i < Math.min(phones.length, employeeCodes.length); i += 1) {
++    employees.push({ phone: phones[i], employeeCode: employeeCodes[i] });
++  }
+   const base = {
+     schemaVersion: MANIFEST_SCHEMA_VERSION,
+     runTag,
+@@ -123,10 +152,12 @@ function createManifest({ runTag, db, appid, identities }) {
+     phones: identities.phones,
+     employeeCodes: identities.employeeCodes,
+     openids: Object.values(identities.openids),
++    identityPairs: { employees, users: [], bindings: [] },
+     records: EMPTY_RECORDS(),
+     // Legacy flat arrays are informational only; strict cleanup uses records
+     // with proofs and run-scoped discovery. They are kept in sync for humans.
+     employeeIds: [], userIds: [], bindingIds: [], hazardIds: [], patrolIds: [], attachmentIds: [],
++    loginAttemptIds: [], outboxIds: [], versionIds: [], auditIds: [],
+     attempts: 0,
+     cleanupHistory: [],
+   };
+@@ -170,8 +201,15 @@ function writeManifestAtomic(file, manifest, options = {}) {
+     stage = 'rename';
+     io.renameSync(tmp, file);
+     stage = 'fsync_dir';
+-    fsyncDirectory(dir, io, options);
+-    return file;
++    const dirFsync = fsyncDirectory(dir, io, options);
++    return {
++      file,
++      directoryFsyncSupported: dirFsync.supported === true,
++      directoryFsyncSynced: dirFsync.synced === true,
++      directoryFsyncReason: dirFsync.reason || null,
++      directoryFsyncErrorCode: dirFsync.errorCode || null,
++      platform: process.platform,
++    };
+   } catch (e) {
+     if (fd !== null) { try { io.closeSync(fd); } catch (_) {} }
+     try { if (io.existsSync(tmp)) io.unlinkSync(tmp); } catch (_) {}
+@@ -203,9 +241,28 @@ function readManifest(file) {
+ function addRecord(manifest, kind, record, legacyKey) {
+   if (!manifest.records) manifest.records = EMPTY_RECORDS();
+   if (!Array.isArray(manifest.records[kind])) manifest.records[kind] = [];
++  if (manifest.identityPairs !== undefined) {
++    if (!isPlainObject(manifest.identityPairs)) manifest.identityPairs = { employees: [], users: [], bindings: [] };
++    for (const key of ['employees', 'users', 'bindings']) if (!Array.isArray(manifest.identityPairs[key])) manifest.identityPairs[key] = [];
++  }
+   const id = Number(record.id);
+   if (!Number.isFinite(id)) throw new Error(`invalid ${kind} id: ${record.id}`);
+   const normalized = { ...record, id };
++  if (manifest.identityPairs !== undefined) {
++    if (kind === 'employee' && typeof normalized.phone === 'string' && typeof normalized.employeeCode === 'string'
++      && !manifest.identityPairs.employees.some((p) => p.phone === normalized.phone && p.employeeCode === normalized.employeeCode)) {
++      manifest.identityPairs.employees.push({ phone: normalized.phone, employeeCode: normalized.employeeCode });
++    }
++    if (kind === 'user' && typeof normalized.username === 'string' && typeof normalized.phone === 'string' && Number.isInteger(Number(normalized.employeeId))
++      && !manifest.identityPairs.users.some((p) => p.username === normalized.username && p.phone === normalized.phone && Number(p.employeeId) === Number(normalized.employeeId))) {
++      manifest.identityPairs.users.push({ username: normalized.username, phone: normalized.phone, employeeId: Number(normalized.employeeId) });
++    }
++    if (kind === 'binding' && typeof normalized.appid === 'string' && typeof normalized.openid === 'string'
++      && Number.isInteger(Number(normalized.userId)) && Number.isInteger(Number(normalized.employeeId))
++      && !manifest.identityPairs.bindings.some((p) => p.appid === normalized.appid && p.openid === normalized.openid && Number(p.userId) === Number(normalized.userId) && Number(p.employeeId) === Number(normalized.employeeId))) {
++      manifest.identityPairs.bindings.push({ appid: normalized.appid, openid: normalized.openid, userId: Number(normalized.userId), employeeId: Number(normalized.employeeId) });
++    }
++  }
+   const existing = manifest.records[kind].find((x) => Number(x.id) === id);
+   if (!existing) manifest.records[kind].push(normalized);
+   if (legacyKey && Array.isArray(manifest[legacyKey]) && !manifest[legacyKey].includes(id)) manifest[legacyKey].push(id);
+@@ -239,13 +296,63 @@ function mergeCandidates(manifestKindRecords, discoveredRows, toRecord, proofLab
+   return { candidates, added };
+ }
+ 
++function hasDelimitedToken(value, token) {
++  if (typeof value !== 'string' || typeof token !== 'string' || !value || !token) return false;
++  const escaped = token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
++  return new RegExp(`(^|[^A-Za-z0-9])${escaped}($|[^A-Za-z0-9])`).test(value);
++}
++
++function hasRunTagPathSegment(value, token) {
++  if (typeof value !== 'string' || typeof token !== 'string' || !value || !token) return false;
++  const escaped = token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
++  return new RegExp(`(^|/)${escaped}(/|$)`).test(value);
++}
++
++/**
++ * FIX04: trusted run identity pairings.
++ * For FIX04 manifests, identityPairs is authoritative and records are never
++ * used to widen it. For legacy FIX02/FIX03 manifests (which predate the
++ * identityPairs field) pairings are derived only from the manifest's own
++ * captured records, never from independent flat arrays.
++ */
++function getTrustedPairs(manifest) {
++  if (manifest.identityPairs !== undefined) {
++    return {
++      employees: manifest.identityPairs.employees.map((p) => ({ phone: p.phone, employeeCode: p.employeeCode })),
++      users: manifest.identityPairs.users.map((p) => ({ username: p.username, phone: p.phone, employeeId: Number(p.employeeId) })),
++      bindings: manifest.identityPairs.bindings.map((p) => ({ appid: p.appid, openid: p.openid, userId: Number(p.userId), employeeId: Number(p.employeeId) })),
++    };
++  }
++  const employees = [];
++  const users = [];
++  const bindings = [];
++  const addEmp = (p) => { if (!employees.some((x) => x.phone === p.phone && x.employeeCode === p.employeeCode)) employees.push(p); };
++  const addUser = (p) => { if (!users.some((x) => x.username === p.username && x.phone === p.phone && x.employeeId === p.employeeId)) users.push(p); };
++  const addBind = (p) => { if (!bindings.some((x) => x.appid === p.appid && x.openid === p.openid && x.userId === p.userId && x.employeeId === p.employeeId)) bindings.push(p); };
++  for (const r of recordsOf(manifest, 'employee')) {
++    if (typeof r.phone === 'string' && r.phone && typeof r.employeeCode === 'string' && r.employeeCode) addEmp({ phone: r.phone, employeeCode: r.employeeCode });
++  }
++  for (const r of recordsOf(manifest, 'user')) {
++    if (typeof r.username === 'string' && r.username && typeof r.phone === 'string' && r.phone && Number.isInteger(Number(r.employeeId)) && Number(r.employeeId) > 0) {
++      addUser({ username: r.username, phone: r.phone, employeeId: Number(r.employeeId) });
++    }
++  }
++  for (const r of recordsOf(manifest, 'binding')) {
++    if (typeof r.appid === 'string' && r.appid && typeof r.openid === 'string' && r.openid && Number.isInteger(Number(r.userId)) && Number(r.userId) > 0 && Number.isInteger(Number(r.employeeId)) && Number(r.employeeId) > 0) {
++      addBind({ appid: r.appid, openid: r.openid, userId: Number(r.userId), employeeId: Number(r.employeeId) });
++    }
++  }
++  return { employees, users, bindings };
++}
++
+ async function cleanupRunStrict(client, manifest) {
+   validateManifest(manifest);
+   safety.validateTargetConfig(manifest.database);
+   const runTag = manifest.runTag;
+   const phones = manifest.phones || [];
+-  const openids = manifest.openids || [];
+   const employeeCodes = manifest.employeeCodes || [];
++  const openids = manifest.openids || [];
++  const trusted = getTrustedPairs(manifest);
+   const deleted = {
+     outbox: 0, versions: 0, hazardAudit: 0, hazards: 0, patrolOutbox: 0, patrols: 0,
+     attachments: 0, bindings: 0, loginAttempts: 0, users: 0, employees: 0,
+@@ -253,225 +360,427 @@ async function cleanupRunStrict(client, manifest) {
+   const preservedUncertain = [];
+   const skippedAbsent = [];
+   const discoveredUnrecorded = [];
+-  const residual = { employees: 0, users: 0, bindings: 0, hazards: 0, patrols: 0, attachments: 0, outbox: 0, versions: 0 };
+-  const owned = { employee: [], user: [], binding: [], hazard: [], patrol: [], attachment: [] };
++  const residual = { employees: 0, users: 0, bindings: 0, hazards: 0, patrols: 0, attachments: 0, outbox: 0, versions: 0, audit: 0 };
++  const owned = { employee: [], user: [], binding: [], hazard: [], patrol: [], attachment: [], loginAttempt: [], outbox: [], version: [], audit: [] };
++  const queryOne = async (sql, params) => (await client.query(sql, params)).rows[0].n;
+ 
+   await client.query('BEGIN');
+   try {
+-    // ---- run-scoped discovery: covers committed rows whose IDs were not yet
+-    // persisted in the manifest (e.g. crash between DB COMMIT and manifest
+-    // write). Discovery uses only unique run identities/proofs; rows that
+-    // already have a manifest record keep that record for strict proof check.
+-    const dEmp = (await client.query(
+-      'SELECT id, phone, employee_code FROM public.employee WHERE phone = ANY($1::text[]) AND employee_code = ANY($2::text[])',
+-      [phones, employeeCodes]
+-    )).rows;
++    // ---- FIX04 discovery is broad on purpose: rows that merely share a run
++    // phone/employee/user are candidates only. Every candidate must still pass
++    // an exact manifest pairing + row self-proof + SQL recheck before DELETE.
++    const employeePhones = Array.from(new Set([...phones, ...trusted.employees.map((p) => p.phone)]));
++    const employeeCodeList = Array.from(new Set([...employeeCodes, ...trusted.employees.map((p) => p.employeeCode)]));
++    const dEmp = (employeePhones.length || employeeCodeList.length) ? (await client.query(
++      'SELECT id, phone, employee_code FROM public.employee WHERE phone = ANY($1::text[]) OR employee_code = ANY($2::text[])',
++      [employeePhones, employeeCodeList]
++    )).rows : [];
+     const empMerge = mergeCandidates(recordsOf(manifest, 'employee'), dEmp,
+       (row) => ({ id: Number(row.id), phone: row.phone, employeeCode: row.employee_code }),
+-      { kind: 'employee', proof: 'phone+employee_code in run manifest' });
++      { kind: 'employee', proof: 'candidate via run phone/employee_code; exact pair must match manifest identityPairs' });
+     discoveredUnrecorded.push(...empMerge.added);
+     const empCandidates = empMerge.candidates;
+-    const allEmpIds = empCandidates.map((e) => Number(e.id));
+ 
+-    const dUser = (await client.query(
+-      'SELECT id, username, phone, employee_id FROM public.users WHERE username = ANY($1::text[]) AND phone = ANY($1::text[])',
+-      [phones]
+-    )).rows;
++    // ---- classify employees: id + exact (phone, employee_code) pair from manifest ----
++    if (empCandidates.length) {
++      const rows = (await client.query('SELECT id, phone, employee_code FROM public.employee WHERE id = ANY($1::bigint[])', [empCandidates.map((r) => r.id)])).rows;
++      const byId = new Map(rows.map((r) => [Number(r.id), r]));
++      for (const rec of empCandidates) {
++        const row = byId.get(Number(rec.id));
++        if (!row) { skippedAbsent.push({ kind: 'employee', id: rec.id }); continue; }
++        const recPairOk = typeof rec.phone === 'string' && rec.phone.length > 0 && typeof rec.employeeCode === 'string' && rec.employeeCode.length > 0;
++        const rowPairOk = row.phone === rec.phone && row.employee_code === rec.employeeCode;
++        const manifestPairOk = trusted.employees.some((p) => p.phone === row.phone && p.employeeCode === row.employee_code);
++        if (recPairOk && rowPairOk && manifestPairOk) owned.employee.push({ ...rec, row });
++        else preservedUncertain.push({ kind: 'employee', id: rec.id, reason: 'phone+employee_code exact pair proof mismatch', observed: { phone: row.phone, employee_code: row.employee_code } });
++      }
++    }
++    const candidateEmpIds = Array.from(new Set([
++      ...recordsOf(manifest, 'employee').map((r) => Number(r.id)),
++      ...dEmp.map((r) => Number(r.id)),
++    ]));
++    const provenEmpIds = owned.employee.map((r) => Number(r.id));
++    const candidateEmpIdSet = new Set(candidateEmpIds);
++    const provenEmpIdSet = new Set(provenEmpIds);
++
++    // ---- users discovery: broad candidate via run phone/username/employee_id ----
++    const usernames = Array.from(new Set([...phones, ...trusted.users.map((p) => p.username)]));
++    const userPhones = Array.from(new Set([...phones, ...trusted.users.map((p) => p.phone)]));
++    const dUser = (usernames.length || userPhones.length || candidateEmpIds.length) ? (await client.query(
++      'SELECT id, username, phone, employee_id FROM public.users WHERE username = ANY($1::text[]) OR phone = ANY($2::text[]) OR employee_id = ANY($3::int[])',
++      [usernames, userPhones, candidateEmpIds]
++    )).rows : [];
+     const userMerge = mergeCandidates(recordsOf(manifest, 'user'), dUser,
+       (row) => ({ id: Number(row.id), username: row.username, phone: row.phone, employeeId: Number(row.employee_id) }),
+-      { kind: 'user', proof: 'username+phone in run manifest' });
++      { kind: 'user', proof: 'candidate via run username/phone/employee; exact triple must match manifest identityPairs' });
+     discoveredUnrecorded.push(...userMerge.added);
+     const userCandidates = userMerge.candidates;
+-    const allUserIds = userCandidates.map((u) => Number(u.id));
+ 
++    // ---- classify users: id + exact (username, phone, employee_id) triple ----
++    if (userCandidates.length) {
++      const rows = (await client.query('SELECT id, username, phone, employee_id FROM public.users WHERE id = ANY($1::int[])', [userCandidates.map((r) => r.id)])).rows;
++      const byId = new Map(rows.map((r) => [Number(r.id), r]));
++      for (const rec of userCandidates) {
++        const row = byId.get(Number(rec.id));
++        if (!row) { skippedAbsent.push({ kind: 'user', id: rec.id }); continue; }
++        const recOk = typeof rec.username === 'string' && rec.username.length > 0 && typeof rec.phone === 'string' && rec.phone.length > 0
++          && Number.isInteger(Number(rec.employeeId)) && Number(rec.employeeId) > 0;
++        const rowOk = row.username === rec.username && row.phone === rec.phone && Number(row.employee_id) === Number(rec.employeeId);
++        const manifestPairOk = trusted.users.some((p) => p.username === row.username && p.phone === row.phone && p.employeeId === Number(row.employee_id));
++        if (recOk && rowOk && manifestPairOk) owned.user.push({ ...rec, row });
++        else preservedUncertain.push({ kind: 'user', id: rec.id, reason: 'username+phone+employee_id exact triple proof mismatch', observed: { username: row.username, phone: row.phone, employee_id: row.employee_id } });
++      }
++    }
++    const candidateUserIds = Array.from(new Set([
++      ...recordsOf(manifest, 'user').map((r) => Number(r.id)),
++      ...dUser.map((r) => Number(r.id)),
++    ]));
++    const provenUserIds = owned.user.map((r) => Number(r.id));
++    const candidateUserIdSet = new Set(candidateUserIds);
++    const provenUserIdSet = new Set(provenUserIds);
++
++    // ---- bindings discovery: appid + any candidate openid/user_id/employee_id ----
++    const bindOpenids = Array.from(new Set([...openids, ...trusted.bindings.map((p) => p.openid)]));
++    const bindUserIds = Array.from(new Set([...candidateUserIds, ...trusted.bindings.map((p) => p.userId)]));
++    const bindEmpIds = Array.from(new Set([...candidateEmpIds, ...trusted.bindings.map((p) => p.employeeId)]));
+     const dBind = (await client.query(
+-      'SELECT id, appid, openid, user_id, employee_id FROM public.wechat_user_bindings WHERE appid = $1 AND openid = ANY($2::text[])',
+-      [manifest.appid, openids]
++      'SELECT id, appid, openid, user_id, employee_id FROM public.wechat_user_bindings WHERE appid = $1 AND (openid = ANY($2::text[]) OR user_id = ANY($3::int[]) OR employee_id = ANY($4::int[]))',
++      [manifest.appid, bindOpenids, bindUserIds, bindEmpIds]
+     )).rows;
+     const bindMerge = mergeCandidates(recordsOf(manifest, 'binding'), dBind,
+       (row) => ({ id: Number(row.id), appid: row.appid, openid: row.openid, userId: Number(row.user_id), employeeId: Number(row.employee_id) }),
+-      { kind: 'binding', proof: 'appid+openid in run manifest' });
++      { kind: 'binding', proof: 'candidate via run appid/identity; exact quadruple must match manifest identityPairs' });
+     discoveredUnrecorded.push(...bindMerge.added);
+     const bindCandidates = bindMerge.candidates;
++    if (bindCandidates.length) {
++      const rows = (await client.query('SELECT id, appid, openid, user_id, employee_id FROM public.wechat_user_bindings WHERE id = ANY($1::bigint[])', [bindCandidates.map((r) => r.id)])).rows;
++      const byId = new Map(rows.map((r) => [Number(r.id), r]));
++      for (const rec of bindCandidates) {
++        const row = byId.get(Number(rec.id));
++        if (!row) { skippedAbsent.push({ kind: 'binding', id: rec.id }); continue; }
++        const recOk = typeof rec.appid === 'string' && rec.appid === manifest.appid && typeof rec.openid === 'string' && rec.openid.length > 0
++          && Number.isInteger(Number(rec.userId)) && Number(rec.userId) > 0 && Number.isInteger(Number(rec.employeeId)) && Number(rec.employeeId) > 0;
++        const rowOk = row.appid === rec.appid && row.openid === rec.openid && Number(row.user_id) === Number(rec.userId) && Number(row.employee_id) === Number(rec.employeeId);
++        const manifestPairOk = trusted.bindings.some((p) => p.appid === row.appid && p.openid === row.openid && p.userId === Number(row.user_id) && p.employeeId === Number(row.employee_id));
++        const parentIdsOk = provenEmpIdSet.has(Number(row.employee_id)) && provenUserIdSet.has(Number(row.user_id));
++        if (recOk && rowOk && manifestPairOk && parentIdsOk) owned.binding.push({ ...rec, row });
++        else preservedUncertain.push({ kind: 'binding', id: rec.id, reason: 'appid+openid+user_id+employee_id exact proof mismatch', observed: { appid: row.appid, openid: row.openid, user_id: row.user_id, employee_id: row.employee_id } });
++      }
++    }
+ 
+-    const dHaz = (await client.query(
+-      'SELECT id, description, client_request_id FROM public.hazards WHERE description LIKE $1',
+-      [runTag + '%']
+-    )).rows;
++    // ---- hazards: description must carry the exact runTag prefix ----
++    const dHaz = (await client.query('SELECT id, description, client_request_id FROM public.hazards WHERE description LIKE $1', [runTag + '%'])).rows;
+     const hazMerge = mergeCandidates(recordsOf(manifest, 'hazard'), dHaz,
+       (row) => ({ id: Number(row.id), descriptionPrefix: runTag, clientRequestId: row.client_request_id }),
+-      { kind: 'hazard', proof: 'description prefix equals runTag' });
++      { kind: 'hazard', proof: 'candidate via description prefix=runTag; exact client_request_id must match manifest record' });
+     discoveredUnrecorded.push(...hazMerge.added);
+     const hazCandidates = hazMerge.candidates;
++    if (hazCandidates.length) {
++      const rows = (await client.query('SELECT id, description, client_request_id FROM public.hazards WHERE id = ANY($1::bigint[])', [hazCandidates.map((r) => r.id)])).rows;
++      const byId = new Map(rows.map((r) => [Number(r.id), r]));
++      for (const rec of hazCandidates) {
++        const row = byId.get(Number(rec.id));
++        if (!row) { skippedAbsent.push({ kind: 'hazard', id: rec.id }); continue; }
++        const descOk = typeof row.description === 'string' && row.description.startsWith(runTag)
++          && (rec.descriptionPrefix === undefined || rec.descriptionPrefix === runTag);
++        const cidOk = typeof rec.clientRequestId === 'string' && rec.clientRequestId.length > 0 && row.client_request_id === rec.clientRequestId;
++        if (descOk && cidOk) owned.hazard.push({ ...rec, row });
++        else preservedUncertain.push({ kind: 'hazard', id: rec.id, reason: 'description/client_request_id proof mismatch', observed: { description: row.description, client_request_id: row.client_request_id } });
++      }
++    }
+ 
+-    const dPatrol = allEmpIds.length ? (await client.query(
++    // ---- patrols: broad candidate by run employees; proof requires runTag token in client_request_id ----
++    const dPatrol = provenEmpIds.length ? (await client.query(
+       'SELECT id, client_request_id, submitter_employee_id FROM public.grid_inspection_records WHERE submitter_employee_id = ANY($1::bigint[])',
+-      [allEmpIds]
++      [provenEmpIds]
+     )).rows : [];
+     const patrolMerge = mergeCandidates(recordsOf(manifest, 'patrol'), dPatrol,
+       (row) => ({ id: Number(row.id), clientRequestId: row.client_request_id, submitterEmployeeId: Number(row.submitter_employee_id) }),
+-      { kind: 'patrol', proof: 'submitter_employee_id proven run employee' });
++      { kind: 'patrol', proof: 'candidate via run employee; client_request_id must carry exact runTag token and match manifest' });
+     discoveredUnrecorded.push(...patrolMerge.added);
+     const patrolCandidates = patrolMerge.candidates;
++    if (patrolCandidates.length) {
++      const rows = (await client.query('SELECT id, client_request_id, submitter_employee_id FROM public.grid_inspection_records WHERE id = ANY($1::bigint[])', [patrolCandidates.map((r) => r.id)])).rows;
++      const byId = new Map(rows.map((r) => [Number(r.id), r]));
++      for (const rec of patrolCandidates) {
++        const row = byId.get(Number(rec.id));
++        if (!row) { skippedAbsent.push({ kind: 'patrol', id: rec.id }); continue; }
++        const recOk = typeof rec.clientRequestId === 'string' && rec.clientRequestId.length > 0
++          && Number.isInteger(Number(rec.submitterEmployeeId)) && Number(rec.submitterEmployeeId) > 0;
++        const cidOk = recOk && row.client_request_id === rec.clientRequestId && hasDelimitedToken(rec.clientRequestId, runTag);
++        const submitterOk = recOk && Number(row.submitter_employee_id) === Number(rec.submitterEmployeeId) && provenEmpIdSet.has(Number(row.submitter_employee_id));
++        if (cidOk && submitterOk) owned.patrol.push({ ...rec, row });
++        else preservedUncertain.push({ kind: 'patrol', id: rec.id, reason: 'client_request_id runTag token/submitter proof mismatch', observed: { client_request_id: row.client_request_id, submitter_employee_id: row.submitter_employee_id } });
++      }
++    }
+ 
+-    const dAtt = allUserIds.length ? (await client.query(
++    // ---- attachments: broad candidate by run uploader; proof requires runTag-scoped object_key ----
++    const dAtt = provenUserIds.length ? (await client.query(
+       'SELECT id, uploader_user_id, object_key FROM public.biz_attachments WHERE uploader_user_id = ANY($1::int[])',
+-      [allUserIds]
++      [provenUserIds]
+     )).rows : [];
+     const attMerge = mergeCandidates(recordsOf(manifest, 'attachment'), dAtt,
+       (row) => ({ id: Number(row.id), uploaderUserId: Number(row.uploader_user_id), objectKey: row.object_key }),
+-      { kind: 'attachment', proof: 'uploader_user_id proven run user' });
++      { kind: 'attachment', proof: 'candidate via run uploader; object_key must carry exact runTag namespace and match manifest' });
+     discoveredUnrecorded.push(...attMerge.added);
+     const attCandidates = attMerge.candidates;
+-
+-    // ---- classify hazards (proof: id + description prefix + client_request_id) ----
+-    const hRecs = hazCandidates;
+-    if (hRecs.length) {
+-      const rows = (await client.query('SELECT id, description, client_request_id FROM public.hazards WHERE id = ANY($1::bigint[])', [hRecs.map((r) => r.id)])).rows;
++    if (attCandidates.length) {
++      const rows = (await client.query('SELECT id, uploader_user_id, object_key FROM public.biz_attachments WHERE id = ANY($1::bigint[])', [attCandidates.map((r) => r.id)])).rows;
+       const byId = new Map(rows.map((r) => [Number(r.id), r]));
+-      for (const rec of hRecs) {
++      for (const rec of attCandidates) {
+         const row = byId.get(Number(rec.id));
+-        if (!row) { skippedAbsent.push({ kind: 'hazard', id: rec.id }); continue; }
+-        const descOk = typeof row.description === 'string' && row.description.startsWith(runTag);
+-        const cidOk = !rec.clientRequestId || row.client_request_id === rec.clientRequestId;
+-        if (descOk && cidOk) owned.hazard.push({ ...rec, row });
+-        else preservedUncertain.push({ kind: 'hazard', id: rec.id, reason: 'description/client_request_id proof mismatch', observed: { description: row.description, client_request_id: row.client_request_id } });
++        if (!row) { skippedAbsent.push({ kind: 'attachment', id: rec.id }); continue; }
++        const recOk = Number.isInteger(Number(rec.uploaderUserId)) && Number(rec.uploaderUserId) > 0 && typeof rec.objectKey === 'string' && rec.objectKey.length > 0;
++        const uploaderOk = recOk && Number(row.uploader_user_id) === Number(rec.uploaderUserId) && provenUserIdSet.has(Number(row.uploader_user_id));
++        const keyOk = recOk && row.object_key === rec.objectKey && hasRunTagPathSegment(rec.objectKey, runTag);
++        if (uploaderOk && keyOk) owned.attachment.push({ ...rec, row });
++        else preservedUncertain.push({ kind: 'attachment', id: rec.id, reason: 'uploader_user_id/object_key runTag namespace proof mismatch', observed: { uploader_user_id: row.uploader_user_id, object_key: row.object_key } });
+       }
+     }
+-    for (const rec of owned.hazard) {
+-      const id = rec.id;
+-      const o = await client.query("DELETE FROM public.pg_sync_outbox WHERE aggregate_type='hazard' AND aggregate_id=$1", [id]);
+-      deleted.outbox += o.rowCount || 0;
+-      const v = await client.query('DELETE FROM public.hazard_versions WHERE hazard_id=$1', [id]);
+-      deleted.versions += v.rowCount || 0;
+-      const a = await client.query("DELETE FROM public.sys_operation_log WHERE target_type='hazard' AND target_id=$1", [id]);
+-      deleted.hazardAudit += a.rowCount || 0;
+-      const h = await client.query('DELETE FROM public.hazards WHERE id=$1 AND description LIKE $2 AND ($3::text IS NULL OR client_request_id=$3)', [id, runTag + '%', rec.clientRequestId || null]);
+-      deleted.hazards += h.rowCount || 0;
+-    }
+ 
+-    // ---- classify patrols (proof: id + client_request_id + submitter in run employees) ----
+-    const pRecs = patrolCandidates;
+-    if (pRecs.length) {
+-      const rows = (await client.query('SELECT id, client_request_id, submitter_employee_id FROM public.grid_inspection_records WHERE id = ANY($1::bigint[])', [pRecs.map((r) => r.id)])).rows;
+-      const byId = new Map(rows.map((r) => [Number(r.id), r]));
+-      const empIds = allEmpIds;
+-      for (const rec of pRecs) {
+-        const row = byId.get(Number(rec.id));
+-        if (!row) { skippedAbsent.push({ kind: 'patrol', id: rec.id }); continue; }
+-        const cidOk = row.client_request_id === rec.clientRequestId;
+-        const submitterOk = !rec.submitterEmployeeId || Number(row.submitter_employee_id) === Number(rec.submitterEmployeeId);
+-        if (cidOk && submitterOk && inList(row.submitter_employee_id, empIds)) owned.patrol.push({ ...rec, row });
+-        else preservedUncertain.push({ kind: 'patrol', id: rec.id, reason: 'client_request_id/submitter proof mismatch', observed: { client_request_id: row.client_request_id, submitter_employee_id: row.submitter_employee_id } });
++    // ---- login_attempts: P0-3. No phone-only deletion. Only record IDs with
++    // exact self-proof (username + ip_address + success + attempt_time) are
++    // deletable; any other login attempt for a run phone is preserved + manual review.
++    const allowedLoginUsernames = Array.from(new Set([...phones, ...trusted.users.map((p) => p.username)]));
++    const loginRecs = recordsOf(manifest, 'loginAttempt');
++    const loginRecIds = new Set(loginRecs.map((r) => Number(r.id)));
++    const loginRows = allowedLoginUsernames.length ? (await client.query(
++      "SELECT id, username, ip_address, success, attempt_time::text AS attempt_time FROM public.login_attempts WHERE username = ANY($1::text[])",
++      [allowedLoginUsernames]
++    )).rows : [];
++    const loginById = new Map(loginRows.map((r) => [Number(r.id), r]));
++    const recordedLoginIds = new Set();
++    for (const rec of loginRecs) {
++      const row = loginById.get(Number(rec.id));
++      if (!row) { skippedAbsent.push({ kind: 'loginAttempt', id: rec.id }); recordedLoginIds.add(Number(rec.id)); continue; }
++      recordedLoginIds.add(Number(rec.id));
++      const recOk = typeof rec.username === 'string' && rec.username.length > 0 && allowedLoginUsernames.includes(rec.username)
++        && typeof rec.attemptTime === 'string' && rec.attemptTime.length > 0 && typeof rec.success === 'boolean'
++        && Object.prototype.hasOwnProperty.call(rec, 'ipAddress');
++      const rowOk = row.username === rec.username && row.attempt_time === rec.attemptTime
++        && Boolean(row.success) === rec.success
++        && ((rec.ipAddress === null && row.ip_address === null) || row.ip_address === rec.ipAddress);
++      if (recOk && rowOk) owned.loginAttempt.push({ ...rec, row });
++      else preservedUncertain.push({ kind: 'loginAttempt', id: rec.id, reason: 'login_attempt id/username/ip/success/attempt_time proof mismatch', observed: { username: row.username, ip_address: row.ip_address, success: row.success, attempt_time: row.attempt_time } });
++    }
++    for (const row of loginRows) {
++      if (!recordedLoginIds.has(Number(row.id))) {
++        preservedUncertain.push({ kind: 'loginAttempt', id: Number(row.id), reason: 'login attempt for run phone is not recorded in run manifest; preserved (no phone-only deletion)', observed: { username: row.username, ip_address: row.ip_address, success: row.success, attempt_time: row.attempt_time } });
+       }
+     }
+-    for (const rec of owned.patrol) {
+-      const o = await client.query("DELETE FROM public.pg_sync_outbox WHERE aggregate_type='patrol' AND aggregate_id=$1", [rec.id]);
+-      deleted.patrolOutbox += o.rowCount || 0;
+-      const d = await client.query('DELETE FROM public.grid_inspection_records WHERE id=$1 AND client_request_id=$2', [rec.id, rec.clientRequestId]);
+-      deleted.patrols += d.rowCount || 0;
++
++    // ---- dependent rows: pg_sync_outbox / hazard_versions / sys_operation_log ----
++    // FIX04 requires independent manifest capture + row self-proof + proven parent.
++    const taintedHazards = new Set();
++    const taintedPatrols = new Set();
++    const ownedHazSet = new Set(owned.hazard.map((r) => Number(r.id)));
++    const ownedPatrolSet = new Set(owned.patrol.map((r) => Number(r.id)));
++
++    const unrecordedChildren = [];
++    const outboxRecIds = new Set(recordsOf(manifest, 'outbox').map((r) => Number(r.id)));
++    if (owned.hazard.length) {
++      const rows = (await client.query("SELECT id, aggregate_type, aggregate_id, sync_revision, event_type FROM public.pg_sync_outbox WHERE aggregate_type='hazard' AND aggregate_id = ANY($1::bigint[])", [[...ownedHazSet]])).rows;
++      for (const row of rows) if (!outboxRecIds.has(Number(row.id))) { taintedHazards.add(Number(row.aggregate_id)); unrecordedChildren.push({ kind: 'outbox', id: Number(row.id), aggregateType: row.aggregate_type, aggregateId: Number(row.aggregate_id), syncRevision: Number(row.sync_revision), eventType: row.event_type }); }
++    }
++    if (owned.patrol.length) {
++      const rows = (await client.query("SELECT id, aggregate_type, aggregate_id, sync_revision, event_type FROM public.pg_sync_outbox WHERE aggregate_type='patrol' AND aggregate_id = ANY($1::bigint[])", [[...ownedPatrolSet]])).rows;
++      for (const row of rows) if (!outboxRecIds.has(Number(row.id))) { taintedPatrols.add(Number(row.aggregate_id)); unrecordedChildren.push({ kind: 'outbox', id: Number(row.id), aggregateType: row.aggregate_type, aggregateId: Number(row.aggregate_id), syncRevision: Number(row.sync_revision), eventType: row.event_type }); }
++    }
++    const versionRecIds = new Set(recordsOf(manifest, 'version').map((r) => Number(r.id)));
++    if (owned.hazard.length) {
++      const rows = (await client.query('SELECT id, hazard_id, version, change_type, changed_by FROM public.hazard_versions WHERE hazard_id = ANY($1::bigint[])', [[...ownedHazSet]])).rows;
++      for (const row of rows) if (!versionRecIds.has(Number(row.id))) { taintedHazards.add(Number(row.hazard_id)); unrecordedChildren.push({ kind: 'version', id: Number(row.id), hazardId: Number(row.hazard_id), version: row.version, changeType: row.change_type, changedBy: row.changed_by }); }
++    }
++    const auditRecIds = new Set(recordsOf(manifest, 'audit').map((r) => Number(r.id)));
++    if (owned.hazard.length) {
++      const rows = (await client.query("SELECT id, module, action, target_type, target_id FROM public.sys_operation_log WHERE target_type='hazard' AND target_id = ANY($1::bigint[])", [[...ownedHazSet]])).rows;
++      for (const row of rows) if (!auditRecIds.has(Number(row.id))) { taintedHazards.add(Number(row.target_id)); unrecordedChildren.push({ kind: 'audit', id: Number(row.id), module: row.module, action: row.action, targetType: row.target_type, targetId: Number(row.target_id) }); }
++    }
++    for (const c of unrecordedChildren) {
++      preservedUncertain.push({ kind: c.kind, id: c.id, reason: 'dependent row linked to owned parent is not recorded in run manifest; parent preserved for manual review', observed: c });
+     }
+ 
+-    // ---- classify attachments (proof: id + uploader_user_id in run users + object_key) ----
+-    const aRecs = attCandidates;
+-    if (aRecs.length) {
+-      const rows = (await client.query('SELECT id, uploader_user_id, object_key FROM public.biz_attachments WHERE id = ANY($1::bigint[])', [aRecs.map((r) => r.id)])).rows;
++    // classify recorded outbox rows
++    const outboxRecs = recordsOf(manifest, 'outbox');
++    if (outboxRecs.length) {
++      const rows = (await client.query('SELECT id, aggregate_type, aggregate_id, sync_revision, event_type FROM public.pg_sync_outbox WHERE id = ANY($1::bigint[])', [outboxRecs.map((r) => r.id)])).rows;
+       const byId = new Map(rows.map((r) => [Number(r.id), r]));
+-      const userIds = allUserIds;
+-      for (const rec of aRecs) {
++      for (const rec of outboxRecs) {
+         const row = byId.get(Number(rec.id));
+-        if (!row) { skippedAbsent.push({ kind: 'attachment', id: rec.id }); continue; }
+-        const uploaderOk = inList(row.uploader_user_id, userIds) && (!rec.uploaderUserId || Number(row.uploader_user_id) === Number(rec.uploaderUserId));
+-        const keyOk = !rec.objectKey || row.object_key === rec.objectKey;
+-        if (uploaderOk && keyOk) owned.attachment.push({ ...rec, row });
+-        else preservedUncertain.push({ kind: 'attachment', id: rec.id, reason: 'uploader/object_key proof mismatch', observed: { uploader_user_id: row.uploader_user_id, object_key: row.object_key } });
++        if (!row) { skippedAbsent.push({ kind: 'outbox', id: rec.id }); continue; }
++        const recOk = (rec.aggregateType === 'hazard' || rec.aggregateType === 'patrol') && Number.isInteger(Number(rec.aggregateId)) && Number(rec.aggregateId) > 0
++          && Number.isInteger(Number(rec.syncRevision)) && Number(rec.syncRevision) >= 1 && typeof rec.eventType === 'string' && rec.eventType.length > 0;
++        const rowOk = recOk && row.aggregate_type === rec.aggregateType && Number(row.aggregate_id) === Number(rec.aggregateId)
++          && Number(row.sync_revision) === Number(rec.syncRevision) && row.event_type === rec.eventType;
++        const parentOk = rec.aggregateType === 'hazard'
++          ? (ownedHazSet.has(Number(rec.aggregateId)) && !taintedHazards.has(Number(rec.aggregateId)))
++          : (ownedPatrolSet.has(Number(rec.aggregateId)) && !taintedPatrols.has(Number(rec.aggregateId)));
++        if (recOk && rowOk && parentOk) owned.outbox.push({ ...rec, row });
++        else {
++          if (rec.aggregateType === 'hazard' && ownedHazSet.has(Number(rec.aggregateId))) taintedHazards.add(Number(rec.aggregateId));
++          if (rec.aggregateType === 'patrol' && ownedPatrolSet.has(Number(rec.aggregateId))) taintedPatrols.add(Number(rec.aggregateId));
++          preservedUncertain.push({ kind: 'outbox', id: rec.id, reason: 'outbox id/aggregate/revision/event proof mismatch', observed: { aggregate_type: row.aggregate_type, aggregate_id: row.aggregate_id, sync_revision: row.sync_revision, event_type: row.event_type } });
++        }
+       }
+     }
+-    for (const rec of owned.attachment) {
+-      const d = await client.query('DELETE FROM public.biz_attachments WHERE id=$1 AND uploader_user_id=$2 AND ($3::text IS NULL OR object_key=$3)', [rec.id, rec.row.uploader_user_id, rec.objectKey || null]);
+-      deleted.attachments += d.rowCount || 0;
+-    }
+-
+-    // ---- classify bindings (proof: id + appid + run openid) ----
+-    const bRecs = bindCandidates;
+-    if (bRecs.length) {
+-      const rows = (await client.query('SELECT id, appid, openid, user_id, employee_id FROM public.wechat_user_bindings WHERE id = ANY($1::bigint[])', [bRecs.map((r) => r.id)])).rows;
++    // classify recorded versions
++    const versionRecs = recordsOf(manifest, 'version');
++    if (versionRecs.length) {
++      const rows = (await client.query('SELECT id, hazard_id, version, change_type, changed_by FROM public.hazard_versions WHERE id = ANY($1::bigint[])', [versionRecs.map((r) => r.id)])).rows;
+       const byId = new Map(rows.map((r) => [Number(r.id), r]));
+-      for (const rec of bRecs) {
++      for (const rec of versionRecs) {
+         const row = byId.get(Number(rec.id));
+-        if (!row) { skippedAbsent.push({ kind: 'binding', id: rec.id }); continue; }
+-        const appOk = row.appid === manifest.appid;
+-        const openOk = openids.includes(row.openid) && (!rec.openid || row.openid === rec.openid);
+-        if (appOk && openOk) owned.binding.push({ ...rec, row });
+-        else preservedUncertain.push({ kind: 'binding', id: rec.id, reason: 'appid/openid proof mismatch', observed: { appid: row.appid, openid: row.openid } });
++        if (!row) { skippedAbsent.push({ kind: 'version', id: rec.id }); continue; }
++        const recOk = Number.isInteger(Number(rec.hazardId)) && Number(rec.hazardId) > 0 && typeof rec.version === 'string' && rec.version.length > 0 && typeof rec.changeType === 'string' && rec.changeType.length > 0
++          && (rec.changedBy === null || typeof rec.changedBy === 'string');
++        const rowOk = recOk && Number(row.hazard_id) === Number(rec.hazardId) && row.version === rec.version && row.change_type === rec.changeType && row.changed_by === rec.changedBy;
++        const parentOk = recOk && ownedHazSet.has(Number(rec.hazardId)) && !taintedHazards.has(Number(rec.hazardId));
++        if (recOk && rowOk && parentOk) owned.version.push({ ...rec, row });
++        else {
++          if (recOk && ownedHazSet.has(Number(rec.hazardId))) taintedHazards.add(Number(rec.hazardId));
++          preservedUncertain.push({ kind: 'version', id: rec.id, reason: 'hazard_version id/hazard/version/change proof mismatch', observed: { hazard_id: row.hazard_id, version: row.version, change_type: row.change_type, changed_by: row.changed_by } });
++        }
+       }
+     }
+-    for (const rec of owned.binding) {
+-      const d = await client.query('DELETE FROM public.wechat_user_bindings WHERE id=$1 AND appid=$2 AND openid=$3', [rec.id, manifest.appid, rec.row.openid]);
+-      deleted.bindings += d.rowCount || 0;
+-    }
+-
+-    // ---- classify users (proof: id + username/phone captured for this run) ----
+-    const uRecs = userCandidates;
+-    if (uRecs.length) {
+-      const rows = (await client.query('SELECT id, username, phone, employee_id FROM public.users WHERE id = ANY($1::int[])', [uRecs.map((r) => r.id)])).rows;
++    // classify recorded audit rows
++    const auditRecs = recordsOf(manifest, 'audit');
++    if (auditRecs.length) {
++      const rows = (await client.query('SELECT id, module, action, target_type, target_id FROM public.sys_operation_log WHERE id = ANY($1::bigint[])', [auditRecs.map((r) => r.id)])).rows;
+       const byId = new Map(rows.map((r) => [Number(r.id), r]));
+-      for (const rec of uRecs) {
++      for (const rec of auditRecs) {
+         const row = byId.get(Number(rec.id));
+-        if (!row) { skippedAbsent.push({ kind: 'user', id: rec.id }); continue; }
+-        const nameOk = row.username === rec.username && phones.includes(row.username);
+-        const phoneOk = row.phone === rec.phone && phones.includes(row.phone);
+-        const empOk = !rec.employeeId || Number(row.employee_id) === Number(rec.employeeId);
+-        if (nameOk && phoneOk && empOk) owned.user.push({ ...rec, row });
+-        else preservedUncertain.push({ kind: 'user', id: rec.id, reason: 'username/phone/employee proof mismatch', observed: { username: row.username, phone: row.phone, employee_id: row.employee_id } });
++        if (!row) { skippedAbsent.push({ kind: 'audit', id: rec.id }); continue; }
++        const recOk = rec.targetType === 'hazard' && Number.isInteger(Number(rec.targetId)) && Number(rec.targetId) > 0 && typeof rec.module === 'string' && rec.module.length > 0 && typeof rec.action === 'string' && rec.action.length > 0;
++        const rowOk = recOk && row.target_type === rec.targetType && Number(row.target_id) === Number(rec.targetId) && row.module === rec.module && row.action === rec.action;
++        const parentOk = recOk && ownedHazSet.has(Number(rec.targetId)) && !taintedHazards.has(Number(rec.targetId));
++        if (recOk && rowOk && parentOk) owned.audit.push({ ...rec, row });
++        else {
++          if (recOk && ownedHazSet.has(Number(rec.targetId))) taintedHazards.add(Number(rec.targetId));
++          preservedUncertain.push({ kind: 'audit', id: rec.id, reason: 'sys_operation_log id/module/action/target proof mismatch', observed: { module: row.module, action: row.action, target_type: row.target_type, target_id: row.target_id } });
++        }
+       }
+     }
+-    for (const rec of owned.user) {
+-      const d = await client.query('DELETE FROM public.users WHERE id=$1 AND username=$2 AND phone=$3', [rec.id, rec.username, rec.phone]);
+-      deleted.users += d.rowCount || 0;
+-    }
+ 
+-    // ---- classify employees (proof: id + phone + employee_code) ----
+-    const eRecs = empCandidates;
+-    if (eRecs.length) {
+-      const rows = (await client.query('SELECT id, phone, employee_code FROM public.employee WHERE id = ANY($1::bigint[])', [eRecs.map((r) => r.id)])).rows;
+-      const byId = new Map(rows.map((r) => [Number(r.id), r]));
+-      for (const rec of eRecs) {
+-        const row = byId.get(Number(rec.id));
+-        if (!row) { skippedAbsent.push({ kind: 'employee', id: rec.id }); continue; }
+-        const phoneOk = row.phone === rec.phone && phones.includes(row.phone);
+-        const codeOk = row.employee_code === rec.employeeCode && employeeCodes.includes(row.employee_code);
+-        if (phoneOk && codeOk) owned.employee.push({ ...rec, row });
+-        else preservedUncertain.push({ kind: 'employee', id: rec.id, reason: 'phone/employee_code proof mismatch', observed: { phone: row.phone, employee_code: row.employee_code } });
++    // Tainted parents are excluded from deletion and moved to manual review.
++    const removeTainted = (kind, arr, tainted) => {
++      const keep = [];
++      for (const rec of arr) {
++        if (tainted.has(Number(rec.id))) preservedUncertain.push({ kind, id: Number(rec.id), reason: 'parent preserved because a dependent row lacked full manifest proof' });
++        else keep.push(rec);
++      }
++      return keep;
++    };
++    owned.hazard = removeTainted('hazard', owned.hazard, taintedHazards);
++    owned.patrol = removeTainted('patrol', owned.patrol, taintedPatrols);
++    owned.outbox = owned.outbox.filter((r) => (r.aggregateType === 'hazard' ? !taintedHazards.has(Number(r.aggregateId)) : !taintedPatrols.has(Number(r.aggregateId))));
++    owned.version = owned.version.filter((r) => !taintedHazards.has(Number(r.hazardId)));
++    owned.audit = owned.audit.filter((r) => !taintedHazards.has(Number(r.targetId)));
++
++    // FK-safe preservation: a preserved (unproven) child row can still
++    // reference an owned parent user/employee. Deleting that parent would
++    // either fail the whole transaction (foreign_key_violation) or require
++    // deleting the unproven child. Instead, keep the referenced parent too
++    // and add it to preservedUncertain; manual_review covers the whole task.
++    const preservedIdsOf = (kind) => preservedUncertain.filter((x) => x.kind === kind && Number.isInteger(Number(x.id))).map((x) => Number(x.id));
++    const blockedUserIds = new Set();
++    const blockedEmployeeIds = new Set();
++    const collectBlockers = async () => {
++      const attIds = preservedIdsOf('attachment');
++      if (attIds.length) {
++        const rows = (await client.query('SELECT uploader_user_id, uploader_employee_id FROM public.biz_attachments WHERE id = ANY($1::bigint[])', [attIds])).rows;
++        for (const r of rows) { if (r.uploader_user_id != null) blockedUserIds.add(Number(r.uploader_user_id)); if (r.uploader_employee_id != null) blockedEmployeeIds.add(Number(r.uploader_employee_id)); }
++      }
++      const bindIds = preservedIdsOf('binding');
++      if (bindIds.length) {
++        const rows = (await client.query('SELECT user_id, employee_id FROM public.wechat_user_bindings WHERE id = ANY($1::bigint[])', [bindIds])).rows;
++        for (const r of rows) { if (r.user_id != null) blockedUserIds.add(Number(r.user_id)); if (r.employee_id != null) blockedEmployeeIds.add(Number(r.employee_id)); }
+       }
++      const userIdsForEmp = Array.from(new Set([...preservedIdsOf('user'), ...blockedUserIds]));
++      if (userIdsForEmp.length) {
++        const rows = (await client.query('SELECT id, employee_id FROM public.users WHERE id = ANY($1::int[])', [userIdsForEmp])).rows;
++        for (const r of rows) if (r.employee_id != null) blockedEmployeeIds.add(Number(r.employee_id));
++      }
++    };
++    await collectBlockers();
++    const keptUsers = [];
++    for (const rec of owned.user) {
++      if (blockedUserIds.has(Number(rec.id))) preservedUncertain.push({ kind: 'user', id: Number(rec.id), reason: 'preserved dependent row references this owned user; FK-safe preservation' });
++      else keptUsers.push(rec);
++    }
++    owned.user = keptUsers;
++    await collectBlockers();
++    const keptEmployees = [];
++    for (const rec of owned.employee) {
++      if (blockedEmployeeIds.has(Number(rec.id))) preservedUncertain.push({ kind: 'employee', id: Number(rec.id), reason: 'preserved user/attachment/binding references this owned employee; FK-safe preservation' });
++      else keptEmployees.push(rec);
++    }
++    owned.employee = keptEmployees;
++
++    // ---- DELETE phase: deleted children before parents; every DELETE carries
++    // the full WHERE proof captured from manifest + rechecked row. ----
++    for (const rec of owned.outbox) {
++      const d = await client.query('DELETE FROM public.pg_sync_outbox WHERE id=$1 AND aggregate_type=$2 AND aggregate_id=$3 AND sync_revision=$4 AND event_type=$5', [rec.id, rec.aggregateType, rec.aggregateId, rec.syncRevision, rec.eventType]);
++      deleted.outbox += d.rowCount || 0;
++      if (rec.aggregateType === 'patrol') deleted.patrolOutbox += d.rowCount || 0;
++    }
++    for (const rec of owned.version) {
++      const d = await client.query('DELETE FROM public.hazard_versions WHERE id=$1 AND hazard_id=$2 AND version=$3 AND change_type=$4 AND changed_by IS NOT DISTINCT FROM $5', [rec.id, rec.hazardId, rec.version, rec.changeType, rec.changedBy]);
++      deleted.versions += d.rowCount || 0;
++    }
++    for (const rec of owned.audit) {
++      const d = await client.query('DELETE FROM public.sys_operation_log WHERE id=$1 AND target_type=$2 AND target_id=$3 AND module=$4 AND action=$5', [rec.id, rec.targetType, rec.targetId, rec.module, rec.action]);
++      deleted.hazardAudit += d.rowCount || 0;
++    }
++    for (const rec of owned.hazard) {
++      const h = await client.query('DELETE FROM public.hazards WHERE id=$1 AND description LIKE $2 AND client_request_id=$3', [rec.id, runTag + '%', rec.clientRequestId]);
++      deleted.hazards += h.rowCount || 0;
++    }
++    for (const rec of owned.patrol) {
++      const d = await client.query('DELETE FROM public.grid_inspection_records WHERE id=$1 AND client_request_id=$2 AND submitter_employee_id=$3', [rec.id, rec.clientRequestId, rec.submitterEmployeeId]);
++      deleted.patrols += d.rowCount || 0;
++    }
++    for (const rec of owned.attachment) {
++      const d = await client.query('DELETE FROM public.biz_attachments WHERE id=$1 AND uploader_user_id=$2 AND object_key=$3', [rec.id, rec.uploaderUserId, rec.objectKey]);
++      deleted.attachments += d.rowCount || 0;
++    }
++    for (const rec of owned.binding) {
++      const d = await client.query('DELETE FROM public.wechat_user_bindings WHERE id=$1 AND appid=$2 AND openid=$3 AND user_id=$4 AND employee_id=$5', [rec.id, rec.appid, rec.openid, rec.userId, rec.employeeId]);
++      deleted.bindings += d.rowCount || 0;
++    }
++    for (const rec of owned.user) {
++      const d = await client.query('DELETE FROM public.users WHERE id=$1 AND username=$2 AND phone=$3 AND employee_id=$4', [rec.id, rec.username, rec.phone, rec.employeeId]);
++      deleted.users += d.rowCount || 0;
+     }
+     for (const rec of owned.employee) {
+       const d = await client.query('DELETE FROM public.employee WHERE id=$1 AND phone=$2 AND employee_code=$3', [rec.id, rec.phone, rec.employeeCode]);
+       deleted.employees += d.rowCount || 0;
+     }
+-
+-    // Login attempts are scoped by unique per-run phone numbers.
+-    if (phones.length) {
+-      const l = await client.query('DELETE FROM public.login_attempts WHERE username = ANY($1::text[])', [phones]);
+-      deleted.loginAttempts += l.rowCount || 0;
++    for (const rec of owned.loginAttempt) {
++      const d = await client.query('DELETE FROM public.login_attempts WHERE id=$1 AND username=$2 AND ip_address IS NOT DISTINCT FROM $3 AND success=$4 AND attempt_time::text=$5', [rec.id, rec.username, rec.ipAddress, rec.success, rec.attemptTime]);
++      deleted.loginAttempts += d.rowCount || 0;
+     }
+ 
+-    // Residual checks only for records we own/captured.
++    // Resident checks only for records we owned/attempted to delete.
+     const hIds = owned.hazard.map((r) => r.id);
+     const pIds = owned.patrol.map((r) => r.id);
+     const aIds = owned.attachment.map((r) => r.id);
+     const bIds = owned.binding.map((r) => r.id);
+     const uIds = owned.user.map((r) => r.id);
+     const eIds = owned.employee.map((r) => r.id);
+-    const countOne = async (sql, params) => (await client.query(sql, params)).rows[0].n;
+-    residual.employees = eIds.length ? await countOne('SELECT count(*)::int AS n FROM public.employee WHERE id = ANY($1::bigint[])', [eIds]) : 0;
+-    residual.users = uIds.length ? await countOne('SELECT count(*)::int AS n FROM public.users WHERE id = ANY($1::int[])', [uIds]) : 0;
+-    residual.bindings = bIds.length ? await countOne('SELECT count(*)::int AS n FROM public.wechat_user_bindings WHERE id = ANY($1::bigint[])', [bIds]) : 0;
+-    residual.hazards = hIds.length ? await countOne('SELECT count(*)::int AS n FROM public.hazards WHERE id = ANY($1::bigint[])', [hIds]) : 0;
+-    residual.patrols = pIds.length ? await countOne('SELECT count(*)::int AS n FROM public.grid_inspection_records WHERE id = ANY($1::bigint[])', [pIds]) : 0;
+-    residual.attachments = aIds.length ? await countOne('SELECT count(*)::int AS n FROM public.biz_attachments WHERE id = ANY($1::bigint[])', [aIds]) : 0;
+-    residual.outbox = (hIds.length || pIds.length) ? await countOne("SELECT count(*)::int AS n FROM public.pg_sync_outbox WHERE (aggregate_type='hazard' AND aggregate_id = ANY($1::bigint[])) OR (aggregate_type='patrol' AND aggregate_id = ANY($2::bigint[]))", [hIds, pIds]) : 0;
+-    residual.versions = hIds.length ? await countOne('SELECT count(*)::int AS n FROM public.hazard_versions WHERE hazard_id = ANY($1::bigint[])', [hIds]) : 0;
++    const lIds = owned.loginAttempt.map((r) => r.id);
++    const oIds = owned.outbox.map((r) => r.id);
++    const vIds = owned.version.map((r) => r.id);
++    const adIds = owned.audit.map((r) => r.id);
++    residual.employees = eIds.length ? await queryOne('SELECT count(*)::int AS n FROM public.employee WHERE id = ANY($1::bigint[])', [eIds]) : 0;
++    residual.users = uIds.length ? await queryOne('SELECT count(*)::int AS n FROM public.users WHERE id = ANY($1::int[])', [uIds]) : 0;
++    residual.bindings = bIds.length ? await queryOne('SELECT count(*)::int AS n FROM public.wechat_user_bindings WHERE id = ANY($1::bigint[])', [bIds]) : 0;
++    residual.hazards = hIds.length ? await queryOne('SELECT count(*)::int AS n FROM public.hazards WHERE id = ANY($1::bigint[])', [hIds]) : 0;
++    residual.patrols = pIds.length ? await queryOne('SELECT count(*)::int AS n FROM public.grid_inspection_records WHERE id = ANY($1::bigint[])', [pIds]) : 0;
++    residual.attachments = aIds.length ? await queryOne('SELECT count(*)::int AS n FROM public.biz_attachments WHERE id = ANY($1::bigint[])', [aIds]) : 0;
++    residual.loginAttempts = lIds.length ? await queryOne('SELECT count(*)::int AS n FROM public.login_attempts WHERE id = ANY($1::int[])', [lIds]) : 0;
++    residual.outbox = oIds.length ? await queryOne('SELECT count(*)::int AS n FROM public.pg_sync_outbox WHERE id = ANY($1::bigint[])', [oIds]) : 0;
++    residual.versions = vIds.length ? await queryOne('SELECT count(*)::int AS n FROM public.hazard_versions WHERE id = ANY($1::bigint[])', [vIds]) : 0;
++    residual.audit = adIds.length ? await queryOne('SELECT count(*)::int AS n FROM public.sys_operation_log WHERE id = ANY($1::bigint[])', [adIds]) : 0;
+     await client.query('COMMIT');
+   } catch (e) {
+     await client.query('ROLLBACK').catch(() => {});
+@@ -503,13 +812,13 @@ function appendHistory(manifest, entry) {
+ function terminalResult(file, manifest, reason) {
+   if (manifest.status === 'manual_review') {
+     return {
+-      file, runTag: manifest.runTag, skipped: true, ok: false, manualReviewRequired: true,
++      file, runTag: manifest.runTag, skipped: true, terminal: true, ok: false, manualReviewRequired: true,
+       status: 'manual_review', reason: reason || 'status=manual_review',
+       cleanup: manifest.lastCleanup || null,
+     };
+   }
+   return {
+-    file, runTag: manifest.runTag, skipped: true, ok: true, manualReviewRequired: false,
++    file, runTag: manifest.runTag, skipped: true, terminal: true, ok: true, manualReviewRequired: false,
+     status: manifest.status, reason: reason || `status=${manifest.status}`,
+   };
+ }
+@@ -535,7 +844,11 @@ async function recoverManifestFile(file, options = {}) {
+     const lock = await client.query('SELECT pg_try_advisory_lock(hashtext($1)) AS ok', [`FIX02-RECOVER:${manifest.runTag}`]);
+     locked = !!(lock.rows[0] && lock.rows[0].ok);
+     if (!locked) {
+-      return { file, runTag: manifest.runTag, skipped: true, reason: 'concurrent_recovery_lock_busy', databaseIdentity: identity };
++      return {
++        file, runTag: manifest.runTag, skipped: true, terminal: false, lockBusy: true, retryable: true,
++        ok: false, manualReviewRequired: false, status: 'in_progress_other_process',
++        reason: 'concurrent_recovery_lock_busy', databaseIdentity: identity,
++      };
+     }
+     // Re-read under the advisory lock: another recovery may have finished.
+     manifest = readManifest(file);
+@@ -570,21 +883,39 @@ async function recoverManifestFile(file, options = {}) {
+         delete manifest.lastError;
+       }
+       manifest.lastCleanup = cleanup;
+-      writeManifestAtomic(file, manifest);
++      const writeReport = writeManifestAtomic(file, manifest);
+       return {
+         file, runTag: manifest.runTag, skipped: false,
+         ok: cleanup.ok === true && cleanup.manualReviewRequired === false,
+         manualReviewRequired: cleanup.manualReviewRequired === true,
+         status: manifest.status, cleanup, databaseIdentity: identity,
++        manifestDurability: {
++          directoryFsyncSupported: writeReport.directoryFsyncSupported,
++          directoryFsyncSynced: writeReport.directoryFsyncSynced,
++          directoryFsyncReason: writeReport.directoryFsyncReason,
++          directoryFsyncErrorCode: writeReport.directoryFsyncErrorCode,
++          platform: writeReport.platform,
++        },
+       };
+     } catch (e) {
+       manifest.lastError = String(e && e.message || e);
+       appendHistory(manifest, { action: 'recovery', ok: false, error: manifest.lastError, errorCode: e && e.code || null });
+       if (manifest.status !== 'manual_review') manifest.status = 'active';
+-      try { writeManifestAtomic(file, manifest); } catch (writeErr) {
++      let failureWriteReport = null;
++      try { failureWriteReport = writeManifestAtomic(file, manifest); } catch (writeErr) {
+         manifest.lastError += `; manifest_persist_failed=${writeErr && writeErr.code || writeErr && writeErr.message}`;
+       }
+-      return { file, runTag: manifest.runTag, skipped: false, ok: false, manualReviewRequired: false, error: manifest.lastError, errorCode: e && e.code || null, status: manifest.status, databaseIdentity: identity };
++      return {
++        file, runTag: manifest.runTag, skipped: false, ok: false, manualReviewRequired: false,
++        error: manifest.lastError, errorCode: e && e.code || null, status: manifest.status, databaseIdentity: identity,
++        manifestDurability: failureWriteReport ? {
++          directoryFsyncSupported: failureWriteReport.directoryFsyncSupported,
++          directoryFsyncSynced: failureWriteReport.directoryFsyncSynced,
++          directoryFsyncReason: failureWriteReport.directoryFsyncReason,
++          directoryFsyncErrorCode: failureWriteReport.directoryFsyncErrorCode,
++          platform: failureWriteReport.platform,
++        } : null,
++      };
+     }
+   } finally {
+     if (locked) await client.query('SELECT pg_advisory_unlock(hashtext($1))', [`FIX02-RECOVER:${manifest.runTag}`]).catch(() => {});
+@@ -601,12 +932,15 @@ function summarizeRecoveryResults(results, meta = {}) {
+   const processed = results.filter((r) => !r.skipped);
+   const inputErrors = results.filter((r) => r.inputError === true);
+   const manual = results.filter((r) => r.manualReviewRequired === true);
++  const lockBusy = results.filter((r) => r.lockBusy === true || (!r.terminal && r.reason === 'concurrent_recovery_lock_busy'));
+   const failed = results.filter((r) => !r.skipped && r.ok !== true && r.manualReviewRequired !== true && r.inputError !== true);
+   const recovered = results.filter((r) => !r.skipped && r.ok === true && r.manualReviewRequired !== true && r.inputError !== true);
++  const terminal = results.filter((r) => r.skipped === true && r.lockBusy !== true && r.reason !== 'concurrent_recovery_lock_busy');
+   let overallStatus = OVERALL_STATUS.ALL_AUTO_SUCCESS;
+   if (inputErrors.length > 0) overallStatus = OVERALL_STATUS.INPUT_OR_IDENTITY_ERROR;
+   else if (failed.length > 0) overallStatus = OVERALL_STATUS.RECOVERY_FAILED;
+   else if (manual.length > 0) overallStatus = OVERALL_STATUS.MANUAL_REVIEW_REQUIRED;
++  else if (lockBusy.length > 0) overallStatus = OVERALL_STATUS.LOCK_BUSY_RETRY_REQUIRED;
+   const exitCode = RECOVERY_EXIT_CODES[overallStatus];
+   return {
+     generatedAt: nowIso(),
+@@ -614,6 +948,8 @@ function summarizeRecoveryResults(results, meta = {}) {
+     scanned: results.length,
+     processed: processed.length,
+     recovered: recovered.length,
++    terminal: terminal.length,
++    lockBusy: lockBusy.length,
+     manualReviewRequired: manual.length,
+     failed: failed.length,
+     inputErrors: inputErrors.length,
+@@ -646,8 +982,11 @@ async function recoverPendingManifests({ manifestDir, tag = null }) {
+ 
+ module.exports = {
+   MANIFEST_SCHEMA_VERSION,
++  LEGACY_FIX03_SCHEMA_VERSION,
++  LEGACY_FIX02_SCHEMA_VERSION,
+   SUPPORTED_MANIFEST_SCHEMA_VERSIONS,
+   MANIFEST_STATUSES,
++  RECORD_KINDS,
+   OVERALL_STATUS,
+   RECOVERY_EXIT_CODES,
+   resolveManifestDir,
+@@ -655,8 +994,12 @@ module.exports = {
+   validateManifest,
+   manifestFilePath,
+   writeManifestAtomic,
++  fsyncDirectory,
+   readManifest,
+   addRecord,
++  getTrustedPairs,
++  hasDelimitedToken,
++  hasRunTagPathSegment,
+   cleanupRunStrict,
+   recoverManifestFile,
+   recoverPendingManifests,

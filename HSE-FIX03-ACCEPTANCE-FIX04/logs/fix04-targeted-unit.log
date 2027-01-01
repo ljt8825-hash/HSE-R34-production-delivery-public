@@ -1,0 +1,56 @@
+PASS __tests__/fix03-run-manifest-durability.unit.test.js
+  FIX03 WP-B durable manifest writes and schema validation
+    √ atomic write fsyncs temp file before rename and fsyncs directory after rename (15 ms)
+    √ temp file write failure fails safely, keeps original manifest and removes temp file (32 ms)
+    √ temp file fsync failure fails safely, keeps original manifest and cleans temp file (13 ms)
+    √ rename failure fails safely, keeps original manifest and removes temp file (10 ms)
+    √ directory fsync failure is reported as failure, never silent success (5 ms)
+    √ write rejects invalid manifest before touching disk (2 ms)
+    √ readManifest fails closed on truncated json (7 ms)
+    √ readManifest fails closed on missing records (9 ms)
+    √ readManifest fails closed on missing appid (9 ms)
+    √ readManifest fails closed on invalid record id (8 ms)
+    √ readManifest fails closed on unsupported schema (11 ms)
+    √ readManifest fails closed on runTag file mismatch (9 ms)
+    √ legacy FIX02 schema manifest remains readable but new manifests use FIX03 schema (10 ms)
+  FIX03 WP-A recovery aggregate status and exit codes
+    √ all automatic recoveries => allOk=true exit 0
+    √ manual review present => allOk=false and non-zero exit 3 (1 ms)
+    √ partial success + partial manual => allOk=false, recovered counted, exit 3 (1 ms)
+    √ previously recovered skipped task plus another manual-review task => still not allOk, recovered not reprocessed
+    √ skipped manual_review manifest remains unresolved => allOk=false exit 3 (1 ms)
+    √ recovery failure => exit 1; failure dominates manual-review-only exit
+    √ input / identity error => exit 2 dominates other statuses (1 ms)
+    √ zero manifests is a truthful no-op success
+  FIX04 ownership proof schema, lock-busy status and fsync capability
+    √ FIX04 manifest persists explicit employee pairing and records register exact user/binding pairings (11 ms)
+    √ FIX04 manifest rejects missing identityPairs and malformed pairs (1 ms)
+    √ legacy FIX02/FIX03 manifests without FIX04 fields remain readable (8 ms)
+    √ runTag namespace helpers require exact runTag token/segment (2 ms)
+    √ lock busy results are not success; retry status has distinct exit code 4 (2 ms)
+    √ injected real non-platform fsync error is fail-closed and never downgraded to unsupported (5 ms)
+
+PASS __tests__/fix03-test-db-safety.unit.test.js
+  FIX03 acceptance fix01 WP-A test database safety guards
+    √ rejects non-whitelisted DB names and production DB before connection (10 ms)
+    √ rejects remote host, non-whitelisted port and non-whitelisted user (2 ms)
+    √ valid target returns normalized config (1 ms)
+    √ verifies live identity using SELECT only before any write (1 ms)
+    √ rejects unknown identity before any write SQL (1 ms)
+    √ rejects database mismatch before any write SQL
+    √ rejects remote server / port forwarding before any write SQL
+    √ rejects null server addr (unconfirmed identity) before any write SQL
+    √ rejects port mismatch before any write SQL
+    √ rejects listening port mismatch before any write SQL (1 ms)
+    √ rejects user mismatch before any write SQL
+    √ rejects non-PG17 version before any write SQL
+    √ rejects standby instance before any write SQL
+    √ namespace collision rejects and issues SELECT-only probes (1 ms)
+    √ legacy ID-only manifest is rejected before any cleanup SQL (1 ms)
+    √ strict cleanup preserves rows whose ownership proof does not match (4 ms)
+
+Test Suites: 2 passed, 2 total
+Tests:       43 passed, 43 total
+Snapshots:   0 total
+Time:        1.755 s
+Ran all test suites matching __tests__/fix03-run-manifest-durability.unit.test.js|__tests__/fix03-test-db-safety.unit.test.js.
