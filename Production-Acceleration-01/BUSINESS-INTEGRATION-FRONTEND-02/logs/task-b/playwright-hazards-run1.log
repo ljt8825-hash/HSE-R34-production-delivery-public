@@ -1,0 +1,48 @@
+
+Running 4 tests using 1 worker
+
+  x  1 apps\web-naive\e2e\hazard-business-loop.spec.ts:404:3 › BIF-02 隐患业务闭环真实浏览器 E2E › PC 真实 UI 登录→新增→整改→提交复查→复查通过→正式关闭→详情/操作历史；390x844 基础检查 (43.0s)
+  -  2 apps\web-naive\e2e\hazard-business-loop.spec.ts:607:3 › BIF-02 隐患业务闭环真实浏览器 E2E › qa_viewer：UI 不展示写操作入口，浏览器上下文内真实 API 创建/整改/提交复查/复查/关闭全部 403
+  -  3 apps\web-naive\e2e\hazard-business-loop.spec.ts:687:3 › BIF-02 隐患业务闭环真实浏览器 E2E › 网络失败：不产生记录；重试复用同一 clientRequestId 并仅落库 1 条
+  -  4 apps\web-naive\e2e\hazard-business-loop.spec.ts:756:3 › BIF-02 隐患业务闭环真实浏览器 E2E › 连续快速点击保存：仅发出 1 个 POST、库中仅 1 条（前端重复提交防护）
+
+
+  1) apps\web-naive\e2e\hazard-business-loop.spec.ts:404:3 › BIF-02 隐患业务闭环真实浏览器 E2E › PC 真实 UI 登录→新增→整改→提交复查→复查通过→正式关闭→详情/操作历史；390x844 基础检查 
+
+    TimeoutError: locator.click: Timeout 15000ms exceeded.
+    Call log:
+      - waiting for locator('.vxe-body--row').filter({ hasText: 'BIF02-UI-1798768622082 主闭环 消防通道被占用' }).first().locator('button').filter({ hasText: /^\s*整改\s*$/ }).first()
+
+
+      443 |       const hseRow = hazardRow(hsePage, description);
+      444 |       await expect(hseRow).toBeVisible({ timeout: 20_000 });
+    > 445 |       await hseRow.locator('button').filter({ hasText: /^\s*整改\s*$/ }).first().click();
+          |                                                                                ^
+      446 |       const rectifyModal = hsePage.locator('.n-modal').filter({ hasText: '整改提交' }).first();
+      447 |       await expect(rectifyModal).toBeVisible({ timeout: 10_000 });
+      448 |
+        at F:\hse-production-acceleration-01\worktrees\business-integration-frontend-02\安全看板vben\apps\web-naive\e2e\hazard-business-loop.spec.ts:445:80
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ..\..\..\deliveries\business-integration-frontend-02\logs\task-b\artifacts\playwright-output\hazard-business-loop-BIF-0-93540-过→正式关闭→详情-操作历史；390x844-基础检查\test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    attachment #2: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ..\..\..\deliveries\business-integration-frontend-02\logs\task-b\artifacts\playwright-output\hazard-business-loop-BIF-0-93540-过→正式关闭→详情-操作历史；390x844-基础检查\test-failed-2.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ..\..\..\deliveries\business-integration-frontend-02\logs\task-b\artifacts\playwright-output\hazard-business-loop-BIF-0-93540-过→正式关闭→详情-操作历史；390x844-基础检查\error-context.md
+
+    Error Context: ..\..\..\deliveries\business-integration-frontend-02\logs\task-b\artifacts\playwright-output\hazard-business-loop-BIF-0-93540-过→正式关闭→详情-操作历史；390x844-基础检查\error-context.md
+
+    attachment #5: trace (application/zip) ─────────────────────────────────────────────────────────
+    ..\..\..\deliveries\business-integration-frontend-02\logs\task-b\artifacts\playwright-output\hazard-business-loop-BIF-0-93540-过→正式关闭→详情-操作历史；390x844-基础检查\trace.zip
+    Usage:
+
+        pnpm exec playwright show-trace ..\..\..\deliveries\business-integration-frontend-02\logs\task-b\artifacts\playwright-output\hazard-business-loop-BIF-0-93540-过→正式关闭→详情-操作历史；390x844-基础检查\trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  1 failed
+    apps\web-naive\e2e\hazard-business-loop.spec.ts:404:3 › BIF-02 隐患业务闭环真实浏览器 E2E › PC 真实 UI 登录→新增→整改→提交复查→复查通过→正式关闭→详情/操作历史；390x844 基础检查 
+  3 did not run

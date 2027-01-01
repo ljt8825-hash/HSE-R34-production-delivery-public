@@ -1,0 +1,161 @@
+{
+  "task": "HSE-BUSINESS-INTEGRATION-FRONTEND-02",
+  "generatedAt": "2027-01-01T10:16:32.4834445+08:00",
+  "repository": "ljt8825-hash/HSE",
+  "branch": "integration/hse-business-integration-frontend-02",
+  "worktree": "F:\\hse-production-acceleration-01\\worktrees\\business-integration-frontend-02",
+  "worktreeStatus": "clean",
+  "pushedToHseRemote": false,
+  "baselines": {
+    "fixedCodeBaseline": "8370f5c59f39ab80667ddda64691bdde61f75862",
+    "fixedCodeTree": "393864a39e0ecd09949855c193548c34c0e317dd",
+    "fixedDocsBaseline": "917cd34771dc063c3ff6d00f5cd906252d3fd2ba",
+    "fixedDocsTree": "404bcefe6136c10232e2903aace7cdc4fea45fd5"
+  },
+  "finalCoordinates": {
+    "head": "6b16b47fd60f37a439ec71f79b38190dfc1b981e",
+    "tree": "eb101dd687c8b6a92746671901183d98316b359e",
+    "parent": "af6d8fed7ed95cfaa060b8a1b9938565b3fd70bf"
+  },
+  "commits": [
+    {
+      "order": 3,
+      "sha": "6b16b47fd60f37a439ec71f79b38190dfc1b981e",
+      "tree": "eb101dd687c8b6a92746671901183d98316b359e",
+      "parent": "af6d8fed7ed95cfaa060b8a1b9938565b3fd70bf",
+      "subject": "test(audit): refresh T3 SQL audit snapshot for BIF-02 e2e cleanup SQL"
+    },
+    {
+      "order": 2,
+      "sha": "af6d8fed7ed95cfaa060b8a1b9938565b3fd70bf",
+      "tree": "f9773d862376392273fd34fb36e0bd2515f09aad",
+      "parent": "98e2afbeed6ecd1a676d4f920eaf4841b5c11989",
+      "subject": "feat(hazard): add browser closure E2E, UI hardening, and test data cleanup"
+    },
+    {
+      "order": 1,
+      "sha": "98e2afbeed6ecd1a676d4f920eaf4841b5c11989",
+      "tree": "8d9ba05e480a527c53cf2d035b120ecd1b9d3744",
+      "parent": "917cd34771dc063c3ff6d00f5cd906252d3fd2ba",
+      "subject": "test(personnel-insurance): 冻结任务10写路径用例系统时钟到业务日 2026-08-05"
+    }
+  ],
+  "modifiedFiles": 8,
+  "diffStat": {
+    "insertions": 1243,
+    "deletions": 29
+  },
+  "status": {
+    "execution": "COMPLETED",
+    "finalStatusDetail": "COMPLETED — WAITING FOR CHATGPT INDEPENDENT ACCEPTANCE",
+    "technical": "PASS_WITH_GAPS",
+    "production": "PRODUCTION_NOT_READY",
+    "releaseApprovalEligible": false
+  },
+  "host": "Windows 11 local; Node v22.23.2; pnpm 10.33.4; isolated PostgreSQL 17.10 at 127.0.0.1:55437 (synthetic test_* DB only); local Express 127.0.0.1:5800; Vite 127.0.0.1:5174; system Chrome",
+  "tests": {
+    "serverFullJest": {
+      "result": "PASS",
+      "suites": 173,
+      "tests": 2857,
+      "passed": 2857,
+      "failed": 0,
+      "time": "123.883 s",
+      "testedHead": "6b16b47fd60f37a439ec71f79b38190dfc1b981e",
+      "log": "logs/final/jest-full-final.log",
+      "note": "T3 audit snapshot refreshed first; pre-refresh failed run kept at logs/final/jest-full-before-t3-refresh.log (2 suites/3 tests failed because new E2E public.users SQL refs were absent from committed audit JSON)"
+    },
+    "t3WpsRegression": {
+      "result": "PASS",
+      "suites": 2,
+      "tests": 67,
+      "passed": 67,
+      "failed": 0,
+      "log": "logs/final/jest-t3-regression.log"
+    },
+    "browserHazardE2E": {
+      "result": "PASS",
+      "tests": 4,
+      "passed": 4,
+      "failed": 0,
+      "time": "2.3 m",
+      "testedHead": "af6d8fed7ed95cfaa060b8a1b9938565b3fd70bf",
+      "log": "logs/task-b/playwright-hazards.log",
+      "note": "final HEAD adds only T3 audit JSON snapshot, no frontend/browser spec change"
+    },
+    "apiHazardE2E": {
+      "result": "PASS",
+      "runs": 3,
+      "testsPerRun": 3,
+      "passedRuns": 3,
+      "residualAllZero": true,
+      "log": "logs/task-d/run1.log, run2.log, run3.log",
+      "note": "cleans hazards/hazard_versions/hazard_attachments/hse_events/notifications/sys_operation_log/pg_sync_outbox/login_attempts and restores users.last_login_at"
+    },
+    "frontendHazardsVitest": {
+      "result": "PASS",
+      "files": 5,
+      "tests": 51,
+      "passed": 51,
+      "failed": 0,
+      "time": "1.19 s",
+      "testedHead": "af6d8fed7ed95cfaa060b8a1b9938565b3fd70bf",
+      "log": "logs/task-c/vitest-hazards.log"
+    },
+    "frontendProductionBuild": {
+      "result": "PASS",
+      "time": "13.12 s",
+      "testedHead": "af6d8fed7ed95cfaa060b8a1b9938565b3fd70bf",
+      "log": "logs/build/web-naive-build.log"
+    },
+    "frontendTypecheck": {
+      "result": "FAIL",
+      "exitCode": 2,
+      "errorTsLines": 229,
+      "classification": "baseline pre-existing repo-wide TypeScript debt; modified lines not reported; hazards index.vue has pre-existing NStatistic unknown errors",
+      "log": "logs/task-c/typecheck.log"
+    }
+  },
+  "t3SnapshotRefresh": {
+    "reason": "Task D E2E cleanup SQL added 4 public.users refs (hazardBusinessLoop.e2e.test.js lines 90/129/190/191) not in committed T3 audit JSON; first final full Jest failed 2 suites/3 tests",
+    "command": "node server/scripts/audit-t3-schema-compat.cjs --out server/db/audit/t3-schema-compat-audit.json",
+    "occurrences": 3578,
+    "tableReferencesBefore": 260,
+    "tableReferencesAfter": 264,
+    "testOnlyOccurrencesBefore": 165,
+    "testOnlyOccurrencesAfter": 169,
+    "noTestSkippedDeletedOrWeakened": true
+  },
+  "auditInputs": {
+    "taskA": "logs/task-a/task-a-report.md + before/after/full logs",
+    "taskE": "analysis/E-LEGACY-HAZARD-DATA-RELATION-AUDIT.md/.json (read-only; synthetic DBs empty for B-generation tables; production data not evaluated)",
+    "taskF": "analysis/F-PRODUCTION-GO-LIVE-BLOCKER-REGISTER.md/.json + F-SHORTEST-CRITICAL-PATH.md (13 domains, B-01..B-12 blocking, B-13 non-blocking alone; production realtime items NOT_CONFIRMED/NOT_RUN)"
+  },
+  "exclusions": [
+    "logs/task-b/artifacts-run1/html-report (duplicate Playwright HTML report containing 16.5MB trace zip)",
+    "logs/task-b/artifacts-run1/playwright-output/.../trace.zip (duplicate 16.5MB trace archive)",
+    "logs/task-b/artifacts-run2/html-report (duplicate historical HTML report)"
+  ],
+  "excludedArtifactsNote": "Excluded only oversized duplicate Playwright trace/html archive copies of historical runs to keep the public evidence repository within practical size; all final-run artifacts (logs/task-b/artifacts including html-report, 20 screenshots, cleanup/network/console/page-errors/playwright-report JSON), run2 screenshots/JSONs, run1 failure screenshots/error-context/playwright-report JSON and raw run1/run2 logs are included; excluded files remain in the local delivery directory.",
+  "notExecuted": [
+    "production PostgreSQL read/DDL/DML/migration/backfill/backup-restore drill",
+    "production deploy/restart/traffic switch/rollback/Nginx/Cloudflare/certificate config",
+    "real Feishu/COS/WeChat mini-program/Tencent Cloud integration",
+    "real production accounts/passwords/tokens/personal information operations",
+    "cleanup of old test_bif_01_hazard_e2e_v2 residue (recorded only)",
+    "remaining old test debt (B-13) and repo-wide typecheck debt",
+    "B-05 legacy hazard authority/migration business decision; E report D-1..D-6 / O-1..O-5",
+    "browser E2E rerun on final HEAD 6b16b47f (binding af6d8fed; final delta is T3 audit JSON only)"
+  ],
+  "protectedBoundaries": [
+    "main and PR #7 not modified",
+    "HSE business code/branch not pushed to remote",
+    "G:\\hse-dashboard and D:\\WeChatProjects\\miniprogram-1 not modified",
+    "no production DB connection/read/write/DDL/DML/backfill",
+    "no production deploy/restart/traffic switch/rollback/config change",
+    "no new dependencies/Docker/WSL installed",
+    "all DB evidence from isolated test_* synthetic DBs on 127.0.0.1:55437",
+    "public upload scanned for secrets/tokens/private keys/passwords in DB URLs/real PII/production data; synthetic fixtures documented separately",
+    "evidence upload success does not equal ChatGPT independent acceptance or production READY"
+  ]
+}

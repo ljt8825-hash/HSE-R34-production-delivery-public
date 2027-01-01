@@ -1,0 +1,89 @@
+diff --git a/server/db/audit/t3-schema-compat-audit.json b/server/db/audit/t3-schema-compat-audit.json
+index aba58d87..c653f095 100644
+--- a/server/db/audit/t3-schema-compat-audit.json
++++ b/server/db/audit/t3-schema-compat-audit.json
+@@ -68,7 +68,7 @@
+   "summary": {
+     "scannedJsFiles": 1127,
+     "scannedSqlSourceFiles": 212,
+-    "totalOccurrences": 3574,
++    "totalOccurrences": 3578,
+     "distinctTargetTablesWithReferences": [
+       "employee",
+       "employee_assignment",
+@@ -236,13 +236,13 @@
+         ]
+       },
+       "users": {
+-        "totalOccurrences": 346,
++        "totalOccurrences": 350,
+         "columnReferences": 82,
+-        "tableReferences": 260,
++        "tableReferences": 264,
+         "joinReferences": 4,
+         "runtimeStaticOccurrences": 166,
+         "runtimeDynamicOccurrences": 15,
+-        "testOnlyOccurrences": 165,
++        "testOnlyOccurrences": 169,
+         "distinctColumnsReferenced": [
+           "department",
+           "id"
+@@ -42422,6 +42422,58 @@
+       "area": "test",
+       "clause": "FROM"
+     },
++    {
++      "table": "users",
++      "column": null,
++      "file": "server/__tests__/e2e/hazardBusinessLoop.e2e.test.js",
++      "line": 90,
++      "refType": "table",
++      "codeCategory": "test-only",
++      "attribution": "explicit-qualified",
++      "sqlSnippet": "SELECT (SELECT count(*)::int FROM public.hazards WHERE id = ANY($1::bigint[])) AS hazards, (SELECT count(*)::int FROM public.hazard_versions WHERE hazard_id = ANY($1::bigint[])) AS hazard_versions, (SELECT count(*)::int FROM public.hazard_attachments WHERE hazard_id = ANY($1::bigint[])) AS hazard_attachments, (SELECT count(*)::int FROM public.hse_events WHER...",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "FROM"
++    },
++    {
++      "table": "users",
++      "column": null,
++      "file": "server/__tests__/e2e/hazardBusinessLoop.e2e.test.js",
++      "line": 129,
++      "refType": "table",
++      "codeCategory": "test-only",
++      "attribution": "explicit-qualified",
++      "sqlSnippet": "SELECT username, last_login_at::text AS last_login FROM public.users WHERE username = ANY($1::text[])",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "FROM"
++    },
++    {
++      "table": "users",
++      "column": null,
++      "file": "server/__tests__/e2e/hazardBusinessLoop.e2e.test.js",
++      "line": 190,
++      "refType": "table",
++      "codeCategory": "test-only",
++      "attribution": "explicit-qualified",
++      "sqlSnippet": "UPDATE public.users SET last_login_at = NULL WHERE username = $1",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "UPDATE"
++    },
++    {
++      "table": "users",
++      "column": null,
++      "file": "server/__tests__/e2e/hazardBusinessLoop.e2e.test.js",
++      "line": 191,
++      "refType": "table",
++      "codeCategory": "test-only",
++      "attribution": "explicit-qualified",
++      "sqlSnippet": "UPDATE public.users SET last_login_at = $1::timestamp WHERE username = $2",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "UPDATE"
++    },
+     {
+       "table": "users",
+       "column": null,

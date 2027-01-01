@@ -1,0 +1,177 @@
+{
+  "task": "HSE-BUSINESS-INTEGRATION-FRONTEND-02",
+  "scannedAt": "2027-01-01T10:17:10.3873628+08:00",
+  "scope": "All text-like files in upload staging before final ZIP/SHA256SUMS generation (ZIP contains the same files plus this scan report).",
+  "classification": "PASS_WITH_DOCUMENTED_SYNTHETIC_FIXTURES",
+  "realSecretsFound": false,
+  "productionDataFound": false,
+  "realPersonalInformationFound": false,
+  "ruleSummary": [
+    {
+      "rule": "github_token",
+      "occurrences": 0
+    },
+    {
+      "rule": "private_key",
+      "occurrences": 0
+    },
+    {
+      "rule": "aws_access_key",
+      "occurrences": 0
+    },
+    {
+      "rule": "url_with_password",
+      "occurrences": 0
+    },
+    {
+      "rule": "openai_style_key",
+      "occurrences": 1
+    },
+    {
+      "rule": "jwt_token",
+      "occurrences": 0
+    }
+  ],
+  "reviewFindings": [],
+  "syntheticPasswordOccurrences": 10,
+  "syntheticPlaceholderIdentityOccurrences": 6,
+  "externalDomains": [
+    "http://127.0.0.1",
+    "http://localhost",
+    "http://www.w3.org",
+    "https://doc.vben.pro",
+    "https://goo.gl",
+    "https://react.dev",
+    "https://rolldown.rs"
+  ],
+  "unexpectedExternalDomains": [],
+  "notes": [
+    "Scanned for GitHub tokens, private keys, AWS keys, database URLs with embedded passwords, OpenAI-style keys, and JWT-like tokens.",
+    "Hse@2026Test appears only as a local synthetic template test account password in test evidence/patch context; it is not a production credential and grants nothing outside local isolated synthetic test PG/Express.",
+    "13800138000 and admin@example.com appear only in test logs/fixtures as synthetic mock user values; no real personal information is included.",
+    "No production database dump, production connection string, production host/domain, production data, or real Feishu/COS/Tencent Cloud credentials included.",
+    "Browser E2E network/console logs auth request/response bodies redacted; only synthetic /api/hazards payloads recorded.",
+    "All database evidence is from isolated test_* databases on 127.0.0.1:55437."
+  ],
+  "findings": [
+    {
+      "rule": "openai_style_key",
+      "file": "logs/build/web-naive-build.log",
+      "line": 369,
+      "excerpt": "dist/js/risk-profile-detail-DLWMFi6s.js 17.95 kB",
+      "classification": "FALSE_POSITIVE_BUILT_ASSET_FILENAME (substring sk-profile-detail-* inside dist/js/risk-profile-detail-*.js build log line)"
+    },
+    {
+      "rule": "synthetic_test_password",
+      "file": "logs/browser-e2e/probe-hazards.cjs",
+      "line": 11,
+      "excerpt": "await page.locator('input[name=\"password\"]').fill('Hse@2026Test');",
+      "classification": "SYNTHETIC_LOCAL_TEST_FIXTURE_NOT_PRODUCTION_CREDENTIAL (local isolated test_* template qa_* accounts only; documented; grants nothing outside local synthetic PG/Express)"
+    },
+    {
+      "rule": "synthetic_test_password",
+      "file": "logs/browser-e2e/probe-hazards2.cjs",
+      "line": 25,
+      "excerpt": "await login(page, 'qa_admin', 'Hse@2026Test');",
+      "classification": "SYNTHETIC_LOCAL_TEST_FIXTURE_NOT_PRODUCTION_CREDENTIAL (local isolated test_* template qa_* accounts only; documented; grants nothing outside local synthetic PG/Express)"
+    },
+    {
+      "rule": "synthetic_test_password",
+      "file": "logs/browser-e2e/probe-login2.cjs",
+      "line": 14,
+      "excerpt": "await page.locator('input[name=\"password\"]').fill('Hse@2026Test');",
+      "classification": "SYNTHETIC_LOCAL_TEST_FIXTURE_NOT_PRODUCTION_CREDENTIAL (local isolated test_* template qa_* accounts only; documented; grants nothing outside local synthetic PG/Express)"
+    },
+    {
+      "rule": "synthetic_test_password",
+      "file": "logs/browser-e2e/probe-login3.cjs",
+      "line": 15,
+      "excerpt": "await page.locator('input[name=\"password\"]').fill('Hse@2026Test');",
+      "classification": "SYNTHETIC_LOCAL_TEST_FIXTURE_NOT_PRODUCTION_CREDENTIAL (local isolated test_* template qa_* accounts only; documented; grants nothing outside local synthetic PG/Express)"
+    },
+    {
+      "rule": "synthetic_test_password",
+      "file": "logs/browser-e2e/probe-login4.cjs",
+      "line": 14,
+      "excerpt": "await page.locator('input[name=\"password\"]').fill('Hse@2026Test');",
+      "classification": "SYNTHETIC_LOCAL_TEST_FIXTURE_NOT_PRODUCTION_CREDENTIAL (local isolated test_* template qa_* accounts only; documented; grants nothing outside local synthetic PG/Express)"
+    },
+    {
+      "rule": "synthetic_test_password",
+      "file": "logs/final/jest-full-before-t3-refresh.log",
+      "line": 6821,
+      "excerpt": "√ 强临时密码 Hse@2026Test 通过校验、bcrypt 哈希后 UPDATE 并写审计 (266 ms)",
+      "classification": "SYNTHETIC_LOCAL_TEST_FIXTURE_NOT_PRODUCTION_CREDENTIAL (local isolated test_* template qa_* accounts only; documented; grants nothing outside local synthetic PG/Express)"
+    },
+    {
+      "rule": "synthetic_test_password",
+      "file": "logs/final/jest-full-final.log",
+      "line": 1303,
+      "excerpt": "√ 强临时密码 Hse@2026Test 通过校验、bcrypt 哈希后 UPDATE 并写审计 (255 ms)",
+      "classification": "SYNTHETIC_LOCAL_TEST_FIXTURE_NOT_PRODUCTION_CREDENTIAL (local isolated test_* template qa_* accounts only; documented; grants nothing outside local synthetic PG/Express)"
+    },
+    {
+      "rule": "synthetic_test_password",
+      "file": "logs/task-a/jest-full.log",
+      "line": 6134,
+      "excerpt": "√ 强临时密码 Hse@2026Test 通过校验、bcrypt 哈希后 UPDATE 并写审计 (253 ms)",
+      "classification": "SYNTHETIC_LOCAL_TEST_FIXTURE_NOT_PRODUCTION_CREDENTIAL (local isolated test_* template qa_* accounts only; documented; grants nothing outside local synthetic PG/Express)"
+    },
+    {
+      "rule": "synthetic_test_password",
+      "file": "patches/02-TASK-B-C-D.patch",
+      "line": 28,
+      "excerpt": "const PWD = 'Hse@2026Test';",
+      "classification": "SYNTHETIC_LOCAL_TEST_FIXTURE_NOT_PRODUCTION_CREDENTIAL (local isolated test_* template qa_* accounts only; documented; grants nothing outside local synthetic PG/Express)"
+    },
+    {
+      "rule": "synthetic_test_password",
+      "file": "patches/ALL.patch",
+      "line": 28,
+      "excerpt": "const PWD = 'Hse@2026Test';",
+      "classification": "SYNTHETIC_LOCAL_TEST_FIXTURE_NOT_PRODUCTION_CREDENTIAL (local isolated test_* template qa_* accounts only; documented; grants nothing outside local synthetic PG/Express)"
+    },
+    {
+      "rule": "synthetic_placeholder_identity",
+      "file": "logs/final/jest-full-before-t3-refresh.log",
+      "line": 7438,
+      "excerpt": "2027-01-01 10:11:15.339 \u001b[34mdebug\u001b[39m: [Auth/Login] 用户查询完成 {\"module\":\"auth\",\"service\":\"safety-dashboard-server\",\"version\":\"4.1\",\"env\":\"test\",\"username\":\"admin\",\"rowCount\":1,\"user",
+      "classification": "SYNTHETIC_TEST_PLACEHOLDER_IN_TEST_LOG_OR_FIXTURE (not real personal information)"
+    },
+    {
+      "rule": "synthetic_placeholder_identity",
+      "file": "logs/final/jest-full-before-t3-refresh.log",
+      "line": 7449,
+      "excerpt": "2027-01-01 10:11:15.415 \u001b[32minfo\u001b[39m: [Auth/Login] 登录流程成功 {\"module\":\"auth\",\"service\":\"safety-dashboard-server\",\"version\":\"4.1\",\"env\":\"test\",\"user\":{\"id\":1,\"username\":\"admin\",\"rea",
+      "classification": "SYNTHETIC_TEST_PLACEHOLDER_IN_TEST_LOG_OR_FIXTURE (not real personal information)"
+    },
+    {
+      "rule": "synthetic_placeholder_identity",
+      "file": "logs/final/jest-full-final.log",
+      "line": 3177,
+      "excerpt": "2027-01-01 10:14:25.647 \u001b[34mdebug\u001b[39m: [Auth/Login] 用户查询完成 {\"module\":\"auth\",\"service\":\"safety-dashboard-server\",\"version\":\"4.1\",\"env\":\"test\",\"username\":\"admin\",\"rowCount\":1,\"user",
+      "classification": "SYNTHETIC_TEST_PLACEHOLDER_IN_TEST_LOG_OR_FIXTURE (not real personal information)"
+    },
+    {
+      "rule": "synthetic_placeholder_identity",
+      "file": "logs/final/jest-full-final.log",
+      "line": 3188,
+      "excerpt": "2027-01-01 10:14:25.716 \u001b[32minfo\u001b[39m: [Auth/Login] 登录流程成功 {\"module\":\"auth\",\"service\":\"safety-dashboard-server\",\"version\":\"4.1\",\"env\":\"test\",\"user\":{\"id\":1,\"username\":\"admin\",\"rea",
+      "classification": "SYNTHETIC_TEST_PLACEHOLDER_IN_TEST_LOG_OR_FIXTURE (not real personal information)"
+    },
+    {
+      "rule": "synthetic_placeholder_identity",
+      "file": "logs/task-a/jest-full.log",
+      "line": 6751,
+      "excerpt": "2027-01-01 09:48:04.006 \u001b[34mdebug\u001b[39m: [Auth/Login] 用户查询完成 {\"module\":\"auth\",\"service\":\"safety-dashboard-server\",\"version\":\"4.1\",\"env\":\"test\",\"username\":\"admin\",\"rowCount\":1,\"user",
+      "classification": "SYNTHETIC_TEST_PLACEHOLDER_IN_TEST_LOG_OR_FIXTURE (not real personal information)"
+    },
+    {
+      "rule": "synthetic_placeholder_identity",
+      "file": "logs/task-a/jest-full.log",
+      "line": 6762,
+      "excerpt": "2027-01-01 09:48:04.076 \u001b[32minfo\u001b[39m: [Auth/Login] 登录流程成功 {\"module\":\"auth\",\"service\":\"safety-dashboard-server\",\"version\":\"4.1\",\"env\":\"test\",\"user\":{\"id\":1,\"username\":\"admin\",\"rea",
+      "classification": "SYNTHETIC_TEST_PLACEHOLDER_IN_TEST_LOG_OR_FIXTURE (not real personal information)"
+    }
+  ]
+}

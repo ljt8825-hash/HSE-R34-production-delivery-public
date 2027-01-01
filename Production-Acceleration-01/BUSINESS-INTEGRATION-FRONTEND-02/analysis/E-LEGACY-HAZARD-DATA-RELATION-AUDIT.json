@@ -1,0 +1,295 @@
+{
+  "task": {
+    "code": "HSE-BUSINESS-INTEGRATION-FRONTEND-02",
+    "subtask": "E",
+    "title": "新旧隐患数据结构关系与迁移影响 · 只读专项审计",
+    "repoReadOnlyRef": "F:\\hse-production-acceleration-01\\worktrees\\business-integration-frontend-02",
+    "baselineHead": "917cd347",
+    "businessCommit": "8370f5c5",
+    "auditTimeHead": "98e2afbe",
+    "auditTimeHeadNote": "917cd347 为 98e2afbe 祖先（merge-base 校验通过）；工作区含他人未提交改动，本审计未改动仓库文件",
+    "auditDate": "2027-01-01",
+    "readOnly": true,
+    "writesPerformed": ["F:\\hse-production-acceleration-01\\deliveries\\business-integration-frontend-02\\analysis\\E-LEGACY-HAZARD-DATA-RELATION-AUDIT.md", "F:\\hse-production-acceleration-01\\deliveries\\business-integration-frontend-02\\analysis\\E-LEGACY-HAZARD-DATA-RELATION-AUDIT.json"],
+    "productionTouched": false,
+    "ddlDmlBackfillMigrationRun": false
+  },
+  "databaseScope": {
+    "host": "127.0.0.1",
+    "port": 55437,
+    "user": "postgres",
+    "auth": "trust",
+    "psqlPath": "D:\\PostgreSQL\\17\\bin\\psql.exe",
+    "queries": ["SELECT", "information_schema", "pg_catalog"],
+    "forbidden": ["腾讯云生产库", "未知库", "DDL", "DML", "回填", "迁移", "删除", "权威关系改写"]
+  },
+  "summary": {
+    "generations": 3,
+    "finding": "代码库内并存三代隐患相关结构：A 代 public.hazards（正式台账）、B 代 hazard_record + rectification_task/action/review_record（检查中心闭环）、C 代 hse_rectifications/hse_reviews/hse_tasks（历史工作流台账）。A↔B 无声明式外键，仅以 hazards.hazard_source 文本标记桥接；pending-approval 关联列在隔离库部分落地但值为 NULL。",
+    "coreHazardStatisticsSource": "hazards",
+    "mixedInSameMetric": false,
+    "crossReportInconsistencyRisk": true,
+    "productionAuthoritativeTableDecided": false
+  },
+  "tables": [
+    {
+      "generation": "A",
+      "schema": "public",
+      "name": "hazards",
+      "role": "正式隐患台账（PC / 移动端 / 告警 / 核心统计读写对象）",
+      "primaryKey": "id bigserial PRIMARY KEY",
+      "foreignKeys": [
+        { "column": "checker_id", "references": "employee(id)", "onDelete": "SET NULL", "source": "server/sql/hse_employee_master_v68_extension.sql:95-104" },
+        { "column": "fixer_id", "references": "employee(id)", "onDelete": "SET NULL", "source": "server/sql/hse_employee_master_v68_extension.sql:100-104" }
+      ],
+      "declaredFkToOtherHazardTables": false,
+      "ddlSources": [
+        { "file": "sql/unified_schema.sql", "lines": "374-396", "category": "历史扩展 SQL" },
+        { "file": "scripts/import_schema.sql", "lines": "350-372", "category": "历史导入 schema" },
+        { "file": "server/db/migrations/010_r04_mobile_v1_operations.sql", "lines": "29-54", "category": "正式迁移链" },
+        { "file": "server/db/migrations/012_runtime_module_tables.sql", "lines": "99-103,369-392", "category": "正式迁移链" }
+      ],
+      "indexes": [
+        "ux_hazards_client_request_id (unique, partial) — 010:254-255",
+        "idx_hazards_township/submitter/assignee — 010:256-261",
+        "idx_hazards_hazard_type/responsible_id/grid_id/risk_level/responsible_dept_id — 012:388-392",
+        "idx_haz_no/date/township/status/level/deadline/fixdate/deleted — unified_schema.sql:414-421"
+      ],
+      "relatedTables": [
+        { "name": "hazard_attachments", "source": "012:12-27; hazardService.js:105", "relation": "hazard_id 逻辑关联，无 FK" },
+        { "name": "hazard_versions", "source": "012:29-38; hazardService.js:125", "relation": "hazard_id 逻辑关联，无 FK" },
+        { "name": "risk_hazard_links", "source": "012:73-83", "relation": "risk_id,hazard_id 多对多，唯一联合索引" }
+      ]
+    },
+    {
+      "generation": "B",
+      "schema": "public",
+      "name": "hazard_record",
+      "role": "检查中心隐患记录",
+      "primaryKey": "id bigserial PRIMARY KEY",
+      "foreignKeys": [],
+      "declaredFkToOtherHazardTables": false,
+      "ddlSources": [
+        { "file": "server/sql/hse_employee_master_v64_extension.sql", "lines": "269-302", "category": "历史扩展 SQL（不在正式迁移链）" },
+        { "file": "server/sql/hse_employee_master_v65_extension.sql", "lines": "20-50", "category": "历史扩展 SQL" },
+        { "file": "server/sql/hse_employee_master_v66_extension.sql", "lines": "20-101", "category": "历史扩展 SQL" }
+      ],
+      "logicalRelations": ["task_id → inspection_task.id", "record_id → inspection_record.id", "employee_id → employee.id", "responsible_id → employee.id", "reviewer_id → employee.id"],
+      "indexes": ["uk_hazard_record_code (unique partial)", "idx_hazard_record_task/record/employee/department/position/responsible/status/review_status/deadline/closed", "idx_hazard_record_source_type/source_id/confirmed_by"],
+      "statusVocab": "status: open/in_progress/pending_review/closed/rejected；服务运行另用 confirmed/processing/closed"
+    },
+    {
+      "generation": "B",
+      "schema": "public",
+      "name": "rectification_task",
+      "role": "整改任务",
+      "primaryKey": "id bigserial PRIMARY KEY",
+      "foreignKeys": [],
+      "declaredFkToOtherHazardTables": false,
+      "ddlSources": [{ "file": "server/sql/hse_employee_master_v66_extension.sql", "lines": "121-138", "category": "历史扩展 SQL" }],
+      "logicalRelations": ["hazard_id → hazard_record.id", "responsible_id → employee.id", "department_id"],
+      "indexes": ["uk_rectification_task_code (unique partial)", "idx_rectification_task_hazard/responsible/status/deadline/department"],
+      "statusVocab": "pending/processing/completed/cancelled"
+    },
+    {
+      "generation": "B",
+      "schema": "public",
+      "name": "rectification_action",
+      "role": "整改措施",
+      "primaryKey": "id bigserial PRIMARY KEY",
+      "foreignKeys": [],
+      "declaredFkToOtherHazardTables": false,
+      "ddlSources": [{ "file": "server/sql/hse_employee_master_v66_extension.sql", "lines": "179-198", "category": "历史扩展 SQL" }],
+      "logicalRelations": ["task_id → rectification_task.id", "responsible_id → employee.id"],
+      "indexes": ["idx_rectification_action_task/responsible/status/action_code"],
+      "statusVocab": "pending/in_progress/completed/cancelled"
+    },
+    {
+      "generation": "B",
+      "schema": "public",
+      "name": "review_record",
+      "role": "复查记录",
+      "primaryKey": "id bigserial PRIMARY KEY",
+      "foreignKeys": [],
+      "declaredFkToOtherHazardTables": false,
+      "ddlSources": [{ "file": "server/sql/hse_employee_master_v66_extension.sql", "lines": "235-251", "category": "历史扩展 SQL" }],
+      "logicalRelations": ["hazard_id → hazard_record.id", "task_id → rectification_task.id", "reviewer_id → employee.id", "recurrence_hazard_id 自指"],
+      "indexes": ["uk_review_record_code (unique partial)", "idx_review_record_hazard/task/reviewer/result"]
+    },
+    {
+      "generation": "B",
+      "schema": "public",
+      "name": "inspection_record",
+      "role": "检查记录（hazard_record_id 回指隐患）",
+      "ddlSources": [{ "file": "server/sql/hse_employee_master_v64_extension.sql", "lines": "121-241", "category": "历史扩展 SQL" }],
+      "indexes": ["idx_inspection_record_hazard_id (partial)"]
+    },
+    {
+      "generation": "C",
+      "schema": "public",
+      "name": "hse_rectifications",
+      "role": "历史整改台账（hazard_id 逻辑回指）",
+      "ddlSources": [{ "file": "server/sql/hse_core_v1_migration.sql", "lines": "149", "category": "历史扩展 SQL" }],
+      "readBy": ["server/routes/hse-chain.js:164-171", "server/services/statisticsTrustService.js:716"]
+    },
+    {
+      "generation": "C",
+      "schema": "public",
+      "name": "hse_reviews",
+      "role": "历史复查台账（rectification_id 逻辑回指）",
+      "ddlSources": [{ "file": "server/sql/hse_core_v1_migration.sql", "lines": "179", "category": "历史扩展 SQL" }],
+      "readBy": ["server/routes/hse-chain.js:178-183"]
+    },
+    {
+      "generation": "C",
+      "schema": "public",
+      "name": "hse_tasks",
+      "role": "历史任务台账",
+      "ddlSources": [{ "file": "server/sql/hse_workflow_v43_migration.sql", "lines": "46", "category": "历史扩展 SQL" }],
+      "readBy": ["server/routes/hse-statistics.js:145-158", "server/services/statisticsTrustService.js:799"]
+    }
+  ],
+  "pendingApproval": {
+    "file": "server/sql/pending-approval/20261204_hazard_inspection_link.sql",
+    "status": "EXTERNAL_APPROVAL_REQUIRED — 未执行，禁止 AI 直接在生产执行",
+    "addsColumns": ["hazards.hazard_record_id BIGINT", "hazards.inspection_record_id BIGINT"],
+    "addsIndexes": ["idx_hazards_hazard_record_id", "idx_hazards_inspection_record_id", "uq_hazards_hazard_record_alive (unique partial)"],
+    "backfill": "由 hazard_source ~ '^inspection_record:[0-9]+$' 回填 inspection_record_id；无法解析保持 NULL",
+    "rollback": "见 :45-50；不删除 hazard_source 标记"
+  },
+  "backendChains": {
+    "A_hazards": {
+      "routes": ["server/routes/hazards.js:7", "routes/hazards/main.js"],
+      "mount": "app.js:449 /api/hazards",
+      "controller": "server/controllers/hazardController.js",
+      "service": "server/services/hazardService.js",
+      "serviceKeyLines": { "list": "599", "count": "587,644-648", "stats": "659-707", "detail": "827", "insert": "972", "idempotencyCheck": "979", "stateTransitions": "1115,1216,1229,1302,1315,1440,1470,1550,1575", "softDelete": "1167", "attachments": "1756,1846,1867,1886,1927,1933", "versions": "1368,1854,1940,1965" },
+      "otherReadWriters": [
+        "server/routes/alerts.js:78-142,188-216,255-291,338-359,406-439,469-481",
+        "server/routes/dashboard.js:84-85,200,212,386,493-496,619,625",
+        "server/routes/overview.js:83,161,178,180",
+        "server/routes/bi.js:10-11",
+        "server/routes/ai.js:94,268",
+        "server/routes/todos.js:102",
+        "server/routes/demo-data.js:271,565"
+      ]
+    },
+    "B_hazard_record_closed_loop": {
+      "inspectionRoutes": "server/routes/hse-employee/inspection-center.js:181-209,221-233",
+      "inspectionMount": "app.js:539 /api/hse/employee",
+      "inspectionService": "server/services/inspectionCenterService.js:427-475,534-546",
+      "rectificationRoutes": "server/routes/hse-hazard-rectification.js:8",
+      "rectificationMain": "routes/hse-hazard-rectification/main.js:20-49",
+      "rectificationMount": "app.js:544 /api/hse/hazard-rectification",
+      "rectificationController": "server/controllers/hazardRectificationController.js",
+      "rectificationService": "server/services/hazardRectificationService.js"
+    },
+    "bridge": {
+      "service": "server/services/inspectionHazardBridgeService.js",
+      "lines": "1-16,29-42,207-219,250,359-365",
+      "mechanism": "优先 hazard_record_id/inspection_record_id 列；未迁移时用 hazards.hazard_source='inspection_record:<id>' 文本标记；返回 linkMode=columns|hazard_source_marker"
+    },
+    "mobile": {
+      "routes": "server/routes/mobileV1Legacy.js:50-58",
+      "service": "server/services/mobileV1OpsService.js:464,521,567,633,637,648,655,673,679,681",
+      "targetTable": "public.hazards"
+    },
+    "statistics": {
+      "coreHazardDomain": "statisticsTrustService.js:62,102,111,168,198,226,240,286,415,534 → hazards",
+      "B_recordUsedBy": {
+        "assessmentService": "325,756,989,1285",
+        "hseAssessmentAnalysisService": "266,497",
+        "hseRiskProfileService": "97,170,241",
+        "executiveCockpitService": "218,649,924,958,994"
+      },
+      "C_ledgers": "hse_rectifications:716; hse_tasks:799"
+    }
+  },
+  "frontend": {
+    "pcVbenHazardApi": "安全看板vben/apps/web-naive/src/api/hse/hazard.ts:171-284 → /hazards",
+    "pcVbenInspectionApi": "安全看板vben/apps/web-naive/src/api/hse/inspectionCenter.ts:417-486 → /hse/employee/hazard-records/*",
+    "pcVbenViews": "src/views/hazards/; src/views/inspection/tasks/detail.vue:9,772",
+    "miniprogram": "miniprogram/miniprogram/pages/hazard/{list,form,detail,assign,todos,rectify,review}/* → /api/mobile/v1/hazard/*",
+    "legacyH5": "grid-mobile-cloudflare/worker（旧 /api/mobile/hazard/*，历史飞书副本链路需与正式 Express/PG 区分）"
+  },
+  "dbEvidence": {
+    "nonTemplateDatabaseCount": "约 102",
+    "pointedDatabases": [
+      { "database": "test_r3_template_01", "hazards": 0, "hazard_record": 0, "rectification_task": 0, "rectification_action": 0, "review_record": 0, "inspection_record": 0, "hazard_attachments": 0, "hazard_versions": 0, "note": "八表均存在，全空" },
+      { "database": "test_bif_01_hazard_e2e_v2", "hazards": 0, "hazard_record": 0, "rectification_task": 0, "rectification_action": 0, "review_record": 0, "inspection_record": 0, "hazard_attachments": 0, "hazard_versions": 0, "note": "八表均存在，全空" },
+      { "database": "test_hse_business_integration_02", "hazards": 0, "hazard_record": 0, "rectification_task": 0, "rectification_action": 0, "review_record": 0, "inspection_record": 0, "hazard_attachments": 0, "hazard_versions": 0, "note": "八表均存在，全空" }
+    ],
+    "nonZeroScan": [
+      { "database": "test_hse_r03_impl_01", "hazards": 5, "hazard_record": 0 },
+      { "database": "test_r3_legacy_upgrade_01", "hazards": 1, "hazard_record": 0 },
+      { "database": "test_r4_legacy_upgrade_01", "hazards": 1, "hazard_record": 0 },
+      { "database": "test_rg2_legacy_upgrade_01", "hazards": 1, "hazard_record": 0 }
+    ],
+    "integrityChecks": {
+      "database": "test_hse_r03_impl_01",
+      "employeeRows": 20,
+      "checkerOrphan": 0,
+      "fixerOrphan": 0,
+      "duplicateClientRequestId": 0,
+      "hazardsWithHazardRecordId": 0,
+      "hazardsWithInspectionRecordId": 0,
+      "note": "B 代全空，A→B 悬挂/重复/无法映射不可评估"
+    },
+    "foreignKeyObservation": "hazards 存在 fk_hazards_checker_id / fk_hazards_fixer_id → employee(id) ON DELETE SET NULL；hazard_record/rectification_task/rectification_action/review_record 无 FK 约束",
+    "pendingApprovalAppliedInIsolation": "test_hse_r03_impl_01 及三个 *_legacy_upgrade_01 库 hazards 已含 hazard_record_id/inspection_record_id 列与 idx/idx/uq 三个索引，关联列值均为 NULL",
+    "caveat": "合成库结果不代表生产真实数据分布；生产完整性未在真实环境验证"
+  },
+  "statisticsMixing": {
+    "sameMetricUnionOfAandB": false,
+    "coreHazardCountFromA": true,
+    "profileAndCockpitReadB": true,
+    "crossReportInconsistencyRisk": true,
+    "unresolvedObservation": "executiveCockpitService.js:218,994 引用 hazard_record.inspector_id/discover_date，B 代 DDL 未见该两列（O-3）；assessmentService.js:1299 将 hazard_record 标注为网格长巡查记录"
+  },
+  "options": {
+    "retention": ["R-1 双表并存只读桥接（现状延续）", "R-2 A 代权威、B 代只读归档", "R-3 模型对齐后再切换"],
+    "linkage": ["L-1 维持 hazard_source 文本标记", "L-2 启用 pending-approval 关联列与唯一索引", "L-3 建立声明式外键（需先清洗悬挂）"],
+    "backfill": ["B-1 不回填，分段标注来源", "B-2 单向回填到 A 代（需人工复核映射）", "B-3 双向对账快照，差异挂账不自动合并"],
+    "impactAreas": ["页面", "接口", "统计", "审计与同步", "权限", "一致性（并发防重/状态机/人员悬挂）"]
+  },
+  "classification": {
+    "provenFacts": [
+      "F-1 正式迁移链仅含 001-014；B 代四表建表 SQL 不在链内",
+      "F-2 hazards 同时被正式链与历史 schema 定义；正式链对已存在旧表只补列/索引不重建",
+      "F-3 A↔B 无数据库外键；B 代四表对 employee/任务/隐患均无 FK",
+      "F-4 隔离合成库 B 代四表为 0；非零隐患仅在 A 代 hazards（4 库合计 8 行）",
+      "F-5 点名三库八表均存在但全空",
+      "F-6 核心隐患统计取自 hazards；画像/驾驶舱另读 hazard_record；未见同指标 UNION 两代",
+      "F-7 pending-approval 关联 SQL 未审批；隔离库部分落地但关联列 NULL",
+      "F-8 移动端隐患全流程经 mobileV1OpsService 直写 hazards"
+    ],
+    "technicalSuggestions": [
+      "S-1 短期维持双轨，报表标注数据来源表",
+      "S-2 权威确认前不新增跨代自动合并写入，不绕过 hazardService 状态机直改状态",
+      "S-3 回填/切换前先在隔离环境对生产备份只读对账",
+      "S-4 加 FK 前先清洗悬挂引用，再在关闭期按序建约束",
+      "S-5 固化两代状态/等级词表映射文档作为对齐基线"
+    ],
+    "businessDecisions": [
+      { "id": "D-1", "topic": "权威隐患台账：hazards 是否为唯一主台账，hazard_record 是否归档" },
+      { "id": "D-2", "topic": "B 代历史数据去留：保留只读 / 回填 A 代 / 归档下线（本审计不认定旧表可删除）" },
+      { "id": "D-3", "topic": "桥接方式：文本标记 vs pending-approval 关联列与唯一防重" },
+      { "id": "D-4", "topic": "统计口径：画像/驾驶舱隐患次数是否改按 hazards 口径或分列标注" },
+      { "id": "D-5", "topic": "C 代 hse_rectifications/hse_tasks 与 B 代 rectification_task 的边界与历史衔接" },
+      { "id": "D-6", "topic": "旧 H5 Cloudflare 隐患入口随正式 Express/PG 链路收口的时机" }
+    ],
+    "dbaOpsConfirmations": [
+      { "id": "O-1", "topic": "生产/预发实际隐患相关表、列、索引、外键与仓库 DDL 漂移（授权后对生产备份只读核对）" },
+      { "id": "O-2", "topic": "pending-approval 关联列/唯一索引在目标环境是否已存在及冲突风险" },
+      { "id": "O-3", "topic": "hazard_record.inspector_id/discover_date 列是否存在及缺列兜底行为" },
+      { "id": "O-4", "topic": "历史扩展 SQL v59-v68/hse_core_v1/hse_workflow_v43 在生产的实际执行顺序与记录" },
+      { "id": "O-5", "topic": "Outbox/飞书只读副本对隐患记录的同步范围及 B 代记录是否入同步链路" }
+    ]
+  },
+  "limitations": [
+    "未连接生产库，生产规模/孤儿/重复/映射缺口/结构漂移未在真实环境验证",
+    "合成库 B 代全空，A→B 完整性与跨代重复不可评估",
+    "AI 辅助、规则引擎、飞书副本衍生字段未逐表展开",
+    "方案选项为技术路径分析，不构成已批准实施计划；回填/删表/改权威关系须经业务决策与 DBA 确认"
+  ]
+}

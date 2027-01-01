@@ -1,0 +1,422 @@
+{
+  "task": "HSE-BUSINESS-INTEGRATION-FRONTEND-02 · Task F: production go-live blocker register (read-only evidence audit)",
+  "auditKind": "READ_ONLY_EVIDENCE_AUDIT",
+  "baseline": {
+    "worktree": "F:\\hse-production-acceleration-01\\worktrees\\business-integration-frontend-02",
+    "head": "917cd34771dc063c3ff6d00f5cd906252d3fd2ba",
+    "headMessage": "docs(hse): add business integration frontend test report",
+    "branch": "integration/hse-business-integration-frontend-02",
+    "gitStatusClean": true,
+    "parentChain": [
+      "917cd347",
+      "8370f5c5",
+      "093b92a1",
+      "c423e1cd",
+      "69eb16d8",
+      "84ebfeef978f4463885437c6ce66de6ab7103a31"
+    ],
+    "fixedBaseline": "84ebfeef978f4463885437c6ce66de6ab7103a31",
+    "rg03CodeCommit": "093b92a183bd9fcb93539f1bd8487f8f407f5db7"
+  },
+  "scope": {
+    "previousRoundDocs": "F:\\hse-production-acceleration-01\\worktrees\\business-integration-frontend-01\\docs\\business-integration-frontend-01",
+    "priorGateEvidence": [
+      "F:\\hse-production-acceleration-01\\worktrees\\business-integration-frontend-02\\docs\\release-gate-02",
+      "F:\\hse-production-acceleration-01\\worktrees\\candidate\\docs\\release-gate-03",
+      "F:\\hse-production-acceleration-01\\deliverables\\PA01-EXTERNAL-APPROVAL-MASTER-LEDGER.md",
+      "F:\\hse-local-test\\deliverables\\upload-staging\\RELEASE-GATE-02",
+      "F:\\hse-local-test\\deliverables\\upload-staging\\RELEASE-GATE-03"
+    ],
+    "boundary": "No code repo modified, no production DB connection, no production server access, no software installed, no production DDL/DML/deploy/cutover/rollback executed."
+  },
+  "status": {
+    "technical": "PASS_WITH_GAPS",
+    "production": "PRODUCTION_NOT_READY",
+    "eligibleForProductionReleaseApproval": false,
+    "finalDelivery": "COMPLETED — WAITING FOR CHATGPT INDEPENDENT ACCEPTANCE",
+    "note": "Local PG17.10, synthetic DBs, local Mock Feishu, Windows equivalent-process/static validation and frontend build PASS must not be recorded as production verification."
+  },
+  "blockers": [
+    {
+      "id": "B-01",
+      "domain": "Production PostgreSQL actual version / schema / table-structure fingerprint",
+      "summary": "Production PG version, extensions, roles/privileges, public schema objects and authoritative table/column/constraint/index fingerprint have no read-only baseline; local PG17.10 cannot substitute.",
+      "evidence": {
+        "verified": false,
+        "unverified": "Production server_version/server_version_num, pgcrypto and other extensions, information_schema objects, schema fingerprint (no authorized production read session, no connection made).",
+        "localSideEvidence": [
+          "worktrees\\business-integration-frontend-02\\docs\\release-gate-02\\TASK-E-PRODUCTION-READ-ONLY-CAPABILITY.md §2.1 E-1~E-5",
+          "docs\\release-gate-02\\TASK-G-PRODUCTION-BLOCKER-MATRIX.md P1-1",
+          "worktrees\\candidate\\docs\\release-gate-03\\TASK-PRODUCTION-BLOCKER-MATRIX.md P1-1",
+          "deliverables\\PA01-EXTERNAL-APPROVAL-MASTER-LEDGER.md DBA-3, DBA-5",
+          "server\\db\\migrations\\006_r04_dual_deploy_audit_table.sql (uses pg_input_is_valid, PG16+)",
+          "worktrees\\candidate\\docs\\release-gate-03\\TASK-A-PRODUCTION-MIGRATION-HARDENING.md A5"
+        ]
+      },
+      "localResolvable": false,
+      "requiredResponsible": ["DBA", "Ops"],
+      "whatNeeded": "DBA: read-only account, production instance identity (db/host/port/instance id), authoritative fingerprint recomputation method and tooling. Ops: open read-only network/session.",
+      "minimumClosureSteps": [
+        "Authorize read-only session and execute E-1~E-5 read-only queries, archive desensitized output.",
+        "Verify version >=16, required extensions present, roles follow least privilege.",
+        "Produce production schema object list and fingerprint, diff against local candidate structure.",
+        "If version <16 or extension missing, build and verify compatibility patch on equivalent version without touching production."
+      ],
+      "blocksProductionGoLive": true,
+      "priorReferences": ["RG03 P1-1", "PA01 DBA-3", "PA01 DBA-5", "RG02 Task E-1~E-5"]
+    },
+    {
+      "id": "B-02",
+      "domain": "Production migration baseline and migration ledger",
+      "summary": "Production migration baseline start point, formal ledger (version/SHA256/order), up/down rollback strategy and production/staging migration+rollback execution records are unverified; 001→014 full-chain drill on a production-backup clone has NOT_RUN.",
+      "evidence": {
+        "verified": false,
+        "unverified": "Production public.schema_migrations ledger content, production migration version, post-migration fingerprint/row counts, rollback drill records.",
+        "localSideEvidence": [
+          "docs\\release-gate-02\\TASK-B-PRODUCTION-MIGRATION-SAFETY.md",
+          "worktrees\\candidate\\docs\\release-gate-03\\TASK-A-PRODUCTION-MIGRATION-HARDENING.md",
+          "RG02 matrix P0-1/P1-2; RG03 matrix P0-1/P1-2",
+          "F:\\hse-local-test\\deliverables\\upload-staging\\RELEASE-GATE-03\\logs\\rg3-security-tests-result.json (72/72 PASS, bound to 093b92a1, isolated synthetic DB)",
+          "PA01 DBA-4, DBA-6",
+          "server\\db\\migrations\\run-production-migrations.cjs"
+        ]
+      },
+      "localResolvable": false,
+      "requiredResponsible": ["DBA", "Ops"],
+      "whatNeeded": "DBA: baseline start point, ledger authoritative definition, rollback plan and sign-off slot. Ops: isolated staging database cloned from production backup and migration window.",
+      "minimumClosureSteps": [
+        "Clone staging DB from production backup.",
+        "Run 001→014 full chain on staging, record exit code/fingerprint/row counts.",
+        "Repeat to verify idempotency.",
+        "Observe lock wait/elapsed time; drill abnormal interruption and rollback.",
+        "Reconcile historical data retention and sample rows; DBA signs migration and rollback records."
+      ],
+      "blocksProductionGoLive": true,
+      "priorReferences": ["RG03 P0-1", "RG03 P1-2", "PA01 DBA-4", "PA01 DBA-6"]
+    },
+    {
+      "id": "B-03",
+      "domain": "Formal DB backup / PITR / restore drill",
+      "summary": "Tencent Cloud automatic backup policy, PITR status, WAL retention/recoverable window, retention period, off-site encryption and isolated restore drill are NOT_CONFIRMED/NOT_RUN; local pg_dump must not be presented as cloud backup/PITR.",
+      "evidence": {
+        "verified": false,
+        "unverified": "Cloud console backup policy, PITR status, backup list, restore drill record, COS backup bucket encryption/access policy.",
+        "localSideEvidence": [
+          "docs\\release-gate-02\\TASK-C-TENCENT-POSTGRES-BACKUP-RESTORE.md",
+          "worktrees\\candidate\\docs\\release-gate-03\\TASK-B-NATIVE-BACKUP-RESTORE-HARDENING.md",
+          "RG02 matrix P0-2; RG03 matrix P0-2",
+          "docs\\release-gate-02\\TASK-E-PRODUCTION-READ-ONLY-CAPABILITY.md §2.2 E-6~E-9",
+          "F:\\hse-local-test\\deliverables\\upload-staging\\RELEASE-GATE-03\\logs\\rg3-restore-success-report.json, backup-meta-example.json",
+          "PA01 DBA-7, DBA-8, DBA-9",
+          "server\\scripts\\native-pg-backup.cjs, native-pg-restore-verify.cjs"
+        ]
+      },
+      "localResolvable": "partial",
+      "requiredResponsible": ["DBA", "Ops"],
+      "whatNeeded": "Written backup policy, PITR status and recoverable window, latest backup verification result, isolated restore drill record, off-site encryption definition.",
+      "minimumClosureSteps": [
+        "Authorize cloud console read-only view of backup/PITR/retention.",
+        "Complete one restore drill on isolated instance from latest production backup; reconcile structure/ledger/key row counts.",
+        "Define RPO/RTO and backup account/encryption policy.",
+        "Archive drill records and SHA256.",
+      ],
+      "blocksProductionGoLive": true,
+      "priorReferences": ["RG03 P0-2", "PA01 DBA-7", "PA01 DBA-8", "PA01 DBA-9"]
+    },
+    {
+      "id": "B-04",
+      "domain": "Production TLS certificate chain and server identity verification",
+      "summary": "Production public-domain certificate chain (subject/issuer/validity/chain completeness), port listeners, Nginx location/proxy_pass and upstream identity are unverified; code-side TLS fail-closed policy is in place but production configuration/certificates have no evidence.",
+      "evidence": {
+        "verified": false,
+        "unverified": "Production certificate chain, validity, listening ports, desensitized Nginx config, upstream identity.",
+        "localSideEvidence": [
+          "docs\\release-gate-02\\TASK-E-PRODUCTION-READ-ONLY-CAPABILITY.md §2.4 E-14~E-17",
+          "RG02 matrix P1-4; RG03 matrix P1-4",
+          "server\\scripts\\lib\\pg-tls-policy.cjs"
+        ]
+      },
+      "localResolvable": false,
+      "requiredResponsible": ["Ops"],
+      "whatNeeded": "Certificate subject/issuer chain/validity, listening and reverse-proxy config (desensitized), upstream service identity and port, certificate renewal responsibility and expiry alert.",
+      "minimumClosureSteps": [
+        "Authorize SSH/console read-only access.",
+        "Collect via openssl s_client / ss -ltnp / desensitized nginx -T.",
+        "Verify certificate unexpired, chain complete, upstream reachable.",
+        "Verify DB connection TLS mode and CA follow fail-closed.",
+      ],
+      "blocksProductionGoLive": true,
+      "priorReferences": ["RG03 P1-4", "RG02 Task E-14~E-17"]
+    },
+    {
+      "id": "B-05",
+      "domain": "Old/new hazard data relation and migration approval",
+      "summary": "Formal hazard write path is hazards, but legacy rectification_task/action/review_record still hang hazard_id on hazard_record; hazards.hazard_record_id/inspection_record_id link columns are pending-approval; accident_investigations auxiliary DDL is unapproved (missing-table write entry 503 fail-closed); authoritative hazard/accident definition undecided.",
+      "evidence": {
+        "verified": false,
+        "unverified": "Production row correspondence between the two ledgers, historical data migration plan and reconciliation result.",
+        "localSideEvidence": [
+          "worktrees\\business-integration-frontend-01\\docs\\business-integration-frontend-01\\BUSINESS_GAP_REPORT.md G-1 (hazardRectificationService.js:174,256,432,517-521,535,556)",
+          "G-2 (20261204_hazard_inspection_link.sql:4,15-33; inspectionHazardBridgeService.js:11-15,216-222,328-335)",
+          "G-5 (20261229_accident_aux_tables.sql:70; accidentService.js:83)",
+          "BUSINESS_RULES_PENDING.md D-1, D-2, D-3"
+        ]
+      },
+      "localResolvable": false,
+      "requiredResponsible": ["BusinessOwner", "DBA"],
+      "whatNeeded": "Written business decision on hazard authoritative table, legacy ledger archive/reattach boundary, whether link-column migration and accident auxiliary tables are approved; DBA formal migration and historical backfill plan.",
+      "minimumClosureSteps": [
+        "Business rules D-1/D-2/D-3 decided and signed.",
+        "DBA drafts/approves formal migration SQL entering the formal ledger (not pending-approval direct DDL).",
+        "Backfill and reconcile on staging clone.",
+        "Add hazard/accident full-chain E2E.",
+        "Execute in production window and verify fingerprint/row counts.",
+      ],
+      "blocksProductionGoLive": true,
+      "priorReferences": ["BIF01 G-1", "BIF01 G-2", "BIF01 G-5", "BIF01 D-1", "BIF01 D-2", "BIF01 D-3"]
+    },
+    {
+      "id": "B-06",
+      "domain": "Old H5 direct Feishu write path and cutover plan",
+      "summary": "Old H5 writes three-violation/grid-inspection field data directly to the Feishu main ledger; it and new PG are two independent write sources with no automatic sync; production actual write target set of old entry/old Worker not read-verified; stop-write/freeze, historical migration, row/SHA/sample reconciliation and rollback plan unsigned.",
+      "evidence": {
+        "verified": false,
+        "unverified": "Production old H5 hosting/version, old Worker process and schedule, actual Feishu table set written, historical data reconciliation result.",
+        "localSideEvidence": [
+          "docs\\release-gate-02\\TASK-D-FIRST-RELEASE-DOUBLE-WRITE-BOUNDARY.md §1, §2 scope table, §3 minimal first-release scope",
+          "docs\\191副\\project_memory.md:207-210",
+          "RG03 matrix P0-3; BIF01 D-13"
+        ]
+      },
+      "localResolvable": false,
+      "requiredResponsible": ["BusinessOwner", "Ops"],
+      "whatNeeded": "Per-business sign-off: old H5/Worker has no same-business write, historical data preserved, reconciliation metrics, duplicate-determination key, rollback method, owner signature; read-only inventory of old entry deployment/operation mode.",
+      "minimumClosureSteps": [
+        "Read-only inventory of old H5/Worker actual write targets.",
+        "Business signs first-release boundary per business.",
+        "Draft field mapping/idempotency key/import/reconciliation/rollback plan for businesses to migrate.",
+        "Migrate and reconcile on staging before scheduling cutover window.",
+        "Do not close the risk by retaining the old entry.",
+      ],
+      "blocksProductionGoLive": true,
+      "conditionalNote": "Blocks full first release and old-entry cutover; minimal first release (new HSE PC login/auth/role-data permission/read-only dashboard framework) can conditionally avoid it after excluding three-violation/grid writes, attachment double-write and Outbox→Feishu; dashboard data readiness still constrained by B-01/B-13.",
+      "priorReferences": ["RG03 P0-3", "RG02 Task D", "BIF01 D-13"]
+    },
+    {
+      "id": "B-07",
+      "domain": "Miniprogram interface / authentication / data base and migration",
+      "summary": "Legacy miniprogram /api/mobile/* pages are not fully migrated; Express only covers part of /api/mobile/v1/*; per-page auth, project/township/department data permission, PG persistence and page/flow acceptance are incomplete; miniprogram must not be declared usable or old entry decommissioned.",
+      "evidence": {
+        "verified": false,
+        "unverified": "Production miniprogram version, legacy interface traffic, migrated page acceptance record, miniprogram data-permission production check.",
+        "localSideEvidence": [
+          "server\\routes\\mobileAuth.js, mobileV1.js, mobileV1Activities.js, mobileV1Attachments.js, mobileV1Legacy.js, mobileV1Profile.js",
+          "miniprogram\\ (miniprogram, spec, typings)",
+          "RG02 Task D line 38; RG03 matrix P1-6; BIF01 D-13; RG02 technical report §4"
+        ]
+      },
+      "localResolvable": false,
+      "requiredResponsible": ["BusinessOwner", "Engineering", "Ops"],
+      "whatNeeded": "Per-page migration list, per-page auth and data-permission requirements, real-device/real-account acceptance record, legacy interface retirement timeline.",
+      "minimumClosureSteps": [
+        "Inventory miniprogram pages and backend interface mapping.",
+        "Migrate each page to Express /api/mobile/v1/* with auth/data permission/PG persistence.",
+        "Real-device and integration test acceptance.",
+        "Production read-only check of old entry.",
+        "Separate miniprogram cutover approval.",
+      ],
+      "blocksProductionGoLive": true,
+      "conditionalNote": "Blocks miniprogram cutover and miniprogram-related first release; minimal PC first release can exclude miniprogram.",
+      "priorReferences": ["RG03 P1-6", "BIF01 D-13"]
+    },
+    {
+      "id": "B-08",
+      "domain": "PG→Outbox→Feishu sync switch / idempotency / retry / monitoring",
+      "summary": "FEISHU_SYNC_ENABLED defaults false; Worker startup fail-closed checks switch/DB/target whitelist/client module; real Feishu API, independent test app/credentials, rate limit/token/timeout/retry/idempotent replay/dead-letter and reconciliation not observed in real external environment; most business services do not enqueue pg_sync_outbox. Feishu is read-only display replica only; PG is sole formal authority.",
+      "evidence": {
+        "verified": false,
+        "unverified": "Real Feishu tenant/app credentials, real API success rate/rate limit/reconciliation result, production Outbox pending/dead/retry and oldest-event-age monitoring.",
+        "localSideEvidence": [
+          "server\\.env.example:174-178 (FEISHU_SYNC_ENABLED=false)",
+          "server\\app.js:669-674",
+          "server\\workers\\feishuOutboxWorker.js:1594-1595,1670",
+          "server\\workers\\outboxWorkerRuntime.js:72-73",
+          "server\\scripts\\run-outbox-worker.cjs:17,213",
+          "server\\scripts\\outbox-worker-healthcheck.cjs",
+          "RG03 Worker runtime 8/8 and concurrency single-instance 13/13 (local Mock Feishu)",
+          "BIF01 G-12; RG03 matrix P1-5; PA01 DB-1~DB-6"
+        ]
+      },
+      "localResolvable": "partial",
+      "requiredResponsible": ["DualBackendOwner", "Ops"],
+      "whatNeeded": "Independent test Feishu app and credentials, target-table whitelist appToken:tableId sign-off, real API integration record, Outbox monitoring thresholds and read-only reconciliation entry authorization.",
+      "minimumClosureSteps": [
+        "Provision independent test Feishu application.",
+        "Run real API connectivity/write/idempotency/retry/reconciliation on isolated environment.",
+        "Complete business-service Outbox enqueue.",
+        "Connect production read-only reconciliation entry and monitoring dashboard.",
+        "After business accepts replica definition, enable in controlled batches via explicit switch.",
+      ],
+      "blocksProductionGoLive": true,
+      "conditionalNote": "Conditional blocker: conditionally non-blocking for PG-only first release with FEISHU_SYNC_ENABLED=false and written business acceptance that Feishu replica stays stale; MUST be closed before enabling real Feishu sync.",
+      "priorReferences": ["RG03 P1-5", "BIF01 G-12", "PA01 DB-1~DB-6"]
+    },
+    {
+      "id": "B-09",
+      "domain": "Formal users / roles / permissions and data scope",
+      "summary": "hse-statistics.js endpoints lack explicit requireRole/requirePermission middleware (contrast bi.js:27-31 with permission code); cross-organization permissions D-1~D-6 stay closed; formal account domain, role mapping and row-level data scope unverified in production; required role/permission code for statistics routes pending decision.",
+      "evidence": {
+        "verified": false,
+        "unverified": "Production user/role/permission list, row-level data scope enforcement, unauthorized-access probe result.",
+        "localSideEvidence": [
+          "server\\routes\\hse-statistics.js:38-339 (grep requireRole|requirePermission|requireAuth = 0 matches)",
+          "server\\routes\\bi.js:27-31 (contrast)",
+          "BIF01 G-8, D-6; RG03 technical report §8; PA01 BIZ group"
+        ]
+      },
+      "localResolvable": false,
+      "requiredResponsible": ["BusinessOwner", "SecurityIndependentReview", "Engineering"],
+      "whatNeeded": "Expected role/permission code per statistics/business endpoint, data-scope rules, formal account domain and role mapping table.",
+      "minimumClosureSteps": [
+        "Business decides D-6 and related permission mapping.",
+        "Backend adds explicit permission middleware and row-level scope filter.",
+        "Add 403/unauthorized unit and integration tests.",
+        "Production read-only verification of accounts/roles/scope.",
+        "Independent review verifies permission boundary.",
+      ],
+      "blocksProductionGoLive": true,
+      "priorReferences": ["BIF01 G-8", "BIF01 D-6"]
+    },
+    {
+      "id": "B-10",
+      "domain": "Formal production deployment / health check / rollback / Ops responsibility",
+      "summary": "Native Node+systemd deployment candidates (API/Worker units, env templates, readiness probe, deploy/rollback scripts, logrotate, health timer) pass local static validation and Windows equivalent-process checks; Ubuntu systemd real start/stop/crash restart/timer/logrotate/SIGTERM graceful exit and Node24 target runtime are NOT_RUN; Ops responsibility and host baseline undocumented/unverified.",
+      "evidence": {
+        "verified": false,
+        "unverified": "Target Ubuntu version/kernel/Node version and path, actual systemd state, disk space, old Node/PM2/old Worker processes, rollback drill runtime record.",
+        "localSideEvidence": [
+          "deploy\\native\\systemd\\hse-api.service, hse-outbox-worker.service, hse-api-readiness.service/.timer, hse-outbox-worker-healthcheck.service/.timer",
+          "deploy\\native\\env\\*.env.example",
+          "deploy\\native\\scripts\\deploy-release.sh, rollback-release.sh, validate-native-deploy.cjs",
+          "deploy\\native\\logrotate\\hse-native.conf",
+          "docs\\release-gate-02\\TASK-A-NATIVE-NODE-SYSTEMD-DEPLOYMENT.md",
+          "RG03 matrix P1-3/P1-4/P1-7; RG03 technical report §4 (static 88/88, script behavior 13/13, not systemd runtime; systemdRuntimeStatus=NOT_RUN_WINDOWS_HOST)",
+          "RG02 Task E-10~E-13; PA01 OPS group"
+        ]
+      },
+      "localResolvable": "partial",
+      "requiredResponsible": ["Ops", "BackendEngineering"],
+      "whatNeeded": "Target host OS/Node/path baseline, systemd and logrotate runtime state, deploy/rollback owner and on-call schedule, old-process disposal list.",
+      "minimumClosureSteps": [
+        "Authorize staging Ubuntu 22.04 + target Node version host.",
+        "Validate native deploy, start/stop, crash restart, timer/logrotate, readiness linkage.",
+        "Drill failed-deploy rollback and failed-upgrade recovery.",
+        "Define Ops responsibility and on-call.",
+        "Archive runtime logs and health JSON.",
+      ],
+      "blocksProductionGoLive": true,
+      "priorReferences": ["RG03 P1-3", "RG03 P1-4", "RG03 P1-7", "PA01 OPS"]
+    },
+    {
+      "id": "B-11",
+      "domain": "Real production frontend/backend runtime verification",
+      "summary": "Real Express against production/staging PG, frontend static asset access, Nginx reverse proxy, API/Worker health gates, first-release business smoke, observation-window error rate and Outbox backlog have not run in a real environment; all current PASS results are isolated synthetic/Mock/static and are not production runtime evidence.",
+      "evidence": {
+        "verified": false,
+        "unverified": "Production/staging real runtime logs, page access records, smoke acceptance record.",
+        "localSideEvidence": [
+          "RG03 technical report §6 (not run: Docker, Ubuntu systemd, real Tencent PG, real Feishu API, production backup/cloud restore), §8 boundary statement",
+          "RG02 technical report §3 end (Ubuntu systemd/real external services NOT_RUN/NOT_CONFIRMED)",
+          "PA01 WP-B runtime verification EXTERNAL_BLOCKED",
+          "F:\\hse-local-test\\deliverables\\upload-staging\\RELEASE-GATE-03\\logs\\e2e, r03, api-readiness-result.json"
+        ]
+      },
+      "localResolvable": false,
+      "requiredResponsible": ["Ops", "BackendEngineering", "BusinessOwner"],
+      "whatNeeded": "Staging/production access authorization, first-release smoke cases and acceptor, runtime observation archive.",
+      "minimumClosureSteps": [
+        "Verify real frontend/backend link on staging.",
+        "After production deploy, smoke per first-release scope (login/permission/read-only dashboard/unauthorized entry closed/auto-assessment closed probe).",
+        "Observe error rate, Worker state, Outbox backlog during observation window.",
+        "Archive all runtime evidence.",
+      ],
+      "blocksProductionGoLive": true,
+      "priorReferences": ["RG03 §6", "RG03 §8", "PA01 WP-B"]
+    },
+    {
+      "id": "B-12",
+      "domain": "User acceptance / business rule confirmation / formal release approval",
+      "summary": "PA01 29 external approval materials RECEIVED=0 / VERIFIED=0 (19 blockers, 9 conditional, 1 non-blocking); BIF01 D-1~D-15 business rules have no written decision; no business acceptance signature, no independent acceptance report, no user formal production release approval.",
+      "evidence": {
+        "verified": false,
+        "unverified": "Business sign-off artifacts, independent acceptance report, user release approval record.",
+        "localSideEvidence": [
+          "deliverables\\PA01-EXTERNAL-APPROVAL-MASTER-LEDGER.md §2 statistics, §3 itemized ledger",
+          "deliverables\\PA01-RELEASE-REVIEW-AND-GO-LIVE-PLAN.md §3 P0 blockers, §4.2 pre-release gates",
+          "BUSINESS_RULES_PENDING.md D-1~D-15 and decision order",
+          "RG03 matrix §4; RG03 technical report §8"
+        ]
+      },
+      "localResolvable": false,
+      "requiredResponsible": ["BusinessOwner", "IndependentAcceptanceReviewer", "ReleaseCommander"],
+      "whatNeeded": "Itemized business decisions and signatures, first-release scope freeze list, independent acceptance conclusion, production release approval order.",
+      "minimumClosureSteps": [
+        "Decide business rules D-1→D-15 in order.",
+        "Close technical blockers B-01~B-11 with evidence.",
+        "Independent review verifies evidence chain and boundary.",
+        "User approves release in window; no production change before approval.",
+      ],
+      "blocksProductionGoLive": true,
+      "priorReferences": ["PA01 ledger §2.1", "BIF01 D-1~D-15", "RG03 §4"]
+    },
+    {
+      "id": "B-13",
+      "domain": "Prior known blockers and existing test debt (reported truthfully; not independently blocking minimal first release)",
+      "summary": "Read-only dashboard production data-source readiness NOT_CONFIRMED; 5 personnel-insurance date-sensitive Jest failures remain (unmodified/unsplit/weakened); 25 legacy test debts classified but not batch-green; no real browser click-level UI E2E.",
+      "evidence": {
+        "verified": false,
+        "unverified": "Production data readiness of dashboard source tables; date-sensitive fixtures fixed to business day 2026-08-05 now mismatch system date 2027-01-01.",
+        "localSideEvidence": [
+          "worktrees\\candidate\\docs\\release-gate-03\\TASK-FIRST-RELEASE-READONLY-DASHBOARD-CHECK.md §2, §3",
+          "server\\services\\safetyOverviewService.js",
+          "BIF01 TEST_REPORT.md §4, §7 (logs jest-main-full.log, jest-personnel-insurance.log under upload-staging\\BUSINESS-INTEGRATION-FRONTEND-01\\logs)",
+          "docs\\release-gate\\LEGACY-25-TEST-DISPOSITION.md §1, §2",
+          "BIF01 TEST_REPORT §5, §7.1"
+        ]
+      },
+      "localResolvable": "partial",
+      "requiredResponsible": ["Engineering"],
+      "whatNeeded": "Clock injection or fixture-date update for date-sensitive tests; migration/archival of legacy tests to current contract; browser UI E2E when feasible.",
+      "minimumClosureSteps": [
+        "Introduce clock injection or update fixture business dates.",
+        "Migrate/archive legacy tests to current contract.",
+        "Add real-browser UI E2E when conditions allow.",
+        "Recheck dashboard semantics after B-01/B-06 close.",
+      ],
+      "blocksProductionGoLive": false,
+      "note": "Does not independently block minimal first release but must be reported truthfully in admission materials; no green-washing, and isolated build/test PASS must not be stated as production usable.",
+      "priorReferences": ["BIF01 G-13", "LEGACY-25-TEST-DISPOSITION", "RG03 E3"]
+    }
+  ],
+  "classification": {
+    "localClosable": [
+      "Migration wrapper / backup-restore scripts / native deploy candidate / readiness probe / Worker single-instance and concurrency (local static, synthetic DB, Mock equivalent-process PASS only)",
+      "Hazard frontend loop contract, idempotency key, workflow steps component, IoT/supply-chain mock-data removal",
+      "Read-only dashboard PG-only read-only semantics and non-zero/error state semantics (code static check PASS)",
+      "Legacy test debt classification, date-sensitive failure localization, 25-item disposition archive",
+      "Read-only SQL/command templates, deploy/rollback/backup script candidates"
+    ],
+    "needsDbaOps": ["B-01", "B-02", "B-03", "B-04", "B-06", "B-08(conditional)", "B-10", "B-11"],
+    "needsBusinessOwner": ["B-05", "B-06", "B-07", "B-08", "B-09", "B-12"],
+    "needsIndependentAcceptanceAndUserApproval": ["B-12"]
+  },
+  "conclusion": "None of the 13 blockers can be closed by local work alone. Candidate code, script templates and isolated measured evidence are complete locally; remaining production admission blockers depend on external authorization, environment verification, business decisions and independent approval. Production status remains PRODUCTION_NOT_READY; eligibility for formal production release approval: NO.",
+  "evidenceIndex": {
+    "currentWorktree": "F:\\hse-production-acceleration-01\\worktrees\\business-integration-frontend-02 (HEAD 917cd347)",
+    "previousRound": "F:\\hse-production-acceleration-01\\worktrees\\business-integration-frontend-01\\docs\\business-integration-frontend-01",
+    "rg02Docs": "...\\worktrees\\business-integration-frontend-02\\docs\\release-gate-02",
+    "rg03Docs": "...\\worktrees\\candidate\\docs\\release-gate-03",
+    "pa01Ledger": "F:\\hse-production-acceleration-01\\deliverables\\PA01-EXTERNAL-APPROVAL-MASTER-LEDGER.md",
+    "localIsolatedEvidence": "F:\\hse-local-test\\deliverables\\upload-staging\\RELEASE-GATE-02, RELEASE-GATE-03, BUSINESS-INTEGRATION-FRONTEND-01"
+  }
+}
