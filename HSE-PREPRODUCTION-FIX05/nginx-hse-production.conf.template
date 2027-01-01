@@ -1,0 +1,111 @@
+# =====================================================================
+# HSE-PREPRODUCTION-FIX05 Nginx 生产反向代理草案（未在真实腾讯云验证/未应用）
+# 安全边界：
+#   * 不得直接覆盖/修改现有 h5-mobile 的 Nginx server 块、/opt/h5-mobile 或证书。
+#   * 应用前必须在腾讯云只读盘点 /etc/nginx 全部配置、现有 server_name/location 顺序、TLS 证书路径、
+#     旧 H5 与旧小程序实际调用的 /api/* 路由；输出只读审计记录并经变更审批。
+#   * 与旧 H5 同域（njbkxxhpt.cn）时，必须保留旧 /api/mobile/*（非 v1、非 auth）到旧上游的精确 location，
+#     否则会中断线上旧小程序；新路径 /api/mobile/v1/、/api/mobile/auth/、/api/wechat-auth/ 优先更长前缀到 Express。
+#   * 若无法确认旧 H5 路由全集，优先为 Express 申请独立子域（如 hse.__DOMAIN__）并单独证书，避免改动旧站点。
+# 占位符（部署审批后替换）：
+#   __HSE_DOMAIN__           新统一入口域名（需 HTTPS 证书覆盖）
+#   __TLS_CERT__ / __TLS_KEY__ 证书路径（不得复用未审批证书）
+#   __PRODUCTION_WEB_ROOT__  Vben 构建产物目录（如 /opt/hse-production/current/web）
+#   __LEGACY_H5_UPSTREAM__   现有旧 H5/旧 API 上游（只读盘点后填写；若独立子域则不需要该 location）
+# =====================================================================
+
+upstream hse_production_api {
+    server 127.0.0.1:8791;
+    keepalive 32;
+}
+
+map $http_upgrade $hse_connection_upgrade {
+    default upgrade;
+    ''      close;
+}
+
+server {
+    listen 80;
+    server_name __HSE_DOMAIN__;
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl http2;
+    server_name __HSE_DOMAIN__;
+
+    ssl_certificate     __TLS_CERT__;
+    ssl_certificate_key __TLS_KEY__;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_prefer_server_ciphers off;
+    ssl_session_cache shared:HSE_SSL:10m;
+    ssl_session_timeout 1d;
+
+    # 与 app.js express.json 10mb 限额匹配；附件上传按实际业务上限另行审批，不放大到无限
+    client_max_body_size 12m;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header Connection "";
+
+    # ----- 新统一 Express 移动端入口（更长前缀，必须位于旧 /api/mobile/ 之前；Nginx 按最长前缀匹配） -----
+    location ^~ /api/mobile/v1/ {
+        proxy_pass http://hse_production_api;
+        proxy_read_timeout 60s;
+    }
+    location = /api/mobile/v1 {
+        proxy_pass http://hse_production_api;
+        proxy_read_timeout 60s;
+    }
+    location ^~ /api/mobile/auth/ {
+        proxy_pass http://hse_production_api;
+        proxy_read_timeout 60s;
+    }
+    location ^~ /api/wechat-auth/ {
+        proxy_pass http://hse_production_api;
+        proxy_read_timeout 60s;
+    }
+
+    # ----- 旧 H5/旧小程序既有 API（仅在“与旧 H5 同域”且只读盘点确认上游后保留；独立子域请删除本段） -----
+    # location ^~ /api/mobile/ {
+    #     proxy_pass __LEGACY_H5_UPSTREAM__;
+    # }
+
+    # ----- 新统一 Express 其余 HTTP API -----
+    location = /api/health {
+        proxy_pass http://hse_production_api;
+        proxy_read_timeout 10s;
+    }
+    location = /api/postgres/status {
+        proxy_pass http://hse_production_api;
+        proxy_read_timeout 10s;
+    }
+    location ^~ /api/ {
+        proxy_pass http://hse_production_api;
+        proxy_read_timeout 60s;
+        proxy_send_timeout 60s;
+    }
+    location ^~ /uploads/ {
+        proxy_pass http://hse_production_api;
+        proxy_read_timeout 60s;
+    }
+    location = /metrics {
+        proxy_pass http://hse_production_api;
+        proxy_read_timeout 10s;
+    }
+    location /ws {
+        proxy_pass http://hse_production_api;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $hse_connection_upgrade;
+        proxy_read_timeout 3600s;
+    }
+
+    # ----- 生产前端静态 SPA（Vben 构建产物；与 /api 同源） -----
+    location / {
+        root __PRODUCTION_WEB_ROOT__;
+        index index.html;
+        try_files $uri $uri/ /index.html;
+    }
+}

@@ -1,0 +1,420 @@
+{
+  "readOnly": true,
+  "transactionReadOnlySetting": "on",
+  "classification": "INITIALIZED_OR_LEDGER_WITH_000",
+  "ledgerExists": true,
+  "businessTableCount": 204,
+  "structuralCheck": {
+    "ok": false,
+    "fingerprintVersion": "HSE-FIX03-ACCEPTANCE-FIX01-SCHEMA-FINGERPRINT-2.0.0",
+    "fingerprints": {
+      "baseline": "c6fe4bf742deecbd218df844716afb6a959a2e0c4206857650c428cebb81d29d",
+      "actual": "1738637b18b51d76af36a200dade6638bbb2680afafb8ff870c15a5d08862a4b"
+    },
+    "counts": {
+      "tablesActual": 204,
+      "tablesRequired": 199,
+      "columnsActual": 3642,
+      "columnsRequired": 3554,
+      "baseline": {
+        "tables": 199,
+        "columns": 3554,
+        "primaryKeys": 199,
+        "foreignKeys": 60,
+        "uniqueConstraints": 53,
+        "checkConstraints": 56,
+        "indexes": 984
+      },
+      "actual": {
+        "tables": 204,
+        "columns": 3642,
+        "primaryKeys": 204,
+        "foreignKeys": 61,
+        "uniqueConstraints": 57,
+        "checkConstraints": 56,
+        "indexes": 1000
+      }
+    },
+    "summary": {
+      "total": 31,
+      "missingTables": [],
+      "extraTables": [
+        "assessment_rule",
+        "assessment_rule_detail",
+        "hse_dashboard_card_config",
+        "hse_filter_config",
+        "hse_material_price"
+      ],
+      "missingColumns": [],
+      "extraColumns": [],
+      "typeMismatches": [],
+      "nullableMismatches": [],
+      "defaultMismatches": [],
+      "missingPrimaryKeys": [],
+      "changedPrimaryKeys": [],
+      "extraPrimaryKeys": [
+        {
+          "table": "assessment_rule",
+          "actual": [
+            "id"
+          ]
+        },
+        {
+          "table": "assessment_rule_detail",
+          "actual": [
+            "id"
+          ]
+        },
+        {
+          "table": "hse_dashboard_card_config",
+          "actual": [
+            "id"
+          ]
+        },
+        {
+          "table": "hse_filter_config",
+          "actual": [
+            "id"
+          ]
+        },
+        {
+          "table": "hse_material_price",
+          "actual": [
+            "id"
+          ]
+        }
+      ],
+      "missingForeignKeys": [],
+      "extraForeignKeys": [
+        {
+          "table": "assessment_rule_detail",
+          "name": null,
+          "sig": "assessment_rule_detail|rule_id|assessment_rule|id|foreign key (rule_id) references assessment_rule(id) on delete cascade"
+        }
+      ],
+      "missingUniqueConstraints": [],
+      "extraUniqueConstraints": [
+        {
+          "table": "hse_dashboard_card_config",
+          "name": null,
+          "sig": "hse_dashboard_card_config|card_code|unique (card_code)"
+        },
+        {
+          "table": "hse_filter_config",
+          "name": null,
+          "sig": "hse_filter_config|module_code,field_name|unique (module_code, field_name)"
+        },
+        {
+          "table": "assessment_rule",
+          "name": null,
+          "sig": "assessment_rule|rule_code|unique (rule_code)"
+        },
+        {
+          "table": "assessment_rule_detail",
+          "name": null,
+          "sig": "assessment_rule_detail|rule_id,detail_code|unique (rule_id, detail_code)"
+        }
+      ],
+      "missingCheckConstraints": [],
+      "extraCheckConstraints": [],
+      "missingIndexes": [],
+      "extraIndexes": [
+        {
+          "table": "assessment_rule_detail",
+          "name": "assessment_rule_detail_pkey",
+          "sig": "assessment_rule_detail|unique=true|primary=true|partial=false|expr=false|using btree (id)"
+        },
+        {
+          "table": "assessment_rule_detail",
+          "name": "assessment_rule_detail_rule_id_detail_code_key",
+          "sig": "assessment_rule_detail|unique=true|primary=false|partial=false|expr=false|using btree (rule_id, detail_code)"
+        },
+        {
+          "table": "assessment_rule_detail",
+          "name": "idx_assessment_rule_detail_rule_id",
+          "sig": "assessment_rule_detail|unique=false|primary=false|partial=false|expr=false|using btree (rule_id)"
+        },
+        {
+          "table": "assessment_rule",
+          "name": "assessment_rule_pkey",
+          "sig": "assessment_rule|unique=true|primary=true|partial=false|expr=false|using btree (id)"
+        },
+        {
+          "table": "assessment_rule",
+          "name": "idx_assessment_rule_module",
+          "sig": "assessment_rule|unique=false|primary=false|partial=false|expr=false|using btree (module_code)"
+        },
+        {
+          "table": "assessment_rule",
+          "name": "assessment_rule_rule_code_key",
+          "sig": "assessment_rule|unique=true|primary=false|partial=false|expr=false|using btree (rule_code)"
+        },
+        {
+          "table": "assessment_rule",
+          "name": "idx_assessment_rule_status",
+          "sig": "assessment_rule|unique=false|primary=false|partial=false|expr=false|using btree (status)"
+        },
+        {
+          "table": "assessment_rule",
+          "name": "idx_assessment_rule_version",
+          "sig": "assessment_rule|unique=false|primary=false|partial=false|expr=false|using btree (version)"
+        },
+        {
+          "table": "hse_dashboard_card_config",
+          "name": "hse_dashboard_card_config_card_code_key",
+          "sig": "hse_dashboard_card_config|unique=true|primary=false|partial=false|expr=false|using btree (card_code)"
+        },
+        {
+          "table": "hse_dashboard_card_config",
+          "name": "idx_hse_dashboard_card_dashboard",
+          "sig": "hse_dashboard_card_config|unique=false|primary=false|partial=false|expr=false|using btree (dashboard_code)"
+        },
+        {
+          "table": "hse_dashboard_card_config",
+          "name": "hse_dashboard_card_config_pkey",
+          "sig": "hse_dashboard_card_config|unique=true|primary=true|partial=false|expr=false|using btree (id)"
+        },
+        {
+          "table": "hse_dashboard_card_config",
+          "name": "idx_hse_dashboard_card_module",
+          "sig": "hse_dashboard_card_config|unique=false|primary=false|partial=false|expr=false|using btree (module_code)"
+        },
+        {
+          "table": "hse_filter_config",
+          "name": "hse_filter_config_pkey",
+          "sig": "hse_filter_config|unique=true|primary=true|partial=false|expr=false|using btree (id)"
+        },
+        {
+          "table": "hse_filter_config",
+          "name": "hse_filter_config_module_code_field_name_key",
+          "sig": "hse_filter_config|unique=true|primary=false|partial=false|expr=false|using btree (module_code, field_name)"
+        },
+        {
+          "table": "hse_filter_config",
+          "name": "idx_hse_filter_config_module",
+          "sig": "hse_filter_config|unique=false|primary=false|partial=false|expr=false|using btree (module_code)"
+        },
+        {
+          "table": "hse_material_price",
+          "name": "hse_material_price_pkey",
+          "sig": "hse_material_price|unique=true|primary=true|partial=false|expr=false|using btree (id)"
+        }
+      ],
+      "mappedExtraDifferences": [],
+      "unknownExtraDifferences": [
+        {
+          "kind": "table",
+          "key": "assessment_rule"
+        },
+        {
+          "kind": "table",
+          "key": "assessment_rule_detail"
+        },
+        {
+          "kind": "table",
+          "key": "hse_dashboard_card_config"
+        },
+        {
+          "kind": "table",
+          "key": "hse_filter_config"
+        },
+        {
+          "kind": "table",
+          "key": "hse_material_price"
+        },
+        {
+          "kind": "primaryKey",
+          "key": "assessment_rule"
+        },
+        {
+          "kind": "primaryKey",
+          "key": "assessment_rule_detail"
+        },
+        {
+          "kind": "primaryKey",
+          "key": "hse_dashboard_card_config"
+        },
+        {
+          "kind": "primaryKey",
+          "key": "hse_filter_config"
+        },
+        {
+          "kind": "primaryKey",
+          "key": "hse_material_price"
+        },
+        {
+          "kind": "foreignKey",
+          "key": "assessment_rule_detail|assessment_rule_detail|rule_id|assessment_rule|id|foreign key (rule_id) references assessment_rule(id) on delete cascade"
+        },
+        {
+          "kind": "uniqueConstraint",
+          "key": "hse_dashboard_card_config|hse_dashboard_card_config|card_code|unique (card_code)"
+        },
+        {
+          "kind": "uniqueConstraint",
+          "key": "hse_filter_config|hse_filter_config|module_code,field_name|unique (module_code, field_name)"
+        },
+        {
+          "kind": "uniqueConstraint",
+          "key": "assessment_rule|assessment_rule|rule_code|unique (rule_code)"
+        },
+        {
+          "kind": "uniqueConstraint",
+          "key": "assessment_rule_detail|assessment_rule_detail|rule_id,detail_code|unique (rule_id, detail_code)"
+        },
+        {
+          "kind": "index",
+          "key": "assessment_rule_detail|assessment_rule_detail|unique=true|primary=true|partial=false|expr=false|using btree (id)"
+        },
+        {
+          "kind": "index",
+          "key": "assessment_rule_detail|assessment_rule_detail|unique=true|primary=false|partial=false|expr=false|using btree (rule_id, detail_code)"
+        },
+        {
+          "kind": "index",
+          "key": "assessment_rule_detail|assessment_rule_detail|unique=false|primary=false|partial=false|expr=false|using btree (rule_id)"
+        },
+        {
+          "kind": "index",
+          "key": "assessment_rule|assessment_rule|unique=true|primary=true|partial=false|expr=false|using btree (id)"
+        },
+        {
+          "kind": "index",
+          "key": "assessment_rule|assessment_rule|unique=false|primary=false|partial=false|expr=false|using btree (module_code)"
+        },
+        {
+          "kind": "index",
+          "key": "assessment_rule|assessment_rule|unique=true|primary=false|partial=false|expr=false|using btree (rule_code)"
+        },
+        {
+          "kind": "index",
+          "key": "assessment_rule|assessment_rule|unique=false|primary=false|partial=false|expr=false|using btree (status)"
+        },
+        {
+          "kind": "index",
+          "key": "assessment_rule|assessment_rule|unique=false|primary=false|partial=false|expr=false|using btree (version)"
+        },
+        {
+          "kind": "index",
+          "key": "hse_dashboard_card_config|hse_dashboard_card_config|unique=true|primary=false|partial=false|expr=false|using btree (card_code)"
+        },
+        {
+          "kind": "index",
+          "key": "hse_dashboard_card_config|hse_dashboard_card_config|unique=false|primary=false|partial=false|expr=false|using btree (dashboard_code)"
+        },
+        {
+          "kind": "index",
+          "key": "hse_dashboard_card_config|hse_dashboard_card_config|unique=true|primary=true|partial=false|expr=false|using btree (id)"
+        },
+        {
+          "kind": "index",
+          "key": "hse_dashboard_card_config|hse_dashboard_card_config|unique=false|primary=false|partial=false|expr=false|using btree (module_code)"
+        },
+        {
+          "kind": "index",
+          "key": "hse_filter_config|hse_filter_config|unique=true|primary=true|partial=false|expr=false|using btree (id)"
+        },
+        {
+          "kind": "index",
+          "key": "hse_filter_config|hse_filter_config|unique=true|primary=false|partial=false|expr=false|using btree (module_code, field_name)"
+        },
+        {
+          "kind": "index",
+          "key": "hse_filter_config|hse_filter_config|unique=false|primary=false|partial=false|expr=false|using btree (module_code)"
+        },
+        {
+          "kind": "index",
+          "key": "hse_material_price|hse_material_price|unique=true|primary=true|partial=false|expr=false|using btree (id)"
+        }
+      ],
+      "manualBlockDifferences": []
+    },
+    "compatibilityMapVersion": "HSE-FIX03-ACCEPTANCE-FIX01-COMPAT-MAP-1.0.0",
+    "excludedObjects": [
+      {
+        "kind": "table",
+        "key": "public.schema_migrations",
+        "disposition": "MIGRATION",
+        "mapping": "Created/adopted inside the same transaction by run-migrations.cjs LEDGER_DDL; not a business table."
+      }
+    ],
+    "suggestions": [
+      "完整结构指纹不一致或存在未知额外结构：请按 issues 逐项映射到迁移、兼容规则或人工阻断。",
+      "禁止为通过而放宽指纹标准；缺失表/列/约束/索引须由独立审批的升级脚本处理，未知额外结构默认 fail-closed。"
+    ]
+  },
+  "legacyPrecheck": null,
+  "baseline": {
+    "version": "000",
+    "kind": "baseline",
+    "name": "000_baseline_schema.sql",
+    "sha256": "1a0d6b555f520df6c05d5fc0ad697f1c037aad8bc0c163b800908e001df31a12",
+    "applied": true
+  },
+  "files": [
+    {
+      "version": "000",
+      "kind": "baseline",
+      "name": "000_baseline_schema.sql",
+      "sha256": "1a0d6b555f520df6c05d5fc0ad697f1c037aad8bc0c163b800908e001df31a12",
+      "applied": true
+    },
+    {
+      "version": "001",
+      "kind": "migration",
+      "name": "001_r03_core_tables.sql",
+      "sha256": "f983bad5ba1cba249d4efa0bdeeae576eaca5d6fd51753b14ee94fbfc3639c01",
+      "applied": true
+    },
+    {
+      "version": "005",
+      "kind": "migration",
+      "name": "005_r04_t0b_pkg4_attachment_gc.sql",
+      "sha256": "5d3812e5655c5fa4e90478aab4b3e729de7c4120cf80e2a04e792917806daf63",
+      "applied": true
+    },
+    {
+      "version": "006",
+      "kind": "migration",
+      "name": "006_r04_dual_deploy_audit_table.sql",
+      "sha256": "8855c74be3bb716876823cfa7a2512ab40dc0229757e696c05697bd60c718fb9",
+      "applied": true
+    },
+    {
+      "version": "007",
+      "kind": "migration",
+      "name": "007_r04_legacy_migration_ledger.sql",
+      "sha256": "a81289efdfab25062fda9ac6b8ac630900998f789beb782ad283000fa4fe4431",
+      "applied": true
+    },
+    {
+      "version": "008",
+      "kind": "migration",
+      "name": "008_r04_legacy_batch_partial_status.sql",
+      "sha256": "ba7da4ea825056e7d20608ac0abc1655b36d9a4d095943fe5dac563795f82f5f",
+      "applied": true
+    },
+    {
+      "version": "009",
+      "kind": "migration",
+      "name": "009_r04_legacy_batch_status_width.sql",
+      "sha256": "f8031813aefa5e8a9d15ffe93ca46cd43b9882bc688d5647b01c4f1b9e7eef04",
+      "applied": true
+    },
+    {
+      "version": "010",
+      "kind": "migration",
+      "name": "010_r04_mobile_v1_operations.sql",
+      "sha256": "e081c317b0e6dbec66dc86d8c57e917b1d50c1d306c30c10cc182e2c52218c4b",
+      "applied": true
+    },
+    {
+      "version": "011",
+      "kind": "migration",
+      "name": "011_r04_hazard_versions_audit.sql",
+      "sha256": "abd80c46fad7c9b7ed266bfe90a1086eff813fa4c010f6fe5831ef227b3d9756",
+      "applied": true
+    }
+  ],
+  "ledgerCount": 9
+}

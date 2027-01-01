@@ -1,0 +1,41 @@
+# HSE-PREPRODUCTION-FIX05 生产 API systemd 单元模板（候选草案，未在生产执行）
+# 安装位置：/etc/systemd/system/hse-production.service
+# 前置条件：approved release 已释放到 /opt/hse-production/releases/<id>，current 软链指向它；
+#           /etc/hse-production.env 已由审批安全通道注入且 chmod 600；Node 22.23.2 已并行安装到 /opt/hse-node22/current。
+# 边界：不修改/不重启旧 h5-mobile.service；不自动执行迁移；不包含任何密钥值。
+
+[Unit]
+Description=HSE Unified Express API (Production Candidate)
+Documentation=file:///opt/hse-production/current/deploy/fix05/EXPRESS-PRODUCTION-DEPLOYMENT-PLAN.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/opt/hse-production/current/server
+EnvironmentFile=/etc/hse-production.env
+# app.js 读取 server/logs 与可写上传目录；发布目录需允许 ubuntu 创建/写入 logs，数据目录独立可写
+ExecStart=/opt/hse-node22/current/bin/node /opt/hse-production/current/server/app.js
+Restart=always
+RestartSec=5
+KillSignal=SIGTERM
+TimeoutStopSec=40
+LimitNOFILE=65535
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+ReadWritePaths=/var/lib/hse-production
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=hse-production
+
+[Install]
+WantedBy=multi-user.target

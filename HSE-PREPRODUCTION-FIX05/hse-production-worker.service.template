@@ -1,0 +1,36 @@
+# HSE-PREPRODUCTION-FIX05 独立 Outbox Worker systemd 单元模板（默认不启用）
+# 前置条件：已完成真实飞书测试租户联调与生产目标表白名单审批；FEISHU_SYNC_ENABLED=true 且补齐 Worker 必需配置。
+# 仅独立进程运行，不嵌入 HTTP 服务（OUTBOX_IN_PROCESS_WORKER_ENABLED 必须保持 false）。
+# Worker 与主服务共享 /etc/hse-production.env 中的 DB_* / FEISHU_* 配置；FIX05 已使 Worker 支持 DB_SSL。
+
+[Unit]
+Description=HSE Feishu Outbox Worker (PG to Feishu display replica, standalone)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/opt/hse-production/current/server
+EnvironmentFile=/etc/hse-production.env
+ExecStart=/opt/hse-node22/current/bin/node /opt/hse-production/current/server/scripts/run-outbox-worker.cjs
+Restart=always
+RestartSec=10
+KillSignal=SIGTERM
+TimeoutStopSec=30
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=hse-production-worker
+
+[Install]
+WantedBy=multi-user.target

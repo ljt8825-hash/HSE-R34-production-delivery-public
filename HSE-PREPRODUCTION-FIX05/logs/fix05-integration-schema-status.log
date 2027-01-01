@@ -1,0 +1,29 @@
+[integration-gate] OK: 数据库门控通过
+FAIL __tests__/r03-pg/r04-t3-schema-status.integration.test.js
+  T3 check-t3-schema-status 隔离 PG 集成测试（仅 test_hse_t0b_e_schema_01）
+    × 子进程真实执行 --status：exit 0、纯 JSON、readOnly=true、notEvidenceOfProductionSchema=true 与 employee 列列表 (1708 ms)
+    √ status 报告中的列清单与 information_schema 直连只读查询完全一致（非推断） (302 ms)
+    √ 对生产库名或不匹配 --expect-db 的子进程调用恒拒绝（exit 2、stdout 纯 JSON） (2465 ms)
+
+  ● T3 check-t3-schema-status 隔离 PG 集成测试（仅 test_hse_t0b_e_schema_01） › 子进程真实执行 --status：exit 0、纯 JSON、readOnly=true、notEvidenceOfProductionSchema=true 与 employee 列列表
+
+    expect(received).toContain(expected) // indexOf
+
+    Expected value: "department"
+    Received array: ["id", "employee_code", "id_card", "name", "gender", "birth_date", "phone", "person_category", "person_type", "is_public_welfare", …]
+
+      127 |     expect(report.tables.employee.columns.length).toBeGreaterThan(0);
+      128 |     expect(report.tables.employee.columns).toContain('id');
+    > 129 |     expect(report.tables.employee.columns).toContain('department');
+          |                                            ^
+      130 |     expect(report.tables.employee.expectedReferencesMissing).toEqual([]);
+      131 |
+      132 |     // R03 六表 / 005 / schema_migrations 存在性报告齐全
+
+      at Object.toContain (__tests__/r03-pg/r04-t3-schema-status.integration.test.js:129:44)
+
+Test Suites: 1 failed, 1 total
+Tests:       1 failed, 2 passed, 3 total
+Snapshots:   0 total
+Time:        4.987 s
+Ran all test suites within paths "__tests__/r03-pg/r04-t3-schema-status.integration.test.js".

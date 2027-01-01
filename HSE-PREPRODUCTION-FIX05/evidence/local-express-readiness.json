@@ -1,0 +1,154 @@
+{
+  "schema": "hse.fix05.local-express-readiness.v1",
+  "isolated_config": {
+    "database_host": "127.0.0.1",
+    "database_port": 55433,
+    "database_user": "postgres",
+    "database_name": "test_hse_fix03_safety",
+    "node_version": "v22.23.2",
+    "entry": "server/app.js",
+    "mode": "NODE_ENV=production (local isolated PG, temp ports)"
+  },
+  "checks": {
+    "startup_with_db": {
+      "started": true,
+      "exited": false,
+      "first_probe_status": 200
+    },
+    "listen_addresses": [
+      "127.0.0.1"
+    ],
+    "host_bind_only_loopback": true,
+    "http_with_db": {
+      "anonymous_health": {
+        "status": 200,
+        "has_database_field": false,
+        "body": {
+          "code": 0,
+          "data": {
+            "status": "ok",
+            "timestamp": "2027-01-01T12:30:33.217Z",
+            "uptime": 5.3415684,
+            "environment": "production",
+            "responseTimeMs": 0
+          }
+        }
+      },
+      "authenticated_health": {
+        "status": 200,
+        "database_status": "connected",
+        "body": {
+          "code": 0,
+          "data": {
+            "status": "ok",
+            "timestamp": "2027-01-01T12:30:33.239Z",
+            "uptime": 5.3639602,
+            "environment": "production",
+            "responseTimeMs": 2,
+            "database": {
+              "status": "connected",
+              "responseTimeMs": 2
+            },
+            "memory": {
+              "rss": 162,
+              "heapUsed": 55,
+              "heapTotal": 91
+            },
+            "ai": {
+              "provider": "grok",
+              "available": {}
+            }
+          }
+        }
+      },
+      "anonymous_postgres_status": {
+        "status": 401
+      },
+      "authenticated_postgres_status": {
+        "status": 200,
+        "online": true
+      },
+      "anonymous_mobile_v1_me": {
+        "status": 401
+      },
+      "authenticated_mobile_v1_me": {
+        "status": 403,
+        "body": {
+          "code": 403,
+          "success": false,
+          "message": "当前登录账号未绑定员工档案，请联系管理员完成绑定。",
+          "data": null,
+          "errorCode": "EMPLOYEE_NOT_BOUND"
+        }
+      },
+      "authenticated_wps_grid_sync_status": {
+        "status": 200,
+        "body": {
+          "code": 0,
+          "success": true,
+          "message": "查询成功",
+          "data": {
+            "enabled": false,
+            "configured": false,
+            "syncEnabledByEnv": false,
+            "reverseWriteEnabled": false,
+            "deleteSyncEnabled": false,
+            "running": false,
+            "fileId": "",
+            "sheetId": 0,
+            "exclusions": [
+              "BT",
+              "EA"
+            ],
+            "wpsFileIdForAudit": "",
+            "hashScopeColumns": 18,
+            "error": "relation \"grid_record_sync_map\" does not exist"
+          }
+        }
+      }
+    },
+    "startup_with_unreachable_db": {
+      "started": true,
+      "exited": false,
+      "first_probe_status": 200
+    },
+    "http_with_db_down": {
+      "anonymous_health": {
+        "status": 200,
+        "has_database_field": false,
+        "body": {
+          "code": 0,
+          "data": {
+            "status": "ok",
+            "timestamp": "2027-01-01T12:30:40.335Z",
+            "uptime": 1.8248979,
+            "environment": "production",
+            "responseTimeMs": 0
+          }
+        }
+      },
+      "authenticated_health": {
+        "status": 200,
+        "has_database_field": false,
+        "note": "DB 不可达时 authMiddleware 无法完成 checkUser，公开路由按匿名处理，因此该端点仍 200 且无 database 字段，不能作为就绪探针",
+        "body": {
+          "code": 0,
+          "data": {
+            "status": "ok",
+            "timestamp": "2027-01-01T12:30:40.339Z",
+            "uptime": 1.8291667,
+            "environment": "production",
+            "responseTimeMs": 0
+          }
+        }
+      },
+      "authenticated_postgres_status": {
+        "status": 503,
+        "note": "受保护路由在 DB/认证异常时 fail-closed 返回 503，可作为就绪探针（管理员 JWT）"
+      }
+    }
+  },
+  "exit_code": 0,
+  "passed": true,
+  "probe_user_cleaned_up": true
+}
