@@ -1,0 +1,635 @@
+{
+  "startedAt": "2027-01-01T06:33:54.859Z",
+  "database": "test_hse_fix03_outbox",
+  "mode": "real local PostgreSQL + local HTTP mock server (no external network)",
+  "steps": [
+    {
+      "step": "atomic_commit",
+      "eventId": "7",
+      "hazardId": "9"
+    },
+    {
+      "step": "success",
+      "eventId": "7",
+      "outbox": {
+        "id": "7",
+        "status": "done",
+        "attempts": 1,
+        "next_retry_at": "2027-01-01T06:33:55.092Z",
+        "last_error": null,
+        "locked_by": null,
+        "reclaim_count": 0,
+        "processed_at": "2027-01-01T06:33:55.158Z"
+      },
+      "map": {
+        "biz_type": "hazard",
+        "pg_table": "hazards",
+        "pg_id": "9",
+        "feishu_record_id": "rec_fix02_0001",
+        "last_synced_sync_revision": "1",
+        "sync_hash": "1fabe0d2719246185aa620f2ff998477d7889769cc3ec4c937b9e01c2265f8ee",
+        "sync_status": "synced",
+        "last_error": null
+      },
+      "summary": {
+        "claimed": 1,
+        "done": 1,
+        "retry_wait": 0,
+        "dead": 0,
+        "skipped_duplicate": 0,
+        "lease_lost": 0,
+        "manual_review": 0,
+        "released": 0,
+        "results": [
+          {
+            "id": "7",
+            "result": "done",
+            "status": "done"
+          }
+        ]
+      }
+    },
+    {
+      "step": "duplicate_consumption",
+      "eventId": "7",
+      "summary": {
+        "claimed": 1,
+        "done": 0,
+        "retry_wait": 0,
+        "dead": 0,
+        "skipped_duplicate": 1,
+        "lease_lost": 0,
+        "manual_review": 0,
+        "released": 0,
+        "results": [
+          {
+            "id": "7",
+            "result": "skipped_duplicate",
+            "status": "skipped_duplicate"
+          }
+        ]
+      },
+      "remoteRecords": 1
+    },
+    {
+      "step": "http_500",
+      "eventId": "8",
+      "outbox": {
+        "id": "8",
+        "status": "retry_wait",
+        "attempts": 1,
+        "next_retry_at": "2027-01-01T06:33:55.288Z",
+        "last_error": "mock feishu HTTP 500",
+        "locked_by": null,
+        "reclaim_count": 0,
+        "processed_at": null
+      },
+      "summary": {
+        "claimed": 1,
+        "done": 0,
+        "retry_wait": 1,
+        "dead": 0,
+        "skipped_duplicate": 0,
+        "lease_lost": 0,
+        "manual_review": 0,
+        "released": 0,
+        "results": [
+          {
+            "id": "8",
+            "result": "retry_wait",
+            "status": "retry_wait"
+          }
+        ]
+      }
+    },
+    {
+      "step": "http_timeout",
+      "eventId": "8",
+      "outbox": {
+        "id": "8",
+        "status": "retry_wait",
+        "attempts": 2,
+        "next_retry_at": "2027-01-01T06:33:55.719Z",
+        "last_error": "[23] The operation was aborted due to timeout",
+        "locked_by": null,
+        "reclaim_count": 0,
+        "processed_at": null
+      },
+      "summary": {
+        "claimed": 1,
+        "done": 0,
+        "retry_wait": 1,
+        "dead": 0,
+        "skipped_duplicate": 0,
+        "lease_lost": 0,
+        "manual_review": 0,
+        "released": 0,
+        "results": [
+          {
+            "id": "8",
+            "result": "retry_wait",
+            "status": "retry_wait"
+          }
+        ]
+      }
+    },
+    {
+      "step": "connection_reset_dead",
+      "eventId": "8",
+      "outbox": {
+        "id": "8",
+        "status": "dead",
+        "attempts": 3,
+        "next_retry_at": "2027-01-01T06:33:55.719Z",
+        "last_error": "超过最大自动尝试次数(3)：fetch failed",
+        "locked_by": null,
+        "reclaim_count": 0,
+        "processed_at": "2027-01-01T06:33:55.905Z"
+      },
+      "summary": {
+        "claimed": 1,
+        "done": 0,
+        "retry_wait": 0,
+        "dead": 1,
+        "skipped_duplicate": 0,
+        "lease_lost": 0,
+        "manual_review": 0,
+        "released": 0,
+        "results": [
+          {
+            "id": "8",
+            "result": "dead",
+            "status": "dead"
+          }
+        ]
+      }
+    },
+    {
+      "step": "dead_replay_success",
+      "eventId": "8",
+      "replayRes": {
+        "replayed": 1
+      },
+      "outbox": {
+        "id": "8",
+        "status": "done",
+        "attempts": 1,
+        "next_retry_at": "2027-01-01T06:33:55.913Z",
+        "last_error": null,
+        "locked_by": null,
+        "reclaim_count": 0,
+        "processed_at": "2027-01-01T06:33:55.931Z"
+      },
+      "summary": {
+        "claimed": 1,
+        "done": 1,
+        "retry_wait": 0,
+        "dead": 0,
+        "skipped_duplicate": 0,
+        "lease_lost": 0,
+        "manual_review": 0,
+        "released": 0,
+        "results": [
+          {
+            "id": "8",
+            "result": "done",
+            "status": "done"
+          }
+        ]
+      }
+    },
+    {
+      "step": "crash_restart_reclaim",
+      "eventId": "9",
+      "outbox": {
+        "id": "9",
+        "status": "done",
+        "attempts": 2,
+        "next_retry_at": "2027-01-01T06:33:55.933Z",
+        "last_error": null,
+        "locked_by": null,
+        "reclaim_count": 1,
+        "processed_at": "2027-01-01T06:33:55.963Z"
+      },
+      "summary": {
+        "claimed": 1,
+        "done": 1,
+        "retry_wait": 0,
+        "dead": 0,
+        "skipped_duplicate": 0,
+        "lease_lost": 0,
+        "manual_review": 0,
+        "released": 0,
+        "results": [
+          {
+            "id": "9",
+            "result": "done",
+            "status": "done"
+          }
+        ]
+      }
+    }
+  ],
+  "checks": [
+    {
+      "name": "atomic_pg_business_and_outbox_visible_after_commit",
+      "pass": true,
+      "detail": {
+        "h": 1,
+        "o": 1
+      }
+    },
+    {
+      "name": "success_outbox_done",
+      "pass": true,
+      "detail": {
+        "status": "done",
+        "attempts": 1,
+        "summary": {
+          "claimed": 1,
+          "done": 1,
+          "retry_wait": 0,
+          "dead": 0,
+          "skipped_duplicate": 0,
+          "lease_lost": 0,
+          "manual_review": 0,
+          "released": 0,
+          "results": [
+            {
+              "id": "7",
+              "result": "done",
+              "status": "done"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "success_map_synced_with_record_id",
+      "pass": true,
+      "detail": {
+        "biz_type": "hazard",
+        "pg_table": "hazards",
+        "pg_id": "9",
+        "feishu_record_id": "rec_fix02_0001",
+        "last_synced_sync_revision": "1",
+        "sync_hash": "1fabe0d2719246185aa620f2ff998477d7889769cc3ec4c937b9e01c2265f8ee",
+        "sync_status": "synced",
+        "last_error": null
+      }
+    },
+    {
+      "name": "success_mock_remote_record_created_once",
+      "pass": true,
+      "detail": {
+        "remote": 1,
+        "counts": {
+          "search": 3,
+          "create": 3,
+          "update": 0,
+          "httpErrors500": 1,
+          "timeouts": 1,
+          "resets": 1,
+          "httpRequests": 9
+        }
+      }
+    },
+    {
+      "name": "duplicate_consumption_no_duplicate_remote_create",
+      "pass": true,
+      "detail": {
+        "remote": 1,
+        "creates": 1,
+        "summary": {
+          "claimed": 1,
+          "done": 0,
+          "retry_wait": 0,
+          "dead": 0,
+          "skipped_duplicate": 1,
+          "lease_lost": 0,
+          "manual_review": 0,
+          "released": 0,
+          "results": [
+            {
+              "id": "7",
+              "result": "skipped_duplicate",
+              "status": "skipped_duplicate"
+            }
+          ]
+        },
+        "status": "done"
+      }
+    },
+    {
+      "name": "feishu_down_pg_business_write_committed",
+      "pass": true,
+      "detail": {
+        "h": 1,
+        "o": 1
+      }
+    },
+    {
+      "name": "http_500_retry_wait_attempt_1",
+      "pass": true,
+      "detail": {
+        "status": "retry_wait",
+        "attempts": 1,
+        "last_error": "mock feishu HTTP 500",
+        "backoffMsRemaining": 98
+      }
+    },
+    {
+      "name": "sync_failure_does_not_rollback_pg_business_row",
+      "pass": true,
+      "detail": {
+        "n": 1
+      }
+    },
+    {
+      "name": "http_timeout_retry_wait_attempt_2",
+      "pass": true,
+      "detail": {
+        "status": "retry_wait",
+        "attempts": 2,
+        "last_error": "[23] The operation was aborted due to timeout",
+        "backoffMsRemaining": 192,
+        "priorBackoff": 98
+      }
+    },
+    {
+      "name": "connection_reset_reaches_max_attempts_dead",
+      "pass": true,
+      "detail": {
+        "status": "dead",
+        "attempts": 3,
+        "last_error": "超过最大自动尝试次数(3)：fetch failed",
+        "summary": {
+          "claimed": 1,
+          "done": 0,
+          "retry_wait": 0,
+          "dead": 1,
+          "skipped_duplicate": 0,
+          "lease_lost": 0,
+          "manual_review": 0,
+          "released": 0,
+          "results": [
+            {
+              "id": "8",
+              "result": "dead",
+              "status": "dead"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "dead_letter_audit_written",
+      "pass": true,
+      "detail": {
+        "n": 1
+      }
+    },
+    {
+      "name": "dead_letter_replay_audited",
+      "pass": true,
+      "detail": {
+        "replayRes": {
+          "replayed": 1
+        },
+        "audit": {
+          "n": 1
+        }
+      }
+    },
+    {
+      "name": "dead_letter_replay_success_done",
+      "pass": true,
+      "detail": {
+        "status": "done",
+        "remoteRecords": 2,
+        "summary": {
+          "claimed": 1,
+          "done": 1,
+          "retry_wait": 0,
+          "dead": 0,
+          "skipped_duplicate": 0,
+          "lease_lost": 0,
+          "manual_review": 0,
+          "released": 0,
+          "results": [
+            {
+              "id": "8",
+              "result": "done",
+              "status": "done"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "crash_restart_reclaims_stale_processing_and_completes",
+      "pass": true,
+      "detail": {
+        "status": "done",
+        "reclaim_count": 1,
+        "attempts": 2,
+        "remoteRecords": 3,
+        "summary": {
+          "claimed": 1,
+          "done": 1,
+          "retry_wait": 0,
+          "dead": 0,
+          "skipped_duplicate": 0,
+          "lease_lost": 0,
+          "manual_review": 0,
+          "released": 0,
+          "results": [
+            {
+              "id": "9",
+              "result": "done",
+              "status": "done"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "outbox_insert_failure_rolls_back_business_insert",
+      "pass": true,
+      "detail": {
+        "rollbackThrew": true,
+        "remaining": 0
+      }
+    },
+    {
+      "name": "final_reconciliation_all_synced_no_duplicate_remote",
+      "pass": true,
+      "detail": {
+        "hazards": 3,
+        "outbox": [
+          {
+            "status": "done",
+            "n": 3
+          }
+        ],
+        "maps": [
+          {
+            "sync_status": "synced",
+            "n": 3,
+            "distinct_remote": 3
+          }
+        ],
+        "remoteRecords": 3,
+        "distinctRemoteIdsInMap": 3,
+        "deadAuditCount": 1,
+        "replayAuditCount": 1,
+        "mockCounts": {
+          "search": 3,
+          "create": 3,
+          "update": 0,
+          "httpErrors500": 1,
+          "timeouts": 1,
+          "resets": 1,
+          "httpRequests": 9
+        }
+      }
+    }
+  ],
+  "httpRequests": [
+    {
+      "at": "2027-01-01T06:33:55.148Z",
+      "method": "POST",
+      "url": "/search",
+      "mode": "ok",
+      "body": {
+        "appToken": "app_local_fix02_mock",
+        "tableId": "tbl_local_fix02_mock",
+        "fieldName": "幂等键",
+        "value": "PG:hazard:9"
+      }
+    },
+    {
+      "at": "2027-01-01T06:33:55.156Z",
+      "method": "POST",
+      "url": "/create",
+      "mode": "ok",
+      "body": {
+        "appToken": "app_local_fix02_mock",
+        "tableId": "tbl_local_fix02_mock"
+      }
+    },
+    {
+      "at": "2027-01-01T06:33:55.187Z",
+      "method": "POST",
+      "url": "/search",
+      "mode": "500",
+      "body": {
+        "appToken": "app_local_fix02_mock",
+        "tableId": "tbl_local_fix02_mock",
+        "fieldName": "幂等键",
+        "value": "PG:hazard:10"
+      }
+    },
+    {
+      "at": "2027-01-01T06:33:55.401Z",
+      "method": "POST",
+      "url": "/search",
+      "mode": "timeout",
+      "body": {
+        "appToken": "app_local_fix02_mock",
+        "tableId": "tbl_local_fix02_mock",
+        "fieldName": "幂等键",
+        "value": "PG:hazard:10"
+      }
+    },
+    {
+      "at": "2027-01-01T06:33:55.903Z",
+      "method": "POST",
+      "url": "/search",
+      "mode": "reset",
+      "body": {
+        "appToken": "app_local_fix02_mock",
+        "tableId": "tbl_local_fix02_mock",
+        "fieldName": "幂等键",
+        "value": "PG:hazard:10"
+      }
+    },
+    {
+      "at": "2027-01-01T06:33:55.920Z",
+      "method": "POST",
+      "url": "/search",
+      "mode": "ok",
+      "body": {
+        "appToken": "app_local_fix02_mock",
+        "tableId": "tbl_local_fix02_mock",
+        "fieldName": "幂等键",
+        "value": "PG:hazard:10"
+      }
+    },
+    {
+      "at": "2027-01-01T06:33:55.930Z",
+      "method": "POST",
+      "url": "/create",
+      "mode": "ok",
+      "body": {
+        "appToken": "app_local_fix02_mock",
+        "tableId": "tbl_local_fix02_mock"
+      }
+    },
+    {
+      "at": "2027-01-01T06:33:55.945Z",
+      "method": "POST",
+      "url": "/search",
+      "mode": "ok",
+      "body": {
+        "appToken": "app_local_fix02_mock",
+        "tableId": "tbl_local_fix02_mock",
+        "fieldName": "幂等键",
+        "value": "PG:hazard:11"
+      }
+    },
+    {
+      "at": "2027-01-01T06:33:55.961Z",
+      "method": "POST",
+      "url": "/create",
+      "mode": "ok",
+      "body": {
+        "appToken": "app_local_fix02_mock",
+        "tableId": "tbl_local_fix02_mock"
+      }
+    }
+  ],
+  "sqlTrace": [],
+  "mockBaseUrl": "http://127.0.0.1:8877",
+  "reconciliation": {
+    "hazards": 3,
+    "outbox": [
+      {
+        "status": "done",
+        "n": 3
+      }
+    ],
+    "maps": [
+      {
+        "sync_status": "synced",
+        "n": 3,
+        "distinct_remote": 3
+      }
+    ],
+    "remoteRecords": 3,
+    "distinctRemoteIdsInMap": 3,
+    "deadAuditCount": 1,
+    "replayAuditCount": 1,
+    "mockCounts": {
+      "search": 3,
+      "create": 3,
+      "update": 0,
+      "httpErrors500": 1,
+      "timeouts": 1,
+      "resets": 1,
+      "httpRequests": 9
+    }
+  },
+  "finishedAt": "2027-01-01T06:33:55.969Z",
+  "allPass": true
+}

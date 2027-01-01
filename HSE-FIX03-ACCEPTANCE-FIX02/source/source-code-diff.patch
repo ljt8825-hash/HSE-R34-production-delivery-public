@@ -1,0 +1,1592 @@
+diff --git a/server/__tests__/fix02-schema-fingerprint-pk.unit.test.js b/server/__tests__/fix02-schema-fingerprint-pk.unit.test.js
+new file mode 100644
+index 00000000..236b3623
+--- /dev/null
++++ b/server/__tests__/fix02-schema-fingerprint-pk.unit.test.js
+@@ -0,0 +1,48 @@
++'use strict';
++
++const engine = require('../db/migrations/schema-fingerprint-engine.cjs');
++
++function base() {
++  return {
++    tables: ['a', 'b'],
++    columns: { a: { id: { type: 'integer', nullable: false, default: null } }, b: { id: { type: 'integer', nullable: false, default: null } } },
++    primaryKeys: { a: ['id'] },
++    foreignKeys: [], uniqueConstraints: [], checkConstraints: [], indexes: [],
++    counts: { tables: 2 }, fingerprint_sha256: 'base',
++  };
++}
++function actualWith(pk) {
++  return { ...base(), primaryKeys: pk, fingerprint_sha256: 'actual' };
++}
++
++describe('FIX02 WP-A bidirectional primary key fingerprint comparison', () => {
++  test('missing primary key is rejected', () => {
++    const r = engine.compareComplete(base(), actualWith({}), {});
++    expect(r.ok).toBe(false);
++    expect(r.issues.missingPrimaryKeys).toEqual([{ table: 'a', expected: ['id'] }]);
++  });
++
++  test('changed primary key is rejected', () => {
++    const r = engine.compareComplete(base(), actualWith({ a: ['other'], b: ['id'] }), {});
++    expect(r.ok).toBe(false);
++    expect(r.issues.changedPrimaryKeys).toEqual([{ table: 'a', expected: ['id'], actual: ['other'] }]);
++  });
++
++  test('extra primary key on a baseline table without PK is fail-closed', () => {
++    const r = engine.compareComplete(base(), actualWith({ a: ['id'], b: ['id'] }), {});
++    expect(r.ok).toBe(false);
++    expect(r.issues.extraPrimaryKeys).toEqual([{ table: 'b', actual: ['id'] }]);
++    expect(r.issues.unknownExtraDifferences).toContainEqual({ kind: 'primaryKey', key: 'b' });
++  });
++
++  test('extra primary key only passes when explicitly mapped; MANUAL_BLOCK still fails', () => {
++    const compat = { extraObjects: [{ kind: 'primaryKey', key: 'b', disposition: 'MIGRATION', mapping: 'test' }] };
++    const ok = engine.compareComplete(base(), actualWith({ a: ['id'], b: ['id'] }), compat);
++    expect(ok.ok).toBe(true);
++    expect(ok.issues.mappedExtraDifferences).toHaveLength(1);
++    const manual = engine.compareComplete(base(), actualWith({ a: ['id'], b: ['id'] }), { extraObjects: [{ kind: 'primaryKey', key: 'b', disposition: 'MANUAL_BLOCK', mapping: 'test' }] });
++    expect(manual.ok).toBe(false);
++    expect(manual.issues.extraPrimaryKeys).toEqual([]);
++    expect(manual.issues.manualBlockDifferences).toHaveLength(1);
++  });
++});
+diff --git a/server/__tests__/fix03-test-db-safety.unit.test.js b/server/__tests__/fix03-test-db-safety.unit.test.js
+index b3b5c735..8fd40659 100644
+--- a/server/__tests__/fix03-test-db-safety.unit.test.js
++++ b/server/__tests__/fix03-test-db-safety.unit.test.js
+@@ -71,15 +71,31 @@ describe('FIX03 acceptance fix01 WP-A test database safety guards', () => {
+     expect(c.calls.some((s) => isWriteSql(s))).toBe(false);
+   });
+ 
+-  test('cleanup uses exact captured IDs/namespace, never fixed ID ranges or broad LIKE', async () => {
++  test('legacy ID-only manifest is rejected before any cleanup SQL', async () => {
+     const calls = [];
+-    const c = { async query(sql, params) { calls.push({ sql: String(sql), params }); return { rowCount: 1 }; } };
++    const c = { async query(sql) { calls.push(String(sql)); return { rowCount: 1 }; } };
+     const m = { runTag: 'FIX03-RUN-X', appid: 'wx_local_x', phones: ['13900000001'], openids: ['mock_FIX03_x'], employeeIds: [101], userIds: [201], hazardIds: [301], patrolIds: [401], attachmentIds: [501] };
+-    const r = await safety.cleanupRun(c, m);
+-    expect(r.skipped).toBe(false);
+-    expect(calls.length).toBeGreaterThan(5);
+-    expect(calls.some((x) => /BETWEEN\s+9201|DELETE\s+FROM\s+public\.hazards\s+WHERE\s+description\s+LIKE/i.test(x.sql))).toBe(false);
+-    expect(calls.find((x) => /DELETE FROM public\.hazards/.test(x.sql)).params[0]).toEqual([301]);
+-    expect(calls.find((x) => /DELETE FROM public\.employee/.test(x.sql)).params[0]).toEqual([101]);
++    await expect(safety.cleanupRun(c, m)).rejects.toMatchObject({ code: 'TEST_CLEANUP_MANIFEST_UNPROVEN' });
++    expect(calls).toHaveLength(0);
++  });
++
++  test('strict cleanup preserves rows whose ownership proof does not match', async () => {
++    const runManifest = require('../scripts/lib/fix03-run-manifest.cjs');
++    const calls = [];
++    const m = runManifest.createManifest({ runTag: 'FIX03-RUN-X', db: { ...base, database: 'test_hse_fix03_e2e' }, appid: 'wx_local_x', identities: { phones: ['13900000001'], employeeCodes: ['E1'], openids: { new: 'mock_x' } } });
++    runManifest.addRecord(m, 'hazard', { id: 301, descriptionPrefix: 'FIX03-RUN-X', clientRequestId: 'cid-x' }, 'hazardIds');
++    const c = {
++      async query(sql) {
++        calls.push({ sql: String(sql) });
++        if (/SELECT id, description, client_request_id FROM public\.hazards/.test(sql)) return { rows: [{ id: 301, description: 'OTHER OWNER', client_request_id: 'cid-x' }] };
++        if (/SELECT count\(\*\)::int AS n/.test(sql)) return { rows: [{ n: 0 }] };
++        return { rows: [], rowCount: 0 };
++      },
++    };
++    const r = await runManifest.cleanupRunStrict(c, m);
++    expect(r.ok).toBe(true);
++    expect(r.manualReviewRequired).toBe(true);
++    expect(r.preservedUncertain).toEqual([expect.objectContaining({ kind: 'hazard', id: 301 })]);
++    expect(calls.some((x) => /DELETE FROM public\.hazards/.test(x.sql))).toBe(false);
+   });
+ });
+diff --git a/server/db/audit/t3-schema-compat-audit.json b/server/db/audit/t3-schema-compat-audit.json
+index 470cbdc0..4bab9772 100644
+--- a/server/db/audit/t3-schema-compat-audit.json
++++ b/server/db/audit/t3-schema-compat-audit.json
+@@ -66,9 +66,9 @@
+     ]
+   },
+   "summary": {
+-    "scannedJsFiles": 1121,
++    "scannedJsFiles": 1125,
+     "scannedSqlSourceFiles": 206,
+-    "totalOccurrences": 3703,
++    "totalOccurrences": 3704,
+     "distinctTargetTablesWithReferences": [
+       "employee",
+       "employee_assignment",
+@@ -82,11 +82,11 @@
+     ],
+     "tables": {
+       "employee": {
+-        "totalOccurrences": 712,
++        "totalOccurrences": 713,
+         "columnReferences": 122,
+-        "tableReferences": 320,
++        "tableReferences": 321,
+         "joinReferences": 270,
+-        "runtimeStaticOccurrences": 421,
++        "runtimeStaticOccurrences": 422,
+         "runtimeDynamicOccurrences": 46,
+         "testOnlyOccurrences": 245,
+         "distinctColumnsReferenced": [
+@@ -236,9 +236,9 @@
+         "columnReferences": 82,
+         "tableReferences": 270,
+         "joinReferences": 5,
+-        "runtimeStaticOccurrences": 180,
++        "runtimeStaticOccurrences": 181,
+         "runtimeDynamicOccurrences": 17,
+-        "testOnlyOccurrences": 160,
++        "testOnlyOccurrences": 159,
+         "distinctColumnsReferenced": [
+           "department",
+           "id"
+@@ -2452,34 +2452,34 @@
+     {
+       "table": "employee",
+       "column": null,
+-      "file": "server/scripts/fix03-miniprogram-release-e2e.cjs",
+-      "line": 147,
++      "file": "server/scripts/fix03-interruption-recovery-tests.cjs",
++      "line": 48,
+       "refType": "table",
+-      "codeCategory": "runtime-static",
++      "codeCategory": "test-only",
+       "attribution": "explicit-qualified",
+-      "sqlSnippet": "SELECT count(*)::int AS n FROM public.employee WHERE id = ANY($1::bigint[])",
++      "sqlSnippet": "SELECT count(*)::int AS n FROM public.employee WHERE id=$1",
+       "sourceKind": "js-string-literal",
+-      "area": "scripts",
++      "area": "test",
+       "clause": "FROM"
+     },
+     {
+       "table": "employee",
+       "column": null,
+-      "file": "server/scripts/fix03-miniprogram-release-e2e.cjs",
+-      "line": 186,
++      "file": "server/scripts/fix03-interruption-recovery-tests.cjs",
++      "line": 64,
+       "refType": "table",
+-      "codeCategory": "runtime-static",
++      "codeCategory": "test-only",
+       "attribution": "explicit-qualified",
+-      "sqlSnippet": "INSERT INTO public.employee (employee_code, name, phone, is_deleted) VALUES ($1,$2,$3,false) RETURNING id",
++      "sqlSnippet": "SELECT count(*)::int AS n FROM public.login_attempts WHERE username = (SELECT phone FROM public.employee WHERE id=$1)",
+       "sourceKind": "js-string-literal",
+-      "area": "scripts",
+-      "clause": "INSERT"
++      "area": "test",
++      "clause": "FROM"
+     },
+     {
+       "table": "employee",
+       "column": null,
+-      "file": "server/scripts/fix03-safety-cleanup-child.cjs",
+-      "line": 27,
++      "file": "server/scripts/fix03-miniprogram-release-e2e.cjs",
++      "line": 198,
+       "refType": "table",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -2492,14 +2492,14 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/scripts/fix03-safety-cleanup-child.cjs",
+-      "line": 42,
++      "line": 43,
+       "refType": "table",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+-      "sqlSnippet": "SELECT count(*)::int AS n FROM public.employee WHERE id = ANY($1::bigint[])",
++      "sqlSnippet": "INSERT INTO public.employee (employee_code, name, phone, is_deleted) VALUES ($1,$2,$3,false) RETURNING id",
+       "sourceKind": "js-string-literal",
+       "area": "scripts",
+-      "clause": "FROM"
++      "clause": "INSERT"
+     },
+     {
+       "table": "employee",
+@@ -2540,19 +2540,6 @@
+       "area": "test",
+       "clause": "FROM"
+     },
+-    {
+-      "table": "employee",
+-      "column": null,
+-      "file": "server/scripts/fix03-test-db-safety-integration.cjs",
+-      "line": 92,
+-      "refType": "table",
+-      "codeCategory": "test-only",
+-      "attribution": "explicit-qualified",
+-      "sqlSnippet": "SELECT count(*)::int AS n FROM public.employee WHERE id = ANY($1::bigint[])",
+-      "sourceKind": "js-string-literal",
+-      "area": "test",
+-      "clause": "FROM"
+-    },
+     {
+       "table": "employee",
+       "column": null,
+@@ -2595,25 +2582,51 @@
+     {
+       "table": "employee",
+       "column": null,
+-      "file": "server/scripts/lib/fix03-test-safety.cjs",
+-      "line": 98,
++      "file": "server/scripts/lib/fix03-run-manifest.cjs",
++      "line": 219,
+       "refType": "table",
+-      "codeCategory": "test-only",
++      "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+-      "sqlSnippet": "SELECT 1 FROM public.employee WHERE phone = ANY($1::text[]) OR employee_code = ANY($2::text[]) LIMIT 1",
++      "sqlSnippet": "SELECT id, phone, employee_code FROM public.employee WHERE id = ANY($1::bigint[])",
+       "sourceKind": "js-string-literal",
+-      "area": "test",
++      "area": "scripts",
++      "clause": "FROM"
++    },
++    {
++      "table": "employee",
++      "column": null,
++      "file": "server/scripts/lib/fix03-run-manifest.cjs",
++      "line": 231,
++      "refType": "table",
++      "codeCategory": "runtime-static",
++      "attribution": "explicit-qualified",
++      "sqlSnippet": "DELETE FROM public.employee WHERE id=$1 AND phone=$2 AND employee_code=$3",
++      "sourceKind": "js-string-literal",
++      "area": "scripts",
++      "clause": "FROM"
++    },
++    {
++      "table": "employee",
++      "column": null,
++      "file": "server/scripts/lib/fix03-run-manifest.cjs",
++      "line": 249,
++      "refType": "table",
++      "codeCategory": "runtime-static",
++      "attribution": "explicit-qualified",
++      "sqlSnippet": "SELECT count(*)::int AS n FROM public.employee WHERE id = ANY($1::bigint[])",
++      "sourceKind": "js-string-literal",
++      "area": "scripts",
+       "clause": "FROM"
+     },
+     {
+       "table": "employee",
+       "column": null,
+       "file": "server/scripts/lib/fix03-test-safety.cjs",
+-      "line": 129,
++      "line": 98,
+       "refType": "table",
+       "codeCategory": "test-only",
+       "attribution": "explicit-qualified",
+-      "sqlSnippet": "DELETE FROM public.employee WHERE id = ANY($1::bigint[])",
++      "sqlSnippet": "SELECT 1 FROM public.employee WHERE phone = ANY($1::text[]) OR employee_code = ANY($2::text[]) LIMIT 1",
+       "sourceKind": "js-string-literal",
+       "area": "test",
+       "clause": "FROM"
+@@ -46881,21 +46894,21 @@
+     {
+       "table": "users",
+       "column": null,
+-      "file": "server/scripts/fix03-miniprogram-release-e2e.cjs",
+-      "line": 148,
++      "file": "server/scripts/fix03-interruption-recovery-tests.cjs",
++      "line": 49,
+       "refType": "table",
+-      "codeCategory": "runtime-static",
++      "codeCategory": "test-only",
+       "attribution": "explicit-qualified",
+-      "sqlSnippet": "SELECT count(*)::int AS n FROM public.users WHERE id = ANY($1::int[])",
++      "sqlSnippet": "SELECT count(*)::int AS n FROM public.users WHERE id=$1",
+       "sourceKind": "js-string-literal",
+-      "area": "scripts",
++      "area": "test",
+       "clause": "FROM"
+     },
+     {
+       "table": "users",
+       "column": null,
+       "file": "server/scripts/fix03-miniprogram-release-e2e.cjs",
+-      "line": 202,
++      "line": 215,
+       "refType": "table",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -46908,7 +46921,7 @@
+       "table": "users",
+       "column": null,
+       "file": "server/scripts/fix03-miniprogram-release-e2e.cjs",
+-      "line": 260,
++      "line": 276,
+       "refType": "join",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -46921,11 +46934,11 @@
+       "table": "users",
+       "column": null,
+       "file": "server/scripts/fix03-safety-cleanup-child.cjs",
+-      "line": 29,
++      "line": 45,
+       "refType": "table",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+-      "sqlSnippet": "INSERT INTO public.users (username, password_hash, real_name, role, department, phone, is_active, employee_id) VALUES ($1,'x','安全清理演练','employee','安环部',$1,true,$2) RETURNING id",
++      "sqlSnippet": "INSERT INTO public.users (username, password_hash, real_name, role, department, phone, is_active, employee_id) VALUES ($1,'x','FIX02中断恢复演练','employee','安环部',$1,true,$2) RETURNING id",
+       "sourceKind": "js-string-literal",
+       "area": "scripts",
+       "clause": "INSERT"
+@@ -46933,64 +46946,64 @@
+     {
+       "table": "users",
+       "column": null,
+-      "file": "server/scripts/fix03-safety-cleanup-child.cjs",
+-      "line": 43,
++      "file": "server/scripts/fix03-test-db-safety-integration.cjs",
++      "line": 21,
+       "refType": "table",
+-      "codeCategory": "runtime-static",
++      "codeCategory": "test-only",
+       "attribution": "explicit-qualified",
+-      "sqlSnippet": "SELECT count(*)::int AS n FROM public.users WHERE id = ANY($1::int[])",
++      "sqlSnippet": "SELECT count(*)::int AS n FROM public.users",
+       "sourceKind": "js-string-literal",
+-      "area": "scripts",
++      "area": "test",
+       "clause": "FROM"
+     },
+     {
+       "table": "users",
+       "column": null,
+-      "file": "server/scripts/fix03-test-db-safety-integration.cjs",
+-      "line": 21,
++      "file": "server/scripts/lib/fix03-run-manifest.cjs",
++      "line": 199,
+       "refType": "table",
+-      "codeCategory": "test-only",
++      "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+-      "sqlSnippet": "SELECT count(*)::int AS n FROM public.users",
++      "sqlSnippet": "SELECT id, username, phone, employee_id FROM public.users WHERE id = ANY($1::int[])",
+       "sourceKind": "js-string-literal",
+-      "area": "test",
++      "area": "scripts",
+       "clause": "FROM"
+     },
+     {
+       "table": "users",
+       "column": null,
+-      "file": "server/scripts/fix03-test-db-safety-integration.cjs",
+-      "line": 93,
++      "file": "server/scripts/lib/fix03-run-manifest.cjs",
++      "line": 212,
+       "refType": "table",
+-      "codeCategory": "test-only",
++      "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+-      "sqlSnippet": "SELECT count(*)::int AS n FROM public.users WHERE id = ANY($1::int[])",
++      "sqlSnippet": "DELETE FROM public.users WHERE id=$1 AND username=$2 AND phone=$3",
+       "sourceKind": "js-string-literal",
+-      "area": "test",
++      "area": "scripts",
+       "clause": "FROM"
+     },
+     {
+       "table": "users",
+       "column": null,
+-      "file": "server/scripts/lib/fix03-test-safety.cjs",
+-      "line": 99,
++      "file": "server/scripts/lib/fix03-run-manifest.cjs",
++      "line": 250,
+       "refType": "table",
+-      "codeCategory": "test-only",
++      "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+-      "sqlSnippet": "SELECT 1 FROM public.users WHERE username = ANY($1::text[]) OR phone = ANY($1::text[]) LIMIT 1",
++      "sqlSnippet": "SELECT count(*)::int AS n FROM public.users WHERE id = ANY($1::int[])",
+       "sourceKind": "js-string-literal",
+-      "area": "test",
++      "area": "scripts",
+       "clause": "FROM"
+     },
+     {
+       "table": "users",
+       "column": null,
+       "file": "server/scripts/lib/fix03-test-safety.cjs",
+-      "line": 128,
++      "line": 99,
+       "refType": "table",
+       "codeCategory": "test-only",
+       "attribution": "explicit-qualified",
+-      "sqlSnippet": "DELETE FROM public.users WHERE id = ANY($1::int[])",
++      "sqlSnippet": "SELECT 1 FROM public.users WHERE username = ANY($1::text[]) OR phone = ANY($1::text[]) LIMIT 1",
+       "sourceKind": "js-string-literal",
+       "area": "test",
+       "clause": "FROM"
+@@ -48432,7 +48445,7 @@
+       "table": "users",
+       "column": "department",
+       "file": "server/scripts/fix03-miniprogram-release-e2e.cjs",
+-      "line": 202,
++      "line": 215,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "single-table-unqualified",
+@@ -48445,11 +48458,11 @@
+       "table": "users",
+       "column": "department",
+       "file": "server/scripts/fix03-safety-cleanup-child.cjs",
+-      "line": 29,
++      "line": 45,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "single-table-unqualified",
+-      "sqlSnippet": "INSERT INTO public.users (username, password_hash, real_name, role, department, phone, is_active, employee_id) VALUES ($1,'x','安全清理演练','employee','安环部',$1,true,$2) RETURNING id",
++      "sqlSnippet": "INSERT INTO public.users (username, password_hash, real_name, role, department, phone, is_active, employee_id) VALUES ($1,'x','FIX02中断恢复演练','employee','安环部',$1,true,$2) RETURNING id",
+       "sourceKind": "js-string-literal",
+       "area": "scripts",
+       "clause": "INSERT"
+diff --git a/server/db/migrations/schema-fingerprint-engine.cjs b/server/db/migrations/schema-fingerprint-engine.cjs
+index 45bd1e10..cbd55dcd 100644
+--- a/server/db/migrations/schema-fingerprint-engine.cjs
++++ b/server/db/migrations/schema-fingerprint-engine.cjs
+@@ -181,7 +181,7 @@ function compareComplete(baseline, actual, compatMap) {
+   const issues = {
+     missingTables: [], extraTables: [],
+     missingColumns: [], extraColumns: [], typeMismatches: [], nullableMismatches: [], defaultMismatches: [],
+-    missingPrimaryKeys: [], changedPrimaryKeys: [],
++    missingPrimaryKeys: [], changedPrimaryKeys: [], extraPrimaryKeys: [],
+     missingForeignKeys: [], extraForeignKeys: [],
+     missingUniqueConstraints: [], extraUniqueConstraints: [],
+     missingCheckConstraints: [], extraCheckConstraints: [],
+@@ -221,6 +221,20 @@ function compareComplete(baseline, actual, compatMap) {
+     if (!actualCols) issues.missingPrimaryKeys.push({ table: t, expected: cols });
+     else if (cols.join(',') !== actualCols.join(',')) issues.changedPrimaryKeys.push({ table: t, expected: cols, actual: actualCols });
+   }
++  // FIX02 WP-A: bidirectional PK comparison. A PK present in the actual
++  // database on a table that has no baseline PK is an extra primary key and
++  // must fail closed unless an explicit compatibility entry maps it.
++  for (const [t, actualCols] of Object.entries(actual.primaryKeys || {})) {
++    if (Object.prototype.hasOwnProperty.call(baseline.primaryKeys || {}, t)) continue;
++    const key = `${t}`;
++    const e = extraAllow.get(`primaryKey|${key}`);
++    if (e) {
++      (e.disposition === 'MANUAL_BLOCK' ? issues.manualBlockDifferences : issues.mappedExtraDifferences).push({ kind: 'primaryKey', key, ...e });
++    } else {
++      issues.extraPrimaryKeys.push({ table: t, actual: actualCols });
++      issues.unknownExtraDifferences.push({ kind: 'primaryKey', key });
++    }
++  }
+   function compareSet(kind, baseArr, actArr, sigFn, missingKey, extraKey) {
+     const bm = new Map((baseArr || []).map((x) => [sigFn(x), x]));
+     const am = new Map((actArr || []).map((x) => [sigFn(x), x]));
+diff --git a/server/scripts/fix03-fingerprint-destructive-tests.cjs b/server/scripts/fix03-fingerprint-destructive-tests.cjs
+index 25bb3e3b..eeaf42ef 100644
+--- a/server/scripts/fix03-fingerprint-destructive-tests.cjs
++++ b/server/scripts/fix03-fingerprint-destructive-tests.cjs
+@@ -62,6 +62,13 @@ const CASES = [
+     mutate: 'CREATE TABLE public.__wp_b_extra (id integer)',
+     revert: 'DROP TABLE public.__wp_b_extra',
+   },
++  {
++    // FIX02 WP-A: extra PK on a table absent from the baseline PK map must
++    // fail closed (also reported as an extra table, both are fail-closed).
++    id: 'extra_primary_key', issue: 'extraPrimaryKeys', expected: '__wp_a_extra_pk',
++    mutate: 'CREATE TABLE public.__wp_a_extra_pk (id integer NOT NULL, PRIMARY KEY (id))',
++    revert: 'DROP TABLE public.__wp_a_extra_pk',
++  },
+   {
+     id: 'extra_column', issue: 'extraColumns', expected: 'hse_business_help.__wp_b_probe',
+     mutate: 'ALTER TABLE public.hse_business_help ADD COLUMN __wp_b_probe text',
+diff --git a/server/scripts/fix03-interruption-recovery-tests.cjs b/server/scripts/fix03-interruption-recovery-tests.cjs
+new file mode 100644
+index 00000000..e7995080
+--- /dev/null
++++ b/server/scripts/fix03-interruption-recovery-tests.cjs
+@@ -0,0 +1,232 @@
++'use strict';
++
++/**
++ * FIX03-ACCEPTANCE-FIX02 WP-B integration proof for real process interruption:
++ *  - forced termination (child.kill) leaves persistent manifest + rows;
++ *  - external recovery detects residuals, re-verifies DB identity, cleans
++ *    only proven run-owned rows;
++ *  - repeated recovery is idempotent;
++ *  - cleanup failure rolls back and leaves manifest recoverable;
++ *  - concurrent recovery is serialized by advisory lock;
++ *  - ownership-proof mismatch preserves the row and requires manual review.
++ *
++ * Whitelisted local DB test_hse_fix03_safety @ 127.0.0.1:55433 only.
++ */
++const fs = require('fs');
++const path = require('path');
++const { spawn, spawnSync } = require('child_process');
++const { Client } = require('../node_modules/pg');
++const safety = require('./lib/fix03-test-safety.cjs');
++const runManifest = require('./lib/fix03-run-manifest.cjs');
++
++const DB = safety.validateTargetConfig({ host: '127.0.0.1', port: 55433, user: 'postgres', database: 'test_hse_fix03_safety' });
++const SERVER_DIR = path.join(__dirname, '..');
++const args = process.argv.slice(2);
++const getArg = (n, d) => { const i = args.indexOf(n); return i >= 0 && args[i + 1] ? args[i + 1] : d; };
++const OUT = getArg('--report', null);
++const TMP = getArg('--tmp', 'F:\\hse-preproduction-fix03\\tmp\\fix02-recovery');
++const MANIFEST_DIR = getArg('--dir', path.join(TMP, 'manifests'));
++const CHILD = path.join(__dirname, 'fix03-safety-cleanup-child.cjs');
++const RECOVER = path.join(__dirname, 'fix03-recover-run-manifests.cjs');
++
++function rmrf(p) { try { fs.rmSync(p, { recursive: true, force: true }); } catch (_) {} }
++function wait(ms) { return new Promise((r) => setTimeout(r, ms)); }
++async function waitFile(p, timeoutMs) {
++  const end = Date.now() + timeoutMs;
++  while (Date.now() < end) {
++    if (fs.existsSync(p)) {
++      try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch (_) {}
++    }
++    await wait(100);
++  }
++  throw new Error('timeout waiting for ' + p);
++}
++
++async function countSeeded(client, seeded) {
++  const out = {};
++  for (const [k, sql] of Object.entries({
++    employee: 'SELECT count(*)::int AS n FROM public.employee WHERE id=$1',
++    user: 'SELECT count(*)::int AS n FROM public.users WHERE id=$1',
++    binding: 'SELECT count(*)::int AS n FROM public.wechat_user_bindings WHERE id=$1',
++    hazard: 'SELECT count(*)::int AS n FROM public.hazards WHERE id=$1',
++    attachment: 'SELECT count(*)::int AS n FROM public.biz_attachments WHERE id=$1',
++    patrol: 'SELECT count(*)::int AS n FROM public.grid_inspection_records WHERE id=$1',
++    outbox: "SELECT count(*)::int AS n FROM public.pg_sync_outbox WHERE aggregate_type='hazard' AND aggregate_id=$1",
++    versions: 'SELECT count(*)::int AS n FROM public.hazard_versions WHERE hazard_id=$1',
++    audit: "SELECT count(*)::int AS n FROM public.sys_operation_log WHERE target_type='hazard' AND target_id=$1 AND action='fix02_audit'",
++    login: 'SELECT count(*)::int AS n FROM public.login_attempts WHERE username=$1',
++  })) {
++    const val = ['hazard', 'outbox', 'versions', 'audit'].includes(k) ? seeded.hazard
++      : k === 'login' ? null : seeded[k];
++    if (k === 'login') {
++      const row = await client.query('SELECT ml_username FROM (SELECT $1::text AS ml_username) x', [null]);
++      void row;
++      out[k] = (await client.query('SELECT count(*)::int AS n FROM public.login_attempts WHERE username = (SELECT phone FROM public.employee WHERE id=$1)', [seeded.employee])).rows[0].n;
++    } else {
++      out[k] = (await client.query(sql, [val])).rows[0].n;
++    }
++  }
++  return out;
++}
++
++function spawnCrashChild(tagPrefix) {
++  const marker = path.join(TMP, `${tagPrefix}-marker.json`);
++  const result = path.join(TMP, `${tagPrefix}-result.json`);
++  for (const p of [marker, result]) { try { fs.unlinkSync(p); } catch (_) {} }
++  const child = spawn(process.execPath, [CHILD, 'crash', marker, result, MANIFEST_DIR], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
++  let stderr = '';
++  child.stderr.on('data', (d) => { stderr += String(d); });
++  return { child, marker, result, stderr: () => stderr };
++}
++
++async function forceKillAndConfirmOrphan(client, tagPrefix) {
++  const c = spawnCrashChild(tagPrefix);
++  const marker = await waitFile(c.marker, 20000);
++  const exitPromise = new Promise((resolve) => c.child.on('exit', (code, signal) => resolve({ code, signal })));
++  // Forcible termination without running any user cleanup handler.
++  try { c.child.kill('SIGKILL'); } catch (_) { try { c.child.kill(); } catch (_) {} }
++  const exit = await exitPromise;
++  await wait(200);
++  const manifest = runManifest.readManifest(marker.manifestPath);
++  const residualBefore = await countSeeded(client, marker.seeded);
++  return { marker, exit, manifest, residualBefore, stderr: c.stderr() };
++}
++
++function runRecoverCli(tag) {
++  return spawnSync(process.execPath, [RECOVER, '--dir', MANIFEST_DIR, '--tag', tag, '--report', path.join(TMP, `recover-${tag}.json`)], { encoding: 'utf8', timeout: 60000, windowsHide: true });
++}
++
++(async () => {
++  rmrf(TMP); fs.mkdirSync(MANIFEST_DIR, { recursive: true });
++  const report = { generatedAt: new Date().toISOString(), database: DB.database, platform: process.platform, manifestDir: MANIFEST_DIR, cases: {}, allPass: true };
++  const client = new Client({ ...DB, connectionTimeoutMillis: 5000 });
++  await client.connect();
++  try {
++    report.identity = await safety.verifyDatabaseIdentity(client, DB);
++
++    // ---- Case 1: forced termination leaves orphan rows + active manifest; external recovery cleans ----
++    {
++      const run = await forceKillAndConfirmOrphan(client, 'crash1');
++      const seededAll = Object.values(run.residualBefore).every((n) => n >= 1);
++      const activeManifest = run.manifest.status === 'active';
++      const cli = runRecoverCli(run.marker.runTag);
++      const cliReport = cli.status === 0 ? JSON.parse(fs.readFileSync(path.join(TMP, `recover-${run.marker.runTag}.json`), 'utf8')) : null;
++      const after = await countSeeded(client, run.marker.seeded);
++      const residualAfter = Object.values(after).every((n) => n === 0);
++      const recoveredManifest = runManifest.readManifest(run.marker.manifestPath);
++      const del = (cliReport && cliReport.results && cliReport.results[0] && cliReport.results[0].cleanup && cliReport.results[0].cleanup.deleted) || {};
++      const deletedAllKinds = ['employees', 'users', 'bindings', 'hazards', 'attachments', 'patrols', 'outbox', 'versions', 'hazardAudit', 'loginAttempts'].every((k) => (del[k] || 0) >= 1);
++      const pass = run.exit.code !== 0 || run.exit.signal !== null ? (seededAll && activeManifest && cli.status === 0 && cliReport.processed === 1 && cliReport.recovered === 1 && residualAfter && recoveredManifest.status === 'recovered' && deletedAllKinds) : false;
++      report.cases.forcedKillOrphanRecovery = {
++        pass, runTag: run.marker.runTag, childExit: run.exit, manifestStatusBefore: run.manifest.status, residualBefore: run.residualBefore,
++        recoveredCountBefore: Object.values(run.residualBefore).reduce((a, b) => a + b, 0),
++        recoveryExitCode: cli.status, recoverySummary: cliReport && { scanned: cliReport.scanned, processed: cliReport.processed, recovered: cliReport.recovered, failed: cliReport.failed, skipped: cliReport.skipped, allOk: cliReport.allOk },
++        recoveryResult: cliReport && cliReport.results && cliReport.results[0] && { skipped: cliReport.results[0].skipped, ok: cliReport.results[0].ok, status: cliReport.results[0].status, deleted: del, residual: cliReport.results[0].cleanup && cliReport.results[0].cleanup.residual },
++        residualAfter, manifestStatusAfter: recoveredManifest.status, deletedAllKinds, stderr: run.stderr,
++      };
++      if (!pass) report.allPass = false;
++
++      // ---- Case 2: repeated recovery is idempotent ----
++      const againCli = runRecoverCli(run.marker.runTag);
++      const againReport = againCli.status === 0 ? JSON.parse(fs.readFileSync(path.join(TMP, `recover-${run.marker.runTag}.json`), 'utf8')) : null;
++      const repeatPass = againCli.status === 0 && againReport && againReport.results.length === 1 && againReport.results[0].skipped === true && /status=recovered/.test(againReport.results[0].reason || '');
++      report.cases.repeatedRecoveryIdempotent = { pass: repeatPass, exitCode: againCli.status, result: againReport && againReport.results[0], residualAfter: await countSeeded(client, run.marker.seeded) };
++      if (!repeatPass) report.allPass = false;
++    }
++
++    // ---- Case 3: cleanup failure rolls back all deletes; manifest stays active; later recovery succeeds ----
++    {
++      const run = await forceKillAndConfirmOrphan(client, 'crash2');
++      const manifest = runManifest.readManifest(run.marker.manifestPath);
++      let injected = false;
++      const wrapped = {
++        async query(sql, params) {
++          if (!injected && /DELETE FROM public\.hazards\b/.test(String(sql))) {
++            injected = true;
++            const e = new Error('INJECTED_CLEANUP_FAILURE at hazard delete');
++            e.code = 'INJECTED_CLEANUP_FAILURE';
++            throw e;
++          }
++          return client.query(sql, params);
++        },
++      };
++      let errCode = null;
++      try { await runManifest.cleanupRunStrict(wrapped, manifest); } catch (e) { errCode = e.code; }
++      const afterFailure = await countSeeded(client, run.marker.seeded);
++      const unchangedAfterFailure = Object.entries(afterFailure).every(([k, v]) => v === run.residualBefore[k]);
++      const manifestStillActive = runManifest.readManifest(run.marker.manifestPath).status === 'active';
++      const cli = runRecoverCli(run.marker.runTag);
++      const cliReport = cli.status === 0 ? JSON.parse(fs.readFileSync(path.join(TMP, `recover-${run.marker.runTag}.json`), 'utf8')) : null;
++      const afterRecover = await countSeeded(client, run.marker.seeded);
++      const pass = injected && errCode === 'INJECTED_CLEANUP_FAILURE' && unchangedAfterFailure && manifestStillActive && cli.status === 0 && cliReport.recovered === 1 && Object.values(afterRecover).every((n) => n === 0);
++      report.cases.cleanupFailureRollbackThenRecover = {
++        pass, runTag: run.marker.runTag, injectedErrorCode: errCode, rowsBeforeFailure: run.residualBefore, rowsAfterFailure: afterFailure,
++        allRowsUnchangedAfterRollback: unchangedAfterFailure, manifestStillActive, recoveryExitCode: cli.status, recoverySummary: cliReport && { processed: cliReport.processed, recovered: cliReport.recovered, failed: cliReport.failed, allOk: cliReport.allOk }, rowsAfterRecovery: afterRecover,
++      };
++      if (!pass) report.allPass = false;
++    }
++
++    // ---- Case 4: concurrent recovery serialized by advisory lock; one recovers, other skips ----
++    {
++      const run = await forceKillAndConfirmOrphan(client, 'crash3');
++      const reports = [path.join(TMP, `concurrent-a-${run.marker.runTag}.json`), path.join(TMP, `concurrent-b-${run.marker.runTag}.json`)];
++      for (const p of reports) { try { fs.unlinkSync(p); } catch (_) {} }
++      const spawnCli = (reportPath) => new Promise((resolve) => {
++        const c = spawn(process.execPath, [RECOVER, '--dir', MANIFEST_DIR, '--tag', run.marker.runTag, '--report', reportPath], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
++        let err = ''; c.stderr.on('data', (d) => { err += String(d); });
++        c.on('exit', (code) => resolve({ code, err }));
++      });
++      const [a, b] = await Promise.all([spawnCli(reports[0]), spawnCli(reports[1])]);
++      const ra = fs.existsSync(reports[0]) ? JSON.parse(fs.readFileSync(reports[0], 'utf8')) : null;
++      const rb = fs.existsSync(reports[1]) ? JSON.parse(fs.readFileSync(reports[1], 'utf8')) : null;
++      const all = [ra, rb].filter(Boolean).flatMap((r) => r.results || []);
++      const recoveredCount = all.filter((x) => x.skipped === false && x.ok === true).length;
++      const skippedCount = all.filter((x) => x.skipped === true).length;
++      const after = await countSeeded(client, run.marker.seeded);
++      const manifest = runManifest.readManifest(run.marker.manifestPath);
++      const pass = a.code === 0 && b.code === 0 && ra && rb && ra.failed === 0 && rb.failed === 0 && recoveredCount === 1 && skippedCount >= 1 && all.every((x) => x.ok !== false) && Object.values(after).every((n) => n === 0) && manifest.status === 'recovered';
++      report.cases.concurrentRecovery = {
++        pass, runTag: run.marker.runTag, exitA: a.code, exitB: b.code, resultsA: ra && ra.results, resultsB: rb && rb.results,
++        recoveredCount, skippedCount, rowsAfter: after, manifestStatusAfter: manifest.status, stderrA: a.err, stderrB: b.err,
++      };
++      if (!pass) report.allPass = false;
++    }
++
++    // ---- Case 5: ownership proof mismatch preserves row, never auto-deletes, requires manual review ----
++    {
++      const run = await forceKillAndConfirmOrphan(client, 'crash4');
++      const originalDesc = `${run.marker.runTag} 合成隐患：中断恢复演练`;
++      await client.query('UPDATE public.hazards SET description=$1 WHERE id=$2', ['NOT_OWNED_PROOF_MISMATCH', run.marker.seeded.hazard]);
++      const cli = runRecoverCli(run.marker.runTag);
++      const cliReport = cli.status === 0 ? JSON.parse(fs.readFileSync(path.join(TMP, `recover-${run.marker.runTag}.json`), 'utf8')) : null;
++      const after = await countSeeded(client, run.marker.seeded);
++      const manifest = runManifest.readManifest(run.marker.manifestPath);
++      const result = cliReport && cliReport.results && cliReport.results[0];
++      const preserved = result && result.cleanup && result.cleanup.preservedUncertain || [];
++      const hazardPreserved = preserved.some((x) => x.kind === 'hazard' && Number(x.id) === Number(run.marker.seeded.hazard));
++      const pass = cli.status === 0 && result && result.manualReviewRequired === true && result.cleanup.manualReviewRequired === true && hazardPreserved && after.hazard === 1 && manifest.status === 'manual_review';
++      // Test teardown: restore proof and delete exact known test rows via explicit manual-review resolution.
++      await client.query('UPDATE public.hazards SET description=$1 WHERE id=$2', [originalDesc, run.marker.seeded.hazard]);
++      const m2 = runManifest.readManifest(run.marker.manifestPath);
++      m2.status = 'active';
++      runManifest.writeManifestAtomic(run.marker.manifestPath, m2);
++      const finalCli = runRecoverCli(run.marker.runTag);
++      const finalAfter = await countSeeded(client, run.marker.seeded);
++      report.cases.ownershipProofMismatchPreserved = {
++        pass: pass && finalCli.status === 0 && Object.values(finalAfter).every((n) => n === 0),
++        runTag: run.marker.runTag, recoveryExitCode: cli.status, recoverySummary: cliReport && { processed: cliReport.processed, recovered: cliReport.recovered, manualReviewRequired: cliReport.manualReviewRequired, failed: cliReport.failed, allOk: cliReport.allOk },
++        statusAfterFirstRecovery: manifest.status, preservedUncertain: preserved, rowsAfterFirstRecovery: after,
++        manualReviewResolutionExitCode: finalCli.status, rowsAfterManualResolution: finalAfter,
++      };
++      if (!report.cases.ownershipProofMismatchPreserved.pass) report.allPass = false;
++    }
++  } catch (e) {
++    report.allPass = false;
++    report.error = String(e && e.stack || e);
++  } finally {
++    await client.end().catch(() => {});
++  }
++  console.log(JSON.stringify(report, null, 2));
++  if (OUT) fs.writeFileSync(OUT, JSON.stringify(report, null, 2) + '\n');
++  process.exitCode = report.allPass ? 0 : 1;
++})();
+diff --git a/server/scripts/fix03-miniprogram-release-e2e.cjs b/server/scripts/fix03-miniprogram-release-e2e.cjs
+index 3235deed..10f33c94 100644
+--- a/server/scripts/fix03-miniprogram-release-e2e.cjs
++++ b/server/scripts/fix03-miniprogram-release-e2e.cjs
+@@ -19,6 +19,7 @@ const { Client } = require(path.join(SERVER_DIR, 'node_modules', 'pg'));
+ const bcrypt = require(path.join(SERVER_DIR, 'node_modules', 'bcryptjs'));
+ 
+ const safety = require('./lib/fix03-test-safety.cjs');
++const runManifest = require('./lib/fix03-run-manifest.cjs');
+ 
+ const DB = safety.validateTargetConfig({
+   host: process.env.DB_HOST || '127.0.0.1',
+@@ -105,6 +106,18 @@ async function waitHealth(port, timeoutMs, expectOk) {
+   return null;
+ }
+ 
++async function waitReachable(port, timeoutMs) {
++  const deadline = Date.now() + timeoutMs;
++  while (Date.now() < deadline) {
++    try {
++      const r = await fetch(`http://127.0.0.1:${port}/api/health`);
++      return r.status;
++    } catch (_) { /* not listening yet */ }
++    await new Promise((r) => setTimeout(r, 300));
++  }
++  return null;
++}
++
+ function stopServer(s) {
+   try { s.child.kill(); } catch (_) {}
+   try { fs.closeSync(s.logFd); } catch (_) {}
+@@ -127,10 +140,12 @@ async function main() {
+   if (!fs.existsSync(logDir)) fs.mkdirSync(logDir, { recursive: true });
+   fs.writeFileSync(mainLog, '');
+   fs.writeFileSync(downLog, '');
+-  const manifest = {
+-    runTag: RUN, appid: APPID, phones: IDENT.phones, openids: Object.values(IDENT.openids),
+-    employeeIds: [], userIds: [], hazardIds: [], patrolIds: [], attachmentIds: [],
+-  };
++  const manifestDir = runManifest.resolveManifestDir(SERVER_DIR);
++  fs.mkdirSync(manifestDir, { recursive: true });
++  const manifestPath = runManifest.manifestFilePath(manifestDir, RUN);
++  const manifest = runManifest.createManifest({ runTag: RUN, db: DB, appid: APPID, identities: IDENT });
++  const persistManifest = () => runManifest.writeManifestAtomic(manifestPath, manifest);
++  persistManifest();
+   let cleanupReport = null;
+   let cleanupStarted = false;
+   async function scopedCleanup() {
+@@ -140,33 +155,30 @@ async function main() {
+     await c.connect();
+     try {
+       const idn = await safety.verifyDatabaseIdentity(c, DB);
+-      await c.query('BEGIN');
+-      const res = await safety.cleanupRun(c, manifest);
+-      await c.query('COMMIT');
+-      const checks = {
+-        employees: (await c.query('SELECT count(*)::int AS n FROM public.employee WHERE id = ANY($1::bigint[])', [manifest.employeeIds])).rows[0].n,
+-        users: (await c.query('SELECT count(*)::int AS n FROM public.users WHERE id = ANY($1::int[])', [manifest.userIds])).rows[0].n,
+-        bindings: (await c.query('SELECT count(*)::int AS n FROM public.wechat_user_bindings WHERE employee_id = ANY($1::bigint[])', [manifest.employeeIds])).rows[0].n,
+-        hazards: (await c.query('SELECT count(*)::int AS n FROM public.hazards WHERE id = ANY($1::bigint[])', [manifest.hazardIds])).rows[0].n,
+-        patrols: (await c.query('SELECT count(*)::int AS n FROM public.grid_inspection_records WHERE id = ANY($1::bigint[])', [manifest.patrolIds])).rows[0].n,
+-        attachments: (await c.query('SELECT count(*)::int AS n FROM public.biz_attachments WHERE id = ANY($1::bigint[])', [manifest.attachmentIds])).rows[0].n,
+-        outbox: (await c.query("SELECT count(*)::int AS n FROM public.pg_sync_outbox WHERE (aggregate_type='hazard' AND aggregate_id = ANY($1::bigint[])) OR (aggregate_type='patrol' AND aggregate_id = ANY($2::bigint[]))", [manifest.hazardIds, manifest.patrolIds])).rows[0].n,
+-        versions: (await c.query('SELECT count(*)::int AS n FROM public.hazard_versions WHERE hazard_id = ANY($1::bigint[])', [manifest.hazardIds])).rows[0].n,
+-      };
+-      cleanupReport = { ok: Object.values(checks).every((n) => n === 0), runTag: RUN, databaseIdentity: idn, deleted: res.deleted, residual: checks };
++      const res = await runManifest.cleanupRunStrict(c, manifest);
++      cleanupReport = { ...res, runTag: RUN, databaseIdentity: idn, manifestPath };
++      manifest.lastCleanup = cleanupReport;
++      runManifest.appendHistory(manifest, { action: 'normal_cleanup', ok: cleanupReport.ok, residual: cleanupReport.residual, preservedUncertain: cleanupReport.preservedUncertain.length });
++      manifest.status = cleanupReport.ok && !cleanupReport.manualReviewRequired ? 'cleaned' : (cleanupReport.manualReviewRequired ? 'manual_review' : 'active');
++      manifest.cleanedAt = cleanupReport.ok ? new Date().toISOString() : manifest.cleanedAt;
++      delete manifest.lastError;
++      persistManifest();
+     } catch (e) {
+       await c.query('ROLLBACK').catch(() => {});
+-      cleanupReport = { ok: false, runTag: RUN, error: String(e && e.message || e) };
++      cleanupReport = { ok: false, runTag: RUN, error: String(e && e.message || e), manifestPath };
++      manifest.lastError = cleanupReport.error;
++      runManifest.appendHistory(manifest, { action: 'normal_cleanup', ok: false, error: cleanupReport.error });
++      persistManifest();
+       throw e;
+     } finally {
+       await c.end().catch(() => {});
+     }
+     return cleanupReport;
+   }
+-  const emergency = () => scopedCleanup().catch((e) => console.error('EMERGENCY_CLEANUP_FAILED', e && e.message)).finally(() => process.exit(130));
+-  process.once('SIGINT', emergency);
+-  process.once('SIGTERM', emergency);
+-  process.once('SIGHUP', emergency);
++  const emergency = (sig) => scopedCleanup().catch((e) => console.error('EMERGENCY_CLEANUP_FAILED', e && e.message)).finally(() => process.exit(sig === 'SIGINT' ? 130 : 143));
++  process.once('SIGINT', () => emergency('SIGINT'));
++  process.once('SIGTERM', () => emergency('SIGTERM'));
++  process.once('SIGHUP', () => emergency('SIGHUP'));
+ 
+   // Unique run namespace; never pre-delete fixed IDs or data from earlier runs.
+   await safety.assertNamespaceUnused(db, IDENT, { runTag: RUN });
+@@ -187,8 +199,9 @@ async function main() {
+         e
+       );
+       employeeIds.push(Number(r.rows[0].id));
++      runManifest.addRecord(manifest, 'employee', { id: Number(r.rows[0].id), phone: e[2], employeeCode: e[0] }, 'employeeIds');
++      persistManifest();
+     }
+-    manifest.employeeIds.push(...employeeIds);
+     const userSeed = [
+       [IDENT.phones[0], 'FIX03预演新绑定员工', 'grid_inspector', true, employeeIds[0]],
+       [IDENT.phones[1], 'FIX03预演管理员', 'admin', true, employeeIds[1]],
+@@ -204,18 +217,21 @@ async function main() {
+         [u[0], hash, u[1], u[2], u[3], u[4]]
+       );
+       userIds.push(Number(r.rows[0].id));
++      runManifest.addRecord(manifest, 'user', { id: Number(r.rows[0].id), username: u[0], phone: u[0], employeeId: Number(u[4]) }, 'userIds');
++      persistManifest();
+     }
+-    manifest.userIds.push(...userIds);
+     for (const b of [
+       [IDENT.openids.admin, userIds[1], employeeIds[1]],
+       [IDENT.openids.disabled, userIds[2], employeeIds[2]],
+       [IDENT.openids.mismatch, userIds[3], employeeIds[4]],
+     ]) {
+-      await db.query(
++      const br = await db.query(
+         `INSERT INTO public.wechat_user_bindings (appid, openid, user_id, employee_id, bind_status, bind_method)
+-         VALUES ($1,$2,$3,$4,'active','password')`,
++         VALUES ($1,$2,$3,$4,'active','password') RETURNING id`,
+         [APPID, b[0], b[1], b[2]]
+       );
++      runManifest.addRecord(manifest, 'binding', { id: Number(br.rows[0].id), appid: APPID, openid: b[0], userId: Number(b[1]), employeeId: Number(b[2]) }, 'bindingIds');
++      persistManifest();
+     }
+     await db.query('COMMIT');
+   } catch (e) {
+@@ -259,6 +275,10 @@ async function main() {
+     const bindRow = await db.query(`SELECT b.id, b.user_id, b.employee_id, b.bind_status, u.employee_id AS user_employee_id
+       FROM public.wechat_user_bindings b JOIN public.users u ON u.id=b.user_id
+       WHERE b.appid=$1 AND b.openid=$2`, [APPID, IDENT.openids.new]);
++    if (bindRow.rows[0]) {
++      runManifest.addRecord(manifest, 'binding', { id: Number(bindRow.rows[0].id), appid: APPID, openid: IDENT.openids.new, userId: Number(bindRow.rows[0].user_id), employeeId: Number(bindRow.rows[0].employee_id) }, 'bindingIds');
++      persistManifest();
++    }
+     check('wechat_bind_success_employee_consistent',
+       bind.status === 200 && !!bindToken && bindRow.rows[0] && bindRow.rows[0].bind_status === 'active' && Number(bindRow.rows[0].employee_id) === emp.new && Number(bindRow.rows[0].user_employee_id) === emp.new,
+       { status: bind.status, binding: bindRow.rows[0] || null });
+@@ -302,8 +322,11 @@ async function main() {
+     fd.append('file', new Blob([png1x1], { type: 'image/png' }), 'fix03-photo.png');
+     const upload = await req(BASE, 'POST', '/api/mobile/v1/attachments', { token, body: fd });
+     const attachmentId = upload.json && upload.json.data && upload.json.data.attachmentId;
+-    if (attachmentId) manifest.attachmentIds.push(Number(attachmentId));
+     const attRow = attachmentId ? (await db.query('SELECT id, biz_type, uploader_user_id, object_key, mime_type, size_bytes FROM public.biz_attachments WHERE id=$1', [attachmentId])).rows[0] : null;
++    if (attRow) {
++      runManifest.addRecord(manifest, 'attachment', { id: Number(attachmentId), uploaderUserId: Number(attRow.uploader_user_id), objectKey: attRow.object_key }, 'attachmentIds');
++      persistManifest();
++    }
+     check('attachment_upload_201_and_metadata', upload.status === 201 && !!attachmentId && attRow && Number(attRow.uploader_user_id) === usr.new && attRow.mime_type === 'image/png' && Number(attRow.size_bytes) === png1x1.length,
+       { status: upload.status, attachmentId: attachmentId || null, metadata: attRow || null });
+ 
+@@ -338,7 +361,10 @@ async function main() {
+     });
+     const submitData = submit.json && submit.json.data;
+     const hid = submitData && (submitData.hazardId || submitData.record_id);
+-    if (hid) manifest.hazardIds.push(Number(hid));
++    if (hid) {
++      runManifest.addRecord(manifest, 'hazard', { id: Number(hid), descriptionPrefix: RUN, clientRequestId }, 'hazardIds');
++      persistManifest();
++    }
+     const hRow = hid ? (await db.query('SELECT id, client_request_id, submitter_user_id, submitter_employee_id, submitter_name, status, description, ai_fill FROM public.hazards WHERE id=$1', [hid])).rows[0] : null;
+     check('mobile_hazard_submit_preserves_payload_and_actor',
+       submit.status === 200 && !!hid && hRow && Number(hRow.submitter_user_id) === usr.new && Number(hRow.submitter_employee_id) === emp.new && hRow.submitter_name === 'FIX03预演新绑定员工',
+@@ -432,7 +458,10 @@ async function main() {
+       body: { client_request_id: cid2, description: `${RUN} 合成隐患：PC复核` },
+     });
+     const hid2 = submit2.json && submit2.json.data && (submit2.json.data.hazardId || submit2.json.data.record_id);
+-    if (hid2) manifest.hazardIds.push(Number(hid2));
++    if (hid2) {
++      runManifest.addRecord(manifest, 'hazard', { id: Number(hid2), descriptionPrefix: RUN, clientRequestId: cid2 }, 'hazardIds');
++      persistManifest();
++    }
+     const assign2 = await req(BASE, 'POST', '/api/mobile/v1/hazard/assign', { token: adminToken, body: { record_id: hid2, assignee_id: String(emp.new) } });
+     const rectify2 = await req(BASE, 'POST', '/api/mobile/v1/hazard/rectify', { token, body: { record_id: hid2, note: 'PC复核流程整改', photo_tokens: [String(attachmentId)] } });
+     const pcReview = await req(BASE, 'PUT', `/api/hazards/${hid2}/review`, { token: pcToken, body: { reviewResult: 'pass', reviewNote: 'PC端复查合格' } });
+@@ -466,7 +495,10 @@ async function main() {
+       body: { client_request_id: patrolCid, grid: '预演网格A', problem_type: '无异常', description: `${RUN} 合成巡查记录`, photo_tokens: [String(attachmentId)], town: '预演乡镇', role: 'admin' },
+     });
+     const patrolRow = (await db.query('SELECT id, submitter_employee_id, photos, town FROM public.grid_inspection_records WHERE client_request_id=$1', [patrolCid])).rows[0];
+-    if (patrolRow && patrolRow.id) manifest.patrolIds.push(Number(patrolRow.id));
++    if (patrolRow && patrolRow.id) {
++      runManifest.addRecord(manifest, 'patrol', { id: Number(patrolRow.id), clientRequestId: patrolCid, submitterEmployeeId: emp.new }, 'patrolIds');
++      persistManifest();
++    }
+     check('mobile_patrol_submit_with_photo_pg', patrolSubmit.status === 200 && patrolRow && Number(patrolRow.submitter_employee_id) === emp.new && Array.isArray(patrolRow.photos) && patrolRow.photos.includes(String(attachmentId)), { status: patrolSubmit.status, patrolId: patrolRow && patrolRow.id, photos: patrolRow && patrolRow.photos });
+     const patrolReads = [];
+     for (const [p, useToken, method, body] of [
+@@ -488,7 +520,8 @@ async function main() {
+ 
+     // 14) Database unavailable -> business request must fail closed, never return fake success.
+     downServer = startServer(DOWN_PORT, { DB_PORT: '59999', PORT: String(DOWN_PORT), COS_MOCK_BASE_URL: `http://127.0.0.1:${DOWN_PORT}` }, downLog);
+-    await new Promise((r) => setTimeout(r, 1500));
++    const downReachableStatus = await waitReachable(DOWN_PORT, 30000);
++    if (downReachableStatus === null) throw new Error('db-down server did not become reachable; see ' + downLog);
+     const cidDown = 'fix03-dbdown-' + crypto.randomBytes(5).toString('hex');
+     let downResp;
+     try {
+diff --git a/server/scripts/fix03-recover-run-manifests.cjs b/server/scripts/fix03-recover-run-manifests.cjs
+new file mode 100644
+index 00000000..fee655fc
+--- /dev/null
++++ b/server/scripts/fix03-recover-run-manifests.cjs
+@@ -0,0 +1,30 @@
++'use strict';
++
++/**
++ * FIX03-ACCEPTANCE-FIX02 WP-B: recover active/interrupted E2E run manifests.
++ *
++ * Usage:
++ *   node fix03-recover-run-manifests.cjs [--dir <manifestDir>] [--tag <runTag>] [--report <file>]
++ *
++ * Every manifest is recovered only after re-verifying whitelisted local
++ * PostgreSQL identity. Rows whose ownership proof fails are preserved and
++ * reported for manual review; they are never auto-deleted.
++ */
++const fs = require('fs');
++const path = require('path');
++const runManifest = require('./lib/fix03-run-manifest.cjs');
++
++(async () => {
++  const args = process.argv.slice(2);
++  const get = (name, dflt) => { const i = args.indexOf(name); return i >= 0 && args[i + 1] ? args[i + 1] : dflt; };
++  const dir = get('--dir', runManifest.resolveManifestDir(path.join(__dirname, '..')));
++  const tag = get('--tag', null);
++  const reportPath = get('--report', null);
++  const report = await runManifest.recoverPendingManifests({ manifestDir: dir, tag });
++  console.log(JSON.stringify(report, null, 2));
++  if (reportPath) fs.writeFileSync(reportPath, JSON.stringify(report, null, 2) + '\n', 'utf8');
++  process.exitCode = report.allOk ? 0 : 1;
++})().catch((e) => {
++  console.error(e && e.stack || e);
++  process.exitCode = 2;
++});
+diff --git a/server/scripts/fix03-safety-cleanup-child.cjs b/server/scripts/fix03-safety-cleanup-child.cjs
+index b7d8a1fa..99b89d4e 100644
+--- a/server/scripts/fix03-safety-cleanup-child.cjs
++++ b/server/scripts/fix03-safety-cleanup-child.cjs
+@@ -1,51 +1,101 @@
+ 'use strict';
+ 
+ /**
+- * Controlled interruption simulation child for WP-A cleanup recovery proof.
+- * Runs only against whitelisted test_hse_fix03_safety @ 127.0.0.1:55433.
+- * Parent sends IPC message SIMULATE_INTERRUPT; child runs the same emergency
+- * cleanup path registered for SIGINT/SIGTERM and reports residual counts.
++ * FIX03-ACCEPTANCE-FIX02 WP-B recovery test child.
++ *
++ * Modes:
++ *   signal : seed run-owned rows + persistent manifest, wait for a REAL OS
++ *            SIGINT/SIGTERM/SIGHUP, then clean up only proven rows.
++ *   crash  : seed rows + persistent manifest, then wait to be forcibly killed.
++ *
++ * The child never trusts IPC to invoke cleanup. Only the OS signal handler
++ * (or external recovery script) performs cleanup. Whitelisted local DB only.
+  */
+ const fs = require('fs');
++const path = require('path');
+ const { Client } = require('../node_modules/pg');
+ const safety = require('./lib/fix03-test-safety.cjs');
++const runManifest = require('./lib/fix03-run-manifest.cjs');
++
++const mode = process.argv[2] || 'signal';
++const markerPath = process.argv[3];
++const resultPath = process.argv[4];
++const manifestDir = process.argv[5] || runManifest.resolveManifestDir(path.join(__dirname, '..'));
+ 
+ const cfg = safety.validateTargetConfig({ host: '127.0.0.1', port: 55433, user: 'postgres', database: 'test_hse_fix03_safety' });
+-const markerPath = process.argv[2];
+-const resultPath = process.argv[3];
+-const runTag = process.argv[4];
+-const suffix = String(Date.now()).slice(-6) + String(Math.floor(Math.random() * 90 + 10));
+-const phone = `138${String(Number(suffix) % 100000000).padStart(8, '0')}`;
+-const empCode = `SAFE${suffix}`;
+-const manifest = { runTag, appid: `wx_safety_${suffix}`, phones: [phone], openids: [`mock_${runTag}_x`], employeeIds: [], userIds: [], hazardIds: [], patrolIds: [], attachmentIds: [] };
++const runTag = safety.makeRunTag();
++const ident = safety.makeTestIdentities(runTag, Date.now());
++const appid = ident.appid;
++const manifestFile = runManifest.manifestFilePath(manifestDir, runTag);
+ 
+ (async () => {
++  fs.mkdirSync(manifestDir, { recursive: true });
+   const client = new Client({ ...cfg, connectionTimeoutMillis: 5000 });
+   await client.connect();
+-  await safety.verifyDatabaseIdentity(client, cfg);
++  const identity = await safety.verifyDatabaseIdentity(client, cfg);
++  const manifest = runManifest.createManifest({ runTag, db: cfg, appid, identities: ident });
++  const persist = () => runManifest.writeManifestAtomic(manifestFile, manifest);
++  persist();
++
+   await client.query('BEGIN');
+-  const er = await client.query('INSERT INTO public.employee (employee_code, name, phone, is_deleted) VALUES ($1,$2,$3,false) RETURNING id', [empCode, `安全清理演练-${suffix}`, phone]);
+-  manifest.employeeIds.push(Number(er.rows[0].id));
+-  const ur = await client.query("INSERT INTO public.users (username, password_hash, real_name, role, department, phone, is_active, employee_id) VALUES ($1,'x','安全清理演练','employee','安环部',$1,true,$2) RETURNING id", [phone, manifest.employeeIds[0]]);
+-  manifest.userIds.push(Number(ur.rows[0].id));
+-  await client.query('COMMIT');
+-  fs.writeFileSync(markerPath, JSON.stringify({ ready: true, manifest, phone, empCode }, null, 2));
+-  if (process.send) process.send('READY');
+-  let running = false;
+-  process.on('message', async (msg) => {
+-    if (msg !== 'SIMULATE_INTERRUPT' || running) return;
+-    running = true;
+-    await client.query('BEGIN');
+-    const cleanup = await safety.cleanupRun(client, manifest);
++  let seeded;
++  try {
++    const er = await client.query('INSERT INTO public.employee (employee_code, name, phone, is_deleted) VALUES ($1,$2,$3,false) RETURNING id', [ident.employeeCodes[0], `FIX02中断恢复演练-${runTag}`, ident.phones[0]]);
++    runManifest.addRecord(manifest, 'employee', { id: Number(er.rows[0].id), phone: ident.phones[0], employeeCode: ident.employeeCodes[0] }, 'employeeIds');
++    const ur = await client.query("INSERT INTO public.users (username, password_hash, real_name, role, department, phone, is_active, employee_id) VALUES ($1,'x','FIX02中断恢复演练','employee','安环部',$1,true,$2) RETURNING id", [ident.phones[0], er.rows[0].id]);
++    runManifest.addRecord(manifest, 'user', { id: Number(ur.rows[0].id), username: ident.phones[0], phone: ident.phones[0], employeeId: Number(er.rows[0].id) }, 'userIds');
++    const br = await client.query("INSERT INTO public.wechat_user_bindings (appid, openid, user_id, employee_id, bind_status, bind_method) VALUES ($1,$2,$3,$4,'active','password') RETURNING id", [appid, ident.openids.new, ur.rows[0].id, er.rows[0].id]);
++    runManifest.addRecord(manifest, 'binding', { id: Number(br.rows[0].id), appid, openid: ident.openids.new, userId: Number(ur.rows[0].id), employeeId: Number(er.rows[0].id) }, 'bindingIds');
++    const hr = await client.query('INSERT INTO public.hazards (description, status, client_request_id, submitter_user_id, submitter_employee_id, submitter_name) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id', [`${runTag} 合成隐患：中断恢复演练`, 'pending', `fix02-${runTag}`, ur.rows[0].id, er.rows[0].id, 'FIX02中断恢复演练']);
++    runManifest.addRecord(manifest, 'hazard', { id: Number(hr.rows[0].id), descriptionPrefix: runTag, clientRequestId: `fix02-${runTag}` }, 'hazardIds');
++    const ar = await client.query("INSERT INTO public.biz_attachments (bucket, object_key, mime_type, size_bytes, sha256, uploader_user_id, uploader_employee_id) VALUES ('mock',$1,'image/png',1,$2,$3,$4) RETURNING id", [`fix02/${runTag}/a.png`, '0'.repeat(64), ur.rows[0].id, er.rows[0].id]);
++    runManifest.addRecord(manifest, 'attachment', { id: Number(ar.rows[0].id), uploaderUserId: Number(ur.rows[0].id), objectKey: `fix02/${runTag}/a.png` }, 'attachmentIds');
++    const pr = await client.query('INSERT INTO public.grid_inspection_records (client_request_id, submitter_user_id, submitter_employee_id, town) VALUES ($1,$2,$3,$4) RETURNING id', [`fix02-patrol-${runTag}`, ur.rows[0].id, er.rows[0].id, '预演乡镇']);
++    runManifest.addRecord(manifest, 'patrol', { id: Number(pr.rows[0].id), clientRequestId: `fix02-patrol-${runTag}`, submitterEmployeeId: Number(er.rows[0].id) }, 'patrolIds');
++    await client.query('INSERT INTO public.hazard_versions (hazard_id, version, change_type) VALUES ($1,$2,$3)', [hr.rows[0].id, '1.0', 'create']);
++    await client.query("INSERT INTO public.pg_sync_outbox (aggregate_type, aggregate_id, sync_revision, event_type) VALUES ('hazard',$1,1,'upsert')", [hr.rows[0].id]);
++    await client.query("INSERT INTO public.sys_operation_log (module, action, target_type, target_id) VALUES ('hazards','fix02_audit','hazard',$1)", [hr.rows[0].id]);
++    await client.query('INSERT INTO public.login_attempts (username, ip_address, success) VALUES ($1,$2,true)', [ident.phones[0], '127.0.0.1']);
+     await client.query('COMMIT');
+-    const residual = {
+-      employee: (await client.query('SELECT count(*)::int AS n FROM public.employee WHERE id = ANY($1::bigint[])', [manifest.employeeIds])).rows[0].n,
+-      users: (await client.query('SELECT count(*)::int AS n FROM public.users WHERE id = ANY($1::int[])', [manifest.userIds])).rows[0].n,
+-    };
+-    fs.writeFileSync(resultPath, JSON.stringify({ interrupted: true, cleanup, residual, ok: Object.values(residual).every((n) => n === 0) }, null, 2));
+-    await client.end().catch(() => {});
+-    process.exit(0);
+-  });
++    seeded = { employee: Number(er.rows[0].id), user: Number(ur.rows[0].id), binding: Number(br.rows[0].id), hazard: Number(hr.rows[0].id), attachment: Number(ar.rows[0].id), patrol: Number(pr.rows[0].id) };
++  } catch (e) {
++    await client.query('ROLLBACK').catch(() => {});
++    throw e;
++  }
++  // Persist all captured records (IDs + immutable proofs) right after commit.
++  persist();
++  fs.writeFileSync(markerPath, JSON.stringify({ ready: true, mode, runTag, manifestPath: manifestFile, seeded, databaseIdentity: identity }, null, 2));
++
++  if (mode === 'crash') {
++    // Stay alive until the parent forcibly terminates this process.
++    setInterval(() => {}, 1000);
++    return;
++  }
++
++  let handling = false;
++  async function onSignal(sig) {
++    if (handling) return;
++    handling = true;
++    try {
++      const idn = await safety.verifyDatabaseIdentity(client, cfg);
++      const cleanup = await runManifest.cleanupRunStrict(client, manifest);
++      manifest.lastCleanup = cleanup;
++      runManifest.appendHistory(manifest, { action: 'signal_cleanup', signal: sig, ok: cleanup.ok });
++      manifest.status = cleanup.ok && !cleanup.manualReviewRequired ? 'cleaned' : (cleanup.manualReviewRequired ? 'manual_review' : 'active');
++      manifest.cleanedAt = new Date().toISOString();
++      persist();
++      fs.writeFileSync(resultPath, JSON.stringify({ ok: cleanup.ok, signal: sig, cleanup, databaseIdentity: idn, manifestPath: manifestFile, pid: process.pid }, null, 2));
++      await client.end().catch(() => {});
++      process.exit(cleanup.ok ? 0 : 4);
++    } catch (e) {
++      fs.writeFileSync(resultPath, JSON.stringify({ ok: false, signal: sig, error: String(e && e.stack || e), manifestPath: manifestFile, pid: process.pid }, null, 2));
++      try { manifest.lastError = String(e && e.message || e); runManifest.appendHistory(manifest, { action: 'signal_cleanup', signal: sig, ok: false, error: manifest.lastError }); persist(); } catch (_) {}
++      await client.end().catch(() => {});
++      process.exit(5);
++    }
++  }
++  for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => onSignal(sig));
++  setInterval(() => {}, 1000);
+ })().catch((e) => {
+   try { fs.writeFileSync(resultPath, JSON.stringify({ ok: false, error: String(e && e.stack || e) }, null, 2)); } catch (_) {}
+   process.exit(2);
+diff --git a/server/scripts/fix03-test-db-safety-integration.cjs b/server/scripts/fix03-test-db-safety-integration.cjs
+index 85c59e00..2111d484 100644
+--- a/server/scripts/fix03-test-db-safety-integration.cjs
++++ b/server/scripts/fix03-test-db-safety-integration.cjs
+@@ -74,31 +74,12 @@ async function tableCounts(client) {
+     report.rejectCases.push({ id: 'occupied_namespace', rejected: occRejected, code: occCode, beforeWrite: true, tableCountsUnchanged: occUnchanged, pass: occPass });
+     if (!occPass) report.allPass = false;
+ 
+-    // 4) Controlled interruption cleanup recovery via child IPC.
+-    const markerPath = path.join(TMP, 'fix03-safety-child-marker.json');
+-    const resultPath = path.join(TMP, 'fix03-safety-child-result.json');
+-    for (const p of [markerPath, resultPath]) { try { fs.unlinkSync(p); } catch (_) {} }
+-    const childScript = path.join(__dirname, 'fix03-safety-cleanup-child.cjs');
+-    const child = spawn(process.execPath, [childScript, markerPath, resultPath, `FIX03-SAFE-${Date.now()}`], { stdio: ['ignore', 'pipe', 'pipe', 'ipc'], windowsHide: true });
+-    let stderr = '';
+-    child.stderr.on('data', (d) => { stderr += String(d); });
+-    const ready = await new Promise((resolve, reject) => {
+-      const timer = setTimeout(() => reject(new Error('child ready timeout: ' + stderr)), 15000);
+-      child.on('message', (m) => { if (m === 'READY') { clearTimeout(timer); resolve(true); } });
+-      child.on('exit', (code) => { if (code !== 0) { clearTimeout(timer); reject(new Error('child early exit ' + code + ': ' + stderr)); } });
+-    });
+-    const marker = JSON.parse(fs.readFileSync(markerPath, 'utf8'));
+-    const seeded = await tableCounts(client);
+-    const seededEmployees = (await client.query('SELECT count(*)::int AS n FROM public.employee WHERE id = ANY($1::bigint[])', [marker.manifest.employeeIds])).rows[0].n;
+-    const seededUsers = (await client.query('SELECT count(*)::int AS n FROM public.users WHERE id = ANY($1::int[])', [marker.manifest.userIds])).rows[0].n;
+-    child.send('SIMULATE_INTERRUPT');
+-    const exitCode = await new Promise((resolve) => child.on('exit', (code) => resolve(code)));
+-    const result = fs.existsSync(resultPath) ? JSON.parse(fs.readFileSync(resultPath, 'utf8')) : null;
+-    const afterInterrupt = await tableCounts(client);
+-    const cleanupPass = ready && exitCode === 0 && result && result.ok === true && result.interrupted === true && result.residual.employee === 0 && result.residual.users === 0 && seededEmployees === 1 && seededUsers === 1 && afterInterrupt.employee === before.employee && afterInterrupt.users === before.users;
+-    // before seeded counts -> after removal should equal before baseline (occupied row deleted too)
+-    report.interruptionCleanup = { ready, exitCode, stderr, seededEmployees, seededUsers, result, tableCountsBefore: before, tableCountsAfterSeed: seeded, tableCountsAfterInterrupt: afterInterrupt, pass: cleanupPass };
+-    if (!cleanupPass) report.allPass = false;
++    // 4) FIX02: real process interruption/recovery tests were moved to
++    // fix03-interruption-recovery-tests.cjs (forced child termination, real
++    // recovery, cleanup failure rollback, concurrent/repeated recovery).
++    // The previous IPC "SIMULATE_INTERRUPT" call was NOT a real signal test
++    // and is intentionally removed.
++    report.interruptionRecovery = { delegatedTo: 'fix03-interruption-recovery-tests.cjs', ipcSimulationRemoved: true };
+   } catch (e) {
+     report.allPass = false;
+     report.error = String(e && e.stack || e);
+diff --git a/server/scripts/lib/fix03-run-manifest.cjs b/server/scripts/lib/fix03-run-manifest.cjs
+new file mode 100644
+index 00000000..3637ba80
+--- /dev/null
++++ b/server/scripts/lib/fix03-run-manifest.cjs
+@@ -0,0 +1,383 @@
++'use strict';
++
++/**
++ * FIX03-ACCEPTANCE-FIX02 WP-B: persistent run manifests and proof-based
++ * crash recovery for isolated E2E runs.
++ *
++ * Safety invariants:
++ * - A manifest is written atomically before/after each captured test record.
++ * - Recovery ALWAYS re-validates the live PostgreSQL identity through
++ *   fix03-test-safety before any DELETE.
++ * - Only rows whose captured ID AND immutable run proof still match are
++ *   deleted. Rows that cannot be proven to belong to this run are preserved
++ *   and reported as preservedUncertain; they are never auto-deleted.
++ * - Per-run advisory lock serialises concurrent recovery; repeated recovery is
++ *   idempotent because cleaned/recovered manifests are skipped.
++ */
++
++const fs = require('fs');
++const path = require('path');
++const safety = require('./fix03-test-safety.cjs');
++
++const MANIFEST_SCHEMA_VERSION = 'HSE-FIX03-ACCEPTANCE-FIX02-RUN-MANIFEST-1.0.0';
++const EMPTY_RECORDS = () => ({ employee: [], user: [], binding: [], hazard: [], patrol: [], attachment: [] });
++
++function nowIso() { return new Date().toISOString(); }
++
++function resolveManifestDir(serverDir) {
++  return process.env.FIX03_MANIFEST_DIR || path.resolve(serverDir || path.join(__dirname, '..', '..'), '..', '..', 'run-manifests');
++}
++
++function manifestFilePath(dir, runTag) {
++  if (!/^[A-Za-z0-9_.-]+$/.test(String(runTag || ''))) throw new Error('invalid runTag for manifest path');
++  return path.join(dir, `${runTag}.json`);
++}
++
++function createManifest({ runTag, db, appid, identities }) {
++  const base = {
++    schemaVersion: MANIFEST_SCHEMA_VERSION,
++    runTag,
++    createdAt: nowIso(),
++    updatedAt: nowIso(),
++    status: 'active',
++    ownerPid: process.pid,
++    database: { host: db.host, port: db.port, user: db.user, database: db.database },
++    appid,
++    phones: identities.phones,
++    employeeCodes: identities.employeeCodes,
++    openids: Object.values(identities.openids),
++    records: EMPTY_RECORDS(),
++    // Legacy flat arrays are informational only; strict cleanup uses records
++    // with proofs. They are kept in sync for human-readable evidence.
++    employeeIds: [], userIds: [], bindingIds: [], hazardIds: [], patrolIds: [], attachmentIds: [],
++    attempts: 0,
++    cleanupHistory: [],
++  };
++  return base;
++}
++
++function writeManifestAtomic(file, manifest) {
++  manifest.updatedAt = nowIso();
++  const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
++  fs.writeFileSync(tmp, JSON.stringify(manifest, null, 2) + '\n', 'utf8');
++  fs.renameSync(tmp, file);
++  return file;
++}
++
++function readManifest(file) {
++  return JSON.parse(fs.readFileSync(file, 'utf8'));
++}
++
++function addRecord(manifest, kind, record, legacyKey) {
++  if (!manifest.records) manifest.records = EMPTY_RECORDS();
++  if (!Array.isArray(manifest.records[kind])) manifest.records[kind] = [];
++  const id = Number(record.id);
++  if (!Number.isFinite(id)) throw new Error(`invalid ${kind} id: ${record.id}`);
++  const normalized = { ...record, id };
++  const existing = manifest.records[kind].find((x) => Number(x.id) === id);
++  if (!existing) manifest.records[kind].push(normalized);
++  if (legacyKey && Array.isArray(manifest[legacyKey]) && !manifest[legacyKey].includes(id)) manifest[legacyKey].push(id);
++  return manifest;
++}
++
++function recordsOf(manifest, kind) {
++  const arr = manifest && manifest.records && manifest.records[kind];
++  return Array.isArray(arr) ? arr : [];
++}
++
++function inList(v, arr) { return arr.map(Number).includes(Number(v)); }
++
++async function cleanupRunStrict(client, manifest) {
++  if (!manifest || !manifest.runTag || !manifest.database) {
++    throw new Error('strict cleanup requires a FIX02 manifest with runTag and database identity');
++  }
++  safety.validateTargetConfig(manifest.database);
++  const runTag = manifest.runTag;
++  const phones = manifest.phones || [];
++  const openids = manifest.openids || [];
++  const deleted = {
++    outbox: 0, versions: 0, hazardAudit: 0, hazards: 0, patrolOutbox: 0, patrols: 0,
++    attachments: 0, bindings: 0, loginAttempts: 0, users: 0, employees: 0,
++  };
++  const preservedUncertain = [];
++  const skippedAbsent = [];
++  const residual = { employees: 0, users: 0, bindings: 0, hazards: 0, patrols: 0, attachments: 0, outbox: 0, versions: 0 };
++  const owned = { employee: [], user: [], binding: [], hazard: [], patrol: [], attachment: [] };
++
++  await client.query('BEGIN');
++  try {
++    // ---- classify hazards (proof: id + description prefix + client_request_id) ----
++    const hRecs = recordsOf(manifest, 'hazard');
++    if (hRecs.length) {
++      const rows = (await client.query('SELECT id, description, client_request_id FROM public.hazards WHERE id = ANY($1::bigint[])', [hRecs.map((r) => r.id)])).rows;
++      const byId = new Map(rows.map((r) => [Number(r.id), r]));
++      for (const rec of hRecs) {
++        const row = byId.get(Number(rec.id));
++        if (!row) { skippedAbsent.push({ kind: 'hazard', id: rec.id }); continue; }
++        const descOk = typeof row.description === 'string' && row.description.startsWith(runTag);
++        const cidOk = !rec.clientRequestId || row.client_request_id === rec.clientRequestId;
++        if (descOk && cidOk) owned.hazard.push({ ...rec, row });
++        else preservedUncertain.push({ kind: 'hazard', id: rec.id, reason: 'description/client_request_id proof mismatch', observed: { description: row.description, client_request_id: row.client_request_id } });
++      }
++    }
++    for (const rec of owned.hazard) {
++      const id = rec.id;
++      const o = await client.query("DELETE FROM public.pg_sync_outbox WHERE aggregate_type='hazard' AND aggregate_id=$1", [id]);
++      deleted.outbox += o.rowCount || 0;
++      const v = await client.query('DELETE FROM public.hazard_versions WHERE hazard_id=$1', [id]);
++      deleted.versions += v.rowCount || 0;
++      const a = await client.query("DELETE FROM public.sys_operation_log WHERE target_type='hazard' AND target_id=$1", [id]);
++      deleted.hazardAudit += a.rowCount || 0;
++      const h = await client.query('DELETE FROM public.hazards WHERE id=$1 AND description LIKE $2 AND ($3::text IS NULL OR client_request_id=$3)', [id, runTag + '%', rec.clientRequestId || null]);
++      deleted.hazards += h.rowCount || 0;
++    }
++
++    // ---- classify patrols (proof: id + client_request_id + submitter in run employees) ----
++    const pRecs = recordsOf(manifest, 'patrol');
++    if (pRecs.length) {
++      const rows = (await client.query('SELECT id, client_request_id, submitter_employee_id FROM public.grid_inspection_records WHERE id = ANY($1::bigint[])', [pRecs.map((r) => r.id)])).rows;
++      const byId = new Map(rows.map((r) => [Number(r.id), r]));
++      const empIds = recordsOf(manifest, 'employee').map((e) => e.id);
++      for (const rec of pRecs) {
++        const row = byId.get(Number(rec.id));
++        if (!row) { skippedAbsent.push({ kind: 'patrol', id: rec.id }); continue; }
++        const cidOk = row.client_request_id === rec.clientRequestId;
++        const submitterOk = !rec.submitterEmployeeId || Number(row.submitter_employee_id) === Number(rec.submitterEmployeeId);
++        if (cidOk && submitterOk && inList(row.submitter_employee_id, empIds)) owned.patrol.push({ ...rec, row });
++        else preservedUncertain.push({ kind: 'patrol', id: rec.id, reason: 'client_request_id/submitter proof mismatch', observed: { client_request_id: row.client_request_id, submitter_employee_id: row.submitter_employee_id } });
++      }
++    }
++    for (const rec of owned.patrol) {
++      const o = await client.query("DELETE FROM public.pg_sync_outbox WHERE aggregate_type='patrol' AND aggregate_id=$1", [rec.id]);
++      deleted.patrolOutbox += o.rowCount || 0;
++      const d = await client.query('DELETE FROM public.grid_inspection_records WHERE id=$1 AND client_request_id=$2', [rec.id, rec.clientRequestId]);
++      deleted.patrols += d.rowCount || 0;
++    }
++
++    // ---- classify attachments (proof: id + uploader_user_id in run users + object_key) ----
++    const aRecs = recordsOf(manifest, 'attachment');
++    if (aRecs.length) {
++      const rows = (await client.query('SELECT id, uploader_user_id, object_key FROM public.biz_attachments WHERE id = ANY($1::bigint[])', [aRecs.map((r) => r.id)])).rows;
++      const byId = new Map(rows.map((r) => [Number(r.id), r]));
++      const userIds = recordsOf(manifest, 'user').map((u) => u.id);
++      for (const rec of aRecs) {
++        const row = byId.get(Number(rec.id));
++        if (!row) { skippedAbsent.push({ kind: 'attachment', id: rec.id }); continue; }
++        const uploaderOk = inList(row.uploader_user_id, userIds) && (!rec.uploaderUserId || Number(row.uploader_user_id) === Number(rec.uploaderUserId));
++        const keyOk = !rec.objectKey || row.object_key === rec.objectKey;
++        if (uploaderOk && keyOk) owned.attachment.push({ ...rec, row });
++        else preservedUncertain.push({ kind: 'attachment', id: rec.id, reason: 'uploader/object_key proof mismatch', observed: { uploader_user_id: row.uploader_user_id, object_key: row.object_key } });
++      }
++    }
++    for (const rec of owned.attachment) {
++      const d = await client.query('DELETE FROM public.biz_attachments WHERE id=$1 AND uploader_user_id=$2 AND ($3::text IS NULL OR object_key=$3)', [rec.id, rec.row.uploader_user_id, rec.objectKey || null]);
++      deleted.attachments += d.rowCount || 0;
++    }
++
++    // ---- classify bindings (proof: id + appid + run openid) ----
++    const bRecs = recordsOf(manifest, 'binding');
++    if (bRecs.length) {
++      const rows = (await client.query('SELECT id, appid, openid, user_id, employee_id FROM public.wechat_user_bindings WHERE id = ANY($1::bigint[])', [bRecs.map((r) => r.id)])).rows;
++      const byId = new Map(rows.map((r) => [Number(r.id), r]));
++      for (const rec of bRecs) {
++        const row = byId.get(Number(rec.id));
++        if (!row) { skippedAbsent.push({ kind: 'binding', id: rec.id }); continue; }
++        const appOk = row.appid === manifest.appid;
++        const openOk = openids.includes(row.openid) && (!rec.openid || row.openid === rec.openid);
++        if (appOk && openOk) owned.binding.push({ ...rec, row });
++        else preservedUncertain.push({ kind: 'binding', id: rec.id, reason: 'appid/openid proof mismatch', observed: { appid: row.appid, openid: row.openid } });
++      }
++    }
++    for (const rec of owned.binding) {
++      const d = await client.query('DELETE FROM public.wechat_user_bindings WHERE id=$1 AND appid=$2 AND openid=$3', [rec.id, manifest.appid, rec.row.openid]);
++      deleted.bindings += d.rowCount || 0;
++    }
++
++    // ---- classify users (proof: id + username/phone captured for this run) ----
++    const uRecs = recordsOf(manifest, 'user');
++    if (uRecs.length) {
++      const rows = (await client.query('SELECT id, username, phone, employee_id FROM public.users WHERE id = ANY($1::int[])', [uRecs.map((r) => r.id)])).rows;
++      const byId = new Map(rows.map((r) => [Number(r.id), r]));
++      for (const rec of uRecs) {
++        const row = byId.get(Number(rec.id));
++        if (!row) { skippedAbsent.push({ kind: 'user', id: rec.id }); continue; }
++        const nameOk = row.username === rec.username && phones.includes(row.username);
++        const phoneOk = row.phone === rec.phone && phones.includes(row.phone);
++        const empOk = !rec.employeeId || Number(row.employee_id) === Number(rec.employeeId);
++        if (nameOk && phoneOk && empOk) owned.user.push({ ...rec, row });
++        else preservedUncertain.push({ kind: 'user', id: rec.id, reason: 'username/phone/employee proof mismatch', observed: { username: row.username, phone: row.phone, employee_id: row.employee_id } });
++      }
++    }
++    for (const rec of owned.user) {
++      const d = await client.query('DELETE FROM public.users WHERE id=$1 AND username=$2 AND phone=$3', [rec.id, rec.username, rec.phone]);
++      deleted.users += d.rowCount || 0;
++    }
++
++    // ---- classify employees (proof: id + phone + employee_code) ----
++    const eRecs = recordsOf(manifest, 'employee');
++    if (eRecs.length) {
++      const rows = (await client.query('SELECT id, phone, employee_code FROM public.employee WHERE id = ANY($1::bigint[])', [eRecs.map((r) => r.id)])).rows;
++      const byId = new Map(rows.map((r) => [Number(r.id), r]));
++      for (const rec of eRecs) {
++        const row = byId.get(Number(rec.id));
++        if (!row) { skippedAbsent.push({ kind: 'employee', id: rec.id }); continue; }
++        const phoneOk = row.phone === rec.phone && phones.includes(row.phone);
++        const codeOk = row.employee_code === rec.employeeCode && (manifest.employeeCodes || []).includes(row.employee_code);
++        if (phoneOk && codeOk) owned.employee.push({ ...rec, row });
++        else preservedUncertain.push({ kind: 'employee', id: rec.id, reason: 'phone/employee_code proof mismatch', observed: { phone: row.phone, employee_code: row.employee_code } });
++      }
++    }
++    for (const rec of owned.employee) {
++      const d = await client.query('DELETE FROM public.employee WHERE id=$1 AND phone=$2 AND employee_code=$3', [rec.id, rec.phone, rec.employeeCode]);
++      deleted.employees += d.rowCount || 0;
++    }
++
++    // Login attempts are scoped by unique per-run phone numbers.
++    if (phones.length) {
++      const l = await client.query('DELETE FROM public.login_attempts WHERE username = ANY($1::text[])', [phones]);
++      deleted.loginAttempts += l.rowCount || 0;
++    }
++
++    // Residual checks only for records we own/captured.
++    const hIds = owned.hazard.map((r) => r.id);
++    const pIds = owned.patrol.map((r) => r.id);
++    const aIds = owned.attachment.map((r) => r.id);
++    const bIds = owned.binding.map((r) => r.id);
++    const uIds = owned.user.map((r) => r.id);
++    const eIds = owned.employee.map((r) => r.id);
++    const countOne = async (sql, params) => (await client.query(sql, params)).rows[0].n;
++    residual.employees = eIds.length ? await countOne('SELECT count(*)::int AS n FROM public.employee WHERE id = ANY($1::bigint[])', [eIds]) : 0;
++    residual.users = uIds.length ? await countOne('SELECT count(*)::int AS n FROM public.users WHERE id = ANY($1::int[])', [uIds]) : 0;
++    residual.bindings = bIds.length ? await countOne('SELECT count(*)::int AS n FROM public.wechat_user_bindings WHERE id = ANY($1::bigint[])', [bIds]) : 0;
++    residual.hazards = hIds.length ? await countOne('SELECT count(*)::int AS n FROM public.hazards WHERE id = ANY($1::bigint[])', [hIds]) : 0;
++    residual.patrols = pIds.length ? await countOne('SELECT count(*)::int AS n FROM public.grid_inspection_records WHERE id = ANY($1::bigint[])', [pIds]) : 0;
++    residual.attachments = aIds.length ? await countOne('SELECT count(*)::int AS n FROM public.biz_attachments WHERE id = ANY($1::bigint[])', [aIds]) : 0;
++    residual.outbox = (hIds.length || pIds.length) ? await countOne("SELECT count(*)::int AS n FROM public.pg_sync_outbox WHERE (aggregate_type='hazard' AND aggregate_id = ANY($1::bigint[])) OR (aggregate_type='patrol' AND aggregate_id = ANY($2::bigint[]))", [hIds, pIds]) : 0;
++    residual.versions = hIds.length ? await countOne('SELECT count(*)::int AS n FROM public.hazard_versions WHERE hazard_id = ANY($1::bigint[])', [hIds]) : 0;
++    await client.query('COMMIT');
++  } catch (e) {
++    await client.query('ROLLBACK').catch(() => {});
++    throw e;
++  }
++  const residualTotal = Object.values(residual).reduce((a, b) => a + b, 0);
++  return {
++    skipped: false,
++    runTag,
++    deleted,
++    ownedCounts: Object.fromEntries(Object.entries(owned).map(([k, v]) => [k, v.length])),
++    skippedAbsent,
++    preservedUncertain,
++    manualReviewRequired: preservedUncertain.length > 0,
++    residual,
++    ok: residualTotal === 0,
++  };
++}
++
++function appendHistory(manifest, entry) {
++  if (!Array.isArray(manifest.cleanupHistory)) manifest.cleanupHistory = [];
++  manifest.cleanupHistory.push({ at: nowIso(), ...entry });
++  if (manifest.cleanupHistory.length > 20) manifest.cleanupHistory = manifest.cleanupHistory.slice(-20);
++}
++
++/**
++ * Recover one manifest file. Caller must pass a connected pg client or null;
++ * when config is passed, a fresh connection is opened. The database identity
++ * is always re-verified against the manifest's whitelisted database.
++ */
++async function recoverManifestFile(file, options = {}) {
++  const { Client } = require('../../node_modules/pg');
++  let manifest = readManifest(file);
++  if (['cleaned', 'recovered', 'manual_review'].includes(manifest.status)) {
++    return { file, runTag: manifest.runTag, skipped: true, reason: `status=${manifest.status}` };
++  }
++  const dbCfg = safety.validateTargetConfig(manifest.database);
++  const client = options.client || new Client({ ...dbCfg, connectionTimeoutMillis: 5000 });
++  const ownClient = !options.client;
++  if (ownClient) await client.connect();
++  let locked = false;
++  try {
++    const identity = await safety.verifyDatabaseIdentity(client, dbCfg);
++    const lock = await client.query('SELECT pg_try_advisory_lock(hashtext($1)) AS ok', [`FIX02-RECOVER:${manifest.runTag}`]);
++    locked = !!(lock.rows[0] && lock.rows[0].ok);
++    if (!locked) {
++      return { file, runTag: manifest.runTag, skipped: true, reason: 'concurrent_recovery_lock_busy', databaseIdentity: identity };
++    }
++    // Re-read under the advisory lock: another recovery may have finished.
++    manifest = readManifest(file);
++    if (['cleaned', 'recovered', 'manual_review'].includes(manifest.status)) {
++      return { file, runTag: manifest.runTag, skipped: true, reason: `status_after_lock=${manifest.status}`, databaseIdentity: identity };
++    }
++    manifest.attempts = Number(manifest.attempts || 0) + 1;
++    manifest.lastRecoveryAttemptAt = nowIso();
++    try {
++      const cleanup = await cleanupRunStrict(client, manifest);
++      appendHistory(manifest, { action: 'recovery', ok: cleanup.ok, manualReviewRequired: cleanup.manualReviewRequired, deleted: cleanup.deleted, residual: cleanup.residual });
++      if (!cleanup.ok) {
++        manifest.status = 'active';
++        manifest.lastError = 'residual rows remain after recovery';
++      } else if (cleanup.manualReviewRequired) {
++        manifest.status = 'manual_review';
++        manifest.recoveredAt = nowIso();
++      } else {
++        manifest.status = 'recovered';
++        manifest.recoveredAt = nowIso();
++      }
++      manifest.lastCleanup = cleanup;
++      writeManifestAtomic(file, manifest);
++      return { file, runTag: manifest.runTag, skipped: false, ok: cleanup.ok, manualReviewRequired: cleanup.manualReviewRequired, status: manifest.status, cleanup, databaseIdentity: identity };
++    } catch (e) {
++      manifest.lastError = String(e && e.message || e);
++      appendHistory(manifest, { action: 'recovery', ok: false, error: manifest.lastError });
++      manifest.status = manifest.status === 'cleaned' ? 'cleaned' : 'active';
++      writeManifestAtomic(file, manifest);
++      return { file, runTag: manifest.runTag, skipped: false, ok: false, error: manifest.lastError, status: manifest.status, databaseIdentity: identity };
++    }
++  } finally {
++    if (locked) await client.query('SELECT pg_advisory_unlock(hashtext($1))', [`FIX02-RECOVER:${manifest.runTag}`]).catch(() => {});
++    if (ownClient) await client.end().catch(() => {});
++  }
++}
++
++async function recoverPendingManifests({ manifestDir, tag = null }) {
++  fs.mkdirSync(manifestDir, { recursive: true });
++  const files = fs.readdirSync(manifestDir).filter((f) => f.endsWith('.json') && (!tag || f === `${tag}.json`)).sort().map((f) => path.join(manifestDir, f));
++  const results = [];
++  for (const file of files) {
++    try {
++      const r = await recoverManifestFile(file);
++      results.push(r);
++    } catch (e) {
++      results.push({ file, skipped: false, ok: false, error: String(e && e.message || e), errorCode: e && e.code });
++    }
++  }
++  const processed = results.filter((r) => !r.skipped);
++  const failed = processed.filter((r) => !r.ok);
++  const manual = processed.filter((r) => r.manualReviewRequired);
++  const recovered = processed.filter((r) => r.ok && !r.manualReviewRequired);
++  return {
++    generatedAt: nowIso(),
++    manifestDir,
++    scanned: files.length,
++    processed: processed.length,
++    recovered: recovered.length,
++    manualReviewRequired: manual.length,
++    failed: failed.length,
++    skipped: results.filter((r) => r.skipped).length,
++    allOk: failed.length === 0,
++    results,
++  };
++}
++
++module.exports = {
++  MANIFEST_SCHEMA_VERSION,
++  resolveManifestDir,
++  createManifest,
++  manifestFilePath,
++  writeManifestAtomic,
++  readManifest,
++  addRecord,
++  cleanupRunStrict,
++  recoverManifestFile,
++  recoverPendingManifests,
++  appendHistory,
++};
+diff --git a/server/scripts/lib/fix03-test-safety.cjs b/server/scripts/lib/fix03-test-safety.cjs
+index 3d1913b9..0ddf5145 100644
+--- a/server/scripts/lib/fix03-test-safety.cjs
++++ b/server/scripts/lib/fix03-test-safety.cjs
+@@ -107,33 +107,14 @@ async function assertNamespaceUnused(client, identity, namespace) {
+ }
+ 
+ async function cleanupRun(client, manifest) {
+-  if (!manifest || !manifest.runTag || !manifest.employeeIds || !manifest.userIds) return { skipped: true };
+-  const employeeIds = manifest.employeeIds;
+-  const userIds = manifest.userIds;
+-  const hazardIds = manifest.hazardIds || [];
+-  const patrolIds = manifest.patrolIds || [];
+-  const attachmentIds = manifest.attachmentIds || [];
+-  const phones = manifest.phones || [];
+-  const openids = manifest.openids || [];
+-  const queries = [
+-    ['outbox_hazard', `DELETE FROM public.pg_sync_outbox WHERE aggregate_type='hazard' AND aggregate_id = ANY($1::bigint[])`, [hazardIds]],
+-    ['outbox_patrol', `DELETE FROM public.pg_sync_outbox WHERE aggregate_type='patrol' AND aggregate_id = ANY($1::bigint[])`, [patrolIds]],
+-    ['versions', `DELETE FROM public.hazard_versions WHERE hazard_id = ANY($1::bigint[])`, [hazardIds]],
+-    ['hazard_audit', `DELETE FROM public.sys_operation_log WHERE target_type='hazard' AND target_id = ANY($1::bigint[])`, [hazardIds]],
+-    ['hazards', `DELETE FROM public.hazards WHERE id = ANY($1::bigint[]) AND description LIKE $2`, [hazardIds, `${manifest.runTag}%`]],
+-    ['patrols', `DELETE FROM public.grid_inspection_records WHERE id = ANY($1::bigint[])`, [patrolIds]],
+-    ['attachments', `DELETE FROM public.biz_attachments WHERE id = ANY($1::bigint[])`, [attachmentIds]],
+-    ['bindings', `DELETE FROM public.wechat_user_bindings WHERE user_id = ANY($1::int[]) OR employee_id = ANY($2::bigint[]) OR (appid = $3 AND openid = ANY($4::text[]))`, [userIds, employeeIds, manifest.appid, openids]],
+-    ['login_attempts', `DELETE FROM public.login_attempts WHERE username = ANY($1::text[])`, [phones]],
+-    ['users', `DELETE FROM public.users WHERE id = ANY($1::int[])`, [userIds]],
+-    ['employee', `DELETE FROM public.employee WHERE id = ANY($1::bigint[])`, [employeeIds]],
+-  ];
+-  const deleted = {};
+-  for (const [name, sql, params] of queries) {
+-    const r = await client.query(sql, params);
+-    deleted[name] = r.rowCount || 0;
++  // FIX02 WP-B: cleanup is only allowed through the proof-based run manifest
++  // implementation. Legacy ID-only manifests are rejected rather than
++  // deleting rows whose ownership cannot be proven.
++  if (!manifest || !manifest.records || !manifest.database) {
++    throw deny('TEST_CLEANUP_MANIFEST_UNPROVEN', '拒绝执行无持久化数据清单与归属证明的清理');
+   }
+-  return { skipped: false, deleted, runTag: manifest.runTag };
++  const runManifest = require('./fix03-run-manifest.cjs');
++  return runManifest.cleanupRunStrict(client, manifest);
+ }
+ 
+ module.exports = {

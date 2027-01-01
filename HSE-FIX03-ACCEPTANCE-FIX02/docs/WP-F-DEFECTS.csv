@@ -1,0 +1,13 @@
+id,severity,status,summary,owner,blocking_release,next_action
+FIX02-D-001,P0,FIXED,结构指纹未反向检查额外主键,dev,yes,已双向比较并 fail-closed；extra_primary_key 破坏性测试 PASS
+FIX02-D-002,P0,FIXED,旧清理按固定ID直接删除且无归属证明,dev,yes,已改运行清单+逐条归属证明；不匹配保留不删
+FIX02-D-003,P0,FIXED,中断清理仅用IPC模拟不能证明真实进程中断,dev,yes,已移除IPC证明；Linux真实SIGINT/SIGTERM+Windows强杀恢复测试通过
+FIX02-D-004,P1,FIXED,E2E DB-down子服务固定等待1.5s竞态导致status=0,dev,yes,已改waitReachable(30000)轮询；36/36 PASS
+FIX02-D-005,P1,FIXED,新增/修改脚本导致T3 SQL静态审计JSON漂移使全量Jest失败,dev,yes,已重生成audit JSON；全量Jest见TEST-RESULTS
+FIX02-D-006,P1,OPEN,缺真实微信AppID/AppSecret/测试微信号/开发者工具登录态/HTTPS域名,项目所有者,yes,按WP-D微信清单提供资源后由执行方真实编译联调
+FIX02-D-007,P1,OPEN,缺真实飞书测试租户/测试多维表格/最小权限凭证,项目所有者,yes,按WP-D飞书清单提供资源后由执行方真实联调
+FIX02-D-008,P1,OPEN,培训/密码修改/任务办理及巡检培训任务PC跨端E2E仍缺真实PG全链路覆盖,dev,yes,后续候选补真实PG跨端E2E（沿用FIX01发现）
+FIX02-D-009,P2,FIXED,旧IPC清理仿真与真进程中断测试混同,dev,no,已拆分到interruption-recovery-tests并移除IPC仿真
+FIX02-D-010,P2,OPEN,Linux真实信号测试使用最小fixture schema未跑完整迁移schema,dev,no,可在完整迁移库上复跑POSIX信号测试补强
+FIX02-D-011,P2,OPEN,未跑Vben PC构建/UI自动化及vendored微信typing错误,dev,yes,发布前补测试/升级typings
+FIX02-D-012,P2,OPEN,未执行真实机器断电/重启恢复（以SIGKILL子进程模拟强杀孤儿）,dev,no,如需可在隔离环境做重启演练

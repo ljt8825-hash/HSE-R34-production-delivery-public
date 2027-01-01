@@ -1,0 +1,31 @@
+PASS __tests__/fix02-schema-fingerprint-pk.unit.test.js (9.761 s)
+  FIX02 WP-A bidirectional primary key fingerprint comparison
+    √ missing primary key is rejected (4 ms)
+    √ changed primary key is rejected (1 ms)
+    √ extra primary key on a baseline table without PK is fail-closed (1 ms)
+    √ extra primary key only passes when explicitly mapped; MANUAL_BLOCK still fails (1 ms)
+
+PASS __tests__/fix03-test-db-safety.unit.test.js
+  FIX03 acceptance fix01 WP-A test database safety guards
+    √ rejects non-whitelisted DB names and production DB before connection (17 ms)
+    √ rejects remote host, non-whitelisted port and non-whitelisted user (2 ms)
+    √ valid target returns normalized config (1 ms)
+    √ verifies live identity using SELECT only before any write (1 ms)
+    √ rejects unknown identity before any write SQL (1 ms)
+    √ rejects database mismatch before any write SQL (1 ms)
+    √ rejects remote server / port forwarding before any write SQL
+    √ rejects null server addr (unconfirmed identity) before any write SQL
+    √ rejects port mismatch before any write SQL (1 ms)
+    √ rejects listening port mismatch before any write SQL
+    √ rejects user mismatch before any write SQL (1 ms)
+    √ rejects non-PG17 version before any write SQL
+    √ rejects standby instance before any write SQL
+    √ namespace collision rejects and issues SELECT-only probes (1 ms)
+    √ legacy ID-only manifest is rejected before any cleanup SQL
+    √ strict cleanup preserves rows whose ownership proof does not match (8 ms)
+
+Test Suites: 2 passed, 2 total
+Tests:       20 passed, 20 total
+Snapshots:   0 total
+Time:        10.788 s
+Ran all test suites matching __tests__/fix03-test-db-safety.unit.test.js|__tests__/fix02-schema-fingerprint-pk.unit.test.js.
