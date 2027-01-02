@@ -1,0 +1,24 @@
+FAIL __tests__/p0-legacy-h5-closure.unit.test.js (5.658 s)
+  C：旧 H5 / Cloudflare Worker 写入冻结与清单
+    √ 只读审计脚本输出完整旧 API 与飞书直写点，默认写入关闭 (1287 ms)
+    × 旧写路由默认 fail-closed，安全只读路由不被误伤 (1 ms)
+
+  ● C：旧 H5 / Cloudflare Worker 写入冻结与清单 › 旧写路由默认 fail-closed，安全只读路由不被误伤
+
+    TypeError: A dynamic import callback was invoked without --experimental-vm-modules
+
+      29 |   test('旧写路由默认 fail-closed，安全只读路由不被误伤', async () => {
+      30 |     const guardPath = path.resolve(__dirname, '..', '..', 'grid-mobile-cloudflare', 'worker', 'legacy-write-guard.js');
+    > 31 |     const guard = await import(pathToFileURL(guardPath).href);
+         |                                                        ^
+      32 |     expect(guard.isLegacyWriteEnabled({})).toBe(false);
+      33 |     expect(guard.isLegacyWriteRequest('POST', '/api/mobile/patrol/submit')).toBe(true);
+      34 |     expect(guard.isLegacyWriteRequest('POST', '/api/mobile/hazard/submit')).toBe(true);
+
+      at Object.<anonymous> (__tests__/p0-legacy-h5-closure.unit.test.js:31:56)
+
+Test Suites: 1 failed, 1 total
+Tests:       1 failed, 1 passed, 2 total
+Snapshots:   0 total
+Time:        6.746 s
+Ran all test suites matching __tests__/p0-legacy-h5-closure.unit.test.js.

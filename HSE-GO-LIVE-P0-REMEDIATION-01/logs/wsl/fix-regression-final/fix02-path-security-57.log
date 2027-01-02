@@ -1,0 +1,59 @@
+[PASS] release-id :: reject:../../etc :: rejected
+[PASS] release-id :: reject:../outside :: rejected
+[PASS] release-id :: reject:/tmp/evil :: rejected
+[PASS] release-id :: reject:a/../../etc :: rejected
+[PASS] release-id :: reject:foo/bar :: rejected
+[PASS] release-id :: reject:foo\\bar :: rejected
+[PASS] release-id :: reject:a..b :: rejected
+[PASS] release-id :: reject:.hidden :: rejected
+[PASS] release-id :: reject:bad id :: rejected
+[PASS] release-id :: reject:bad:id :: rejected
+[PASS] release-id :: reject:bad	id :: rejected
+[PASS] release-id :: reject:bad*id :: rejected
+[PASS] release-id :: reject:empty :: rejected
+[PASS] release-id :: reject:overlong-129 :: rejected
+[PASS] release-id :: accept:commit-sha :: validate_release_id 0123456789abcdef0123456789abcdef01234567
+[PASS] release-id :: accept:timestamp :: validate_release_id 20270102160530
+[PASS] release-id :: accept:ordinary-name :: validate_release_id fix07sec01-smoke-20270102
+[PASS] release-id :: resolve:commit-sha-target :: resolve_safe_release_target /tmp/hse-fix01-path-DNdGz0/deploy 0123456789abcdef0123456789abcdef01234567
+[PASS] release-id :: resolve:timestamp-target :: resolve_safe_release_target /tmp/hse-fix01-path-DNdGz0/deploy 20270102160530
+[PASS] release-id :: resolve:sha-path-exact :: /tmp/hse-fix01-path-DNdGz0/deploy/releases/0123456789abcdef0123456789abcdef01234567
+[PASS] release-id :: resolve:timestamp-path-exact :: /tmp/hse-fix01-path-DNdGz0/deploy/releases/20270102160530
+[PASS] path-traversal :: deploy-attack:dotdot-etc :: rc=1 log=/opt/hse-go-live-p0-evidence/fix-regression-final/reports-path-security/raw-logs/deploy-attack-dotdot-etc.log outside=unchanged
+[PASS] path-traversal :: deploy-attack:dotdot-outside :: rc=1 log=/opt/hse-go-live-p0-evidence/fix-regression-final/reports-path-security/raw-logs/deploy-attack-dotdot-outside.log outside=unchanged
+[PASS] path-traversal :: deploy-attack:absolute-tmp-evil :: rc=1 log=/opt/hse-go-live-p0-evidence/fix-regression-final/reports-path-security/raw-logs/deploy-attack-absolute-tmp-evil.log outside=unchanged
+[PASS] path-traversal :: deploy-attack:nested-dotdot-etc :: rc=1 log=/opt/hse-go-live-p0-evidence/fix-regression-final/reports-path-security/raw-logs/deploy-attack-nested-dotdot-etc.log outside=unchanged
+[PASS] path-traversal :: deploy-attack:dotdotdot-etc :: rc=1 log=/opt/hse-go-live-p0-evidence/fix-regression-final/reports-path-security/raw-logs/deploy-attack-dotdotdot-etc.log outside=unchanged
+[PASS] path-traversal :: deploy-attack:existing-external-symlink-target :: rc=1 log=/opt/hse-go-live-p0-evidence/fix-regression-final/reports-path-security/raw-logs/deploy-attack-existing-external-symlink-target.log outside=unchanged
+[PASS] path-traversal :: existing-symlink-not-followed :: symlink preserved, no file created in external target
+[PASS] rollback-path :: allow:normal-historical-release :: /tmp/hse-fix01-path-DNdGz0/deploy/releases/goodrel
+[PASS] rollback-path :: reject:tmp-fake-release :: rc=1 previous_release=/tmp/fake-release current_unchanged=yes log=/opt/hse-go-live-p0-evidence/fix-regression-final/reports-path-security/raw-logs/rollback-attack-tmp-fake-release.log
+[PASS] rollback-path :: reject:etc-fake-release :: rc=1 previous_release=/etc/fake-release current_unchanged=yes log=/opt/hse-go-live-p0-evidence/fix-regression-final/reports-path-security/raw-logs/rollback-attack-etc-fake-release.log
+[PASS] rollback-path :: reject:releases-dotdot-tmp :: rc=1 previous_release=/tmp/hse-fix01-path-DNdGz0/deploy/releases/../../tmp/fake-release current_unchanged=yes log=/opt/hse-go-live-p0-evidence/fix-regression-final/reports-path-security/raw-logs/rollback-attack-releases-dotdot-tmp.log
+[PASS] rollback-path :: reject:symlink-to-external-dir :: rc=1 previous_release=/tmp/hse-fix01-path-DNdGz0/deploy/releases/link-to-outside current_unchanged=yes log=/opt/hse-go-live-p0-evidence/fix-regression-final/reports-path-security/raw-logs/rollback-attack-symlink-to-external-dir.log
+[PASS] rollback-path :: reject:previous_release-symlink :: rc=1 log=/opt/hse-go-live-p0-evidence/fix-regression-final/reports-path-security/raw-logs/rollback-attack-prevfile-symlink.log
+[PASS] rollback-path :: reject:app.js-world-writable :: rejected as expected: verify_rollback_target /tmp/hse-fix01-path-DNdGz0/deploy /tmp/hse-fix01-path-DNdGz0/deploy/releases/permrel
+[PASS] rollback-path :: reject:app.js-non-root-owner :: rejected as expected: verify_rollback_target /tmp/hse-fix01-path-DNdGz0/deploy /tmp/hse-fix01-path-DNdGz0/deploy/releases/permrel
+[PASS] rollback-path :: reject:target-dir-world-writable :: rejected as expected: verify_rollback_target /tmp/hse-fix01-path-DNdGz0/deploy /tmp/hse-fix01-path-DNdGz0/deploy/releases/permrel
+[PASS] rollback-path :: reject:required-file-symlink :: rejected as expected: verify_rollback_target /tmp/hse-fix01-path-DNdGz0/deploy /tmp/hse-fix01-path-DNdGz0/deploy/releases/permrel
+[PASS] rollback-path :: reject:unclean-target-after-other-tests :: rejected as expected: verify_rollback_target /tmp/hse-fix01-path-DNdGz0/deploy /tmp/hse-fix01-path-DNdGz0/deploy/releases/permrel/server/app.js
+[PASS] p1-secret-path :: env:valid-0600-root :: verify_controlled_secret_file /tmp/hse-fix01-path-DNdGz0/env ENV_FILE 600
+[PASS] p1-secret-path :: env:reject-symlink :: rejected as expected: verify_controlled_secret_file /tmp/hse-fix01-path-DNdGz0/env-link ENV_FILE 600
+[PASS] p1-secret-path :: env:reject-0644 :: rejected as expected: verify_controlled_secret_file /tmp/hse-fix01-path-DNdGz0/env-0644 ENV_FILE 600
+[PASS] p1-secret-path :: env:reject-non-root-owner :: rejected as expected: verify_controlled_secret_file /tmp/hse-fix01-path-DNdGz0/env-ubuntu ENV_FILE 600
+[PASS] p1-secret-path :: env:reject-parent-world-writable :: rejected as expected: verify_controlled_secret_file /tmp/hse-fix01-path-DNdGz0/envdir-open/env ENV_FILE 600
+[PASS] p1-secret-path :: env:reject-relative-path :: rejected as expected: verify_controlled_secret_file env ENV_FILE 600
+[PASS] p1-secret-path :: env:reject-missing :: rejected as expected: verify_controlled_secret_file /tmp/hse-fix01-path-DNdGz0/no-such-env ENV_FILE 600
+[PASS] p1-secret-path :: token:valid-0600-root :: verify_readiness_token_file /tmp/hse-fix01-path-DNdGz0/token
+[PASS] p1-secret-path :: token:valid-0400-root :: verify_readiness_token_file /tmp/hse-fix01-path-DNdGz0/token-0400
+[PASS] p1-secret-path :: token:reject-symlink :: rejected as expected: verify_readiness_token_file /tmp/hse-fix01-path-DNdGz0/token-link
+[PASS] p1-secret-path :: token:reject-0644 :: rejected as expected: verify_readiness_token_file /tmp/hse-fix01-path-DNdGz0/token-0644
+[PASS] p1-secret-path :: token:reject-ubuntu-owned :: rejected as expected: verify_readiness_token_file /tmp/hse-fix01-path-DNdGz0/token-0600-ubuntu
+[PASS] p1-secret-path :: token:reject-group-writable-0660 :: rejected as expected: verify_readiness_token_file /tmp/hse-fix01-path-DNdGz0/token-0660
+[PASS] p1-secret-path :: token:reject-empty :: rejected as expected: verify_readiness_token_file /tmp/hse-fix01-path-DNdGz0/token-empty
+[PASS] p1-secret-path :: token:reject-illegal-chars :: rejected as expected: verify_readiness_token_file /tmp/hse-fix01-path-DNdGz0/token-badchars
+[PASS] p1-secret-path :: token:reject-parent-world-writable :: rejected as expected: verify_readiness_token_file /tmp/hse-fix01-path-DNdGz0/tokendir-open/token
+[PASS] p1-secret-path :: curl-config:0600-root-and-no-token-on-stdout :: mode=600 owner=0:0 path=/tmp/hse-readiness-curl.Bh5Muj
+[PASS] p1-secret-path :: deploy:reject-bad-token-before-switch :: rc=1 log=/opt/hse-go-live-p0-evidence/fix-regression-final/reports-path-security/raw-logs/deploy-reject-bad-token.log
+PATH_SECURITY_TEST_SUMMARY pass=57 fail=0
+PATH_SECURITY_TEST_PASS

@@ -1,0 +1,262 @@
+  console.warn
+    [CONFIG] 以下推荐变量未设置，将使用默认值: CORS_ORIGINS
+
+    [0m [90m 89 |[39m   [36mconst[39m missingRecommended [33m=[39m [33mRECOMMENDED_ENV_VARS[39m[33m.[39mfilter(key [33m=>[39m [33m![39mprocess[33m.[39menv[key])[33m;[39m
+     [90m 90 |[39m   [36mif[39m (missingRecommended[33m.[39mlength [33m>[39m [35m0[39m) {
+    [31m[1m>[22m[39m[90m 91 |[39m     console[33m.[39mwarn([32m`[CONFIG] 以下推荐变量未设置，将使用默认值: ${missingRecommended.join(', ')}`[39m)[33m;[39m
+     [90m    |[39m             [31m[1m^[22m[39m
+     [90m 92 |[39m   }
+     [90m 93 |[39m
+     [90m 94 |[39m   [90m// 4. 校验密钥强度[39m[0m
+
+      at warn (utils/validateEnv.js:91:13)
+      at Object.validateEnv (routes/auth.js:19:1)
+      at Object.require (app.js:41:20)
+      at Object.require (__tests__/personnel-insurance.unit.test.js:25:13)
+
+  console.warn
+    [WARNING] JWT_SECRET 长度 (30) 小于建议的最小长度 (32)
+
+    [0m [90m 114 |[39m
+     [90m 115 |[39m   [36mif[39m (value[33m.[39mlength [33m<[39m minLength) {
+    [31m[1m>[22m[39m[90m 116 |[39m     console[33m.[39mwarn([32m`[WARNING] ${envName} 长度 (${value.length}) 小于建议的最小长度 (${minLength})`[39m)[33m;[39m
+     [90m     |[39m             [31m[1m^[22m[39m
+     [90m 117 |[39m   }
+     [90m 118 |[39m }
+     [90m 119 |[39m[0m
+
+      at warn (utils/validateEnv.js:116:13)
+      at validateSecretStrength (utils/validateEnv.js:95:3)
+      at Object.validateEnv (routes/auth.js:19:1)
+      at Object.require (app.js:41:20)
+      at Object.require (__tests__/personnel-insurance.unit.test.js:25:13)
+
+  console.error
+    [FATAL] import.js: PYTHON_PATH 环境变量未设置，智能导入功能不可用
+
+    [0m [90m 17 |[39m [36mconst[39m [33mPYTHON_PATH[39m [33m=[39m process[33m.[39menv[33m.[39m[33mPYTHON_PATH[39m[33m;[39m
+     [90m 18 |[39m [36mif[39m ([33m![39m[33mPYTHON_PATH[39m) {
+    [31m[1m>[22m[39m[90m 19 |[39m   console[33m.[39merror([32m'[FATAL] import.js: PYTHON_PATH 环境变量未设置，智能导入功能不可用'[39m)[33m;[39m
+     [90m    |[39m           [31m[1m^[22m[39m
+     [90m 20 |[39m }
+     [90m 21 |[39m [90m// 解析脚本路径[39m
+     [90m 22 |[39m [36mconst[39m [33mPARSER_SCRIPT[39m [33m=[39m path[33m.[39mjoin(__dirname[33m,[39m [32m'..'[39m[33m,[39m [32m'..'[39m[33m,[39m [32m'scripts'[39m[33m,[39m [32m'import_parser.py'[39m)[33m;[39m[0m
+
+      at Object.error (services/importShared.js:19:11)
+      at Object.require (services/importExcelService.js:18:16)
+      at Object.require (controllers/import.js:11:28)
+      at Object.require (routes/import/main.js:22:5)
+      at Object.require (routes/import.js:31:17)
+      at Object.require (app.js:47:22)
+      at Object.require (__tests__/personnel-insurance.unit.test.js:25:13)
+
+2027-01-02 21:51:32.243 [32minfo[39m: [frontend] 未托管 dist，根路径回退重定向至 http://localhost:5173 {"service":"safety-dashboard-server","version":"4.1","env":"test"}
+  console.log
+    [MaterialPrice] 数据库表 hse_material_price 已就绪
+
+      at log (routes/hse-material-price.js:47:13)
+
+  console.log
+    [DynamicCapability] 数据库表已就绪（Sprint11-3-B 修订基线）
+
+      at log (routes/hse-dynamic-capability.js:149:13)
+
+2027-01-02 21:51:34.076 [32mhttp[39m [4beeff5cb9474706]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"POST","url":"/api/demo-data/generate","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":32,"contentLength":"208"}
+PASS __tests__/personnel-insurance.unit.test.js (12.424 s)
+  人员保险稳定 ID 联动
+    ○ skipped 无保险事实时两险均为 uninsured，不插入虚假记录
+    ○ skipped 仅雇主险时工伤险为 uninsured
+    ○ skipped 仅工伤险时雇主险为 uninsured
+    ○ skipped 两险都有时均 insured
+    ○ skipped 到期日已过 → expired；30 天内 → expiring
+    ○ skipped 两个同名人员（不同 employeeId/保单）rowKey 不同、保单不串
+    ○ skipped 保险快照旧名、花名册新名：仍按 employeeId 关联并显示当前姓名
+    ○ skipped 主列表 SQL 使用 employee_id 关联与 ROW_NUMBER 确定性排序
+    ○ skipped pending-list 排除已参保人员按 employee_id（NOT EXISTS），不按姓名
+    ○ skipped sync-from-roster 接收 employeeIds 并按 employee_id 更新快照
+    ○ skipped sync-from-roster 旧字段 ids 不再被接受（视为未选择）
+    ○ skipped POST /personnel 接收 employeeId 并从花名册解析快照
+    ○ skipped POST /personnel 缺 employeeId 拒绝
+    ○ skipped generate-from-pending 写入 employee_id 且重复当前险种被拒绝
+    ○ skipped generate-from-pending 无重复时 INSERT 写入 employee_id（generated 按保单数）
+  calcInsuranceStatus 状态边界（任务7，固定时间）
+    ○ skipped is_current=false → uninsured
+    ○ skipped is_current 缺失 → uninsured（不再默认视为当前保单）
+    ○ skipped 起期缺失 → uninsured
+    ○ skipped 止期缺失 → uninsured
+    ○ skipped 起期晚于止期 → uninsured
+    ○ skipped 未来才生效（start_date > today）→ uninsured
+    ○ skipped 刚好今天生效（start_date = today）→ insured
+    ○ skipped 刚好今天到期（expire_date = today）→ expiring（边界含今天，0 天）
+    ○ skipped 刚好 30 天到期 → expiring；31 天 → insured（第30天只属 expiring）
+    ○ skipped node-pg 反序列化：日期为 JS Date 对象时仍正确判定（修复 String(Date) 得 "Fri May 01" 损坏 → 误判 uninsured）
+    ○ skipped 已过期 → expired
+    ○ skipped 无任何事实 → uninsured
+  人员保险写入契约（任务1/3）
+    ○ skipped 页面 camelCase payload POST /personnel：每个 DB 字段与值正确
+    ○ skipped 旧 snake_case / 页面旧字段 payload 被明确拒绝（strict schema）
+    ○ skipped 缺 employeeId 被拒绝（400，而非静默成功）
+    ○ skipped 服务端忽略客户端伪造姓名，快照来自人员主数据
+    ○ skipped 更新不换人：关联键与快照不变，只更新保单字段
+    ○ skipped 显式换人：SQL 参数数组中 ID/姓名/部门/岗位准确（姓名不是员工数字 ID）
+  直接导入 /personnel/import（任务4.1）
+    ○ skipped 工号唯一解析成功并写入 employee_id + 服务端快照
+    ○ skipped 工号无候选 → 该行失败 employee_not_found
+    ○ skipped 缺少员工标识 → 该行失败 missing_employee_id（不按姓名猜测，不整批 400）
+    ○ skipped 姓名与主数据不一致 → 该行失败（姓名仅附加校验）
+  未匹配 API /personnel/unmatched（任务5）
+    ○ skipped 返回分页明细与按原因统计，不泄露敏感字段
+    ○ skipped 有效 employee_id 不进入未匹配列表（SQL 排除已关联）
+  syncStatus 与当前有效选单（任务6）
+    ○ skipped 无任何保险 → syncStatus missing
+    ○ skipped 快照与花名册一致 → synced；改名 → unsynced
+    ○ skipped is_current=false 的雇主险 → 状态 uninsured（不视为当前参保）
+  内存模式稳定 ID 规则（任务8）
+    ○ skipped 两条同名但无稳定 ID 的旧记录不合并、进入未匹配结果
+  通用导入 personnel 模块配置（任务4.2）
+    ○ skipped 工号/员工编号映射为中间字段 employee_code，不直接映射 employee_id
+    ○ skipped 姓名映射为 person_name（实际列）；身份证映射为中间字段 id_card（经 id_card_hash 精确匹配，非按姓名关联，不落库）
+    ○ skipped 日期映射为 start_date/expire_date（实际列）
+    ○ skipped 冲突键为稳定员工 ID + 险种 + 保单号（不含 name/id_card）
+  确定性选单（任务7：当前有效优先 + 稳定排序）
+    ○ skipped 同员工同险种：当前有效 > 未来 > 历史 > 停用（内存比较器）
+    ○ skipped 同 rank（当前有效）：止期晚者优先，止期相同起期晚者优先，再按 id
+    ○ skipped 内存比较器与 SQL ROW_NUMBER 排序条件一致（policyPivotSql 含当前有效 CASE；rank1/2 要求完整合法日期）
+    ○ skipped is_current=false 的未来/过期记录 rank=3（内存比较器，与 SQL CASE 等价）
+    ○ skipped 缺起期/止期/起期晚于止期的记录 rank=3（停用/不完整），排在当前有效之后
+    ○ skipped 比较器严格全序（无环、自反）——随机记录排序稳定
+  主列表四态筛选 SQL（任务8）
+    ○ skipped insured：NOT expiring 且任一当前有效（人员级互斥；不再用险种 OR 直接判定）
+    ○ skipped expiring：任一当前有效且止期 <= 第30天（含第30天，与 insured 无重叠）
+    ○ skipped uninsured：NOT covered 且 NOT hasExpired（与 expired 互斥；不只查 id IS NULL）
+    ○ skipped expired：NOT covered 且 hasExpired（与 uninsured 互斥）
+    ○ skipped syncStatus 三态：missing 无关联记录 / synced 有记录且快照全一致 / unsynced 任一不一致（COUNT 与 list 同一 whereSql）
+    ○ skipped 合规筛选：雇主险按当前有效，工伤险按记录存在（inj.id IS NOT NULL，不要求日期）
+  hasInsurance/合规只认当前有效（任务7）
+    ○ skipped is_current=false 的雇主险 → hasInsurance=false、status=uninsured
+    ○ skipped 未来才生效（start > today）→ hasInsurance=false、status=uninsured
+    ○ skipped 工伤险按月缴纳：有记录即合规（日期 NULL/过期/未来均不影响）
+    ○ skipped 有效雇主险80万 → 合规；有效工伤险 → 合规
+    ○ skipped 停用雇主险80万不因保额合规（必须当前有效）
+    ○ skipped 合规口径（雇主险10万/80万档 + 工伤险组合）：10万+工伤险/80万单独/纯工伤险合规；10万无工伤险/无险不合规
+    ○ skipped calcComplianceStatus 纯函数：雇主险当前有效 + 工伤险按记录存在（injuryExists，不看日期）
+  stats 人数口径（任务7）
+    ○ skipped 内存模式：同一员工多张历史/当前保单只计一人；未匹配记录不污染
+    ○ skipped DB stats SQL 使用当前有效口径与人员级互斥四态（covered/expired/pending/expiring30d）
+  旁路统一状态（任务7）
+    ○ skipped expiring-soon：仅当前有效保单，days 参数化（SQL 不插整数，Asia/Shanghai 业务日）
+    ○ skipped formatPersonnelIns（详情/创建/更新响应）使用统一状态：停用记录 status=uninsured
+  直接导入严格校验（任务7）
+    ○ skipped 未知字段（旧 snake_case）→ 该行失败 invalid_row_schema（不整批 400）
+    ○ skipped 起期晚于止期 → 行失败 date_order_invalid，不写库
+    ○ skipped employeeId 与 employeeCode 矛盾 → 行失败 id_code_conflict
+    ○ skipped 重复当前保单（同员工同险种已有当前有效）→ 行失败 duplicate_active_policy
+    ○ skipped 有效行 INSERT 参数由解析员工生成（快照姓名/部门/岗位，ID 与姓名不混）
+  unified_schema 与迁移 SQL 结构（任务7）
+    ○ skipped unified_schema.sql 已定义 personnel_insurance 且含稳定 ID 与快照列
+    ○ skipped 迁移 SQL 五阶段顺序（任务8）：列/索引 → 回填 → 核验 → 外键 → 收紧
+  共享人员解析器 employeeResolver（任务8）
+    ○ skipped employeeId 解析成功
+    ○ skipped employeeCode 解析成功
+    ○ skipped 两者一致 → 成功（两次查询指向同一员工）
+    ○ skipped 两者冲突 → id_code_conflict（不静默优先其一）
+    ○ skipped 零候选 → employee_not_found；多候选 → employee_multiple_candidates
+    ○ skipped 已离职/删除 → employee_not_found（employee_deleted=false 过滤）
+    ○ skipped 查询异常 → lookup_failed（fail-closed，不返回 employee）
+    ○ skipped 缺标识 → missing_employee_id
+    ○ skipped idCard（明文身份证）解析成功：按 id_card_hash 等值匹配
+    ○ skipped idCard 无匹配 → employee_not_found；与 employeeCode 矛盾 → id_code_conflict
+    ○ skipped isNameConsistent：未提供姓名不校验；不一致才拒绝
+  Asia/Shanghai 业务日（任务8）
+    ○ skipped UTC 08:00 → 北京 16:00 同日
+    ○ skipped UTC 2026-08-04T16:30:00Z → 北京 2026-08-05 00:30（跨日）
+    ○ skipped UTC 2026-08-05T15:59:00Z → 北京 2026-08-05 23:59（同日）
+    ○ skipped UTC 2026-08-05T16:00:00Z → 北京 2026-08-06 00:00（跨日）
+    ○ skipped 字符串业务日原样返回
+    ○ skipped 纯函数不依赖测试机器时区（固定 UTC 时刻 → 固定北京日期）
+  人员级四态组合矩阵（任务8）
+    ○ skipped 一个险种 insured、另一个 expiring → 人员级 expiring（优先级最高）
+    ○ skipped 一个 expired、另一个 uninsured → 人员级 expired（第二优先）
+    ○ skipped 任一当前有效（非 expiring）→ insured
+    ○ skipped 无当前有效且无过期 → uninsured（未来/停用/无记录）
+    ○ skipped 四态互斥：任意组合恰好一个结果，且与 DB personLevelSql 语义一致
+  直接导入混合批次与错误收敛（任务8）
+    ○ skipped 混合批次：schema 错误行 + 解析失败行 + 合法行 → 合法行成功，其余逐行失败
+    ○ skipped 内部 DB 错误不向响应泄漏 SQL/连接敏感文本（返回稳定 reason 与安全提示）
+  业务日 SQL 安全契约（任务9）
+    ○ skipped 常量精确等于带括号表达式（不允许无括号错误形态）
+    ○ skipped routes 与 services 使用同一常量（不各自复制文字）
+    ○ skipped 所有 personnel 相关 SQL 构造不含裸 CURRENT_DATE 与错误无括号表达式
+    ○ skipped import.js 人员保险查重/冲突 SQL 无裸 CURRENT_DATE（服务端常量导入）
+    ○ skipped overview 人员统计复用共享 pivot（buildPersonnelStatsPivotSql）且无旧记录数 SQL
+  单险种真值表矩阵（任务9）
+    ○ skipped 当前有效：child=insured rank=0
+    ○ skipped 未来：child=uninsured rank=1
+    ○ skipped 历史：child=expired rank=2
+    ○ skipped 停用-有效区间：child=uninsured rank=3
+    ○ skipped 停用-未来：child=uninsured rank=3
+    ○ skipped 停用-历史：child=uninsured rank=3
+    ○ skipped 缺起期：child=uninsured rank=3
+    ○ skipped 缺止期：child=uninsured rank=3
+    ○ skipped 两者都缺：child=uninsured rank=3
+    ○ skipped 起期晚于止期-止期已过：child=uninsured rank=3
+    ○ skipped 起期晚于止期-起期在未来：child=uninsured rank=3
+    ○ skipped 当天生效：child=insured rank=0
+    ○ skipped 当天到期：child=expiring rank=0
+    ○ skipped 第30天：child=expiring rank=0
+    ○ skipped 第31天：child=insured rank=0
+    ○ skipped SQL policyStateSql 各分支含完整有效日期条件（is_current=true + 起止齐全 + start<=expire）
+    ○ skipped 缺止期未来/缺起期历史/起期晚于止期在内存选单中 rank=3（不被排为未来/历史）
+    ○ skipped hasExpired 用真正 expired 条件：inactive expired 人员 DB 与 JS 都判 uninsured（不判 expired）
+  共享当前有效冲突服务（任务9）
+    ○ skipped 无冲突 → { conflict: null }
+    ○ skipped 存在冲突 → 返回冲突记录 ID
+    ○ skipped excludeId 排除自身 → 查询参数包含 excludeId
+    ○ skipped 查询异常 → fail-closed（duplicate_check_failed，不返回 employee/conflict）
+    ○ skipped 内存等价检查：同员工同险种当前有效命中；excludeId 排除自身
+  generate-from-pending 权限与计数（任务9）
+    ○ skipped 未认证访问 → 401（与其他人员保险写接口一致的角色门槛）
+    ○ skipped viewer 访问 → 403
+    ○ skipped 内部错误不泄漏 e.message（返回稳定 reason）
+  内存模式险种规范化（任务9）
+    ○ skipped 内存创建提交 工伤险 → 实际保存为 工伤保险（主透视可见）
+    ○ skipped 内存创建提交 意外伤害险 → 拒绝（unsupported，不写库）
+  overview 与 stats 同口径（任务9）
+    ○ skipped overview 使用共享 pivot（总人数口径），不再按保险记录数
+    ○ skipped overview 内存模式 personnel 复用人数口径（恒等式成立）
+  任务10：统一 active 判定与全写路径语义（提示词10）
+    √ 运行时写入口 guard：demo-data 已挂载且 personnel_insurance 演示已禁用；旧 src 未挂载 (6 ms)
+    √ demo-data 显式请求 personnel_insurance → 明确"不支持"结果（不谎报生成成功） (55 ms)
+    ○ skipped 创建 DB：未来保单在已有 active 时不查冲突、成功写入（不误拦）
+    ○ skipped 创建内存：未来保单在已有 active 时不误拦、成功写入
+    ○ skipped 更新 DB：续保/改期为未来区间时不被另一张 active 误拦（excludeId 仅对 active 生效）
+    ○ skipped 更新内存：改期为未来区间时不撞已有 active（与 DB 一致）
+    ○ skipped 直接导入内存：同批第二张同 employee/type active 被拒（duplicate_active_policy），未来保单不被误拦
+    ○ skipped findActivePolicyConflictInMemory 默认业务日禁止 UTC 截断（源码 guard + 行为）
+    ○ skipped 批量续保：严格 schema（缺止期/未知字段/重复 ID → 400）
+    ○ skipped 批量续保 DB：合法单条续保走事务（BEGIN→SELECT→冲突→UPDATE→COMMIT）
+    ○ skipped 批量续保 DB：目标不存在 → 校验失败无写入（ROLLBACK）
+    ○ skipped 批量续保 DB：续保后撞上另一张 active（外部冲突 excludeId 生效）→ 拒绝
+    ○ skipped 批量续保 DB：两个目标续保后形成同 key active → 批内拒绝第二个（原子语义）
+    ○ skipped 批量续保 DB：写入异常回滚且响应不含 e.message
+    ○ skipped 批量续保内存：原子语义——任一目标校验失败则全部不改动
+    ○ skipped 批量续保：viewer 无权限（403）
+    ○ skipped 源码 guard：写入口统一 isPolicyActiveOnBusinessDay，不再手写 wouldBeActive / isCurrent!==false 查冲突
+  任务11：严格布尔事实与空 employee 隔离 + 事务补强（提示词11）
+    ○ skipped 严格布尔：只有 isCurrent/is_current===true 才 active；false/null/undefined 均 inactive
+    ○ skipped 严格布尔：起止日期完整/不完整组合
+    ○ skipped 内存冲突服务：空/非法/其他 employee_id 全部排除，仅目标正整数可冲突
+    ○ skipped 批量续保 DB：存量 is_current=null 续保后仍非 active → 不查 active 冲突
+    ○ skipped 默认业务日：fake timer 固定 UTC 跨日边界时默认路径使用上海日期（不传 businessDay）
+    ○ skipped 批量续保 DB：SELECT 使用 FOR UPDATE（合并依据在本事务中稳定）
+    ○ skipped 批量续保 DB：第二条 UPDATE rowCount=0 → ROLLBACK、不 COMMIT、renewed≠2、不泄漏内部信息
+  空保险表回退花名册（未导入雇主险/工伤险）
+    ○ skipped DB 模式：保险记录为空时列表仍返回全部花名册员工（姓名/部门/岗位取自花名册）
+    ○ skipped DB 模式：列表查询异常时返回安全文案，不泄漏内部错误
+    ○ skipped 内存模式：无花名册数据源时返回结构正确的空列表（不报错，降级预期）
+
+Test Suites: 1 passed, 1 total
+Tests:       161 skipped, 2 passed, 163 total
+Snapshots:   0 total
+Time:        12.581 s
+Ran all test suites matching __tests__/personnel-insurance.unit.test.js with tests matching "运行时写入口 guard|demo-data 显式请求".

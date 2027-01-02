@@ -1,0 +1,355 @@
+{
+  "schema": "hse.go-live.p0-remediation-01.integration-test-summary.v1",
+  "task": "HSE-GO-LIVE-P0-REMEDIATION-01",
+  "executed_at": "2027-01-02",
+  "baseline": {
+    "repo": "ljt8825-hash/HSE",
+    "commit": "e912b04bcc5e2feb767af83577d74eeb3f6f979d",
+    "tree": "24690aa7f48caaaeceebdd52dea24482f71c2c00",
+    "parent": "532f8ae43379481d3922f254c93a61e8a6f8b6de"
+  },
+  "commits": {
+    "A": {
+      "branch": "integration/hse-go-live-p0-remediation-01-a-demo-data",
+      "commit": "529ace13a3e10e0c1d424f7cc5ed81dab5027c1b",
+      "tree": "a1cbc9a75da25f40a2255f7ecb67a8ac420ac837",
+      "parent": "e912b04bcc5e2feb767af83577d74eeb3f6f979d"
+    },
+    "B": {
+      "branch": "integration/hse-go-live-p0-remediation-01-b-outbox",
+      "commit": "e7a92fc8db12891715de2222efebacdd40f21b6b",
+      "tree": "f5ca76b246c2dabe33c12a990b57c957bfeaefff",
+      "parent": "e912b04bcc5e2feb767af83577d74eeb3f6f979d"
+    },
+    "C": {
+      "branch": "integration/hse-go-live-p0-remediation-01-c-legacy-h5",
+      "commit": "f4fe529165e4ac41fac7333dac086522c6bef415",
+      "tree": "ee29430b5b5f948b1b113743a94d03acee671bac",
+      "parent": "e912b04bcc5e2feb767af83577d74eeb3f6f979d"
+    },
+    "D": {
+      "branch": "integration/hse-go-live-p0-remediation-01-d-frontend",
+      "commit": "d19f21bf21599407b9e9544ffb5ad87df867061e",
+      "tree": "00a3e0ebe3a8d1cf40a6434c9c5769898f3b3e60",
+      "parent": "e912b04bcc5e2feb767af83577d74eeb3f6f979d"
+    },
+    "integration": {
+      "branch": "integration/hse-go-live-p0-remediation-01",
+      "commit": "0437943bb1935feeab5dc6ce686e275e11ac0811",
+      "tree": "682cc8fd11e4d34022f69ff774775a2fea236fdc",
+      "parents": [
+        "199219f56c4ffd8bd95d6f7ef3a43557a51a3520",
+        "d19f21bf21599407b9e9544ffb5ad87df867061e"
+      ],
+      "merge_order": [
+        "27cd284d (A)",
+        "3e98c63d (B)",
+        "199219f5 (C)",
+        "0437943b (D)"
+      ],
+      "main_merged": false,
+      "business_repo_pushed": false
+    }
+  },
+  "workstream_status": {
+    "A": "PASS",
+    "B": "PASS_WITH_GAPS",
+    "C": "PASS_WITH_GAPS",
+    "D": "PASS_WITH_GAPS",
+    "integration": "PASS_WITH_GAPS",
+    "tests": "PASS_WITH_GAPS",
+    "frontend": "PASS_WITH_GAPS",
+    "production": "PRODUCTION_NOT_READY",
+    "final": "COMPLETED — WAITING FOR CHATGPT INDEPENDENT ACCEPTANCE"
+  },
+  "tests": [
+    {
+      "id": "A-new",
+      "workstream": "A",
+      "command": "npx jest --config jest.config.js __tests__/p0-demo-data-security.unit.test.js --runInBand",
+      "result": "PASS",
+      "exit_code": 0,
+      "counts": {"passed": 6, "failed": 0, "skipped": 0},
+      "log": "logs/a-new-test.log",
+      "notes": "production 门禁、404 无数据库触达、GET 无 DDL、开发分支"
+    },
+    {
+      "id": "A-personnel-demo-regression",
+      "workstream": "A",
+      "command": "npx jest --config jest.config.js __tests__/personnel-insurance.unit.test.js -t \"运行时写入口 guard|demo-data 显式请求\" --runInBand",
+      "result": "PASS",
+      "exit_code": 0,
+      "counts": {"passed": 2, "failed": 0, "skipped": 161},
+      "log": "logs/a-personnel-insurance-demo-regression.log",
+      "notes": "161 skipped 由 -t 过滤造成，非失败"
+    },
+    {
+      "id": "A-build",
+      "workstream": "A",
+      "command": "pnpm build",
+      "result": "PASS",
+      "exit_code": 0,
+      "log": "logs/a-build.log"
+    },
+    {
+      "id": "A-typecheck",
+      "workstream": "A",
+      "command": "pnpm typecheck",
+      "result": "FAIL",
+      "exit_code": 2,
+      "log": "logs/a-typecheck.log",
+      "notes": "基线既有 TypeScript 错误，不能报告 PASS"
+    },
+    {
+      "id": "B-new",
+      "workstream": "B",
+      "command": "npx jest --config jest.config.js __tests__/p0-outbox-patrol-coverage.unit.test.js --runInBand",
+      "result": "PASS",
+      "exit_code": 0,
+      "counts": {"passed": 8, "failed": 0, "skipped": 0},
+      "log": "logs/b-new-test.log",
+      "notes": "提交/分配/附件/整改/完成同事务 Outbox，失败回滚，无事务 fail-closed"
+    },
+    {
+      "id": "B-outbox-regression",
+      "workstream": "B",
+      "command": "npx jest --config jest.config.js __tests__/fix03-hazard-outbox-tx.unit.test.js __tests__/fix05-mobile-outbox-fail-closed.unit.test.js __tests__/r03-closure-outbox-sync.unit.test.js __tests__/r03-outbox-worker.unit.test.js __tests__/r04-t0b-pkg1-outbox-tx.unit.test.js --runInBand",
+      "result": "PASS",
+      "exit_code": 0,
+      "counts": {"suites": 5, "passed": 60, "failed": 0, "skipped": 0},
+      "log": "logs/b-outbox-regression.log"
+    },
+    {
+      "id": "B-build",
+      "workstream": "B",
+      "command": "pnpm build",
+      "result": "PASS",
+      "exit_code": 0,
+      "log": "logs/b-build.log"
+    },
+    {
+      "id": "B-typecheck",
+      "workstream": "B",
+      "command": "pnpm typecheck",
+      "result": "FAIL",
+      "exit_code": 2,
+      "log": "logs/b-typecheck.log",
+      "notes": "基线既有 TypeScript 错误"
+    },
+    {
+      "id": "C-new-round1",
+      "workstream": "C",
+      "command": "npx jest --config jest.config.js __tests__/p0-legacy-h5-closure.unit.test.js --runInBand",
+      "result": "FAIL",
+      "exit_code": 1,
+      "counts": {"passed": 1, "failed": 1, "skipped": 0},
+      "log": "logs/c-new-test-round1-fail.log",
+      "notes": "首轮失败保留：Jest 动态 import ESM 缺少 --experimental-vm-modules；后续改用子进程验证并保留失败日志"
+    },
+    {
+      "id": "C-new",
+      "workstream": "C",
+      "command": "npx jest --config jest.config.js __tests__/p0-legacy-h5-closure.unit.test.js --runInBand",
+      "result": "PASS",
+      "exit_code": 0,
+      "counts": {"passed": 2, "failed": 0, "skipped": 0},
+      "log": "logs/c-new-test.log"
+    },
+    {
+      "id": "C-legacy-regression",
+      "workstream": "C",
+      "command": "npx jest --config jest.config.js __tests__/fix07-legacy-write-guard.unit.test.js __tests__/r04-t1-legacy-v1-matrix-contract.unit.test.js --runInBand",
+      "result": "PASS",
+      "exit_code": 0,
+      "counts": {"suites": 2, "passed": 10, "failed": 0, "skipped": 0},
+      "log": "logs/c-legacy-regression.log"
+    },
+    {
+      "id": "C-closure-audit",
+      "workstream": "C",
+      "command": "node server/scripts/audit-legacy-h5-closure.cjs",
+      "result": "PASS",
+      "exit_code": 0,
+      "counts": {"h5_apis": 28, "write_or_unsafe_post_apis": 10, "worker_feishu_write_points": 29},
+      "log": "logs/c-closure-audit.json"
+    },
+    {
+      "id": "C-build",
+      "workstream": "C",
+      "command": "pnpm build",
+      "result": "PASS",
+      "exit_code": 0,
+      "log": "logs/c-build.log"
+    },
+    {
+      "id": "C-typecheck",
+      "workstream": "C",
+      "command": "pnpm typecheck",
+      "result": "FAIL",
+      "exit_code": 2,
+      "log": "logs/c-typecheck.log",
+      "notes": "基线既有 TypeScript 错误"
+    },
+    {
+      "id": "D-new",
+      "workstream": "D",
+      "command": "pnpm vitest run src/router/__tests__/p0-route-isolation.spec.ts",
+      "result": "PASS",
+      "exit_code": 0,
+      "counts": {"passed": 4, "failed": 0, "skipped": 0},
+      "log": "logs/d-new-test.log"
+    },
+    {
+      "id": "D-build",
+      "workstream": "D",
+      "command": "pnpm build",
+      "result": "PASS",
+      "exit_code": 0,
+      "log": "logs/d-build.log"
+    },
+    {
+      "id": "D-typecheck",
+      "workstream": "D",
+      "command": "pnpm typecheck",
+      "result": "FAIL",
+      "exit_code": 2,
+      "log": "logs/d-typecheck.log",
+      "notes": "基线既有 TypeScript 错误；D 已消除 handleViewViolations 未使用错误，其余基线错误仍在"
+    },
+    {
+      "id": "integration-server-targeted",
+      "workstream": "integration",
+      "command": "npx jest --config jest.config.js p0-demo-data-security p0-outbox-patrol-coverage p0-legacy-h5-closure fix03-hazard-outbox-tx fix05-mobile-outbox-fail-closed r03-closure-outbox-sync r03-outbox-worker r04-t0b-pkg1-outbox-tx fix07-legacy-write-guard r04-t1-legacy-v1-matrix-contract --runInBand",
+      "result": "PASS",
+      "exit_code": 0,
+      "counts": {"suites": 10, "passed": 86, "failed": 0, "skipped": 0},
+      "log": "logs/integration-server-targeted.log"
+    },
+    {
+      "id": "integration-frontend",
+      "workstream": "integration",
+      "command": "pnpm vitest run src/router/__tests__/p0-route-isolation.spec.ts",
+      "result": "PASS",
+      "exit_code": 0,
+      "counts": {"passed": 4, "failed": 0, "skipped": 0},
+      "log": "logs/integration-frontend-test.log"
+    },
+    {
+      "id": "integration-typecheck",
+      "workstream": "integration",
+      "command": "pnpm typecheck",
+      "result": "FAIL",
+      "exit_code": 2,
+      "log": "logs/integration-typecheck.log",
+      "notes": "基线既有 TypeScript 错误"
+    },
+    {
+      "id": "integration-build",
+      "workstream": "integration",
+      "command": "pnpm build",
+      "result": "PASS",
+      "exit_code": 0,
+      "log": "logs/integration-build.log"
+    },
+    {
+      "id": "integration-dist-scan",
+      "workstream": "integration",
+      "command": "node dist route forbidden pattern scan",
+      "result": "PASS",
+      "exit_code": 0,
+      "counts": {"forbidden_pattern_groups": 0},
+      "log": "logs/integration-dist-route-scan.log"
+    },
+    {
+      "id": "integration-pg-patrol-outbox-tx",
+      "workstream": "integration/B",
+      "command": "node tools/pg-patrol-outbox-tx-test.cjs (DB_NAME=test_hse_p0_outbox_tx_01)",
+      "result": "PASS",
+      "exit_code": 0,
+      "counts": {"steps_passed": 6, "steps_failed": 0},
+      "log": "logs/integration-pg-patrol-outbox-tx.log",
+      "notes": "隔离本地 PG 真实事务：提交/幂等/附件/分配/完成/Outbox 入队失败回滚；只使用 test_ 数据库"
+    },
+    {
+      "id": "integration-pg-sprint04",
+      "workstream": "integration/B",
+      "command": "npx jest --config jest.integration.config.js __tests__/sprint04-mobile-v1.pg.integration.test.js --runInBand (DB_NAME=test_sprint04_mobile_01 via loopback proxy)",
+      "result": "FAIL",
+      "exit_code": 1,
+      "counts": {"passed": 4, "failed": 9},
+      "log": "logs/integration-pg-sprint04.log",
+      "notes": "隔离测试库缺少 public.employee_assignment；非本轮代码引入，不能报告 PASS；首次直连 5432 被集成门禁拒绝的记录见同目录关联日志"
+    },
+    {
+      "id": "integration-pg-sprint05",
+      "workstream": "integration/B",
+      "command": "npx jest --config jest.integration.config.js __tests__/sprint05-pg-outbox-chain.test.js --runInBand (DB_NAME=test_sprint05_outbox_01 via loopback proxy)",
+      "result": "FAIL",
+      "exit_code": 1,
+      "counts": {"passed": 0, "failed": 3},
+      "log": "logs/integration-pg-sprint05-outbox.log",
+      "notes": "隔离测试库缺少 public.employee_assignment，接口返回 500；不能报告 PASS"
+    },
+    {
+      "id": "wsl-fix07-regression",
+      "workstream": "integration/regression",
+      "command": "WSL2 FIX07 regression runner (7 steps; logs under logs/wsl/fix-regression-final)",
+      "result": "PASS",
+      "exit_code": 0,
+      "counts": {
+        "steps_passed": 7,
+        "steps_failed": 0,
+        "validate44": "PASS",
+        "old40_security": "PASS 40/40",
+        "permission_matrix": "PERMISSION_TEST_PASS",
+        "path_security_57": "PASS 57/57",
+        "fix01_scanner_34": "PASS 34/34",
+        "json_property_41": "PASS 41/41",
+        "real_candidate_scan": {
+          "files_scanned": 1748,
+          "total_bytes_scanned": 27254525,
+          "unscanned_files": 0,
+          "findings": 0,
+          "passed": true
+        }
+      },
+      "log": "logs/wsl-fix-regression-final-runner.log",
+      "evidence_dir": "logs/wsl/fix-regression-final",
+      "notes": "首轮候选源扫描失败记录保留在 logs/wsl/fix-regression 与 logs/wsl/round1-failed；最终按上一轮 FIX02 发布源规则排除非运行时 e2e check 脚本 server/scripts/ai08_analysis_task_e2e_check.cjs，排除说明见 logs/wsl/fix-regression-final/real-candidate-scan-v3-exclusions.txt；不以排除冒充无问题，排除项已明示"
+    },
+    {
+      "id": "minimal-release-rollback-smoke-round1",
+      "workstream": "integration/deploy-smoke",
+      "command": "wsl bash minimal-release-rollback-smoke.sh (first attempt)",
+      "result": "FAIL",
+      "exit_code": 1,
+      "log": "logs/minimal-release-rollback-smoke-round1-fail.log",
+      "notes": "首轮失败保留：SCRIPT_DIR unbound variable"
+    },
+    {
+      "id": "minimal-release-rollback-smoke",
+      "workstream": "integration/deploy-smoke",
+      "command": "wsl bash minimal-release-rollback-smoke.sh (fixed)",
+      "result": "PASS",
+      "exit_code": 0,
+      "counts": {"phases_passed": 4, "phases_failed": 0},
+      "log": "logs/minimal-release-rollback-smoke.log",
+      "notes": "PLAN_ONLY 不落盘、r1/r2 root 只读、current→r2/previous→r1、回滚 current→r1 且 ubuntu 不可写"
+    }
+  ],
+  "not_tested": [
+    "PC 前端真实浏览器 E2E（A/B/C/D 相关页面与移除入口）",
+    "旧 H5 真实设备/浏览器 v1 切换端到端",
+    "完整隔离 PG 测试库上的 sprint04/sprint05（因缺 public.employee_assignment 失败，不作为 PASS）",
+    "生产环境部署、备份恢复/PITR、Nginx/TLS/systemd、健康检查、切流与回滚"
+  ],
+  "production_changes": {
+    "production_pg_connected": false,
+    "production_deployed": false,
+    "production_restarted": false,
+    "production_nginx_tls_systemd_modified": false,
+    "legacy_h5_or_online_worker_modified": false,
+    "main_merged": false,
+    "production_ready_claimed": false
+  }
+}

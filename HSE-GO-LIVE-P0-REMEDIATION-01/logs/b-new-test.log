@@ -1,0 +1,16 @@
+PASS __tests__/p0-outbox-patrol-coverage.unit.test.js (6.557 s)
+  B：巡查写入与 PG Outbox 同事务覆盖
+    √ submitPatrol：BEGIN → 插入巡查 → Outbox(patrol/submit) → COMMIT (16 ms)
+    √ createTask：分配任务与巡查状态 assigned 同事务入队 Outbox(assign) (4 ms)
+    √ attachPatrol(kind=attach)：附件/整改状态与 Outbox(attach) 同事务 (12 ms)
+    √ attachPatrol(kind=rectify)：附件/整改状态与 Outbox(rectify_attach) 同事务 (14 ms)
+    √ completeTask：任务/巡查完成与 Outbox(complete) 同事务 (17 ms)
+    √ Outbox 入队失败时整个业务事务回滚，不提交业务写入 (100 ms)
+    √ 无事务连接能力时失败关闭，不降级为只写业务表 (3 ms)
+    √ 巡查四类写入源码均调用 enqueuePatrolOutbox 与 withPgTransaction (7 ms)
+
+Test Suites: 1 passed, 1 total
+Tests:       8 passed, 8 total
+Snapshots:   0 total
+Time:        7.677 s
+Ran all test suites matching __tests__/p0-outbox-patrol-coverage.unit.test.js.

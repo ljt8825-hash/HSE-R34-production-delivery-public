@@ -1,0 +1,14 @@
+PASS __tests__/p0-demo-data-security.unit.test.js
+  A：演示数据接口生产可达性与无写入保护
+    √ 门禁函数：production 一律关闭，普通配置无法误开放 (7 ms)
+    √ app.js 仅在门禁允许时挂载 /api/demo-data，不再无条件挂载 (7 ms)
+    √ production 下 GET /api/demo-data/status 返回 404 且不触达数据库 (88 ms)
+    √ production 下 POST /api/demo-data/generate 返回 404 且不触达数据库 (159 ms)
+    √ production 下 POST /api/demo-data/clear 返回 404 且不触达数据库 (8 ms)
+    √ development 下 GET /status 正常读取且不执行 CREATE TABLE / ALTER TABLE (30 ms)
+
+Test Suites: 1 passed, 1 total
+Tests:       6 passed, 6 total
+Snapshots:   0 total
+Time:        4.577 s
+Ran all test suites matching __tests__/p0-demo-data-security.unit.test.js.

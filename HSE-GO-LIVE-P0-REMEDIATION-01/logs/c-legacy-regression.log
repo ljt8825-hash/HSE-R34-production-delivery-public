@@ -1,0 +1,21 @@
+PASS __tests__/r04-t1-legacy-v1-matrix-contract.unit.test.js (6.356 s)
+  R04 T1 旧接口 → v1 迁移矩阵契约（真实 Express router.stack 动态核验）
+    √ 路由提取锚点：已知挂载的 v1/auth 端点全部在动态集合中，审核/作废提议路径不在 (3 ms)
+    √ CF Worker 路由表锚点：挂载区有效且未挂载 training / 活动审核独立路径 (1 ms)
+    √ JSON 结构、字段齐全性、id 唯一与 summary 计数一致 (36 ms)
+    √ 逐条双向精确断言 v1Exists / targetRouteIsProposal / mappingStatus / v1Evidence / v1RouterFile (38 ms)
+    √ 逐条核验 legacyMountedInCfWorker 与 legacyEvidence（file:line 指向真实文件且行内字面量匹配） (116 ms)
+    √ 8 大业务类别（17 个细分标签与 domain+action）覆盖完整且关键映射符合任务口径 (4 ms)
+    √ 数据卫生：JSON 内不含绝对盘符路径、UNC 路径或工作区私有绝对路径 (7 ms)
+
+PASS __tests__/fix07-legacy-write-guard.unit.test.js
+  FIX07 WP-B 旧 Worker 飞书写入口统一收口
+    √ 全部写函数默认 fail-closed：createRecords/updateRecord/batchDelete/ensureField/uploadMedia (86 ms)
+    √ 旧写路由默认 410 显式拒绝，只读路由保持可达且不误伤 (124 ms)
+    √ 显式开启时适配器守卫放行（不发起真实网络） (83 ms)
+
+Test Suites: 2 passed, 2 total
+Tests:       10 passed, 10 total
+Snapshots:   0 total
+Time:        6.831 s
+Ran all test suites matching __tests__/fix07-legacy-write-guard.unit.test.js|__tests__/r04-t1-legacy-v1-matrix-contract.unit.test.js.

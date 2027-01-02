@@ -1,0 +1,99 @@
+[integration-gate] OK: 数据库门控通过
+  console.error
+    [mobileV1Legacy] POST /training/submit 关系 "public.employee_assignment" 不存在
+
+    [0m [90m 31 |[39m       [36mreturn[39m send(res[33m,[39m result)[33m;[39m
+     [90m 32 |[39m     } [36mcatch[39m (err) {
+    [31m[1m>[22m[39m[90m 33 |[39m       console[33m.[39merror([32m'[mobileV1Legacy]'[39m[33m,[39m req[33m.[39mmethod[33m,[39m req[33m.[39mpath[33m,[39m err [33m&&[39m err[33m.[39mmessage)[33m;[39m
+     [90m    |[39m               [31m[1m^[22m[39m
+     [90m 34 |[39m       [36mreturn[39m res[33m.[39mstatus([35m500[39m)[33m.[39mjson({ code[33m:[39m [35m500[39m[33m,[39m success[33m:[39m [36mfalse[39m[33m,[39m errorCode[33m:[39m [32m'INTERNAL_SERVER_ERROR'[39m[33m,[39m message[33m:[39m [32m'服务器内部错误'[39m[33m,[39m data[33m:[39m [36mnull[39m })[33m;[39m
+     [90m 35 |[39m     }
+     [90m 36 |[39m   }[33m;[39m[0m
+
+      at error (routes/mobileV1Legacy.js:33:15)
+
+  console.error
+    [mobileV1Legacy] POST /training/submit 关系 "public.employee_assignment" 不存在
+
+    [0m [90m 31 |[39m       [36mreturn[39m send(res[33m,[39m result)[33m;[39m
+     [90m 32 |[39m     } [36mcatch[39m (err) {
+    [31m[1m>[22m[39m[90m 33 |[39m       console[33m.[39merror([32m'[mobileV1Legacy]'[39m[33m,[39m req[33m.[39mmethod[33m,[39m req[33m.[39mpath[33m,[39m err [33m&&[39m err[33m.[39mmessage)[33m;[39m
+     [90m    |[39m               [31m[1m^[22m[39m
+     [90m 34 |[39m       [36mreturn[39m res[33m.[39mstatus([35m500[39m)[33m.[39mjson({ code[33m:[39m [35m500[39m[33m,[39m success[33m:[39m [36mfalse[39m[33m,[39m errorCode[33m:[39m [32m'INTERNAL_SERVER_ERROR'[39m[33m,[39m message[33m:[39m [32m'服务器内部错误'[39m[33m,[39m data[33m:[39m [36mnull[39m })[33m;[39m
+     [90m 35 |[39m     }
+     [90m 36 |[39m   }[33m;[39m[0m
+
+      at error (routes/mobileV1Legacy.js:33:15)
+
+  console.error
+    [mobileV1Legacy] POST /training/submit 关系 "public.employee_assignment" 不存在
+
+    [0m [90m 31 |[39m       [36mreturn[39m send(res[33m,[39m result)[33m;[39m
+     [90m 32 |[39m     } [36mcatch[39m (err) {
+    [31m[1m>[22m[39m[90m 33 |[39m       console[33m.[39merror([32m'[mobileV1Legacy]'[39m[33m,[39m req[33m.[39mmethod[33m,[39m req[33m.[39mpath[33m,[39m err [33m&&[39m err[33m.[39mmessage)[33m;[39m
+     [90m    |[39m               [31m[1m^[22m[39m
+     [90m 34 |[39m       [36mreturn[39m res[33m.[39mstatus([35m500[39m)[33m.[39mjson({ code[33m:[39m [35m500[39m[33m,[39m success[33m:[39m [36mfalse[39m[33m,[39m errorCode[33m:[39m [32m'INTERNAL_SERVER_ERROR'[39m[33m,[39m message[33m:[39m [32m'服务器内部错误'[39m[33m,[39m data[33m:[39m [36mnull[39m })[33m;[39m
+     [90m 35 |[39m     }
+     [90m 36 |[39m   }[33m;[39m[0m
+
+      at error (routes/mobileV1Legacy.js:33:15)
+
+FAIL __tests__/sprint05-pg-outbox-chain.test.js
+  Sprint-05 WP-B Express API → PG → Outbox → Worker → 飞书 Mock
+    × 正常链路与幂等：v1 training/submit 同事务写 PG 与 Outbox，Worker 同步 Mock 飞书且重复请求不产生重复远端副本 (134 ms)
+    × 失败→重试→恢复：Mock 飞书首次 503 不破坏 PG 正式记录，Outbox 进入 retry_wait 后重试成功 (77 ms)
+    × 审核更新产生新 Outbox 版本并同步更新同一条 Mock 飞书记录，不新建副本 (65 ms)
+
+  ● Sprint-05 WP-B Express API → PG → Outbox → Worker → 飞书 Mock › 正常链路与幂等：v1 training/submit 同事务写 PG 与 Outbox，Worker 同步 Mock 飞书且重复请求不产生重复远端副本
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 200
+    Received: 500
+
+      143 |     const payload = { month: '2026-12', client_request_id: cid, note: `${MARKER}正常链路`, items: [{ category: '日常培训', state: '已上传', trainDate: '2026-12-20', reason: '' }] };
+      144 |     const r1 = await request(app).post('/api/mobile/v1/training/submit').set({ Authorization: `Bearer ${token}` }).send(payload);
+    > 145 |     expect(r1.status).toBe(200);
+          |                       ^
+      146 |     expect(r1.body.created.length).toBe(1);
+      147 |     const rid = Number(r1.body.created[0].recordId);
+      148 |     created.trainings.push(rid);
+
+      at Object.toBe (__tests__/sprint05-pg-outbox-chain.test.js:145:23)
+
+  ● Sprint-05 WP-B Express API → PG → Outbox → Worker → 飞书 Mock › 失败→重试→恢复：Mock 飞书首次 503 不破坏 PG 正式记录，Outbox 进入 retry_wait 后重试成功
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 200
+    Received: 500
+
+      185 |     const cid = `${MARKER}-retry`;
+      186 |     const r = await request(app).post('/api/mobile/v1/training/submit').set({ Authorization: `Bearer ${token}` }).send({ month: '2026-12', client_request_id: cid, items: [{ category: '日常培训', state: '已上传' }] });
+    > 187 |     expect(r.status).toBe(200);
+          |                      ^
+      188 |     const rid = Number(r.body.created[0].recordId);
+      189 |     created.trainings.push(rid);
+      190 |     const ob = (await pool.query("SELECT * FROM public.pg_sync_outbox WHERE aggregate_type='activity' AND aggregate_id=$1", [rid])).rows[0];
+
+      at Object.toBe (__tests__/sprint05-pg-outbox-chain.test.js:187:22)
+
+  ● Sprint-05 WP-B Express API → PG → Outbox → Worker → 飞书 Mock › 审核更新产生新 Outbox 版本并同步更新同一条 Mock 飞书记录，不新建副本
+
+    TypeError: Cannot read properties of undefined (reading '0')
+
+      225 |     const cid = `${MARKER}-review`;
+      226 |     const r = await request(app).post('/api/mobile/v1/training/submit').set({ Authorization: `Bearer ${token}` }).send({ month: '2026-12', client_request_id: cid, items: [{ category: '日常培训', state: '已上传' }] });
+    > 227 |     const rid = Number(r.body.created[0].recordId);
+          |                                      ^
+      228 |     created.trainings.push(rid);
+      229 |     const store = createStore();
+      230 |     const w = makeWorker(store.client);
+
+      at Object.<anonymous> (__tests__/sprint05-pg-outbox-chain.test.js:227:38)
+
+Test Suites: 1 failed, 1 total
+Tests:       3 failed, 3 total
+Snapshots:   0 total
+Time:        2.526 s
+Ran all test suites matching __tests__/sprint05-pg-outbox-chain.test.js.

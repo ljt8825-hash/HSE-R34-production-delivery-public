@@ -1,0 +1,133 @@
+PASS __tests__/r03-outbox-worker.unit.test.js (8.412 s)
+  syncOutboxService.enqueueOutbox（同事务写入 + 部分唯一索引去重）
+    √ 只在传入 client 内写入；同 active 版本去重，done 后可再次投递同 revision (7 ms)
+    √ 非法参数抛 ContractError(400, INVALID_OUTBOX_EVENT) 且不写库 (1 ms)
+  FeishuSyncClient：目标白名单 fail-closed 与错误脱敏
+    √ test 模式拒绝正式生产表（含周例会跨 base 正式表） (41 ms)
+    √ allowedTargets 为空或非显式包含目标时一律拒绝一切写飞书目标 (1 ms)
+    √ prod 模式拒绝测试黑名单表（如 tblxHeIFr2KJBhZT） (1 ms)
+    √ Worker 层面命中生产表保护时直接 dead 且零远端调用；sanitizeErrorMessage 脱敏截断 (4 ms)
+  Worker：Search-Before-Create fail-closed、幂等与崩溃恢复
+    √ 1. searchRecords 超时/报错时绝不 create，事件进入 retry_wait 且 next_retry_at 在未来 (2 ms)
+    √ 1b. search 返回无 items 数组的异常对象同样 fail-closed 不 create (2 ms)
+    √ 2. 首次 0 命中 create 成功 + map 写入 + outbox done；重复投递命中幂等短路 create 仍为 1 (3 ms)
+    √ 3. 远端 create 成功但本地持久化前崩溃 -> 重试先 Search 命中找回同一 record_id，create 总数仍 1 (6 ms)
+    √ 3b. Mock failNextAfterWrite 模拟响应丢失：重试通过 Search 恢复不重复建 (3 ms)
+    √ 3c. 非创建分支：Search 命中 1 条对齐并回填；命中多条标 manual_review 且 outbox done；已有 map 远端 404 不重建 (5 ms)
+  Worker：租约领取、回收、并发互斥与 locked_by 守卫
+    √ 4a. 超时 processing 租约可被回收且 reclaim_count + 1，attempts 每次领取 +1 (7 ms)
+    √ 4b. 不同 workerId 并发 claim / runOnce 不重复领取同一行（SKIP LOCKED + 状态守卫） (3 ms)
+    √ 4c. A 领取后假死被 B 租约过期接管完成；A 迟到成功/失败均因 locked_by 守卫返回 lease_lost 不覆盖 (4 ms)
+  Worker：指数退避、死信与重放
+    √ 5. 可重试错误按指数退避（固定 random 消除 jitter），达到 maxAttempts 进 dead；不可重试首次即 dead (4 ms)
+    √ 5b. HTTP 状态码默认可重试分类（4xx 非 429 dead、429 与 5xx retry_wait） (5 ms)
+    √ 6. replayOutbox 仅重放 dead 并完整重置；混入非 dead/不存在 id 整体回滚抛错 (4 ms)
+  activityService：同事务绑定附件与 Outbox + 幂等与权限校验
+    √ 正常提交：活动行 + 附件绑定 + Outbox 同事务成功，clientRequestId 重放不重复建行/入队 (7 ms)
+    √ 8. bindAttachments 抛错时整个事务 ROLLBACK，业务行与 Outbox 均为 0 (2 ms)
+    √ 权限矩阵与字段校验：不足权限 403 FORBIDDEN，非法字段 400 且不产生任何写入 (4 ms)
+  outboxAdmin 路由与 getOutboxStats
+    √ 路由强制 admin/system_admin 角色；/stats、/dead（id 字符串化）、/replay（错误码映射） (206 ms)
+
+PASS __tests__/r03-closure-outbox-sync.unit.test.js
+  WP-D 受控目标映射（defaultTargetResolver + Worker 默认解析）
+    √ 五类活动按 PG activity_kind 分别落到 5 个不同受控测试表，字段来自 PG 行 (12 ms)
+    √ 查找优先级：activity:<kind> 优先于通用 activity 回退；缺 kind 映射回退 activity；induction 别名与工号幂等键 (3 ms)
+    √ 支持自定义 searchField 与正式 schema 映射（忽略 targetMap.fieldMapping 与 payload 注入），defaultTargetResolver 不再返回裸 fields (2 ms)
+    √ 默认 targetMap 未传选项时可读取环境变量 FEISHU_OUTBOX_TARGET_MAP（JSON） (5 ms)
+  WP-D 恶意 payload 与目标表黑名单防护
+    √ payload 塞生产表/其它表 target、feishuTableId、searchValue、fields 全部被忽略，绝不写非受控目标 (3 ms)
+    √ 受控 targetMap 自身配置生产表时仍被 assertFeishuTargetAllowed 首次拦截 dead 且零远端调用 (2 ms)
+  WP-D 缺目标映射：非死信退避、告警审计与恢复
+    √ 缺映射进入 retry_wait（非 dead）、远端 create=0、告警与一次审计；超过 maxAttempts 多次重试仍不死；补映射后成功 done (19 ms)
+    √ hazard / patrol / induction_ledger 等其它聚合类型缺映射同样 retry_wait 不丢事件 (2 ms)
+  WP-D 按 PG 行与版本准确同步、DB 异常 fail-closed
+    √ PG 业务行不存在（默认受控解析）：retry_wait 且 last_error 记 AGGREGATE_ROW_NOT_FOUND，零远端调用 (1 ms)
+    √ loadAggregateRow 遇到 DB 运行异常不吞成 null：事件重试且绝不发远端写，恢复后正常同步 (1 ms)
+    √ 版本防倒退：滞后事件（rev=1）消费时 PG 已是 rev=3，以 PG 最新内容同步且 map.last_synced_sync_revision=3；后续旧事件短路不改写 (2 ms)
+  WP-D 可靠投递闭环：业务隔离、崩溃恢复、重复/并发、超时丢失、死信重放
+    √ PG 业务事务已提交成功但飞书 500/超时失败：业务行完全不变，飞书恢复后同步成功 (4 ms)
+    √ Worker 重启恢复：afterRemoteCreateBeforeCommit 崩溃后新建 Worker 实例重跑 Search 找回同 record_id，create 总数 1 (2 ms)
+    √ 同版本重复消费不重复 create/update（幂等短路 skipped_duplicate） (2 ms)
+    √ 并发消费：两个 worker 同时 runOnce（单条与批量）均不重复 create (5 ms)
+    √ 飞书 create 超时响应丢失（写入成功但响应未达）：重试通过 Search 找回，不重复 create (2 ms)
+    √ 死信重放成功与审计：非死信/普通用户拒绝重放，admin 重放后审计记录真实 username（非硬编码 admin），Worker 随后同步成功 (27 ms)
+  WP-D runCli 配置 fail-closed
+    √ runCli 对非法 JSON 的 FEISHU_OUTBOX_TARGET_MAP 与指向生产表的映射均退出码 1（脱敏报错，不连库） (247 ms)
+
+PASS __tests__/r04-t1-legacy-v1-matrix-contract.unit.test.js
+  R04 T1 旧接口 → v1 迁移矩阵契约（真实 Express router.stack 动态核验）
+    √ 路由提取锚点：已知挂载的 v1/auth 端点全部在动态集合中，审核/作废提议路径不在 (1 ms)
+    √ CF Worker 路由表锚点：挂载区有效且未挂载 training / 活动审核独立路径 (5 ms)
+    √ JSON 结构、字段齐全性、id 唯一与 summary 计数一致 (43 ms)
+    √ 逐条双向精确断言 v1Exists / targetRouteIsProposal / mappingStatus / v1Evidence / v1RouterFile (31 ms)
+    √ 逐条核验 legacyMountedInCfWorker 与 legacyEvidence（file:line 指向真实文件且行内字面量匹配） (114 ms)
+    √ 8 大业务类别（17 个细分标签与 domain+action）覆盖完整且关键映射符合任务口径 (5 ms)
+    √ 数据卫生：JSON 内不含绝对盘符路径、UNC 路径或工作区私有绝对路径 (6 ms)
+
+PASS __tests__/p0-outbox-patrol-coverage.unit.test.js
+  B：巡查写入与 PG Outbox 同事务覆盖
+    √ submitPatrol：BEGIN → 插入巡查 → Outbox(patrol/submit) → COMMIT (3 ms)
+    √ createTask：分配任务与巡查状态 assigned 同事务入队 Outbox(assign)
+    √ attachPatrol(kind=attach)：附件/整改状态与 Outbox(attach) 同事务 (2 ms)
+    √ attachPatrol(kind=rectify)：附件/整改状态与 Outbox(rectify_attach) 同事务 (1 ms)
+    √ completeTask：任务/巡查完成与 Outbox(complete) 同事务 (1 ms)
+    √ Outbox 入队失败时整个业务事务回滚，不提交业务写入 (10 ms)
+    √ 无事务连接能力时失败关闭，不降级为只写业务表
+    √ 巡查四类写入源码均调用 enqueuePatrolOutbox 与 withPgTransaction (2 ms)
+
+PASS __tests__/r04-t0b-pkg1-outbox-tx.unit.test.js
+  PKG-1 assertTransactionClient：Pool 拒绝边界与合法 client 放行
+    √ 真实 pg.Pool 实例被 assertTransactionClient 与 enqueueOutbox 拒绝（OUTBOX_TX_CLIENT_REQUIRED），且不触发任何 query (14 ms)
+    √ 结构特征为 Pool 的对象（connect+end 无 release / _clients 数组 / constructor.name=Pool）被拒绝 (1 ms)
+    √ 缺少 query / null / undefined 一律抛 OUTBOX_TX_CLIENT_REQUIRED (2 ms)
+    √ 不误伤轻量 mock `{ query: jest.fn() }`、带 release 的 PoolClient（即使同时有 connect/end）、基线无 end 的 fake pool
+    √ replayOutbox 内部取出的 client 也强制要求事务 client：若 connect 返回 Pool 则拒绝 BEGIN 并安全结束 (153 ms)
+    √ enqueueOutbox 在合法 client 上正常写入与去重；参数非法仍报 INVALID_OUTBOX_EVENT (1 ms)
+  PKG-1 outboxPublishers：四域纯函数入队参数透传与固定枚举
+    √ enqueueActivityOutbox 固定 aggregateType=activity，在传入 client 上调用 enqueueOutbox 并透传参数 (1 ms)
+    √ enqueueInductionLedgerOutbox 固定 aggregateType=induction_ledger，在传入 client 上调用 enqueueOutbox 并透传参数
+    √ enqueuePatrolOutbox 固定 aggregateType=patrol，在传入 client 上调用 enqueueOutbox 并透传参数
+    √ enqueueHazardOutbox 固定 aggregateType=hazard，在传入 client 上调用 enqueueOutbox 并透传参数 (1 ms)
+    √ 显式注入 enqueueFn 时原样透传 (client, event)，不做字段映射猜测 (1 ms)
+
+PASS __tests__/fix05-mobile-outbox-fail-closed.unit.test.js
+  FIX05 WP-B 移动端隐患写入 fail-closed
+    √ submitHazard：db 无 connect() → DB_TRANSACTION_REQUIRED，且不执行 INSERT/LIST (2 ms)
+    √ assignHazard：db 无 connect() → DB_TRANSACTION_REQUIRED，不执行 UPDATE (1 ms)
+    √ rectifyHazard：db 无 connect() → DB_TRANSACTION_REQUIRED，不执行 UPDATE (1 ms)
+    √ reviewHazard：db 无 connect() → DB_TRANSACTION_REQUIRED，不执行 UPDATE
+    √ Outbox 写入失败：assignHazard 在真实 connect 事务路径内 ROLLBACK、不 COMMIT、释放连接 (36 ms)
+    √ 并发重复提交：INSERT 唯一冲突 23505 后回滚，并返回已存在记录的幂等结果 (5 ms)
+
+PASS __tests__/fix07-legacy-write-guard.unit.test.js
+  FIX07 WP-B 旧 Worker 飞书写入口统一收口
+    √ 全部写函数默认 fail-closed：createRecords/updateRecord/batchDelete/ensureField/uploadMedia (112 ms)
+    √ 旧写路由默认 410 显式拒绝，只读路由保持可达且不误伤 (213 ms)
+    √ 显式开启时适配器守卫放行（不发起真实网络） (76 ms)
+
+PASS __tests__/p0-demo-data-security.unit.test.js
+  A：演示数据接口生产可达性与无写入保护
+    √ 门禁函数：production 一律关闭，普通配置无法误开放 (2 ms)
+    √ app.js 仅在门禁允许时挂载 /api/demo-data，不再无条件挂载 (1 ms)
+    √ production 下 GET /api/demo-data/status 返回 404 且不触达数据库 (11 ms)
+    √ production 下 POST /api/demo-data/generate 返回 404 且不触达数据库 (11 ms)
+    √ production 下 POST /api/demo-data/clear 返回 404 且不触达数据库 (5 ms)
+    √ development 下 GET /status 正常读取且不执行 CREATE TABLE / ALTER TABLE (6 ms)
+
+PASS __tests__/p0-legacy-h5-closure.unit.test.js
+  C：旧 H5 / Cloudflare Worker 写入冻结与清单
+    √ 只读审计脚本输出完整旧 API 与飞书直写点，默认写入关闭 (323 ms)
+    √ 旧写路由默认 fail-closed，安全只读路由不被误伤 (75 ms)
+
+PASS __tests__/fix03-hazard-outbox-tx.unit.test.js
+  FIX03 enqueueOutboxNextRevision（事务内原子分配 revision）
+    √ 拒绝 pg.Pool，且不触发 query (1 ms)
+    √ 在事务 client 上以单条 INSERT 原子计算 MAX+1 并返回 revision (1 ms)
+    √ 冲突去重返回 deduplicated，不伪造成功事件 id (1 ms)
+
+Test Suites: 10 passed, 10 total
+Tests:       86 passed, 86 total
+Snapshots:   0 total
+Time:        16.048 s
+Ran all test suites matching __tests__/p0-demo-data-security.unit.test.js|__tests__/p0-outbox-patrol-coverage.unit.test.js|__tests__/p0-legacy-h5-closure.unit.test.js|__tests__/fix03-hazard-outbox-tx.unit.test.js|__tests__/fix05-mobile-outbox-fail-closed.unit.test.js|__tests__/r03-closure-outbox-sync.unit.test.js|__tests__/r03-outbox-worker.unit.test.js|__tests__/r04-t0b-pkg1-outbox-tx.unit.test.js|__tests__/fix07-legacy-write-guard.unit.test.js|__tests__/r04-t1-legacy-v1-matrix-contract.unit.test.js.
