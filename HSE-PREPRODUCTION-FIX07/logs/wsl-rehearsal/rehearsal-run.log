@@ -1,0 +1,87 @@
+[14:03:12] === 0. 初始状态 ===
+PID1=systemd
+SYSTEMD_STATE=degraded
+[14:03:12] 等待 hse-production 自动启动并健康
+INITIAL_HEALTH_HTTP=200
+active
+INITIAL_MAIN_PID=147
+    PID USER     GROUP    COMMAND
+    147 ubuntu   ubuntu   /opt/hse-node22/current/bin/node /opt/hse-production/current/server/app.js
+INITIAL_PG_READINESS=online=true
+[14:04:08] 匿名 health: {"code":0,"data":{"status":"ok","timestamp":"2027-01-02T06:04:08.668Z","uptime":66.172119264,"environment":"production","responseTimeMs":0}}
+[14:04:08] 管理员就绪探针: {"code":0,"success":true,"message":"PostgreSQL 连接正常","data":{"online":true,"version":"PostgreSQL 14.25 (Ubuntu 14.25-0ubuntu0.22.04.2) on x86_64-pc-linux-gnu","database":"test_hse_fix07_preprod","startedAt":"2027-01-02T06:03:06.596Z","dbSizeMB":26.12,"tableCount":218,"responseMs":1490,"host":"127.0.0.1","port":55440,"user":"hse_app"}}
+[14:04:08] === 1. 静态前端与业务 API 最小闭环（真实登录→库写入→鉴权读取） ===
+STATIC_INDEX_HTTP=404
+STATIC_INDEX_BYTES=78
+LOGIN_HTTP=200
+LOGIN_USER=admin|admin
+LOGIN_TOKEN_PRESENT=yes
+CURRENT_USER_HTTP=200
+CURRENT_USER_SANITIZED={"id":1,"username":"admin","role":"admin","lastLoginAt":"2027-01-01T22:04:09.737Z"}
+DB_USERS_COUNT=1
+DB_LOGIN_ATTEMPTS_COUNT=1
+DB_OPERATION_LOG_COUNT=5
+DB_MIGRATION_LEDGER_COUNT=9
+DB_MIGRATION_LEDGER_MAX=011
+INSERT 0 1
+DB_MARKER_COUNT=1
+[14:04:13] === 2. systemd stop/start/restart 真实操作 ===
+AFTER_STOP_ACTIVE=inactive
+AFTER_STOP_HEALTH_HTTP=000
+AFTER_START_HEALTH=200
+AFTER_START_MAIN_PID=552
+AFTER_START_PG_READINESS=online=true
+AFTER_RESTART_HEALTH=200
+AFTER_RESTART_MAIN_PID=602
+AFTER_RESTART_PG_READINESS=online=true
+[14:04:19] === 3. 异常退出自动恢复（kill -9 MainPID，systemd Restart=always） ===
+CRASH_KILLED_PID=602
+CRASH_RECOVERED=1
+CRASH_RECOVERED_PID=663
+CRASH_SYSTEMD_NRESTARTS=1
+CRASH_RECOVERED_PG_READINESS=online=true
+[14:04:25] === 4. release 权限与运行账号只读实测 ===
+CURRENT_RELEASE=/opt/hse-production/releases/fix07-candidate-wsl-20270102
+CURRENT_LINK_OWNER=root:root 777
+UBUNTU_APPEND_APPJS=DENIED_OK
+UBUNTU_CREATE_RELEASE_FILE=DENIED_OK
+UBUNTU_DELETE_RELEASE_FILE=DENIED_OK
+UBUNTU_READ_APPJS=READ_OK
+RELEASE_OWNERSHIP_SUMMARY=   5993 root:root 644;    722 root:root 755;     12 root:root 777;
+SERVICE_EFFECTIVE_USER=ubuntu
+SERVICE_EXEC_START={ path=/opt/hse-node22/current/bin/node ; argv[]=/opt/hse-node22/current/bin/node /opt/hse-production/current/server/app.js ; ignore_errors=no ; start_time=[Sat 2027-01-02 14:04:24 CST] ; stop_time=[n/a] ; pid=663 ; code=(null) ; status=0/0 }
+[14:04:29] === 5. PostgreSQL 持久化与 fsync 恢复 ===
+PG_TEMP_FSYNC=off|off
+PG_RESTART_READY=yes
+PG_FSYNC_RESTORED=on|on|on
+AFTER_PG_RESTART_APP_PG_READINESS=online=true
+DB_MARKER_AFTER_PG_RESTART=1
+DB_TABLE_COUNT=206
+[14:04:33] === 6. 日志与审计记录 ===
+total 20
+drwxr-x--- 2 ubuntu ubuntu 4096 Jan  2 13:59 .
+drwxr-xr-x 5 root   root   4096 Jan  2 13:59 ..
+-rw-r----- 1 ubuntu ubuntu 9316 Jan  2 14:04 combined-%DATE%.log
+-rw-r----- 1 ubuntu ubuntu    0 Jan  2 13:59 error-%DATE%.log
+/var/lib/hse-production/logs/combined-%DATE%.log 9316 bytes
+/var/lib/hse-production/logs/error-%DATE%.log 0 bytes
+JOURNAL_LINES=40
+DB_OP_LOG_LOGIN_COUNT=1
+DB_LOGIN_ATTEMPTS_TOTAL_AFTER=1
+[14:04:36] === 7. 第二次发布（b）更新 previous_release，再执行回滚到首版 ===
+[14:04:36] --- deploy second release b ---
+SECOND_DEPLOY_EXIT=0
+AFTER_SECOND_CURRENT=/opt/hse-production/releases/fix07-candidate-wsl-20270102-b
+PREVIOUS_RELEASE_FILE=/opt/hse-production/releases/fix07-candidate-wsl-20270102
+AFTER_SECOND_HEALTH=200
+AFTER_SECOND_PG_READINESS=online=true
+[14:05:27] --- rollback to previous (first release) ---
+ROLLBACK_EXIT=0
+AFTER_ROLLBACK_CURRENT=/opt/hse-production/releases/fix07-candidate-wsl-20270102
+AFTER_ROLLBACK_HEALTH=200
+AFTER_ROLLBACK_PG_READINESS=online=true
+DB_MARKER_AFTER_ROLLBACK=1
+FINAL_MAIN_PID=1135
+active
+[14:07:04] === 8. 演练脚本结束（随后由外部新会话验证 WSL 重启后持久化） ===
+REHEARSAL_RUN_DONE

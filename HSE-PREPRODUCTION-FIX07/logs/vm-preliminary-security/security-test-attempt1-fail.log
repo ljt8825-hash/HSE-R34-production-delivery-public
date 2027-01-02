@@ -1,0 +1,45 @@
+== FIX07 发布树安全攻击测试 run_user=user node=v22.24.0 ==
+-- A1 符号链接逃逸/多级/断链/循环/内部合法 --
+[fix07-perm][FAIL] release 软链接安全校验失败（外部链接/断链/循环/非 root 所有/组或其他可写均拒绝）: /tmp/hse-fix07-security-cy1BEn/sym/internal
+[FAIL] A1 合法内部链接被误拒绝
+[PASS] A1 拒绝: ext-to-tmp (reason=链接跳转目标在 release 根之外: /tmp)
+[PASS] A1 拒绝: ext-to-runuser-writable-dir (reason=链接跳转目标在 release 根之外: /tmp/hse-fix07-security-cy1BEn/userwritable)
+[PASS] A1 拒绝: ext-to-var-lib-hse-production (reason=链接跳转目标在 release 根之外: /var/lib/hse-production)
+[PASS] A1 拒绝: ext-to-external-writable-file (reason=链接跳转目标在 release 根之外: /tmp/hse-fix07-security-cy1BEn/outside-writable.txt)
+[PASS] A1 拒绝: multi-level-external (reason=链接跳转目标在 release 根之外: /tmp/hse-fix07-security-cy1BEn/outside-writable.txt)
+[PASS] A1 拒绝: broken-symlink (reason=链接目标不存在/断链(ENOENT): /tmp/hse-fix07-security-cy1BEn/sym/broken/web/server)
+[PASS] A1 拒绝: symlink-cycle (reason=循环链接: /tmp/hse-fix07-security-cy1BEn/sym/cycle/web/cycle-a)
+[PASS] A1 拒绝: internal-target-world-writable (reason=链接目标路径组件组/其他可写: /tmp/hse-fix07-security-cy1BEn/sym/internal-writable/server/app.js mode=666)
+[PASS] A1 拒绝: internal-path-component-group-writable (reason=链接目标路径组件组/其他可写: /tmp/hse-fix07-security-cy1BEn/sym/dir-writable/sub mode=775)
+[PASS] A1 拒绝: symlink-non-root-owner (reason=软链接非 root 持有 uid=1234)
+-- A2 敏感文件 文件名+权限+内容 三重检查 --
+[PASS] A2 干净发布含 .env.example/env.production.example 占位模板通过（白名单仍做内容扫描）
+[PASS] A2 拒绝: filename-dot-env (rule=仅精确文件名白名单（.env.example/.env.sample/.env.template/env.production.example）；不按前缀或相似名称放行；白名单文件仍执行权限与内容扫描，真实密钥仍拒绝。)
+[PASS] A2 拒绝: filename-dot-env-production (rule=仅精确文件名白名单（.env.example/.env.sample/.env.template/env.production.example）；不按前缀或相似名称放行；白名单文件仍执行权限与内容扫描，真实密钥仍拒绝。)
+[PASS] A2 拒绝: filename-env-similar-not-whitelisted (rule=仅精确文件名白名单（.env.example/.env.sample/.env.template/env.production.example）；不按前缀或相似名称放行；白名单文件仍执行权限与内容扫描，真实密钥仍拒绝。)
+[PASS] A2 拒绝: filename-ssh-id-rsa (rule=仅精确文件名白名单（.env.example/.env.sample/.env.template/env.production.example）；不按前缀或相似名称放行；白名单文件仍执行权限与内容扫描，真实密钥仍拒绝。)
+[PASS] A2 拒绝: filename-tls-server-key (rule=仅精确文件名白名单（.env.example/.env.sample/.env.template/env.production.example）；不按前缀或相似名称放行；白名单文件仍执行权限与内容扫描，真实密钥仍拒绝。)
+[PASS] A2 拒绝: filename-credentials-json (rule=仅精确文件名白名单（.env.example/.env.sample/.env.template/env.production.example）；不按前缀或相似名称放行；白名单文件仍执行权限与内容扫描，真实密钥仍拒绝。)
+[PASS] A2 拒绝: filename-htpasswd (rule=仅精确文件名白名单（.env.example/.env.sample/.env.template/env.production.example）；不按前缀或相似名称放行；白名单文件仍执行权限与内容扫描，真实密钥仍拒绝。)
+[PASS] A2 拒绝: content-forged-private-key-in-notes-txt (rule=仅精确文件名白名单（.env.example/.env.sample/.env.template/env.production.example）；不按前缀或相似名称放行；白名单文件仍执行权限与内容扫描，真实密钥仍拒绝。)
+[PASS] A2 拒绝: content-forged-openssh-key (rule=仅精确文件名白名单（.env.example/.env.sample/.env.template/env.production.example）；不按前缀或相似名称放行；白名单文件仍执行权限与内容扫描，真实密钥仍拒绝。)
+[PASS] A2 拒绝: whitelisted-env-example-with-real-db-password (rule=仅精确文件名白名单（.env.example/.env.sample/.env.template/env.production.example）；不按前缀或相似名称放行；白名单文件仍执行权限与内容扫描，真实密钥仍拒绝。)
+[PASS] A2 拒绝: content-jwt-secret-assignment (rule=仅精确文件名白名单（.env.example/.env.sample/.env.template/env.production.example）；不按前缀或相似名称放行；白名单文件仍执行权限与内容扫描，真实密钥仍拒绝。)
+[PASS] A2 拒绝: content-db-url-with-password (rule=仅精确文件名白名单（.env.example/.env.sample/.env.template/env.production.example）；不按前缀或相似名称放行；白名单文件仍执行权限与内容扫描，真实密钥仍拒绝。)
+[PASS] A2 拒绝: content-aws-access-key-id (rule=仅精确文件名白名单（.env.example/.env.sample/.env.template/env.production.example）；不按前缀或相似名称放行；白名单文件仍执行权限与内容扫描，真实密钥仍拒绝。)
+[PASS] A2 拒绝: content-tencent-secret-id (rule=仅精确文件名白名单（.env.example/.env.sample/.env.template/env.production.example）；不按前缀或相似名称放行；白名单文件仍执行权限与内容扫描，真实密钥仍拒绝。)
+[PASS] A2 拒绝: content-bearer-token (rule=仅精确文件名白名单（.env.example/.env.sample/.env.template/env.production.example）；不按前缀或相似名称放行；白名单文件仍执行权限与内容扫描，真实密钥仍拒绝。)
+[PASS] A2 拒绝: content-api-token-literal (rule=仅精确文件名白名单（.env.example/.env.sample/.env.template/env.production.example）；不按前缀或相似名称放行；白名单文件仍执行权限与内容扫描，真实密钥仍拒绝。)
+[PASS] A2 拒绝: content-github-token (rule=仅精确文件名白名单（.env.example/.env.sample/.env.template/env.production.example）；不按前缀或相似名称放行；白名单文件仍执行权限与内容扫描，真实密钥仍拒绝。)
+[PASS] A2 拒绝: content-generic-api-key (rule=仅精确文件名白名单（.env.example/.env.sample/.env.template/env.production.example）；不按前缀或相似名称放行；白名单文件仍执行权限与内容扫描，真实密钥仍拒绝。)
+[PASS] A2 拒绝: permission-group-world-writable (rule=仅精确文件名白名单（.env.example/.env.sample/.env.template/env.production.example）；不按前缀或相似名称放行；白名单文件仍执行权限与内容扫描，真实密钥仍拒绝。)
+[PASS] A2 拒绝: permission-setuid (rule=仅精确文件名白名单（.env.example/.env.sample/.env.template/env.production.example）；不按前缀或相似名称放行；白名单文件仍执行权限与内容扫描，真实密钥仍拒绝。)
+[PASS] A2 拒绝: permission-whitelisted-template-executable (rule=仅精确文件名白名单（.env.example/.env.sample/.env.template/env.production.example）；不按前缀或相似名称放行；白名单文件仍执行权限与内容扫描，真实密钥仍拒绝。)
+[PASS] A2 占位符模板不被误报
+-- A1 真实非 root 运行账号经内部链接写目标代码必须失败 --
+[PASS] 运行账号通过内部链接追加 app.js 失败（只读）
+[PASS] 运行账号删除软链接失败
+[PASS] 运行账号在 release 内创建文件失败
+[PASS] 运行账号仍可读取内部链接目标
+FIX07_SECURITY_TEST_SUMMARY pass=37 fail=1
+FIX07_SECURITY_TEST_FAIL

@@ -1,0 +1,23 @@
+HSE-PREPRODUCTION-FIX07 修改文件清单（相对 FIX06 Tree 7417d2a...，全部新增 deploy/fix07/*）
+
+A	deploy/fix07/deploy-production.sh
+A	deploy/fix07/env.production.example
+A	deploy/fix07/hse-production-worker.service.template
+A	deploy/fix07/hse-production.service.template
+A	deploy/fix07/lib/release-permissions.sh
+A	deploy/fix07/nginx-hse-production.conf.template
+A	deploy/fix07/release-tree-security.cjs
+A	deploy/fix07/rollback-production.sh
+A	deploy/fix07/setup-dedicated-schema-test-db.cjs
+A	deploy/fix07/test-release-permissions.sh
+A	deploy/fix07/test-release-security.sh
+A	deploy/fix07/validate-deploy-templates.cjs
+
+修改原因与风险摘要:
+1. deploy/fix07/* 从 deploy/fix06/* 复制并加固，FIX06 原目录保持不变；
+2. 新增 release-tree-security.cjs：递归符号链接逐跳解析/canonical realpath 越界拒绝 + 敏感文件文件名/权限/内容三重扫描；
+3. deploy-production.sh / rollback-production.sh / lib/release-permissions.sh：发布前后及回滚前接入安全门禁；
+4. 真实 WSL2 预发演练发现并修复 deploy-production.sh 的 Node 安装包 SHA256 校验文件名不匹配缺陷，以及 npm 依赖 README 示例触发扫描误报（安装后裁剪第三方 markdown 文档）；
+5. 收敛 release-tree-security.cjs 对运行时代码引用(String/env/CONF/require/函数调用/变量引用)的误报，同时新增 const/let/var 声明前缀检测防止 const API_TOKEN='...' 漏检；
+6. test-release-security.sh 新增真实 root + 非 root ubuntu 攻击/回归测试至 40 项；validate-deploy-templates.cjs 增加 FIX07 5 项模板静态检查至 44 项。
+风险/回退: 仅新增 deploy/fix07 目录，不修改业务 server/、Vben、数据库、小程序或生产入口；回退可停止使用 deploy/fix07 即可，无数据变更。

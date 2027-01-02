@@ -1,0 +1,31 @@
+{
+  "schema": "hse.fix07.release-symlink-security.v1",
+  "generatedAt": "2027-01-02T05:14:30.259Z",
+  "root": "/tmp/hse-fix07-security-ogbxAH/sym/link-owner",
+  "scannedEntries": 11,
+  "symlinkCount": 1,
+  "rejectedCount": 1,
+  "passed": false,
+  "note": "外部链接一律拒绝，不因目标权限安全而放行；多级链接逐跳校验并在最后核对 canonical realpath。",
+  "symlinks": [
+    {
+      "path": "web/app-link.js",
+      "rawTarget": "../server/app.js",
+      "resolved": "server/app.js",
+      "hops": [
+        {
+          "from": "web/app-link.js",
+          "to": "/tmp/hse-fix07-security-ogbxAH/sym/link-owner/server/app.js",
+          "raw": "../server/app.js"
+        }
+      ],
+      "status": "REJECT",
+      "reason": "软链接非 root 持有 uid=1234",
+      "errors": [
+        "软链接非 root 持有 uid=1234",
+        "软链接非 root 组 gid=1234",
+        "链接目标路径组件非 root 所有: /tmp/hse-fix07-security-ogbxAH/sym/link-owner/web/app-link.js uid=1234 gid=1234"
+      ]
+    }
+  ]
+}

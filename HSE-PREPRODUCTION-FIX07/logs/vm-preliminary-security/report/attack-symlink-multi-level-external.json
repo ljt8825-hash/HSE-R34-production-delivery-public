@@ -1,0 +1,78 @@
+{
+  "schema": "hse.fix07.release-symlink-security.v1",
+  "generatedAt": "2027-01-02T05:14:29.069Z",
+  "root": "/tmp/hse-fix07-security-ogbxAH/sym/multi",
+  "scannedEntries": 13,
+  "symlinkCount": 3,
+  "rejectedCount": 3,
+  "passed": false,
+  "note": "外部链接一律拒绝，不因目标权限安全而放行；多级链接逐跳校验并在最后核对 canonical realpath。",
+  "symlinks": [
+    {
+      "path": "web/hop1",
+      "rawTarget": "hop2",
+      "resolved": null,
+      "hops": [
+        {
+          "from": "web/hop1",
+          "to": "/tmp/hse-fix07-security-ogbxAH/sym/multi/web/hop2",
+          "raw": "hop2"
+        },
+        {
+          "from": "web/hop2",
+          "to": "/tmp/hse-fix07-security-ogbxAH/sym/multi/web/hop3",
+          "raw": "hop3"
+        },
+        {
+          "from": "web/hop3",
+          "to": "/tmp/hse-fix07-security-ogbxAH/outside-writable.txt",
+          "raw": "../../../outside-writable.txt"
+        }
+      ],
+      "status": "REJECT",
+      "reason": "链接跳转目标在 release 根之外: /tmp/hse-fix07-security-ogbxAH/outside-writable.txt",
+      "errors": [
+        "链接跳转目标在 release 根之外: /tmp/hse-fix07-security-ogbxAH/outside-writable.txt"
+      ]
+    },
+    {
+      "path": "web/hop2",
+      "rawTarget": "hop3",
+      "resolved": null,
+      "hops": [
+        {
+          "from": "web/hop2",
+          "to": "/tmp/hse-fix07-security-ogbxAH/sym/multi/web/hop3",
+          "raw": "hop3"
+        },
+        {
+          "from": "web/hop3",
+          "to": "/tmp/hse-fix07-security-ogbxAH/outside-writable.txt",
+          "raw": "../../../outside-writable.txt"
+        }
+      ],
+      "status": "REJECT",
+      "reason": "链接跳转目标在 release 根之外: /tmp/hse-fix07-security-ogbxAH/outside-writable.txt",
+      "errors": [
+        "链接跳转目标在 release 根之外: /tmp/hse-fix07-security-ogbxAH/outside-writable.txt"
+      ]
+    },
+    {
+      "path": "web/hop3",
+      "rawTarget": "../../../outside-writable.txt",
+      "resolved": null,
+      "hops": [
+        {
+          "from": "web/hop3",
+          "to": "/tmp/hse-fix07-security-ogbxAH/outside-writable.txt",
+          "raw": "../../../outside-writable.txt"
+        }
+      ],
+      "status": "REJECT",
+      "reason": "链接跳转目标在 release 根之外: /tmp/hse-fix07-security-ogbxAH/outside-writable.txt",
+      "errors": [
+        "链接跳转目标在 release 根之外: /tmp/hse-fix07-security-ogbxAH/outside-writable.txt"
+      ]
+    }
+  ]
+}

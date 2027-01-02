@@ -1,0 +1,29 @@
+{
+  "schema": "hse.fix07.release-symlink-security.v1",
+  "generatedAt": "2027-01-02T05:54:38.093Z",
+  "root": "/tmp/hse-fix07-security-sjfF1a/sym/ext-varlib",
+  "scannedEntries": 11,
+  "symlinkCount": 1,
+  "rejectedCount": 1,
+  "passed": false,
+  "note": "外部链接一律拒绝，不因目标权限安全而放行；多级链接逐跳校验并在最后核对 canonical realpath。",
+  "symlinks": [
+    {
+      "path": "web/datalink",
+      "rawTarget": "/var/lib/hse-production",
+      "resolved": null,
+      "hops": [
+        {
+          "from": "web/datalink",
+          "to": "/var/lib/hse-production",
+          "raw": "/var/lib/hse-production"
+        }
+      ],
+      "status": "REJECT",
+      "reason": "链接跳转目标在 release 根之外: /var/lib/hse-production",
+      "errors": [
+        "链接跳转目标在 release 根之外: /var/lib/hse-production"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,65 @@
+{
+  "schema": "hse.fix07.release-sensitive-scan.v1",
+  "generatedAt": "2027-01-02T05:54:40.147Z",
+  "root": "/tmp/hse-fix07-security-sjfF1a/sec/apkv",
+  "passed": false,
+  "filesScannedCount": 7,
+  "findingCount": 1,
+  "whitelist": {
+    "exactBasenames": [
+      ".env.example",
+      ".env.sample",
+      ".env.template",
+      "env.production.example"
+    ],
+    "rule": "仅精确文件名白名单（.env.example/.env.sample/.env.template/env.production.example）；不按前缀或相似名称放行；白名单文件仍执行权限与内容扫描，真实密钥仍拒绝。",
+    "used": [
+      {
+        "path": ".env.example",
+        "whitelist": "TEMPLATE_BASENAME_EXACT",
+        "contentStillScanned": true
+      },
+      {
+        "path": "env.production.example",
+        "whitelist": "TEMPLATE_BASENAME_EXACT",
+        "contentStillScanned": true
+      }
+    ]
+  },
+  "rules": {
+    "filename": [
+      "FILENAME_ENV_FILE",
+      "FILENAME_PRIVATE_KEY_MATERIAL",
+      "FILENAME_CREDENTIALS_FILE",
+      "FILENAME_PASSWORD_FILE"
+    ],
+    "permission": [
+      "PERMISSION_GROUP_OR_WORLD_WRITABLE",
+      "PERMISSION_SETUID_OR_SETGID",
+      "PERMISSION_TEMPLATE_EXECUTABLE"
+    ],
+    "content": [
+      "PRIVATE_KEY_BLOCK",
+      "OPENSSH_PRIVATE_KEY",
+      "AWS_ACCESS_KEY_ID",
+      "TENCENT_SECRET_ID",
+      "GITHUB_TOKEN",
+      "SLACK_TOKEN",
+      "OPENAI_STYLE_KEY",
+      "GOOGLE_API_KEY",
+      "BEARER_TOKEN_LITERAL",
+      "DB_URL_WITH_PASSWORD",
+      "SECRET_LITERAL_ASSIGNMENT"
+    ]
+  },
+  "falsePositiveHandling": "仅允许精确模板文件名白名单，且模板内容中的空值/尖括号/反引号占位/your-*/example*/changeme/*{...} 视为占位符；真实形态私钥、云密钥、Token、含口令连接串及非占位字面量赋值一律拒绝。禁止通过 chmod 放宽敏感文件权限规避。",
+  "findings": [
+    {
+      "path": "server/app.cfg",
+      "rule": "SECRET_LITERAL_ASSIGNMENT",
+      "severity": "REJECT",
+      "detail": "api_key 被赋值为非占位符字面量",
+      "matchPreview": "api_key=abc***"
+    }
+  ]
+}

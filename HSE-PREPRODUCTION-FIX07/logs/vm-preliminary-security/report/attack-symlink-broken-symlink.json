@@ -1,0 +1,29 @@
+{
+  "schema": "hse.fix07.release-symlink-security.v1",
+  "generatedAt": "2027-01-02T05:14:29.299Z",
+  "root": "/tmp/hse-fix07-security-ogbxAH/sym/broken",
+  "scannedEntries": 11,
+  "symlinkCount": 1,
+  "rejectedCount": 1,
+  "passed": false,
+  "note": "外部链接一律拒绝，不因目标权限安全而放行；多级链接逐跳校验并在最后核对 canonical realpath。",
+  "symlinks": [
+    {
+      "path": "web/broken",
+      "rawTarget": "server/does-not-exist.js",
+      "resolved": null,
+      "hops": [
+        {
+          "from": "web/broken",
+          "to": "/tmp/hse-fix07-security-ogbxAH/sym/broken/web/server/does-not-exist.js",
+          "raw": "server/does-not-exist.js"
+        }
+      ],
+      "status": "REJECT",
+      "reason": "链接目标不存在/断链(ENOENT): /tmp/hse-fix07-security-ogbxAH/sym/broken/web/server",
+      "errors": [
+        "链接目标不存在/断链(ENOENT): /tmp/hse-fix07-security-ogbxAH/sym/broken/web/server"
+      ]
+    }
+  ]
+}

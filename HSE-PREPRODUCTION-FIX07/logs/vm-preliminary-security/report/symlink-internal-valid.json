@@ -1,0 +1,62 @@
+{
+  "schema": "hse.fix07.release-symlink-security.v1",
+  "generatedAt": "2027-01-02T05:14:27.950Z",
+  "root": "/tmp/hse-fix07-security-ogbxAH/sym/internal",
+  "scannedEntries": 13,
+  "symlinkCount": 3,
+  "rejectedCount": 0,
+  "passed": true,
+  "note": "外部链接一律拒绝，不因目标权限安全而放行；多级链接逐跳校验并在最后核对 canonical realpath。",
+  "symlinks": [
+    {
+      "path": "server-link",
+      "rawTarget": "server",
+      "resolved": "server",
+      "hops": [
+        {
+          "from": "server-link",
+          "to": "/tmp/hse-fix07-security-ogbxAH/sym/internal/server",
+          "raw": "server"
+        }
+      ],
+      "status": "PASS",
+      "reason": null,
+      "errors": []
+    },
+    {
+      "path": "web/app-link.js",
+      "rawTarget": "../server/app.js",
+      "resolved": "server/app.js",
+      "hops": [
+        {
+          "from": "web/app-link.js",
+          "to": "/tmp/hse-fix07-security-ogbxAH/sym/internal/server/app.js",
+          "raw": "../server/app.js"
+        }
+      ],
+      "status": "PASS",
+      "reason": null,
+      "errors": []
+    },
+    {
+      "path": "web/multi-hop-internal.js",
+      "rawTarget": "../server-link/app.js",
+      "resolved": "server/app.js",
+      "hops": [
+        {
+          "from": "web/multi-hop-internal.js",
+          "to": "/tmp/hse-fix07-security-ogbxAH/sym/internal/server-link/app.js",
+          "raw": "../server-link/app.js"
+        },
+        {
+          "from": "server-link",
+          "to": "/tmp/hse-fix07-security-ogbxAH/sym/internal/server",
+          "raw": "server"
+        }
+      ],
+      "status": "PASS",
+      "reason": null,
+      "errors": []
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+PLAN ONLY（未修改服务器）。审批后设置 HSE_APPLY_ROLLBACK=YES：
+  1. 读取 /opt/hse-production/previous_release，校验目标含 server/app.js、web/index.html，
+     且目录全树 root:root 所有、组/其他不可写（不符合则拒绝，不自动放宽权限）。
+  2. 校验部署根目录 root:root 且无组/其他写权限；记录 current；把 current 软链切回 previous_release。
+  3. 重启 hse-production.service；轮询匿名 /api/health 200（仅存活检查；如提供 HSE_READINESS_TOKEN_FILE
+     则继续校验管理员 JWT /api/postgres/status HTTP 200 且 online=true）。
+  4. 不触碰旧 h5-mobile、Nginx、TLS、数据库、环境文件；不修改 release 目录所有权。
+  5. 若 previous_release 不可用且 HSE_STOP_SERVICE=YES：停止并 disable hse-production.service。

@@ -1,0 +1,56 @@
+{
+  "schema": "hse.fix07.release-symlink-security.v1",
+  "generatedAt": "2027-01-02T05:14:29.532Z",
+  "root": "/tmp/hse-fix07-security-ogbxAH/sym/cycle",
+  "scannedEntries": 12,
+  "symlinkCount": 2,
+  "rejectedCount": 2,
+  "passed": false,
+  "note": "外部链接一律拒绝，不因目标权限安全而放行；多级链接逐跳校验并在最后核对 canonical realpath。",
+  "symlinks": [
+    {
+      "path": "web/cycle-a",
+      "rawTarget": "cycle-b",
+      "resolved": null,
+      "hops": [
+        {
+          "from": "web/cycle-a",
+          "to": "/tmp/hse-fix07-security-ogbxAH/sym/cycle/web/cycle-b",
+          "raw": "cycle-b"
+        },
+        {
+          "from": "web/cycle-b",
+          "to": "/tmp/hse-fix07-security-ogbxAH/sym/cycle/web/cycle-a",
+          "raw": "cycle-a"
+        }
+      ],
+      "status": "REJECT",
+      "reason": "循环链接: /tmp/hse-fix07-security-ogbxAH/sym/cycle/web/cycle-a",
+      "errors": [
+        "循环链接: /tmp/hse-fix07-security-ogbxAH/sym/cycle/web/cycle-a"
+      ]
+    },
+    {
+      "path": "web/cycle-b",
+      "rawTarget": "cycle-a",
+      "resolved": null,
+      "hops": [
+        {
+          "from": "web/cycle-b",
+          "to": "/tmp/hse-fix07-security-ogbxAH/sym/cycle/web/cycle-a",
+          "raw": "cycle-a"
+        },
+        {
+          "from": "web/cycle-a",
+          "to": "/tmp/hse-fix07-security-ogbxAH/sym/cycle/web/cycle-b",
+          "raw": "cycle-b"
+        }
+      ],
+      "status": "REJECT",
+      "reason": "循环链接: /tmp/hse-fix07-security-ogbxAH/sym/cycle/web/cycle-b",
+      "errors": [
+        "循环链接: /tmp/hse-fix07-security-ogbxAH/sym/cycle/web/cycle-b"
+      ]
+    }
+  ]
+}

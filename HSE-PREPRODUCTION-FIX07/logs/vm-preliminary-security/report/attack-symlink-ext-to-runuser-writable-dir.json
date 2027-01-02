@@ -1,0 +1,29 @@
+{
+  "schema": "hse.fix07.release-symlink-security.v1",
+  "generatedAt": "2027-01-02T05:14:28.349Z",
+  "root": "/tmp/hse-fix07-security-ogbxAH/sym/ext-userdir",
+  "scannedEntries": 11,
+  "symlinkCount": 1,
+  "rejectedCount": 1,
+  "passed": false,
+  "note": "外部链接一律拒绝，不因目标权限安全而放行；多级链接逐跳校验并在最后核对 canonical realpath。",
+  "symlinks": [
+    {
+      "path": "web/userdir-link",
+      "rawTarget": "/tmp/hse-fix07-security-ogbxAH/userwritable",
+      "resolved": null,
+      "hops": [
+        {
+          "from": "web/userdir-link",
+          "to": "/tmp/hse-fix07-security-ogbxAH/userwritable",
+          "raw": "/tmp/hse-fix07-security-ogbxAH/userwritable"
+        }
+      ],
+      "status": "REJECT",
+      "reason": "链接跳转目标在 release 根之外: /tmp/hse-fix07-security-ogbxAH/userwritable",
+      "errors": [
+        "链接跳转目标在 release 根之外: /tmp/hse-fix07-security-ogbxAH/userwritable"
+      ]
+    }
+  ]
+}

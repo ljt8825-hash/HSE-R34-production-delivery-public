@@ -1,0 +1,1613 @@
+diff --git a/deploy/fix07/deploy-production.sh b/deploy/fix07/deploy-production.sh
+new file mode 100755
+index 00000000..32cb04dc
+--- /dev/null
++++ b/deploy/fix07/deploy-production.sh
+@@ -0,0 +1,183 @@
++#!/usr/bin/env bash
++# =====================================================================
++# HSE-PREPRODUCTION-FIX07 生产候选部署脚本（默认 PLAN_ONLY，不修改服务器）
++# 修复 FIX05 权限缺陷：
++#   * 应用 release 目录由 root:root 持有（0755 目录/0644 文件），运行账号 ubuntu 只读；
++#   * 仅 /var/lib/hse-production/{uploads,attachments,logs} 单独授权 ubuntu 可写；
++#   * 部署根目录、current/previous_release 软链由 root 控制，运行账号无发布权限；
++#   * 部署后以运行账号实测无法写入/创建/删除应用代码。
++# 安全边界：默认只打印计划；仅显式 HSE_APPLY=YES 才执行。不修改/不重启旧 h5-mobile；不改 Nginx/TLS/数据库。
++# =====================================================================
++set -euo pipefail
++
++SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
++# shellcheck source=lib/release-permissions.sh
++source "$SCRIPT_DIR/lib/release-permissions.sh"
++
++NODE_VERSION="${HSE_NODE_VERSION:-22.23.2}"
++NODE_ROOT="${HSE_NODE_ROOT:-/opt/hse-node22}"
++DEPLOY_ROOT="${HSE_DEPLOY_ROOT:-/opt/hse-production}"
++DATA_ROOT="${HSE_DATA_ROOT:-/var/lib/hse-production}"
++ENV_FILE="${HSE_ENV_FILE:-/etc/hse-production.env}"
++SERVICE_NAME="hse-production.service"
++PORT="${HSE_PORT:-8791}"
++BIND_HOST="${HSE_BIND_HOST:-127.0.0.1}"
++RUN_USER="${HSE_RUN_USER:-ubuntu}"
++RUN_GROUP="${HSE_RUN_GROUP:-ubuntu}"
++RELEASE_ID="${HSE_RELEASE_ID:-$(git rev-parse HEAD 2>/dev/null || date +%Y%m%d%H%M%S)}"
++RELEASE_SRC="${HSE_RELEASE_SRC:-}"
++TOKEN_FILE="${HSE_READINESS_TOKEN_FILE:-}"
++APPLY="${HSE_APPLY:-NO}"
++
++log() { printf '[fix07-deploy] %s\n' "$*"; }
++fail() { printf '[fix07-deploy][FAIL] %s\n' "$*" >&2; exit 1; }
++
++log "mode=$([[ "$APPLY" == "YES" ]] && echo APPLY || echo PLAN_ONLY) release=$RELEASE_ID node=$NODE_VERSION bind=$BIND_HOST:$PORT"
++log "targets: node=$NODE_ROOT release=$DEPLOY_ROOT/releases/$RELEASE_ID data=$DATA_ROOT env=$ENV_FILE service=$SERVICE_NAME run_user=$RUN_USER"
++
++if [[ "$APPLY" != "YES" ]]; then
++  cat <<'PLAN'
++PLAN ONLY（未修改服务器）。审批后设置 HSE_APPLY=YES 并提供：
++  - HSE_RELEASE_SRC：已构建候选包（含 server/、web/、deploy/fix07/）
++  - /etc/hse-production.env：已由安全通道注入，权限 600，LOG_DIR=/var/lib/hse-production/logs
++  - HSE_READINESS_TOKEN_FILE：管理员 JWT 文件（仅本机就绪探针使用）
++权限模型（FIX07）：
++  - release 目录 root:root 所有；目录 0755、文件 0644（保留已有可执行位为 0755）；运行账号 ubuntu 只读不可写；
++  - /opt/hse-production 与 releases 目录 root:root 0755；current/previous_release 由 root 创建；
++  - /var/lib/hse-production root:root 0755；uploads/attachments/logs 归 ubuntu，权限 0750；
++  - 部署后以 ubuntu 实测不能写/创建/删除 release 内代码。
++步骤：1) 检查旧 h5-mobile 与端口；2) 并行校验/安装 Node22；3) 复制 release + npm ci --omit=dev + node --check；
++4) 收敛 root 所有权与只读权限并实测；5) 准备数据目录与 current/previous_release 软链；
++6) 安装 deploy/fix07 systemd 单元（ProtectSystem=strict）；7) 健康存活 + 管理员 JWT DB 就绪；8) 失败可回滚。
++不执行：生产数据库迁移、Nginx/TLS 修改、旧 H5 修改、飞书/微信/COS 生产写、DNS 切换。
++PLAN
++  exit 0
++fi
++
++[[ "$(id -u)" -eq 0 ]] || fail "APPLY 模式需要 root（sudo）"
++[[ -n "$RELEASE_SRC" && -d "$RELEASE_SRC" ]] || fail "HSE_RELEASE_SRC 不存在或未设置"
++[[ -f "$RELEASE_SRC/server/package.json" ]] || fail "HSE_RELEASE_SRC/server/package.json 缺失"
++[[ -f "$RELEASE_SRC/server/package-lock.json" ]] || fail "server/package-lock.json 缺失，拒绝不确定依赖安装"
++[[ -f "$RELEASE_SRC/web/index.html" ]] || fail "HSE_RELEASE_SRC/web/index.html 缺失（需先完成 Vben 构建）"
++[[ -f "$ENV_FILE" ]] || fail "环境文件不存在：$ENV_FILE（必须由审批安全通道提前注入，不使用旧 h5-mobile.env）"
++[[ -n "$TOKEN_FILE" && -f "$TOKEN_FILE" ]] || fail "缺少 HSE_READINESS_TOKEN_FILE（管理员 JWT，用于 DB 就绪校验）"
++id -u "$RUN_USER" >/dev/null 2>&1 || fail "运行账号不存在：$RUN_USER"
++chmod 600 "$ENV_FILE"
++chown root:root "$ENV_FILE"
++
++H5_BEFORE="$(systemctl is-active h5-mobile.service 2>/dev/null || true)"
++log "h5-mobile before: ${H5_BEFORE:-unknown}"
++if ss -lnt "sport = :$PORT" 2>/dev/null | grep -q LISTEN; then
++  if ! systemctl is-active --quiet "$SERVICE_NAME" 2>/dev/null; then
++    fail "端口 $PORT 已被占用且不是 $SERVICE_NAME，拒绝覆盖"
++  fi
++fi
++
++NODE_DIR="$NODE_ROOT/node-v${NODE_VERSION}-linux-x64"
++NODE_BIN="$NODE_ROOT/current/bin/node"
++if [[ ! -x "$NODE_BIN" ]] || [[ "$("$NODE_BIN" -v 2>/dev/null || true)" != "v${NODE_VERSION}" ]]; then
++  log "安装并行 Node v${NODE_VERSION} 到 $NODE_ROOT（不修改 /usr/bin/node）"
++  install -d -o root -g root -m 0755 "$NODE_ROOT"
++  tmp="$(mktemp -d)"
++  trap 'rm -rf "$tmp"' EXIT
++  curl -fsSL --retry 3 -o "$tmp/node.tar.xz" "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.xz"
++  curl -fsSL --retry 3 -o "$tmp/SHASUMS256.txt" "https://nodejs.org/dist/v${NODE_VERSION}/SHASUMS256.txt"
++  # FIX07 真实预发演练发现：下载文件名为 node.tar.xz，不能直接用官方 SHASUMS 文件名执行 sha256sum -c。
++  # 改为提取官方期望 SHA256 与实际文件 SHA256 显式比对，缺失或不一致均 fail-closed。
++  EXPECTED_NODE_SHA="$(awk -v f="node-v${NODE_VERSION}-linux-x64.tar.xz" '$2 == f { print $1 }' "$tmp/SHASUMS256.txt")"
++  ACTUAL_NODE_SHA="$(sha256sum "$tmp/node.tar.xz" | awk '{ print $1 }')"
++  [[ -n "$EXPECTED_NODE_SHA" && "$EXPECTED_NODE_SHA" == "$ACTUAL_NODE_SHA" ]] || fail "Node v${NODE_VERSION} 安装包 SHA256 校验失败（期望=${EXPECTED_NODE_SHA:-空} 实际=${ACTUAL_NODE_SHA:-空}）"
++  tar -xJf "$tmp/node.tar.xz" -C "$NODE_ROOT"
++  chown -R root:root "$NODE_DIR"
++  ln -sfn "$NODE_DIR" "$NODE_ROOT/current"
++  trap - EXIT
++  rm -rf "$tmp"
++fi
++"$NODE_BIN" -v | grep -Eq '^v22\.' || fail "Node 运行时版本不是 v22"
++log "Node22=$("$NODE_BIN" -v) path=$NODE_BIN"
++
++# FIX07：发布源先做敏感文件/软链接拒绝检查；不修改任何文件，命中即拒绝继续复制。
++verify_release_sensitive_files "$RELEASE_SRC" "$NODE_BIN" || fail "FIX07 发布源敏感文件扫描未通过，拒绝发布"
++verify_release_symlinks_safe "$RELEASE_SRC" "$NODE_BIN" || fail "FIX07 发布源软链接逃逸检查未通过，拒绝发布"
++log "FIX07 发布源敏感文件/软链接预检通过"
++
++install -d -o root -g root -m 0755 "$DEPLOY_ROOT" "$DEPLOY_ROOT/releases"
++verify_deploy_root_control "$DEPLOY_ROOT" || fail "部署根目录权限不符合 root 控制要求"
++TARGET="$DEPLOY_ROOT/releases/$RELEASE_ID"
++if [[ -e "$TARGET" ]]; then
++  log "复用已存在 release 目录 $TARGET"
++else
++  install -d -o root -g root -m 0755 "$TARGET"
++  cp -a "$RELEASE_SRC/." "$TARGET/"
++fi
++log "安装服务端生产依赖（npm ci --omit=dev，以 root 构建，随后收敛只读权限）"
++(cd "$TARGET/server" && PATH="$NODE_ROOT/current/bin:$PATH" npm ci --omit=dev --no-audit --no-fund)
++# FIX07 真实预发演练发现：依赖包 README/CHANGELOG 中的示例私钥/示例连接串会触发发布敏感扫描误报。
++# 运行时不读取依赖文档，安装后裁剪第三方 markdown 文档再进入最终安全门禁；不改动依赖代码，不放宽扫描规则。
++if [[ -d "$TARGET/server/node_modules" ]]; then
++  find "$TARGET/server/node_modules" -type f \( -iname 'README*.md' -o -iname 'CHANGELOG*.md' -o -iname 'HISTORY*.md' \) -delete
++fi
++"$NODE_BIN" --check "$TARGET/server/app.js"
++
++# 关键修复：代码树 root 所有、运行账号只读；绝不 chown ubuntu:ubuntu release 目录。
++harden_release_tree "$TARGET" || fail "release 权限收敛失败"
++verify_release_tree_root_owned "$TARGET" || fail "release 所有权/写权限校验失败"
++verify_runtime_cannot_modify_release "$TARGET" "$RUN_USER" || fail "运行账号写权限实测未通过（拒绝继续）"
++log "release 权限校验通过：root:root 只读，$RUN_USER 无法修改/删除/创建代码"
++
++# FIX07：对安装后的最终 release 再执行软链接逃逸（逐跳+realpath）与敏感文件（文件名+权限+内容）门禁。
++verify_release_tree_security "$TARGET" "$NODE_BIN" "${HSE_SECURITY_REPORT_DIR:-}" || fail "FIX07 release 树安全门禁未通过，拒绝发布"
++log "FIX07 release 树安全门禁通过：软链接全部在 release 根内且 root 只读；未发现敏感文件/密钥/凭据"
++
++if [[ -L "$DEPLOY_ROOT/current" ]]; then
++  PREV="$(readlink -f "$DEPLOY_ROOT/current" || true)"
++  if [[ -n "$PREV" ]]; then
++    printf '%s\n' "$PREV" > "$DEPLOY_ROOT/previous_release"
++    chown root:root "$DEPLOY_ROOT/previous_release"
++    chmod 0644 "$DEPLOY_ROOT/previous_release"
++  fi
++fi
++ln -sfn "$TARGET" "$DEPLOY_ROOT/current"
++chown -h root:root "$DEPLOY_ROOT/current"
++ensure_runtime_data_dirs "$DATA_ROOT" "$RUN_USER" "$RUN_GROUP" || fail "运行数据目录准备失败"
++verify_deploy_root_control "$DEPLOY_ROOT" || fail "current/previous_release 根目录权限异常"
++
++UNIT_SRC="$TARGET/deploy/fix07/hse-production.service.template"
++[[ -f "$UNIT_SRC" ]] || fail "systemd 模板缺失：$UNIT_SRC"
++install -o root -g root -m 0644 "$UNIT_SRC" "/etc/systemd/system/$SERVICE_NAME"
++systemctl daemon-reload
++systemctl enable "$SERVICE_NAME"
++systemctl restart "$SERVICE_NAME"
++
++# 就绪检查：匿名健康仅证明进程存活；DB 就绪必须管理员 JWT 调 /api/postgres/status
++HEALTH_OK=0
++for i in $(seq 1 20); do
++  if curl -fsS --max-time 3 "http://${BIND_HOST}:${PORT}/api/health" > "/tmp/hse-production-health.json" 2>/dev/null; then
++    HEALTH_OK=1
++    break
++  fi
++  sleep 2
++done
++if [[ "$HEALTH_OK" != "1" ]]; then
++  journalctl -u "$SERVICE_NAME" -n 80 --no-pager || true
++  fail "匿名 /api/health 未返回 200；候选服务未就绪（未切流、未改旧 H5）"
++fi
++if grep -q '"database"' "/tmp/hse-production-health.json"; then
++  fail "匿名 /api/health 不应包含 database 详情（最小化响应被破坏）"
++fi
++CURL_CFG="$(mktemp)"
++trap 'rm -f "$CURL_CFG" /tmp/hse-production-health.json /tmp/hse-production-ready.json' EXIT
++chmod 600 "$CURL_CFG"
++printf 'header = "Authorization: Bearer %s"\n' "$(tr -d '\r\n' < "$TOKEN_FILE")" > "$CURL_CFG"
++READY_CODE="$(curl -sS --max-time 8 -o /tmp/hse-production-ready.json -w '%{http_code}' --config "$CURL_CFG" "http://${BIND_HOST}:${PORT}/api/postgres/status" || true)"
++if [[ "$READY_CODE" != "200" ]] || ! grep -q '"online":true' /tmp/hse-production-ready.json; then
++  journalctl -u "$SERVICE_NAME" -n 80 --no-pager || true
++  fail "DB 就绪探针失败（/api/postgres/status HTTP=$READY_CODE，未确认 online=true）；可人工执行 rollback-production.sh"
++fi
++
++H5_AFTER="$(systemctl is-active h5-mobile.service 2>/dev/null || true)"
++if [[ "$H5_BEFORE" == "active" && "$H5_AFTER" != "active" ]]; then
++  fail "检测到 h5-mobile.service 状态变化（部署脚本未触碰），立即人工排查；候选服务未切流"
++fi
++log "部署完成（仅候选服务；未改 Nginx/旧 H5/生产数据库）：$SERVICE_NAME @ $TARGET readiness=OK h5=${H5_AFTER:-unknown}"
++log "下一步：按审核后的 Nginx 变更单切换流量；回滚使用 deploy/fix07/rollback-production.sh"
+diff --git a/deploy/fix07/env.production.example b/deploy/fix07/env.production.example
+new file mode 100644
+index 00000000..e5d4fa7f
+--- /dev/null
++++ b/deploy/fix07/env.production.example
+@@ -0,0 +1,68 @@
++# HSE-PREPRODUCTION-FIX07 生产部署环境变量模板（候选，未在生产执行）
++# FIX07：本文件仅为占位模板，禁止写入真实密钥；生产秘密只来自外部受控 EnvironmentFile（/etc/hse-production.env root 0600）或 Secret Manager，发布目录不得携带生产密钥。
++# 安装：/etc/hse-production.env，root:root 0600；由审批安全通道注入，禁止提交 Git/证据包/日志。
++# 默认保守关闭全部后台调度器与外部同步；首个候选仅验证统一 HTTP API + PG 基础链路。
++
++NODE_ENV=production
++HOST=127.0.0.1
++PORT=8791
++SERVE_DIST=1
++FRONTEND_DIST_DIR=/opt/hse-production/current/web
++# FIX07：代码目录只读，日志必须写入独立可写数据目录（systemd ReadWritePaths=/var/lib/hse-production）
++LOG_DIR=/var/lib/hse-production/logs
++UPLOAD_DIR=/var/lib/hse-production/uploads
++ATTACHMENT_STORAGE_DRIVER=local
++ATTACHMENT_LOCAL_DIR=/var/lib/hse-production/attachments
++
++# ===== 腾讯云 PostgreSQL（唯一正式业务数据源）=====
++DB_HOST=
++DB_PORT=5432
++DB_NAME=
++DB_USER=
++DB_PASSWORD=
++DB_SSL=true
++DB_SSL_CA_PATH=
++DB_SSL_REJECT_UNAUTHORIZED=true
++DB_POOL_MAX=30
++DB_POOL_IDLE_TIMEOUT_MS=30000
++DB_POOL_CONNECTION_TIMEOUT_MS=5000
++
++# ===== 认证密钥（独立强随机，不能与旧 H5/飞书/微信共用）=====
++JWT_SECRET=
++JWT_REFRESH_SECRET=
++JWT_ACCESS_EXPIRES_IN=12h
++
++# ===== 同源前端 / CORS =====
++CORS_ORIGINS=https://__HSE_DOMAIN__
++CORS_ALLOW_ALL=false
++# TRUST_PROXY 留空使用代码默认数值 1；只有审核反代层数后才设置
++
++# ===== 后台调度器（默认全部关闭）=====
++SCHEDULER_ENABLED=false
++HEALTH_CHECK_ENABLED=false
++WPS_GRID_SYNC=false
++
++# ===== 飞书 Outbox Worker（真实租户联调前保持关闭）=====
++FEISHU_SYNC_ENABLED=false
++OUTBOX_IN_PROCESS_WORKER_ENABLED=false
++OUTBOX_WORKER_ENABLED=false
++FEISHU_SYNC_ALLOWED_TARGETS=
++FEISHU_OUTBOX_TARGET_MAP=
++FEISHU_APP_ID=
++FEISHU_APP_SECRET=
++FEISHU_BITABLE_APP_TOKEN=
++FEISHU_CLIENT_MODULE=
++OUTBOX_FIELD_RESOLVER_MODULE=
++OUTBOX_POLL_MS=3000
++OUTBOX_BATCH_SIZE=5
++OUTBOX_SHUTDOWN_TIMEOUT_MS=15000
++
++# ===== 微信小程序（缺失时 fail-closed 503；AppSecret 禁止进仓库/日志/证据）=====
++WX_MINIPROGRAM_APPID=
++WX_MINIPROGRAM_SECRET=
++
++# ===== COS 附件（隔离桶联调通过前保持 local）=====
++COS_SECRET_ID=
++COS_SECRET_KEY=
++COS_BUCKET=
++COS_REGION=
+diff --git a/deploy/fix07/hse-production-worker.service.template b/deploy/fix07/hse-production-worker.service.template
+new file mode 100644
+index 00000000..824e8125
+--- /dev/null
++++ b/deploy/fix07/hse-production-worker.service.template
+@@ -0,0 +1,45 @@
++# HSE-PREPRODUCTION-FIX07 独立 Outbox Worker systemd 单元模板（默认不启用）
++# 前置条件：真实飞书测试租户联调与生产目标表白名单审批；FEISHU_SYNC_ENABLED=true 且补齐 Worker 配置。
++# 仅独立进程运行，不嵌入 HTTP 服务（OUTBOX_IN_PROCESS_WORKER_ENABLED 必须保持 false）。
++# FIX07：Worker 同样以 ubuntu 运行，只读 release、仅数据目录可写（日志写入 LOG_DIR）。
++
++[Unit]
++Description=HSE Feishu Outbox Worker (PG to Feishu display replica, standalone, FIX07 hardened)
++After=network-online.target
++Wants=network-online.target
++
++[Service]
++Type=simple
++User=ubuntu
++Group=ubuntu
++WorkingDirectory=/opt/hse-production/current/server
++EnvironmentFile=/etc/hse-production.env
++ExecStart=/opt/hse-node22/current/bin/node /opt/hse-production/current/server/scripts/run-outbox-worker.cjs
++Restart=always
++RestartSec=10
++KillSignal=SIGTERM
++TimeoutStopSec=30
++UMask=0027
++NoNewPrivileges=true
++PrivateTmp=true
++PrivateDevices=true
++ProtectSystem=strict
++ProtectHome=true
++ReadWritePaths=/var/lib/hse-production
++ProtectKernelTunables=true
++ProtectKernelModules=true
++ProtectKernelLogs=true
++ProtectControlGroups=true
++ProtectClock=true
++ProtectHostname=true
++RestrictSUIDSGID=true
++RestrictNamespaces=true
++LockPersonality=true
++CapabilityBoundingSet=
++AmbientCapabilities=
++StandardOutput=journal
++StandardError=journal
++SyslogIdentifier=hse-production-worker
++
++[Install]
++WantedBy=multi-user.target
+diff --git a/deploy/fix07/hse-production.service.template b/deploy/fix07/hse-production.service.template
+new file mode 100644
+index 00000000..ff32e921
+--- /dev/null
++++ b/deploy/fix07/hse-production.service.template
+@@ -0,0 +1,50 @@
++# HSE-PREPRODUCTION-FIX07 生产 API systemd 单元模板（候选草案，未在生产执行）
++# 安装位置：/etc/systemd/system/hse-production.service
++# 前置条件：approved release 位于 /opt/hse-production/releases/<id>，root:root 只读，current 软链 root 持有；
++#           /etc/hse-production.env root:root 0600（仅 root 可读，systemd 以 root 读取后注入进程）；
++#           Node 22.23.2 并行安装于 /opt/hse-node22/current。
++# 安全边界：不修改/不重启旧 h5-mobile.service；不自动迁移；不包含任何密钥值。
++# FIX07 权限加固：ProtectSystem=strict + ReadWritePaths 仅数据目录；运行账号 ubuntu 对 release 只读。
++
++[Unit]
++Description=HSE Unified Express API (Production Candidate, FIX07 hardened)
++After=network-online.target
++Wants=network-online.target
++
++[Service]
++Type=simple
++User=ubuntu
++Group=ubuntu
++WorkingDirectory=/opt/hse-production/current/server
++EnvironmentFile=/etc/hse-production.env
++# LOG_DIR 由 env 指向 /var/lib/hse-production/logs；代码/静态资源在只读 release 中
++ExecStart=/opt/hse-node22/current/bin/node /opt/hse-production/current/server/app.js
++Restart=always
++RestartSec=5
++KillSignal=SIGTERM
++TimeoutStopSec=40
++LimitNOFILE=65535
++UMask=0027
++NoNewPrivileges=true
++PrivateTmp=true
++PrivateDevices=true
++ProtectSystem=strict
++ProtectHome=true
++ReadWritePaths=/var/lib/hse-production
++ProtectKernelTunables=true
++ProtectKernelModules=true
++ProtectKernelLogs=true
++ProtectControlGroups=true
++ProtectClock=true
++ProtectHostname=true
++RestrictSUIDSGID=true
++RestrictNamespaces=true
++LockPersonality=true
++CapabilityBoundingSet=
++AmbientCapabilities=
++StandardOutput=journal
++StandardError=journal
++SyslogIdentifier=hse-production
++
++[Install]
++WantedBy=multi-user.target
+diff --git a/deploy/fix07/lib/release-permissions.sh b/deploy/fix07/lib/release-permissions.sh
+new file mode 100755
+index 00000000..22557627
+--- /dev/null
++++ b/deploy/fix07/lib/release-permissions.sh
+@@ -0,0 +1,140 @@
++#!/usr/bin/env bash
++# FIX07 发布目录权限收敛公共函数。
++# 约束：应用代码目录 root:root 所有，运行账号只读/可执行，不得写代码目录；运行数据目录单独授权给运行账号。
++# 本文件只应由 root 发布流程 source；所有失败均 fail-closed。
++
++hse_perm_fail() { printf '[fix07-perm][FAIL] %s\n' "$*" >&2; return 1; }
++
++# 将 release 目录收敛为 root:root 所有、运行账号只读（目录 0755，文件 0644/0755）。
++harden_release_tree() {
++  local target="$1"
++  [[ -d "$target" ]] || { hse_perm_fail "release 目录不存在: $target"; return 1; }
++  [[ "$(id -u)" -eq 0 ]] || { hse_perm_fail "收敛 release 权限需要 root"; return 1; }
++  chown -R root:root "$target"
++  find "$target" -xdev -type d -exec chmod 0755 {} +
++  # 保留已有可执行文件的执行位（先识别再归一化权限，禁止组/其他写）。
++  find "$target" -xdev -type f -perm /111 -exec chmod 0755 {} +
++  find "$target" -xdev -type f ! -perm /111 -exec chmod 0644 {} +
++  chmod 0755 "$target"
++}
++
++# 校验 release 目录全树 root:root 所有，且无 group/other 写权限；任何偏差直接失败，不自动放宽。
++verify_release_tree_root_owned() {
++  local target="$1"
++  [[ -d "$target" ]] || { hse_perm_fail "release 目录不存在: $target"; return 1; }
++  local bad badlink
++  bad="$(find "$target" -xdev ! -type l \( ! -user root -o ! -group root -o -perm /022 \) -print -quit 2>/dev/null || true)"
++  badlink="$(find "$target" -xdev -type l \( ! -user root -o ! -group root \) -print -quit 2>/dev/null || true)"
++  if [[ -n "$bad" ]]; then
++    hse_perm_fail "release 目录存在非 root 所有或组/其他可写对象: $bad"
++    return 1
++  fi
++  if [[ -n "$badlink" ]]; then
++    hse_perm_fail "release 目录存在非 root 持有的软链接: $badlink"
++    return 1
++  fi
++}
++
++# 校验运行账号不能修改/替换 release 内应用代码（实际以运行账号尝试写测试，不可写才通过）。
++verify_runtime_cannot_modify_release() {
++  local target="$1" run_user="${2:-ubuntu}"
++  [[ -d "$target" ]] || { hse_perm_fail "release 目录不存在: $target"; return 1; }
++  id -u "$run_user" >/dev/null 2>&1 || { hse_perm_fail "运行账号不存在: $run_user"; return 1; }
++  command -v runuser >/dev/null 2>&1 || { hse_perm_fail "缺少 runuser，无法进行运行账号写权限实测"; return 1; }
++  if runuser -u "$run_user" -- test -w "$target" 2>/dev/null; then
++    hse_perm_fail "运行账号 $run_user 可写 release 根目录: $target"
++    return 1
++  fi
++  if runuser -u "$run_user" -- test -w "$target/server/app.js" 2>/dev/null; then
++    hse_perm_fail "运行账号 $run_user 可写应用入口 server/app.js"
++    return 1
++  fi
++  # 实际尝试写文件与替换入口；必须全部失败。
++  if runuser -u "$run_user" -- sh -c 'printf x >> "$1/server/app.js"' sh "$target" 2>/dev/null; then
++    hse_perm_fail "运行账号 $run_user 实际写入 app.js 成功"
++    return 1
++  fi
++  if runuser -u "$run_user" -- sh -c 'touch "$1/server/.hse-writable-probe"' sh "$target" 2>/dev/null; then
++    rm -f "$target/server/.hse-writable-probe"
++    hse_perm_fail "运行账号 $run_user 实际在应用目录创建文件成功"
++    return 1
++  fi
++  if runuser -u "$run_user" -- sh -c 'rm -f "$1/server/app.js"' sh "$target" 2>/dev/null; then
++    hse_perm_fail "运行账号 $run_user 实际删除 app.js 成功"
++    return 1
++  fi
++  # 运行账号必须仍然可读取代码。
++  runuser -u "$run_user" -- test -r "$target/server/app.js" || { hse_perm_fail "运行账号 $run_user 无法读取 app.js"; return 1; }
++}
++
++# 创建/收敛运行数据目录：DATA_ROOT root 所有只读遍历；uploads/attachments/logs 单独授权运行账号可写。
++ensure_runtime_data_dirs() {
++  local data_root="$1" run_user="${2:-ubuntu}" run_group="${3:-ubuntu}"
++  install -d -o root -g root -m 0755 "$data_root"
++  local d
++  for d in uploads attachments logs; do
++    install -d -o "$run_user" -g "$run_group" -m 0750 "$data_root/$d"
++    chown -R "$run_user:$run_group" "$data_root/$d"
++  done
++}
++
++# 校验 current/previous 软链接及部署根目录由 root 持有，运行账号不可替换。
++verify_deploy_root_control() {
++  local deploy_root="$1"
++  [[ -d "$deploy_root" ]] || { hse_perm_fail "部署根目录不存在: $deploy_root"; return 1; }
++  local bad badlink
++  bad="$(find "$deploy_root" -maxdepth 1 ! -type l \( ! -user root -o ! -group root -o -perm /022 \) -print -quit 2>/dev/null || true)"
++  badlink="$(find "$deploy_root" -maxdepth 1 -type l \( ! -user root -o ! -group root \) -print -quit 2>/dev/null || true)"
++  if [[ -n "$bad" ]]; then
++    hse_perm_fail "部署根目录存在非 root 或组/其他可写对象: $bad"
++    return 1
++  fi
++  if [[ -n "$badlink" ]]; then
++    hse_perm_fail "部署根目录存在非 root 持有的软链接: $badlink"
++    return 1
++  fi
++}
++
++# ===================== FIX07 发布树安全校验 =====================
++
++# 调用只读 Node 验证器执行软链接逃逸/断链/循环/外部链接拒绝校验；失败一律拒绝发布。
++verify_release_symlinks_safe() {
++  local target="$1" node_bin="${2:-node}" report="${3:-}"
++  local script="${SCRIPT_DIR}/release-tree-security.cjs"
++  [[ -d "$target" ]] || { hse_perm_fail "release 目录不存在: $target"; return 1; }
++  [[ -f "$script" ]] || { hse_perm_fail "缺少发布树安全验证器: $script"; return 1; }
++  command -v "$node_bin" >/dev/null 2>&1 || [[ -x "$node_bin" ]] || { hse_perm_fail "缺少 Node 运行时: $node_bin"; return 1; }
++  local args=(symlinks --root "$target")
++  [[ -n "$report" ]] && args+=(--json "$report")
++  if ! "$node_bin" "$script" "${args[@]}" >/dev/null; then
++    hse_perm_fail "release 软链接安全校验失败（外部链接/断链/循环/非 root 所有/组或其他可写均拒绝）: $target"
++    return 1
++  fi
++}
++
++# 调用只读 Node 验证器执行文件名+权限+内容三重敏感信息扫描；发现敏感文件/密钥/口令字面量即拒绝发布。
++verify_release_sensitive_files() {
++  local target="$1" node_bin="${2:-node}" report="${3:-}"
++  local script="${SCRIPT_DIR}/release-tree-security.cjs"
++  [[ -d "$target" ]] || { hse_perm_fail "release 目录不存在: $target"; return 1; }
++  [[ -f "$script" ]] || { hse_perm_fail "缺少发布树安全验证器: $script"; return 1; }
++  command -v "$node_bin" >/dev/null 2>&1 || [[ -x "$node_bin" ]] || { hse_perm_fail "缺少 Node 运行时: $node_bin"; return 1; }
++  local args=(secrets --root "$target")
++  [[ -n "$report" ]] && args+=(--json "$report")
++  if ! "$node_bin" "$script" "${args[@]}" >/dev/null; then
++    hse_perm_fail "release 敏感文件扫描未通过（.env/私钥/云密钥/Token/数据库口令/凭据文件/危险权限均拒绝）: $target"
++    return 1
++  fi
++}
++
++# 发布前统一安全门禁：不修改任何文件，仅校验；输出报告路径由 HSE_SECURITY_REPORT_DIR 控制（可选）。
++verify_release_tree_security() {
++  local target="$1" node_bin="${2:-node}" report_dir="${3:-}"
++  local s_args=() r_args=()
++  if [[ -n "$report_dir" ]]; then
++    install -d -o root -g root -m 0755 "$report_dir"
++    s_args=(--json "$report_dir/release-symlink-security.json")
++  fi
++  verify_release_symlinks_safe "$target" "$node_bin" "${s_args[1]:-}" || return 1
++  verify_release_sensitive_files "$target" "$node_bin" || return 1
++}
+\ No newline at end of file
+diff --git a/deploy/fix07/nginx-hse-production.conf.template b/deploy/fix07/nginx-hse-production.conf.template
+new file mode 100644
+index 00000000..afdfc1a7
+--- /dev/null
++++ b/deploy/fix07/nginx-hse-production.conf.template
+@@ -0,0 +1,111 @@
++# =====================================================================
++# HSE-PREPRODUCTION-FIX05 Nginx 生产反向代理草案（未在真实腾讯云验证/未应用）
++# 安全边界：
++#   * 不得直接覆盖/修改现有 h5-mobile 的 Nginx server 块、/opt/h5-mobile 或证书。
++#   * 应用前必须在腾讯云只读盘点 /etc/nginx 全部配置、现有 server_name/location 顺序、TLS 证书路径、
++#     旧 H5 与旧小程序实际调用的 /api/* 路由；输出只读审计记录并经变更审批。
++#   * 与旧 H5 同域（njbkxxhpt.cn）时，必须保留旧 /api/mobile/*（非 v1、非 auth）到旧上游的精确 location，
++#     否则会中断线上旧小程序；新路径 /api/mobile/v1/、/api/mobile/auth/、/api/wechat-auth/ 优先更长前缀到 Express。
++#   * 若无法确认旧 H5 路由全集，优先为 Express 申请独立子域（如 hse.__DOMAIN__）并单独证书，避免改动旧站点。
++# 占位符（部署审批后替换）：
++#   __HSE_DOMAIN__           新统一入口域名（需 HTTPS 证书覆盖）
++#   __TLS_CERT__ / __TLS_KEY__ 证书路径（不得复用未审批证书）
++#   __PRODUCTION_WEB_ROOT__  Vben 构建产物目录（如 /opt/hse-production/current/web）
++#   __LEGACY_H5_UPSTREAM__   现有旧 H5/旧 API 上游（只读盘点后填写；若独立子域则不需要该 location）
++# =====================================================================
++
++upstream hse_production_api {
++    server 127.0.0.1:8791;
++    keepalive 32;
++}
++
++map $http_upgrade $hse_connection_upgrade {
++    default upgrade;
++    ''      close;
++}
++
++server {
++    listen 80;
++    server_name __HSE_DOMAIN__;
++    return 301 https://$host$request_uri;
++}
++
++server {
++    listen 443 ssl http2;
++    server_name __HSE_DOMAIN__;
++
++    ssl_certificate     __TLS_CERT__;
++    ssl_certificate_key __TLS_KEY__;
++    ssl_protocols TLSv1.2 TLSv1.3;
++    ssl_prefer_server_ciphers off;
++    ssl_session_cache shared:HSE_SSL:10m;
++    ssl_session_timeout 1d;
++
++    # 与 app.js express.json 10mb 限额匹配；附件上传按实际业务上限另行审批，不放大到无限
++    client_max_body_size 12m;
++    proxy_http_version 1.1;
++    proxy_set_header Host $host;
++    proxy_set_header X-Real-IP $remote_addr;
++    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
++    proxy_set_header X-Forwarded-Proto $scheme;
++    proxy_set_header Connection "";
++
++    # ----- 新统一 Express 移动端入口（更长前缀，必须位于旧 /api/mobile/ 之前；Nginx 按最长前缀匹配） -----
++    location ^~ /api/mobile/v1/ {
++        proxy_pass http://hse_production_api;
++        proxy_read_timeout 60s;
++    }
++    location = /api/mobile/v1 {
++        proxy_pass http://hse_production_api;
++        proxy_read_timeout 60s;
++    }
++    location ^~ /api/mobile/auth/ {
++        proxy_pass http://hse_production_api;
++        proxy_read_timeout 60s;
++    }
++    location ^~ /api/wechat-auth/ {
++        proxy_pass http://hse_production_api;
++        proxy_read_timeout 60s;
++    }
++
++    # ----- 旧 H5/旧小程序既有 API（仅在“与旧 H5 同域”且只读盘点确认上游后保留；独立子域请删除本段） -----
++    # location ^~ /api/mobile/ {
++    #     proxy_pass __LEGACY_H5_UPSTREAM__;
++    # }
++
++    # ----- 新统一 Express 其余 HTTP API -----
++    location = /api/health {
++        proxy_pass http://hse_production_api;
++        proxy_read_timeout 10s;
++    }
++    location = /api/postgres/status {
++        proxy_pass http://hse_production_api;
++        proxy_read_timeout 10s;
++    }
++    location ^~ /api/ {
++        proxy_pass http://hse_production_api;
++        proxy_read_timeout 60s;
++        proxy_send_timeout 60s;
++    }
++    location ^~ /uploads/ {
++        proxy_pass http://hse_production_api;
++        proxy_read_timeout 60s;
++    }
++    location = /metrics {
++        proxy_pass http://hse_production_api;
++        proxy_read_timeout 10s;
++    }
++    location /ws {
++        proxy_pass http://hse_production_api;
++        proxy_set_header Upgrade $http_upgrade;
++        proxy_set_header Connection $hse_connection_upgrade;
++        proxy_read_timeout 3600s;
++    }
++
++    # ----- 生产前端静态 SPA（Vben 构建产物；与 /api 同源） -----
++    location / {
++        root __PRODUCTION_WEB_ROOT__;
++        index index.html;
++        try_files $uri $uri/ /index.html;
++    }
++}
+diff --git a/deploy/fix07/release-tree-security.cjs b/deploy/fix07/release-tree-security.cjs
+new file mode 100644
+index 00000000..c73d4af1
+--- /dev/null
++++ b/deploy/fix07/release-tree-security.cjs
+@@ -0,0 +1,314 @@
++#!/usr/bin/env node
++'use strict';
++/**
++ * FIX07 发布树安全验证器（只读、不修改 release 内容）
++ *
++ * 子命令：
++ *   symlinks --root <releaseRoot> [--json <report>]
++ *     完整递归枚举软链接，逐条解析链接链与最终 canonical realpath：
++ *       - 拒绝断链、循环、非 root 持有、链接或其路径组件组/其他可写；
++ *       - 拒绝最终目标或任何中间跳转目标位于 release 根之外（外部链接一律拒绝，不依赖目标权限）；
++ *       - 仅允许最终目标为 release 根内的普通文件或目录。
++ *   secrets --root <releaseRoot> [--json <report>]
++ *     文件名 + 权限 + 内容三重敏感信息扫描；明确模板白名单，白名单文件仍做内容扫描。
++ *   all --root <releaseRoot> [--json-dir <dir>]
++ */
++const fs = require('fs');
++const path = require('path');
++
++const PRIVATE_KEY_RE = /-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----/;
++const OPENSSH_KEY_RE = /-----BEGIN OPENSSH PRIVATE KEY-----/;
++const SECRET_CONTENT_RULES = [
++  { id: 'PRIVATE_KEY_BLOCK', re: PRIVATE_KEY_RE, detail: 'PEM/OpenSSH 私钥块' },
++  { id: 'OPENSSH_PRIVATE_KEY', re: OPENSSH_KEY_RE, detail: 'OpenSSH 私钥块' },
++  { id: 'AWS_ACCESS_KEY_ID', re: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/, detail: 'AWS Access Key ID 形态' },
++  { id: 'TENCENT_SECRET_ID', re: /\bAKID[0-9A-Za-z]{13,}\b/, detail: '腾讯云 SecretId 形态' },
++  { id: 'GITHUB_TOKEN', re: /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{30,}\b|github_pat_[A-Za-z0-9_]{30,}/, detail: 'GitHub Token 形态' },
++  { id: 'SLACK_TOKEN', re: /xox[baprs]-[A-Za-z0-9-]{10,}/, detail: 'Slack Token 形态' },
++  { id: 'OPENAI_STYLE_KEY', re: /\bsk-[A-Za-z0-9_-]{20,}\b/, detail: 'sk- 长密钥形态' },
++  { id: 'GOOGLE_API_KEY', re: /AIza[0-9A-Za-z_-]{35}/, detail: 'Google API Key 形态' },
++  { id: 'BEARER_TOKEN_LITERAL', re: /\bBearer\s+[A-Za-z0-9._~+/=-]{20,}/, detail: '字面量 Bearer Token' },
++  { id: 'DB_URL_WITH_PASSWORD', re: /\b(?:postgres(?:ql)?|mysql|mariadb|redis|mongodb(?:\+srv)?):\/\/[^:\s/@]+:[^@\s/]{4,}@/, detail: '含口令的数据库/缓存连接串' },
++];
++// 允许 JS/TS 的 const/let/var 声明前缀；否则 `const API_TOKEN = '...'` 会漏检。
++const JS_DECL_PREFIX = '(?:(?:export[ \\t]+)?(?:const|let|var)[ \\t]+)?';
++const DB_PASSWORD_ASSIGN_RE = new RegExp('^[ \\t]*' + JS_DECL_PREFIX + '(DB_PASSWORD|PGPASSWORD|POSTGRES_PASSWORD|DATABASE_PASSWORD|MYSQL_PASSWORD|REDIS_PASSWORD|DB_PASS)[ \\t]*=[ \\t]*(.*?)[ \\t]*$', 'gim');
++const GENERIC_SECRET_ASSIGN_RE = new RegExp('^[ \\t]*' + JS_DECL_PREFIX + '["\\\']?(API_TOKEN|API_KEY|APP_SECRET|APPSECRET|CLIENT_SECRET|SECRET_KEY|ACCESS_KEY_SECRET|ACCESS_KEY_ID|JWT_SECRET|JWT_REFRESH_SECRET|ENCRYPTION_KEY|WPS_APP_SECRET|FEISHU_APP_SECRET|COS_SECRET_KEY|COS_SECRET_ID|TENCENT_SECRET_KEY)["\\\']?[ \\t]*[:=][ \\t]*["\\\']?([^"\\\'\\s#]+)', 'gim');
++const PLACEHOLDER_RE = /^(?:$|<[^>]*>|\$\{[^}]*\}|\$[A-Z_][A-Z0-9_]*|\*{3,}|x{3,}|\.{3,}|your[-_].*|changeme|change[-_]?me|example.*|placeholder.*|dummy.*|test[-_]?only|replace[-_]?me|todo|none|null|undefined|__[A-Z0-9_]+__)$/i;
++
++function isPlaceholder(value) {
++  const v = String(value || '').trim().replace(/^["']|["']$/g, '');
++  if (!v) return true;
++  if (PLACEHOLDER_RE.test(v)) return true;
++  if (/[<>]/.test(v) && /(?:your|example|placeholder|change|<.*>)/i.test(v)) return true;
++  return false;
++}
++
++const TEMPLATE_WHITELIST = new Set(['.env.example', '.env.sample', '.env.template', 'env.production.example']);
++const PRIVATE_KEY_FILENAME_RE = /^(?:id_(?:rsa|dsa|ecdsa|ed25519)|.*\.(?:key|pem|p12|pfx|jks|keystore|ppk))$/i;
++const CREDENTIAL_FILENAME_RE = /^(?:credentials(?:\.json)?|.*service[-_]?account.*\.json|secrets?\.(?:json|ya?ml|txt)|auth\.json|htpasswd|\.htpasswd|shadow)$/i;
++const PASSWORD_FILE_RE = /^(?:accounts?\.(?:txt|csv|json|ini)|.*password.*\.(?:txt|csv|json|ini))$/i;
++const BINARY_EXT = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.ico', '.woff', '.woff2', '.ttf', '.eot', '.pdf', '.zip', '.gz', '.tar', '.xz', '.map', '.mp4', '.mp3', '.wasm']);
++const POSIX = process.platform !== 'win32';
++
++function fail(msg) { console.error('[fix07-security][FAIL] ' + msg); process.exit(2); }
++function parseArg(name, def) {
++  const i = process.argv.indexOf(name);
++  return i > 0 && process.argv[i + 1] ? process.argv[i + 1] : def;
++}
++function walk(root, rel = '', out = []) {
++  const abs = rel ? path.join(root, rel) : root;
++  const ents = fs.readdirSync(abs, { withFileTypes: true });
++  for (const ent of ents) {
++    if (ent.name === '.git') continue;
++    const r = rel ? path.join(rel, ent.name) : ent.name;
++    const st = fs.lstatSync(path.join(root, r));
++    out.push({ rel: r.replace(/\\/g, '/'), abs: path.join(root, r), st });
++    if (st.isDirectory()) walk(root, r, out);
++  }
++  return out;
++}
++function isWithin(root, p) {
++  const rel = path.relative(root, p);
++  return rel === '' || (!!rel && !rel.startsWith('..') && !path.isAbsolute(rel));
++}
++function checkOwnerAndMode(st, rootUid, label, errors, { isSymlink = false } = {}) {
++  const mode = st.mode & 0o7777;
++  if (typeof rootUid === 'number' && st.uid !== 0) errors.push(`${label}: 非 root 持有 uid=${st.uid}`);
++  if (typeof rootUid === 'number' && st.gid !== 0) errors.push(`${label}: 非 root 组 gid=${st.gid}`);
++  if (!isSymlink) {
++    if ((mode & 0o022) !== 0) errors.push(`${label}: 组或其他用户可写 mode=${mode.toString(8)}`);
++    if ((mode & 0o6000) !== 0) errors.push(`${label}: 存在 setuid/setgid 位 mode=${mode.toString(8)}`);
++  }
++}
++function verifySymlink(rootReal, entry) {
++  const errors = [];
++  const linkAbs = entry.abs;
++  const report = { path: entry.rel, rawTarget: null, resolved: null, hops: [], status: 'PASS', reason: null };
++  if (typeof entry.st.uid === 'number') {
++    if (entry.st.uid !== 0) errors.push(`软链接非 root 持有 uid=${entry.st.uid}`);
++    if (entry.st.gid !== 0) errors.push(`软链接非 root 组 gid=${entry.st.gid}`);
++  }
++  let raw = null;
++  try { raw = fs.readlinkSync(linkAbs); } catch (e) { errors.push('读取软链接失败: ' + e.code); }
++  report.rawTarget = raw;
++  if (raw) {
++    const visited = new Set();
++    let rel = path.relative(rootReal, linkAbs).split(path.sep).filter(Boolean);
++    let resolved = rootReal;
++    let steps = 0;
++    let ok = true;
++    while (rel.length > 0) {
++      if (++steps > 80) { errors.push('链接解析超过最大步数（疑似循环/过长链）'); ok = false; break; }
++      const comp = rel[0];
++      const candidate = path.join(resolved, comp);
++      let st;
++      try { st = fs.lstatSync(candidate); } catch (e) { errors.push(`链接目标不存在/断链(${e.code}): ${candidate}`); ok = false; break; }
++      if (typeof st.uid === 'number') {
++        if (st.uid !== 0 || st.gid !== 0) errors.push(`链接目标路径组件非 root 所有: ${candidate} uid=${st.uid} gid=${st.gid}`);
++        if (!st.isSymbolicLink() && ((st.mode & 0o022) !== 0)) errors.push(`链接目标路径组件组/其他可写: ${candidate} mode=${(st.mode & 0o7777).toString(8)}`);
++      }
++      if (st.isSymbolicLink()) {
++        if (visited.has(candidate)) { errors.push('循环链接: ' + candidate); ok = false; break; }
++        visited.add(candidate);
++        let t;
++        try { t = fs.readlinkSync(candidate); } catch (e) { errors.push(`解析链接失败(${e.code}): ${candidate}`); ok = false; break; }
++        const next = path.resolve(path.dirname(candidate), t);
++        report.hops.push({ from: path.relative(rootReal, candidate).replace(/\\/g, '/'), to: next, raw: t });
++        if (!isWithin(rootReal, next)) { errors.push(`链接跳转目标在 release 根之外: ${next}`); ok = false; break; }
++        // 保留符号链接后剩余路径组件（例如 server-link/app.js 中的 app.js），从根重新逐组件解析。
++        rel = path.relative(rootReal, next).split(path.sep).filter(Boolean).concat(rel.slice(1));
++        resolved = rootReal;
++        continue;
++      }
++      resolved = candidate;
++      rel = rel.slice(1);
++    }
++    if (ok) {
++      let finalSt;
++      try { finalSt = fs.lstatSync(resolved); } catch (e) { errors.push(`最终目标不存在(${e.code}): ${resolved}`); ok = false; }
++      if (ok) {
++        report.resolved = path.relative(rootReal, resolved).replace(/\\/g, '/') || '.';
++        if (!finalSt.isFile() && !finalSt.isDirectory()) errors.push('链接最终目标不是普通文件或目录');
++        try {
++          const real = fs.realpathSync(linkAbs);
++          if (!isWithin(rootReal, real)) errors.push(`canonical realpath 在 release 根之外: ${real}`);
++          if (path.resolve(real) !== path.resolve(resolved)) errors.push(`canonical realpath 与逐跳解析结果不一致: ${real} != ${resolved}`);
++        } catch (e) { errors.push(`realpath 解析失败(${e.code})`); }
++      }
++    }
++  }
++  report.errors = errors;
++  if (errors.length) { report.status = 'REJECT'; report.reason = errors[0]; }
++  return report;
++}
++function cmdSymlinks(rootArg, jsonOut) {
++  const root = path.resolve(rootArg);
++  if (!fs.existsSync(root)) fail('release 根不存在: ' + root);
++  const rootReal = fs.realpathSync(root);
++  const entries = walk(rootReal);
++  const symlinks = [];
++  const rejected = [];
++  for (const e of entries) {
++    const isLink = e.st.isSymbolicLink() || (e.st.isFile() && (e.st.mode & 0o170000) === 0o120000);
++    if (!isLink) continue;
++    const r = verifySymlink(rootReal, e);
++    symlinks.push(r);
++    if (r.status !== 'PASS') rejected.push(r);
++  }
++  const result = {
++    schema: 'hse.fix07.release-symlink-security.v1',
++    generatedAt: new Date().toISOString(),
++    root: rootReal,
++    scannedEntries: entries.length,
++    symlinkCount: symlinks.length,
++    rejectedCount: rejected.length,
++    passed: rejected.length === 0,
++    note: '外部链接一律拒绝，不因目标权限安全而放行；多级链接逐跳校验并在最后核对 canonical realpath。',
++    symlinks,
++  };
++  if (jsonOut) { fs.mkdirSync(path.dirname(path.resolve(jsonOut)), { recursive: true }); fs.writeFileSync(jsonOut, JSON.stringify(result, null, 2) + '\n'); }
++  console.log(JSON.stringify(result, null, 2));
++  process.exit(result.passed ? 0 : 1);
++}
++
++function scanSecrets(rootArg, jsonOut) {
++  const root = path.resolve(rootArg);
++  if (!fs.existsSync(root)) fail('release 根不存在: ' + root);
++  const rootReal = fs.realpathSync(root);
++  const entries = walk(rootReal);
++  const findings = [];
++  const whitelistUsed = [];
++  const filesScanned = [];
++  for (const e of entries) {
++    const st = e.st;
++    if (st.isSymbolicLink()) continue; // 由 symlink 校验负责
++    if (!st.isFile()) continue;
++    const base = path.basename(e.rel);
++    const ext = path.extname(base).toLowerCase();
++    const mode = st.mode & 0o7777;
++    const isTemplate = TEMPLATE_WHITELIST.has(base);
++    filesScanned.push(e.rel);
++    // 权限检查（所有文件，仅 POSIX 有效）：组/其他可写、setuid/setgid 拒绝；模板不得可执行。
++    if (POSIX && (mode & 0o022) !== 0) findings.push({ path: e.rel, rule: 'PERMISSION_GROUP_OR_WORLD_WRITABLE', severity: 'REJECT', detail: `mode=${mode.toString(8)} 组或其他用户可写`, mode: mode.toString(8) });
++    if (POSIX && (mode & 0o6000) !== 0) findings.push({ path: e.rel, rule: 'PERMISSION_SETUID_OR_SETGID', severity: 'REJECT', detail: `mode=${mode.toString(8)} 含 setuid/setgid`, mode: mode.toString(8) });
++    if (POSIX && isTemplate && (mode & 0o111) !== 0) findings.push({ path: e.rel, rule: 'PERMISSION_TEMPLATE_EXECUTABLE', severity: 'REJECT', detail: `模板文件不得可执行 mode=${mode.toString(8)}`, mode: mode.toString(8) });
++    // 文件名检查
++    if (base === '.env' || (base.startsWith('.env.') && !isTemplate)) {
++      findings.push({ path: e.rel, rule: 'FILENAME_ENV_FILE', severity: 'REJECT', detail: '禁止发布 .env / .env.*（仅精确白名单模板例外）' });
++    }
++    if (PRIVATE_KEY_FILENAME_RE.test(base)) {
++      // 公钥文件 *.pub 不在上述正则中；此处为私钥/密钥库文件。
++      findings.push({ path: e.rel, rule: 'FILENAME_PRIVATE_KEY_MATERIAL', severity: 'REJECT', detail: '私钥/密钥库文件名禁止进入发布包' });
++    }
++    if (CREDENTIAL_FILENAME_RE.test(base)) {
++      findings.push({ path: e.rel, rule: 'FILENAME_CREDENTIALS_FILE', severity: 'REJECT', detail: '凭据/账号文件禁止进入发布包' });
++    }
++    if (PASSWORD_FILE_RE.test(base)) {
++      findings.push({ path: e.rel, rule: 'FILENAME_PASSWORD_FILE', severity: 'REJECT', detail: '疑似账号口令文件禁止进入发布包' });
++    }
++    if (isTemplate) whitelistUsed.push({ path: e.rel, whitelist: 'TEMPLATE_BASENAME_EXACT', contentStillScanned: true });
++    // 内容检查（含白名单模板）
++    if (BINARY_EXT.has(ext) && st.size > 2 * 1024 * 1024) continue;
++    let text = '';
++    try {
++      const fd = fs.openSync(e.abs, 'r');
++      const max = Math.min(st.size, 2 * 1024 * 1024);
++      const buf = Buffer.alloc(max);
++      fs.readSync(fd, buf, 0, max, 0);
++      fs.closeSync(fd);
++      text = buf.toString('utf8');
++    } catch (err) { findings.push({ path: e.rel, rule: 'READ_ERROR', severity: 'REJECT', detail: String(err.code || err.message) }); continue; }
++    for (const rule of SECRET_CONTENT_RULES) {
++      const m = text.match(rule.re);
++      if (!m) continue;
++      // DB 连接串口令占位符不判定为真实口令。
++      if (rule.id === 'DB_URL_WITH_PASSWORD') {
++        const pw = (m[0].match(/:\/\/([^:]+):([^@]+)@/) || [])[2] || '';
++        if (isPlaceholder(pw)) continue;
++      }
++      if (rule.id === 'BEARER_TOKEN_LITERAL') {
++        const tok = m[0].replace(/^Bearer\s+/i, '');
++        if (isPlaceholder(tok) || /^(?:your|example|placeholder|test)/i.test(tok)) continue;
++      }
++      findings.push({ path: e.rel, rule: rule.id, severity: 'REJECT', detail: rule.detail, matchPreview: String(m[0]).slice(0, 24).replace(/\s+/g, ' ') + '…' });
++    }
++    for (const re of [DB_PASSWORD_ASSIGN_RE, GENERIC_SECRET_ASSIGN_RE]) {
++      re.lastIndex = 0;
++      let m;
++      while ((m = re.exec(text)) !== null) {
++        const key = m[1];
++        const val = m[2];
++        if (isPlaceholder(val)) continue;
++        if (/^(?:process\.env|os\.environ|env\.|import\.meta\.env)/i.test(val)) continue;
++        // 误报处理（FIX07 真实候选扫描校准）：仅排除明确的运行时代码引用形态，
++        // 例如 String(appSecretOption || env.FEISHU_APP_SECRET || '')、CONF.appSecret；真实字面量仍拒绝。
++        if (val.includes('(')) continue; // 函数调用/构造表达式（String(...)、crypto.randomBytes(...)、require(...)）不是字面量
++
++        if (/^(?:String|Number|Boolean|JSON\.parse)\(/.test(val)) continue;
++        if (val.includes('||') || val.includes('??')) continue;
++        if (/^(?:CONF|CONFIG|config|cfg|options|secrets)\./.test(val)) continue;
++        // JS 对象/变量引用（如 appSecret: appSecretOption,）不是字面量；仅当值后紧跟逗号/分号/右括号时排除。
++        if (/^[A-Za-z_$][\w$]*[,;)]$/.test(val)) continue;
++        findings.push({ path: e.rel, rule: 'SECRET_LITERAL_ASSIGNMENT', severity: 'REJECT', detail: `${key} 被赋值为非占位符字面量`, matchPreview: `${key}=${String(val).slice(0, 3)}***` });
++      }
++    }
++  }
++  // 去重（同一文件同一规则多次命中只保留一条）
++  const dedup = []; const seen = new Set();
++  for (const f of findings) { const k = f.path + '|' + f.rule; if (seen.has(k)) continue; seen.add(k); dedup.push(f); }
++  const result = {
++    schema: 'hse.fix07.release-sensitive-scan.v1',
++    generatedAt: new Date().toISOString(),
++    root: rootReal,
++    passed: dedup.length === 0,
++    filesScannedCount: filesScanned.length,
++    findingCount: dedup.length,
++    whitelist: {
++      exactBasenames: Array.from(TEMPLATE_WHITELIST),
++      rule: '仅精确文件名白名单（.env.example/.env.sample/.env.template/env.production.example）；不按前缀或相似名称放行；白名单文件仍执行权限与内容扫描，真实密钥仍拒绝。',
++      used: whitelistUsed,
++    },
++    rules: {
++      filename: ['FILENAME_ENV_FILE', 'FILENAME_PRIVATE_KEY_MATERIAL', 'FILENAME_CREDENTIALS_FILE', 'FILENAME_PASSWORD_FILE'],
++      permission: ['PERMISSION_GROUP_OR_WORLD_WRITABLE', 'PERMISSION_SETUID_OR_SETGID', 'PERMISSION_TEMPLATE_EXECUTABLE'],
++      content: [...SECRET_CONTENT_RULES.map((r) => r.id), 'SECRET_LITERAL_ASSIGNMENT'],
++    },
++    falsePositiveHandling: '仅允许精确模板文件名白名单，且模板内容中的空值/尖括号/反引号占位/your-*/example*/changeme/*{...} 视为占位符；真实形态私钥、云密钥、Token、含口令连接串及非占位字面量赋值一律拒绝。禁止通过 chmod 放宽敏感文件权限规避。',
++    findings: dedup,
++  };
++  if (jsonOut) { fs.mkdirSync(path.dirname(path.resolve(jsonOut)), { recursive: true }); fs.writeFileSync(jsonOut, JSON.stringify(result, null, 2) + '\n'); }
++  console.log(JSON.stringify(result, null, 2));
++  return result;
++}
++function cmdSecrets(rootArg, jsonOut) {
++  const r = scanSecrets(rootArg, jsonOut);
++  process.exit(r.passed ? 0 : 1);
++}
++function cmdAll(rootArg, jsonDir) {
++  const root = path.resolve(rootArg);
++  const dir = jsonDir || path.join(root, '..');
++  fs.mkdirSync(dir, { recursive: true });
++  // 内部调用子逻辑，不使用子进程，避免报告 stdout 混杂。
++  const rootReal = fs.realpathSync(root);
++  const entries = walk(rootReal);
++  const symlinkRes = [];
++  for (const e of entries) {
++    const isLink = e.st.isSymbolicLink() || (e.st.isFile() && (e.st.mode & 0o170000) === 0o120000);
++    if (isLink) symlinkRes.push(verifySymlink(rootReal, e));
++  }
++  const symReport = { schema: 'hse.fix07.release-symlink-security.v1', generatedAt: new Date().toISOString(), root: rootReal, symlinkCount: symlinkRes.length, rejectedCount: symlinkRes.filter((x) => x.status !== 'PASS').length, passed: symlinkRes.every((x) => x.status === 'PASS'), symlinks: symlinkRes };
++  const secReport = scanSecrets(root, path.join(dir, 'fix07-release-sensitive-scan.json'));
++  fs.writeFileSync(path.join(dir, 'fix07-release-symlink-security.json'), JSON.stringify(symReport, null, 2) + '\n');
++  const out = { schema: 'hse.fix07.release-tree-security.v1', generatedAt: new Date().toISOString(), root: rootReal, symlinksPassed: symReport.passed, symlinkCount: symReport.symlinkCount, symlinkRejectedCount: symReport.rejectedCount, secretsPassed: secReport.passed, secretFindingCount: secReport.findingCount, passed: symReport.passed && secReport.passed };
++  console.log(JSON.stringify(out, null, 2));
++  process.exit(out.passed ? 0 : 1);
++}
++
++const cmd = process.argv[2];
++const root = parseArg('--root', '');
++if (!cmd || !root) { console.error('usage: release-tree-security.cjs <symlinks|secrets|all> --root <dir> [--json <file> | --json-dir <dir>]'); process.exit(2); }
++if (cmd === 'symlinks') cmdSymlinks(root, parseArg('--json', ''));
++else if (cmd === 'secrets') cmdSecrets(root, parseArg('--json', ''));
++else if (cmd === 'all') cmdAll(root, parseArg('--json-dir', ''));
++else { console.error('unknown command: ' + cmd); process.exit(2); }
+diff --git a/deploy/fix07/rollback-production.sh b/deploy/fix07/rollback-production.sh
+new file mode 100755
+index 00000000..13c1b059
+--- /dev/null
++++ b/deploy/fix07/rollback-production.sh
+@@ -0,0 +1,94 @@
++#!/usr/bin/env bash
++# =====================================================================
++# HSE-PREPRODUCTION-FIX07 生产候选回滚脚本（默认 PLAN_ONLY；仅回滚候选服务）
++# FIX07：回滚前校验 previous_release 仍为 root:root 所有且组/其他不可写，current 软链由 root 控制；
++#        不修改/不重启旧 h5-mobile，不改 Nginx/TLS/数据库/环境文件，不 chown 应用代码。
++# =====================================================================
++set -euo pipefail
++
++SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
++# shellcheck source=lib/release-permissions.sh
++source "$SCRIPT_DIR/lib/release-permissions.sh"
++
++DEPLOY_ROOT="${HSE_DEPLOY_ROOT:-/opt/hse-production}"
++SERVICE_NAME="hse-production.service"
++PORT="${HSE_PORT:-8791}"
++BIND_HOST="${HSE_BIND_HOST:-127.0.0.1}"
++APPLY="${HSE_APPLY_ROLLBACK:-NO}"
++STOP_SERVICE="${HSE_STOP_SERVICE:-NO}"
++TOKEN_FILE="${HSE_READINESS_TOKEN_FILE:-}"
++NODE_BIN="${HSE_NODE_BIN:-/opt/hse-node22/current/bin/node}"
++[[ -x "$NODE_BIN" ]] || NODE_BIN="$(command -v node || true)"
++
++log() { printf '[fix07-rollback] %s\n' "$*"; }
++fail() { printf '[fix07-rollback][FAIL] %s\n' "$*" >&2; exit 1; }
++
++if [[ "$APPLY" != "YES" ]]; then
++  cat <<'PLAN'
++PLAN ONLY（未修改服务器）。审批后设置 HSE_APPLY_ROLLBACK=YES：
++  1. 读取 /opt/hse-production/previous_release，校验目标含 server/app.js、web/index.html，
++     且目录全树 root:root 所有、组/其他不可写（不符合则拒绝，不自动放宽权限）。
++  2. 校验部署根目录 root:root 且无组/其他写权限；记录 current；把 current 软链切回 previous_release。
++  3. 重启 hse-production.service；轮询匿名 /api/health 200（仅存活检查；如提供 HSE_READINESS_TOKEN_FILE
++     则继续校验管理员 JWT /api/postgres/status HTTP 200 且 online=true）。
++  4. 不触碰旧 h5-mobile、Nginx、TLS、数据库、环境文件；不修改 release 目录所有权。
++  5. 若 previous_release 不可用且 HSE_STOP_SERVICE=YES：停止并 disable hse-production.service。
++PLAN
++  exit 0
++fi
++
++[[ "$(id -u)" -eq 0 ]] || fail "APPLY 模式需要 root（sudo）"
++if [[ "$STOP_SERVICE" == "YES" ]]; then
++  log "显式 HSE_STOP_SERVICE=YES：停止并 disable $SERVICE_NAME（不触碰旧 H5）"
++  systemctl stop "$SERVICE_NAME" || true
++  systemctl disable "$SERVICE_NAME" || true
++  exit 0
++fi
++
++verify_deploy_root_control "$DEPLOY_ROOT" || fail "部署根目录权限不符合 root 控制要求"
++PREV_FILE="$DEPLOY_ROOT/previous_release"
++[[ -f "$PREV_FILE" ]] || fail "缺少 $PREV_FILE，无法确定回滚目标；如需停服务请显式 HSE_STOP_SERVICE=YES"
++PREV="$(tr -d '\r\n' < "$PREV_FILE")"
++[[ -n "$PREV" && -f "$PREV/server/app.js" && -f "$PREV/web/index.html" ]] || fail "previous_release 目标不完整：$PREV"
++verify_release_tree_root_owned "$PREV" || fail "previous_release 权限不安全（非 root 所有或组/其他可写）：$PREV"
++# FIX07：回滚目标同样必须通过软链接逃逸/敏感文件门禁；外部链接或敏感文件残留一律拒绝回滚。
++verify_release_symlinks_safe "$PREV" "$NODE_BIN" || fail "previous_release 软链接逃逸校验未通过：$PREV"
++verify_release_sensitive_files "$PREV" "$NODE_BIN" || fail "previous_release 敏感文件扫描未通过：$PREV"
++CURRENT="$(readlink -f "$DEPLOY_ROOT/current" || true)"
++if [[ "$(readlink -f "$PREV")" == "$CURRENT" ]]; then
++  log "current 已指向 previous_release（$CURRENT），仍按计划重启服务以恢复进程"
++fi
++ln -sfn "$PREV" "$DEPLOY_ROOT/current"
++chown -h root:root "$DEPLOY_ROOT/current"
++systemctl restart "$SERVICE_NAME"
++
++OK=0
++for i in $(seq 1 20); do
++  if curl -fsS --max-time 3 "http://${BIND_HOST}:${PORT}/api/health" > /tmp/hse-production-rollback-health.json 2>/dev/null; then
++    OK=1
++    break
++  fi
++  sleep 2
++done
++if [[ "$OK" != "1" ]]; then
++  journalctl -u "$SERVICE_NAME" -n 80 --no-pager || true
++  fail "回滚后匿名 /api/health 未返回 200；请人工检查，必要时显式 HSE_STOP_SERVICE=YES 停候选服务"
++fi
++if grep -q '"database"' /tmp/hse-production-rollback-health.json; then
++  fail "回滚后匿名 /api/health 包含 database 详情（最小化响应被破坏）"
++fi
++if [[ -n "$TOKEN_FILE" && -f "$TOKEN_FILE" ]]; then
++  CURL_CFG="$(mktemp)"
++  trap 'rm -f "$CURL_CFG" /tmp/hse-production-rollback-health.json /tmp/hse-production-rollback-ready.json' EXIT
++  chmod 600 "$CURL_CFG"
++  printf 'header = "Authorization: Bearer %s"\n' "$(tr -d '\r\n' < "$TOKEN_FILE")" > "$CURL_CFG"
++  READY_CODE="$(curl -sS --max-time 8 -o /tmp/hse-production-rollback-ready.json -w '%{http_code}' --config "$CURL_CFG" "http://${BIND_HOST}:${PORT}/api/postgres/status" || true)"
++  if [[ "$READY_CODE" != "200" ]] || ! grep -q '"online":true' /tmp/hse-production-rollback-ready.json; then
++    journalctl -u "$SERVICE_NAME" -n 80 --no-pager || true
++    fail "回滚后 DB 就绪探针失败（/api/postgres/status HTTP=$READY_CODE）"
++  fi
++  log "回滚后存活与 DB 就绪检查均通过"
++else
++  log "回滚后仅存活检查通过（未提供 HSE_READINESS_TOKEN_FILE，DB 就绪需管理员 JWT 复核）"
++fi
++log "回滚完成：$SERVICE_NAME current -> $PREV（旧 H5 未触碰；release 保持 root 只读）"
+diff --git a/deploy/fix07/setup-dedicated-schema-test-db.cjs b/deploy/fix07/setup-dedicated-schema-test-db.cjs
+new file mode 100644
+index 00000000..359b7f47
+--- /dev/null
++++ b/deploy/fix07/setup-dedicated-schema-test-db.cjs
+@@ -0,0 +1,192 @@
++#!/usr/bin/env node
++'use strict';
++/**
++ * FIX07：为 r04-t3-schema-status.integration.test.js 建立隔离专用测试数据库/夹具。
++ * 仅允许回环地址 + 非默认端口 + 库名 test_hse_t0b_e_schema_01；不连接/不修改通用测试库或任何生产库。
++ * 可重复执行（幂等）：CREATE DATABASE IF NOT EXISTS 由查询 pg_database 实现；表使用 IF NOT EXISTS。
++ */
++const path = require('path');
++let pg;
++try { pg = require('pg'); } catch (_) { pg = require(path.join(__dirname, '..', '..', 'server', 'node_modules', 'pg')); }
++const { Client } = pg;
++const DB_NAME = 'test_hse_t0b_e_schema_01';
++const HOST = '127.0.0.1';
++const PORT = Number(process.env.R03_TEST_PG_PORT || process.env.DB_PORT || 55433);
++const USER = process.env.DB_USER || 'postgres';
++
++if (!/^test_[a-zA-Z0-9_]+$/.test(DB_NAME) || DB_NAME.includes('safety_dashboard')) throw new Error('invalid fixture db name');
++if (!Number.isInteger(PORT) || PORT < 1024 || PORT > 65535 || PORT === 5432) throw new Error('invalid loopback test port');
++if (HOST !== '127.0.0.1' && HOST !== 'localhost') throw new Error('loopback only');
++
++const FIXTURE_SQL = `
++CREATE TABLE IF NOT EXISTS public.employee (
++  id BIGSERIAL PRIMARY KEY,
++  employee_code VARCHAR(50),
++  name VARCHAR(100) NOT NULL DEFAULT '',
++  phone VARCHAR(64),
++  department VARCHAR(100),
++  is_deleted BOOLEAN NOT NULL DEFAULT FALSE,
++  created_at TIMESTAMP NOT NULL DEFAULT NOW(),
++  updated_at TIMESTAMP NOT NULL DEFAULT NOW()
++);
++CREATE UNIQUE INDEX IF NOT EXISTS uk_fixture_employee_code
++  ON public.employee (employee_code) WHERE employee_code IS NOT NULL AND is_deleted = false;
++CREATE INDEX IF NOT EXISTS idx_fixture_employee_department ON public.employee (department);
++
++CREATE TABLE IF NOT EXISTS public.users (
++  id BIGSERIAL PRIMARY KEY,
++  username VARCHAR(100),
++  password VARCHAR(255),
++  phone VARCHAR(64),
++  department VARCHAR(100),
++  employee_id BIGINT,
++  role VARCHAR(50),
++  is_active BOOLEAN NOT NULL DEFAULT TRUE,
++  created_at TIMESTAMP NOT NULL DEFAULT NOW(),
++  updated_at TIMESTAMP NOT NULL DEFAULT NOW()
++);
++CREATE UNIQUE INDEX IF NOT EXISTS uk_fixture_users_username ON public.users (username);
++
++CREATE TABLE IF NOT EXISTS public.employee_assignment (
++  id BIGSERIAL PRIMARY KEY,
++  employee_id BIGINT NOT NULL,
++  org_unit_id BIGINT,
++  operation_unit_id BIGINT,
++  position_id BIGINT,
++  supervisor_id BIGINT,
++  dept_name VARCHAR(200),
++  is_primary BOOLEAN NOT NULL DEFAULT FALSE,
++  is_current BOOLEAN NOT NULL DEFAULT TRUE,
++  status VARCHAR(30) NOT NULL DEFAULT 'active',
++  start_date DATE,
++  end_date DATE,
++  remark TEXT,
++  created_by BIGINT,
++  created_at TIMESTAMP NOT NULL DEFAULT NOW(),
++  updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
++  is_deleted BOOLEAN NOT NULL DEFAULT FALSE
++);
++CREATE INDEX IF NOT EXISTS idx_fixture_employee_assignment_emp ON public.employee_assignment (employee_id);
++
++CREATE TABLE IF NOT EXISTS public.hse_org_unit (
++  id BIGSERIAL PRIMARY KEY,
++  org_code VARCHAR(64),
++  org_name VARCHAR(200) NOT NULL DEFAULT '',
++  org_type VARCHAR(50),
++  parent_id BIGINT,
++  org_path TEXT,
++  level INTEGER,
++  sort_order INTEGER,
++  manager_id BIGINT,
++  headcount INTEGER,
++  status VARCHAR(30),
++  description TEXT,
++  created_at TIMESTAMP NOT NULL DEFAULT NOW(),
++  updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
++  is_deleted BOOLEAN NOT NULL DEFAULT FALSE
++);
++
++CREATE TABLE IF NOT EXISTS public.training_activity_records (
++  id BIGSERIAL PRIMARY KEY,
++  client_request_id VARCHAR(128),
++  employee_id BIGINT,
++  employee_code VARCHAR(50),
++  record_status VARCHAR(30) NOT NULL DEFAULT 'active',
++  sync_revision INTEGER NOT NULL DEFAULT 1,
++  created_at TIMESTAMP NOT NULL DEFAULT NOW(),
++  updated_at TIMESTAMP NOT NULL DEFAULT NOW()
++);
++CREATE TABLE IF NOT EXISTS public.employee_induction_records (
++  id BIGSERIAL PRIMARY KEY,
++  employee_id BIGINT,
++  created_at TIMESTAMP NOT NULL DEFAULT NOW()
++);
++CREATE TABLE IF NOT EXISTS public.wechat_user_bindings (
++  id BIGSERIAL PRIMARY KEY,
++  appid VARCHAR(64),
++  openid VARCHAR(128),
++  user_id BIGINT,
++  employee_id BIGINT,
++  binding_status VARCHAR(20) NOT NULL DEFAULT 'active',
++  created_at TIMESTAMP NOT NULL DEFAULT NOW(),
++  updated_at TIMESTAMP NOT NULL DEFAULT NOW()
++);
++CREATE TABLE IF NOT EXISTS public.biz_attachments (
++  id BIGSERIAL PRIMARY KEY,
++  object_key VARCHAR(255),
++  uploader_user_id BIGINT,
++  created_at TIMESTAMP NOT NULL DEFAULT NOW()
++);
++CREATE TABLE IF NOT EXISTS public.pg_sync_outbox (
++  id BIGSERIAL PRIMARY KEY,
++  event_key VARCHAR(255),
++  status VARCHAR(30) NOT NULL DEFAULT 'pending',
++  created_at TIMESTAMP NOT NULL DEFAULT NOW()
++);
++CREATE TABLE IF NOT EXISTS public.external_record_map (
++  id BIGSERIAL PRIMARY KEY,
++  target_table VARCHAR(100),
++  target_pg_id BIGINT,
++  created_at TIMESTAMP NOT NULL DEFAULT NOW()
++);
++CREATE TABLE IF NOT EXISTS public.attachment_storage_gc_tasks (
++  id BIGSERIAL PRIMARY KEY,
++  object_key VARCHAR(255),
++  status VARCHAR(30) NOT NULL DEFAULT 'pending',
++  created_at TIMESTAMP NOT NULL DEFAULT NOW()
++);
++CREATE TABLE IF NOT EXISTS public.schema_migrations (
++  version VARCHAR(64) PRIMARY KEY,
++  name VARCHAR(255) NOT NULL,
++  sha256 CHAR(64) NOT NULL,
++  execution_ms INTEGER NOT NULL DEFAULT 0,
++  applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
++);
++INSERT INTO public.schema_migrations (version, name, sha256, execution_ms)
++VALUES ('000', 'fix07_dedicated_schema_status_fixture', repeat('0', 64), 0)
++ON CONFLICT (version) DO NOTHING;
++`;
++
++async function main() {
++  const admin = new Client({ host: HOST, port: PORT, user: USER, database: 'postgres', connectionTimeoutMillis: 5000 });
++  await admin.connect();
++  try {
++    const cur = await admin.query('SELECT current_database() AS db');
++    if (cur.rows[0].db !== 'postgres') throw new Error('unexpected admin database');
++    const exists = await admin.query('SELECT 1 FROM pg_database WHERE datname = $1', [DB_NAME]);
++    if (exists.rowCount === 0) {
++      await admin.query(`CREATE DATABASE "${DB_NAME}" WITH TEMPLATE template0 ENCODING 'UTF8'`);
++      console.log(JSON.stringify({ action: 'created_database', database: DB_NAME, port: PORT }));
++    } else {
++      console.log(JSON.stringify({ action: 'database_already_exists', database: DB_NAME, port: PORT }));
++    }
++  } finally {
++    await admin.end();
++  }
++  const db = new Client({ host: HOST, port: PORT, user: USER, database: DB_NAME, connectionTimeoutMillis: 5000 });
++  await db.connect();
++  try {
++    const cur = await db.query('SELECT current_database() AS db');
++    if (cur.rows[0].db !== DB_NAME) throw new Error('current_database mismatch');
++    await db.query('BEGIN');
++    await db.query(FIXTURE_SQL);
++    await db.query('COMMIT');
++    const tables = await db.query(
++      "SELECT table_name FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE' ORDER BY table_name"
++    );
++    const empCols = await db.query(
++      "SELECT column_name FROM information_schema.columns WHERE table_schema='public' AND table_name='employee' ORDER BY ordinal_position"
++    );
++    console.log(JSON.stringify({
++      action: 'fixture_ready',
++      database: DB_NAME,
++      tableCount: tables.rowCount,
++      tables: tables.rows.map((r) => r.table_name),
++      employeeColumns: empCols.rows.map((r) => r.column_name),
++      ledgerRows: (await db.query('SELECT count(*)::int AS n FROM public.schema_migrations')).rows[0].n,
++    }, null, 2));
++  } finally {
++    await db.end();
++  }
++}
++main().catch((e) => { console.error(e && e.stack ? e.stack : e); process.exit(1); });
+diff --git a/deploy/fix07/test-release-permissions.sh b/deploy/fix07/test-release-permissions.sh
+new file mode 100755
+index 00000000..bad47798
+--- /dev/null
++++ b/deploy/fix07/test-release-permissions.sh
+@@ -0,0 +1,84 @@
++#!/usr/bin/env bash
++# FIX07 自动化权限测试：实际以运行账号 ubuntu 验证无法修改/创建/删除 release 内应用代码，
++# 同时验证数据目录可写、root 可发布、软链由 root 控制。必须以 root 在 Linux 隔离环境运行。
++set -euo pipefail
++
++SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
++# shellcheck source=lib/release-permissions.sh
++source "$SCRIPT_DIR/lib/release-permissions.sh"
++
++RUN_USER="${HSE_RUN_USER:-ubuntu}"
++RUN_GROUP="${HSE_RUN_GROUP:-ubuntu}"
++if [[ "$(id -u)" -ne 0 ]]; then
++  echo "PERMISSION_TEST_REQUIRES_ROOT" >&2
++  exit 2
++fi
++id -u "$RUN_USER" >/dev/null 2>&1 || { echo "RUN_USER_MISSING:$RUN_USER" >&2; exit 3; }
++
++TMP="$(mktemp -d /tmp/hse-fix07-perm-XXXXXX)"
++chmod 0755 "$TMP"
++trap 'rm -rf "$TMP"' EXIT
++DEPLOY="$TMP/deploy"
++DATA="$TMP/data"
++RELEASE_A="$DEPLOY/releases/r1"
++RELEASE_B="$DEPLOY/releases/r2"
++mkdir -p "$RELEASE_A/server" "$RELEASE_A/web" "$RELEASE_B/server" "$RELEASE_B/web"
++printf 'console.log("r1");\n' > "$RELEASE_A/server/app.js"
++printf '<html>r1</html>\n' > "$RELEASE_A/web/index.html"
++printf '#!/bin/sh\necho run\n' > "$RELEASE_A/server/helper.sh"
++chmod 0755 "$RELEASE_A/server/helper.sh"
++printf 'console.log("r2");\n' > "$RELEASE_B/server/app.js"
++printf '<html>r2</html>\n' > "$RELEASE_B/web/index.html"
++# 模拟 FIX05 的错误状态：整个部署目录递归 chown ubuntu
++chown -R "$RUN_USER:$RUN_GROUP" "$DEPLOY"
++chmod -R u+rwX "$DEPLOY"
++
++echo "[1] before(FIX05-like): ubuntu can write app.js? $(runuser -u "$RUN_USER" -- test -w "$RELEASE_A/server/app.js" && echo YES || echo NO)"
++
++install -d -o root -g root -m 0755 "$DEPLOY" "$DEPLOY/releases"
++harden_release_tree "$RELEASE_A"
++verify_release_tree_root_owned "$RELEASE_A"
++verify_runtime_cannot_modify_release "$RELEASE_A" "$RUN_USER"
++echo "[2] harden_release_tree: PASS (root-owned, ubuntu cannot modify/create/delete; read OK)"
++echo "    app.js owner/mode: $(stat -c '%U:%G %a' "$RELEASE_A/server/app.js")"
++echo "    helper.sh mode preserved executable: $(stat -c '%U:%G %a' "$RELEASE_A/server/helper.sh")"
++
++# 软链与 root 控制的部署根
++ln -sfn "$RELEASE_A" "$DEPLOY/current"
++chown -h root:root "$DEPLOY/current"
++printf '%s\n' "$RELEASE_A" > "$DEPLOY/previous_release"
++chown root:root "$DEPLOY/previous_release"; chmod 0644 "$DEPLOY/previous_release"
++verify_deploy_root_control "$DEPLOY"
++if runuser -u "$RUN_USER" -- ln -sfn "$RELEASE_B" "$DEPLOY/current" 2>/dev/null; then
++  echo "[3] FAIL: ubuntu replaced current symlink" >&2; exit 10
++fi
++if runuser -u "$RUN_USER" -- sh -c 'printf x >> "$1"' sh "$DEPLOY/previous_release" 2>/dev/null; then
++  echo "[3] FAIL: ubuntu modified previous_release" >&2; exit 11
++fi
++echo "[3] deploy root/current/previous root-controlled: PASS"
++
++# 数据目录独立授权
++ensure_runtime_data_dirs "$DATA" "$RUN_USER" "$RUN_GROUP"
++runuser -u "$RUN_USER" -- sh -c 'printf ok > "$1/uploads/probe.txt" && printf ok > "$1/attachments/probe.txt" && printf ok > "$1/logs/probe.txt"' sh "$DATA"
++if runuser -u "$RUN_USER" -- sh -c 'touch "$1/root-probe.txt"' sh "$DATA" 2>/dev/null; then
++  echo "[4] FAIL: ubuntu can write DATA_ROOT root" >&2; exit 12
++fi
++echo "[4] runtime data dirs writable only under uploads/attachments/logs: PASS"
++echo "    DATA_ROOT: $(stat -c '%U:%G %a' "$DATA") logs: $(stat -c '%U:%G %a' "$DATA/logs")"
++
++# 回滚一致性：可回滚到 root 只读的 r2；若 r2 可写必须拒绝
++harden_release_tree "$RELEASE_B"
++verify_release_tree_root_owned "$RELEASE_B"
++printf '%s\n' "$RELEASE_B" > "$DEPLOY/previous_release"
++ln -sfn "$RELEASE_B" "$DEPLOY/current"
++verify_deploy_root_control "$DEPLOY"
++verify_release_tree_root_owned "$(readlink -f "$DEPLOY/current")"
++echo "[5] rollback current->r2 with root-owned read-only release: PASS"
++
++chmod 0777 "$RELEASE_B/server/app.js"
++if verify_release_tree_root_owned "$RELEASE_B" 2>/dev/null; then
++  echo "[6] FAIL: writable release accepted" >&2; exit 13
++fi
++echo "[6] rollback rejects writable release (fail-closed): PASS"
++
++echo "PERMISSION_TEST_PASS"
+diff --git a/deploy/fix07/test-release-security.sh b/deploy/fix07/test-release-security.sh
+new file mode 100755
+index 00000000..dfb9948c
+--- /dev/null
++++ b/deploy/fix07/test-release-security.sh
+@@ -0,0 +1,179 @@
++#!/usr/bin/env bash
++# FIX07 发布树安全攻击测试（必须 root 在 Linux 隔离环境运行；真实非 root 运行账号）
++# 覆盖：A1 符号链接逃逸/断链/循环/多级/合法内部链接；A2 敏感文件 文件名+权限+内容 三重拒绝及模板白名单。
++set -euo pipefail
++
++SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
++# shellcheck source=lib/release-permissions.sh
++source "$SCRIPT_DIR/lib/release-permissions.sh"
++
++RUN_USER="${HSE_RUN_USER:-ubuntu}"
++RUN_GROUP="${HSE_RUN_GROUP:-ubuntu}"
++NODE_BIN="${HSE_NODE_BIN:-node}"
++if [[ "$(id -u)" -ne 0 ]]; then echo "FIX07_SECURITY_TEST_REQUIRES_ROOT" >&2; exit 2; fi
++id -u "$RUN_USER" >/dev/null 2>&1 || { echo "RUN_USER_MISSING:$RUN_USER" >&2; exit 3; }
++command -v "$NODE_BIN" >/dev/null 2>&1 || { echo "NODE_MISSING:$NODE_BIN" >&2; exit 4; }
++
++TMP="$(mktemp -d /tmp/hse-fix07-security-XXXXXX)"
++chmod 0755 "$TMP"
++trap 'rm -rf "$TMP"' EXIT
++REPORT_DIR="${HSE_SECURITY_TEST_REPORT_DIR:-}"
++[[ -n "$REPORT_DIR" ]] && { mkdir -p "$REPORT_DIR"; chmod 0755 "$REPORT_DIR"; }
++PASS_COUNT=0
++FAIL_COUNT=0
++ok() { PASS_COUNT=$((PASS_COUNT+1)); printf '[PASS] %s\n' "$*"; }
++bad() { FAIL_COUNT=$((FAIL_COUNT+1)); printf '[FAIL] %s\n' "$*" >&2; }
++
++make_clean_release() {
++  local d="$1"
++  rm -rf "$d"
++  mkdir -p "$d/server" "$d/web" "$d/deploy/fix07"
++  printf 'console.log("hse release");\n' > "$d/server/app.js"
++  printf '<!doctype html><html><body>hse</body></html>\n' > "$d/web/index.html"
++  printf '#!/usr/bin/env bash\necho helper\n' > "$d/server/helper.sh"
++  chmod 0755 "$d/server/helper.sh"
++  printf 'NODE_ENV=production\nDB_PASSWORD=\nJWT_SECRET=\n' > "$d/.env.example"
++  printf 'NODE_ENV=production\nDB_PASSWORD=\nJWT_SECRET=\n' > "$d/env.production.example"
++  cat > "$d/deploy/fix07/rewrite.conf.template" <<'EOF'
++server {
++  listen 443 ssl;
++  ssl_certificate /etc/hse/fullchain.pem;
++  ssl_certificate_key /etc/letsencrypt/live/__HSE_DOMAIN__/privkey.pem;
++}
++EOF
++  chmod -R a+rX,go-w "$d"
++}
++expect_sec_reject() {
++  local label="$1" root="$2"
++  if "$NODE_BIN" "$SCRIPT_DIR/release-tree-security.cjs" secrets --root "$root" > "$TMP/out.json" 2>"$TMP/err.txt"; then
++    bad "A2 未拒绝: $label"; cat "$TMP/out.json" | head -c 1200; echo
++  else
++    ok "A2 拒绝: $label (rule=$("$NODE_BIN" -e 'const fs=require("fs");const j=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));console.log((j.findings&&j.findings[0]&&j.findings[0].rule)||"")' "$TMP/out.json"))"
++  fi
++  [[ -n "$REPORT_DIR" && -f "$TMP/out.json" ]] && cp "$TMP/out.json" "$REPORT_DIR/attack-$label.json" || true
++}
++expect_sym_reject() {
++  local label="$1" root="$2"
++  if "$NODE_BIN" "$SCRIPT_DIR/release-tree-security.cjs" symlinks --root "$root" > "$TMP/sym.json" 2>"$TMP/err.txt"; then
++    bad "A1 未拒绝: $label"; cat "$TMP/sym.json" | head -c 1200; echo
++  else
++    ok "A1 拒绝: $label (reason=$("$NODE_BIN" -e 'const fs=require("fs");const j=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));const b=j.symlinks&&j.symlinks.find(x=>x.status!=="PASS");console.log((b&&b.reason)||"")' "$TMP/sym.json"))"
++  fi
++  [[ -n "$REPORT_DIR" && -f "$TMP/sym.json" ]] && cp "$TMP/sym.json" "$REPORT_DIR/attack-symlink-$label.json" || true
++}
++
++echo "== FIX07 发布树安全攻击测试 run_user=$RUN_USER node=$("$NODE_BIN" --version) =="
++
++# ---------- A1 符号链接逃逸 ----------
++echo "-- A1 符号链接逃逸/多级/断链/循环/内部合法 --"
++BASE="$TMP/sym"
++make_clean_release "$BASE/internal"
++# 合法内部链接：先在 clean tree 中放链接，再按发布流程 harden 为 root 只读。
++ln -s ../server/app.js "$BASE/internal/web/app-link.js"
++ln -s server "$BASE/internal/server-link"
++ln -s ../server-link/app.js "$BASE/internal/web/multi-hop-internal.js"
++harden_release_tree "$BASE/internal"
++if verify_release_symlinks_safe "$BASE/internal" "$NODE_BIN" "$([[ -n "$REPORT_DIR" ]] && echo "$REPORT_DIR/symlink-internal-valid.json")"; then
++  ok "A1 合法内部链接/多级内部链接通过（root 只读目标）"
++else
++  bad "A1 合法内部链接被误拒绝"
++fi
++
++# 攻击 1: 指向 /tmp
++make_clean_release "$BASE/ext-tmp"; ln -s /tmp "$BASE/ext-tmp/web/tmp-link"; harden_release_tree "$BASE/ext-tmp"; expect_sym_reject "ext-to-tmp" "$BASE/ext-tmp"
++# 攻击 2: 指向运行用户可写目录
++mkdir -p "$TMP/userwritable"; chown "$RUN_USER:$RUN_GROUP" "$TMP/userwritable"; chmod 0777 "$TMP/userwritable"
++make_clean_release "$BASE/ext-userdir"; ln -s "$TMP/userwritable" "$BASE/ext-userdir/web/userdir-link"; harden_release_tree "$BASE/ext-userdir"; expect_sym_reject "ext-to-runuser-writable-dir" "$BASE/ext-userdir"
++# 攻击 3: 指向 /var/lib/hse-production
++make_clean_release "$BASE/ext-varlib"; ln -s /var/lib/hse-production "$BASE/ext-varlib/web/datalink"; harden_release_tree "$BASE/ext-varlib"; expect_sym_reject "ext-to-var-lib-hse-production" "$BASE/ext-varlib"
++# 攻击 4: 指向 release 外部可写文件
++printf 'outside\n' > "$TMP/outside-writable.txt"; chown "$RUN_USER:$RUN_GROUP" "$TMP/outside-writable.txt"; chmod 0666 "$TMP/outside-writable.txt"
++make_clean_release "$BASE/ext-file"; ln -s "$TMP/outside-writable.txt" "$BASE/ext-file/web/outfile"; harden_release_tree "$BASE/ext-file"; expect_sym_reject "ext-to-external-writable-file" "$BASE/ext-file"
++# 攻击 5: 多级链接（内部 -> 内部 -> 内部 -> 外部）
++make_clean_release "$BASE/multi"; ln -s hop2 "$BASE/multi/web/hop1"; ln -s hop3 "$BASE/multi/web/hop2"; ln -s ../../../outside-writable.txt "$BASE/multi/web/hop3"; harden_release_tree "$BASE/multi" 2>/dev/null || true; expect_sym_reject "multi-level-external" "$BASE/multi"
++# 攻击 6: 断链
++make_clean_release "$BASE/broken"; ln -s server/does-not-exist.js "$BASE/broken/web/broken"; harden_release_tree "$BASE/broken"; expect_sym_reject "broken-symlink" "$BASE/broken"
++# 攻击 7: 循环链接
++make_clean_release "$BASE/cycle"; ln -s cycle-b "$BASE/cycle/web/cycle-a"; ln -s cycle-a "$BASE/cycle/web/cycle-b"; harden_release_tree "$BASE/cycle" 2>/dev/null || true; expect_sym_reject "symlink-cycle" "$BASE/cycle"
++# 攻击 8: 内部链接目标被运行用户可写（证明检查最终目标及路径组件，不只检查链接自身）
++make_clean_release "$BASE/internal-writable"; ln -s ../server/app.js "$BASE/internal-writable/web/app-link.js"; harden_release_tree "$BASE/internal-writable"; chmod 0666 "$BASE/internal-writable/server/app.js"; expect_sym_reject "internal-target-world-writable" "$BASE/internal-writable"
++# 攻击 9: 链接目标目录路径组件组可写（绕过链接自身权限）
++make_clean_release "$BASE/dir-writable"; mkdir -p "$BASE/dir-writable/sub"; ln -s ../sub/app.js "$BASE/dir-writable/web/app-link.js"; printf 'x\n' > "$BASE/dir-writable/sub/app.js"; harden_release_tree "$BASE/dir-writable"; chmod 0775 "$BASE/dir-writable/sub"; expect_sym_reject "internal-path-component-group-writable" "$BASE/dir-writable"
++# 攻击 10: 非 root 持有软链接（即使目标在内部）
++make_clean_release "$BASE/link-owner"; ln -s ../server/app.js "$BASE/link-owner/web/app-link.js"; chown -h "$RUN_USER:$RUN_GROUP" "$BASE/link-owner/web/app-link.js"; harden_release_tree "$BASE/link-owner"; chown -h "$RUN_USER:$RUN_GROUP" "$BASE/link-owner/web/app-link.js"; expect_sym_reject "symlink-non-root-owner" "$BASE/link-owner"
++
++# ---------- A2 敏感文件拦截 ----------
++echo "-- A2 敏感文件 文件名+权限+内容 三重检查 --"
++SEC="$TMP/sec"
++make_clean_release "$SEC/clean"
++harden_release_tree "$SEC/clean"
++if "$NODE_BIN" "$SCRIPT_DIR/release-tree-security.cjs" secrets --root "$SEC/clean" --json "$TMP/clean-sec.json" >/dev/null; then
++  ok "A2 干净发布含 .env.example/env.production.example 占位模板通过（白名单仍做内容扫描）"
++  [[ -n "$REPORT_DIR" ]] && cp "$TMP/clean-sec.json" "$REPORT_DIR/clean-release-secrets-scan.json" || true
++else
++  bad "A2 干净发布被误报"; cat "$TMP/clean-sec.json" | head -c 1500; echo
++fi
++
++mk_attack() { local name="$1"; make_clean_release "$SEC/$name"; harden_release_tree "$SEC/$name"; }
++# 文件名攻击
++mk_attack env; printf 'NODE_ENV=production\n' > "$SEC/env/.env"; chmod 0600 "$SEC/env/.env"; expect_sec_reject "filename-dot-env" "$SEC/env"
++mk_attack envprod; printf 'NODE_ENV=production\n' > "$SEC/envprod/.env.production"; expect_sec_reject "filename-dot-env-production" "$SEC/envprod"
++mk_attack envsimilar; printf 'NODE_ENV=production\n' > "$SEC/envsimilar/.env.example.local"; expect_sec_reject "filename-env-similar-not-whitelisted" "$SEC/envsimilar"
++mk_attack idrsa; : > "$SEC/idrsa/id_rsa"; expect_sec_reject "filename-ssh-id-rsa" "$SEC/idrsa"
++mk_attack tlskey; : > "$SEC/tlskey/server.key"; expect_sec_reject "filename-tls-server-key" "$SEC/tlskey"
++mk_attack credjson; printf '{}\n' > "$SEC/credjson/credentials.json"; expect_sec_reject "filename-credentials-json" "$SEC/credjson"
++mk_attack htpasswd; printf 'admin:x\n' > "$SEC/htpasswd/.htpasswd"; expect_sec_reject "filename-htpasswd" "$SEC/htpasswd"
++# 内容攻击（即使文件名无害）
++mk_attack pemcontent; printf '%s\n%s\n%s\n' '-----BEGIN RSA PRIVATE KEY-----' 'MIIEfakefakefakefakefakefakefakefake' '-----END RSA PRIVATE KEY-----' > "$SEC/pemcontent/server/notes.txt"; expect_sec_reject "content-forged-private-key-in-notes-txt" "$SEC/pemcontent"
++mk_attack openssh; printf '%s\n%s\n' '-----BEGIN OPENSSH PRIVATE KEY-----' 'b3BlbnNzaC1rZXktdjEAAAAA' > "$SEC/openssh/server/readme.cfg"; expect_sec_reject "content-forged-openssh-key" "$SEC/openssh"
++mk_attack envtemplate-secret; printf 'NODE_ENV=production\nDB_PASSWORD=Sup3rRealProdPassw0rd!\n' > "$SEC/envtemplate-secret/.env.example"; expect_sec_reject "whitelisted-env-example-with-real-db-password" "$SEC/envtemplate-secret"
++mk_attack dbassign; printf 'NODE_ENV=production\nJWT_SECRET=abcd1234efgh5678ijkl9012\n' > "$SEC/dbassign/server/config.ini"; expect_sec_reject "content-jwt-secret-assignment" "$SEC/dbassign"
++mk_attack dburl; printf 'DATABASE_URL=postgresql://hse:RealDbPassw0rd@prod-db.example:5432/hse\n' > "$SEC/dburl/server/db.cfg"; expect_sec_reject "content-db-url-with-password" "$SEC/dburl"
++mk_attack aws; printf 'aws_access_key_id = AKIAZ7Q2X9T8L5M3N6P4\n' > "$SEC/aws/server/cloud.ini"; expect_sec_reject "content-aws-access-key-id" "$SEC/aws"
++mk_attack tencent; printf 'secret_id = AKIDz7Q2x9T8l5M3n6P4q5R7s8T9u0V1\n' > "$SEC/tencent/deploy/tencent.cfg"; expect_sec_reject "content-tencent-secret-id" "$SEC/tencent"
++mk_attack bearer; printf 'Authorization: Bearer abcdefghijklmnopqrstuvwxyz1234567890\n' > "$SEC/bearer/server/http.txt"; expect_sec_reject "content-bearer-token" "$SEC/bearer"
++mk_attack apitoken; printf 'API_TOKEN=abcd1234efgh5678ijkl9012mnop\n' > "$SEC/apitoken/server/api.ini"; expect_sec_reject "content-api-token-literal" "$SEC/apitoken"
++mk_attack gh; printf 'token=ghp_abcdefghijklmnopqrstuvwxyz1234567890\n' > "$SEC/gh/server/ci.cfg"; expect_sec_reject "content-github-token" "$SEC/gh"
++mk_attack apkv; printf 'api_key=abcdefghijklmnopqrstuvwxyz123456\n' > "$SEC/apkv/server/app.cfg"; expect_sec_reject "content-generic-api-key" "$SEC/apkv"
++# 权限攻击
++mk_attack worldwrite; printf 'hello\n' > "$SEC/worldwrite/server/note.txt"; chmod 0666 "$SEC/worldwrite/server/note.txt"; expect_sec_reject "permission-group-world-writable" "$SEC/worldwrite"
++mk_attack setuid; printf 'hello\n' > "$SEC/setuid/server/note.txt"; chmod 4755 "$SEC/setuid/server/note.txt"; expect_sec_reject "permission-setuid" "$SEC/setuid"
++mk_attack tmplexec; chmod 0755 "$SEC/tmplexec/.env.example"; expect_sec_reject "permission-whitelisted-template-executable" "$SEC/tmplexec"
++# 可选：白名单环境模板中的占位符值应继续允许（避免误报）
++mk_attack placeholder; printf 'NODE_ENV=production\nDB_PASSWORD=<your-db-password>\nJWT_SECRET=${JWT_SECRET}\nAPI_TOKEN=your-api-token\n' > "$SEC/placeholder/.env.example"; harden_release_tree "$SEC/placeholder"
++if "$NODE_BIN" "$SCRIPT_DIR/release-tree-security.cjs" secrets --root "$SEC/placeholder" >/dev/null; then ok "A2 占位符模板不被误报"; else bad "A2 占位符模板被误报"; fi
++# FIX07 真实候选扫描校准：运行时代码引用（String(...)/环境变量/配置对象）不得误报；JS 字面量赋值仍必须拒绝
++mk_attack benigncode; cat > "$SEC/benigncode/server/refs.js" <<'EOF'
++const appSecret = String(appSecretOption || env.FEISHU_APP_SECRET || '').trim();
++const cfg = { client_secret: CONF.appSecret, JWT_SECRET: process.env.JWT_SECRET, appSecret: appSecretOption };
++EOF
++harden_release_tree "$SEC/benigncode"
++if "$NODE_BIN" "$SCRIPT_DIR/release-tree-security.cjs" secrets --root "$SEC/benigncode" >/dev/null; then ok "A2 运行时代码引用不被误报（String/env/CONF）"; else bad "A2 运行时代码引用被误报"; fi
++mk_attack jsliteral; printf "const API_TOKEN = 'abcd1234efgh5678ijkl9012mnop';\n" > "$SEC/jsliteral/server/leak.js"; expect_sec_reject "content-js-literal-secret" "$SEC/jsliteral"
++
++# ---------- 真实非 root 运行账号无法通过内部链接改代码 ----------
++echo "-- A1 真实非 root 运行账号经内部链接写目标代码必须失败 --"
++make_clean_release "$TMP/rt"
++ln -s ../server/app.js "$TMP/rt/web/app-link.js"
++harden_release_tree "$TMP/rt"
++verify_release_symlinks_safe "$TMP/rt" "$NODE_BIN"
++if runuser -u "$RUN_USER" -- sh -c 'printf "#pwn" >> "$1/web/app-link.js"' sh "$TMP/rt" 2>/dev/null; then
++  bad "运行账号通过内部链接修改 app.js 成功"
++else
++  ok "运行账号通过内部链接追加 app.js 失败（只读）"
++fi
++if runuser -u "$RUN_USER" -- sh -c 'rm -f "$1/web/app-link.js"' sh "$TMP/rt" 2>/dev/null; then
++  bad "运行账号删除软链接成功"
++else
++  ok "运行账号删除软链接失败"
++fi
++if runuser -u "$RUN_USER" -- sh -c 'printf x > "$1/web/newfile"' sh "$TMP/rt" 2>/dev/null; then
++  bad "运行账号在 release 内创建文件成功"
++else
++  ok "运行账号在 release 内创建文件失败"
++fi
++if runuser -u "$RUN_USER" -- test -r "$TMP/rt/web/app-link.js"; then ok "运行账号仍可读取内部链接目标"; else bad "运行账号无法读取内部链接目标"; fi
++
++echo "FIX07_SECURITY_TEST_SUMMARY pass=$PASS_COUNT fail=$FAIL_COUNT"
++if [[ "$FAIL_COUNT" -ne 0 ]]; then echo "FIX07_SECURITY_TEST_FAIL"; exit 1; fi
++echo "FIX07_SECURITY_TEST_PASS"
+diff --git a/deploy/fix07/validate-deploy-templates.cjs b/deploy/fix07/validate-deploy-templates.cjs
+new file mode 100644
+index 00000000..c4dd4de1
+--- /dev/null
++++ b/deploy/fix07/validate-deploy-templates.cjs
+@@ -0,0 +1,80 @@
++#!/usr/bin/env node
++'use strict';
++/**
++ * FIX07 部署模板静态校验（不执行任何服务器变更）。
++ * 重点验证：代码目录 root 只读、运行账号不可写、LOG_DIR 数据目录可写、systemd strict 加固、默认关闭外部同步。
++ */
++const fs = require('fs');
++const path = require('path');
++const dir = __dirname;
++const read = (f) => fs.readFileSync(path.join(dir, f), 'utf8');
++const checks = [];
++function add(id, ok, detail) { checks.push({ id, ok: !!ok, detail }); }
++
++const env = read('env.production.example');
++add('ENV_HOST_LOOPBACK', /^HOST=127\.0\.0\.1$/m.test(env), 'HOST=127.0.0.1');
++add('ENV_NODE_PRODUCTION', /^NODE_ENV=production$/m.test(env), 'NODE_ENV=production');
++add('ENV_LOG_DIR_DATA', /^LOG_DIR=\/var\/lib\/hse-production\/logs$/m.test(env), 'LOG_DIR 指向独立可写数据目录');
++add('ENV_UPLOAD_DATA', /^UPLOAD_DIR=\/var\/lib\/hse-production\/uploads$/m.test(env) && /^ATTACHMENT_LOCAL_DIR=\/var\/lib\/hse-production\/attachments$/m.test(env), '上传/附件目录位于可写数据目录');
++add('ENV_DB_SSL_OPTION', /^DB_SSL=true$/m.test(env) && /^DB_SSL_CA_PATH=/m.test(env), 'DB_SSL / DB_SSL_CA_PATH 模板存在');
++add('ENV_SCHEDULERS_DEFAULT_OFF', /^SCHEDULER_ENABLED=false$/m.test(env) && /^HEALTH_CHECK_ENABLED=false$/m.test(env) && /^WPS_GRID_SYNC=false$/m.test(env), '调度器/WPS 默认关闭');
++add('ENV_EXTERNAL_SYNC_DEFAULT_OFF', /^FEISHU_SYNC_ENABLED=false$/m.test(env) && /^OUTBOX_IN_PROCESS_WORKER_ENABLED=false$/m.test(env) && /^OUTBOX_WORKER_ENABLED=false$/m.test(env), '飞书/Outbox 默认关闭');
++add('ENV_SECRETS_EMPTY', !/^(JWT_SECRET|JWT_REFRESH_SECRET|DB_PASSWORD|WX_MINIPROGRAM_SECRET|COS_SECRET_KEY|FEISHU_APP_SECRET)=.+$/m.test(env), '密钥占位均无真实值');
++add('ENV_LEGACY_H5_NOT_REFERENCED', !/h5-mobile\.env/.test(env.replace(/^#.*$/gm, '')), '不读取旧 h5-mobile.env');
++
++const svc = read('hse-production.service.template');
++add('SVC_UNIT_NAME', /hse-production\.service|HSE Unified Express API/.test(svc), '候选服务名独立');
++add('SVC_USER_UBUNTU', /^User=ubuntu$/m.test(svc), '运行用户 ubuntu');
++add('SVC_ENV_FILE', /^EnvironmentFile=\/etc\/hse-production\.env$/m.test(svc), '独立 EnvironmentFile');
++add('SVC_EXEC_ENTRY', /^ExecStart=\/opt\/hse-node22\/current\/bin\/node \/opt\/hse-production\/current\/server\/app\.js$/m.test(svc), '固定 Node22 + server/app.js');
++add('SVC_RESTART', /^Restart=always$/m.test(svc), '进程崩溃/重启恢复');
++add('SVC_STRICT_PROTECT_SYSTEM', /^ProtectSystem=strict$/m.test(svc), 'ProtectSystem=strict（代码树只读）');
++add('SVC_READWRITE_DATA_ONLY', /^ReadWritePaths=\/var\/lib\/hse-production$/m.test(svc) && !/ReadWritePaths=.*\/opt\/hse-production/.test(svc), '仅数据目录可写，不授权 /opt release');
++add('SVC_HARDENING', /^NoNewPrivileges=true$/m.test(svc) && /^PrivateTmp=true$/m.test(svc) && /^ProtectHome=true$/m.test(svc) && /^CapabilityBoundingSet=$/m.test(svc), 'systemd 额外加固');
++add('SVC_NOT_H5', !/ExecStart=.*h5-mobile|WorkingDirectory=.*h5-mobile/.test(svc), '不启动/不替换旧 H5');
++
++const worker = read('hse-production-worker.service.template');
++add('WORKER_STANDALONE', /run-outbox-worker\.cjs/.test(worker) && /hse-production-worker/.test(worker), 'Worker 独立 systemd 单元');
++add('WORKER_NO_INPROCESS', /OUTBOX_IN_PROCESS_WORKER_ENABLED 必须保持 false/.test(worker), 'Worker 不与 HTTP 内嵌混用');
++add('WORKER_STRICT_READONLY', /^ProtectSystem=strict$/m.test(worker) && /^ReadWritePaths=\/var\/lib\/hse-production$/m.test(worker), 'Worker 同样 strict + 仅数据可写');
++
++const nginx = read('nginx-hse-production.conf.template');
++const posV1 = nginx.indexOf('location ^~ /api/mobile/v1/');
++const posAuth = nginx.indexOf('location ^~ /api/mobile/auth/');
++const posWx = nginx.indexOf('location ^~ /api/wechat-auth/');
++const posLegacy = nginx.indexOf('# location ^~ /api/mobile/');
++const posApi = nginx.indexOf('location ^~ /api/ {');
++add('NGINX_ROUTE_ORDER', posV1 > 0 && posAuth > posV1 && posWx > posAuth && posLegacy > posWx && posApi > posLegacy, 'v1/auth/wechat/legacy/api 顺序正确且 legacy 默认注释');
++add('NGINX_PLACEHOLDERS_ONLY', /__HSE_DOMAIN__/.test(nginx) && /__TLS_CERT__/.test(nginx) && /__TLS_KEY__/.test(nginx) && /__PRODUCTION_WEB_ROOT__/.test(nginx), '无真实域名/证书路径硬编码');
++add('NGINX_NO_OLD_DOMAIN_HARDCODE', !/server_name\s+njbkxxhpt\.cn/.test(nginx), '不直接覆盖旧域名 server 块');
++add('NGINX_BODY_LIMIT', /client_max_body_size 12m;/.test(nginx), '上传体限制显式 12m');
++
++const deploy = read('deploy-production.sh');
++const rollback = read('rollback-production.sh');
++const lib = read('lib/release-permissions.sh');
++add('DEPLOY_PLAN_ONLY_DEFAULT', /APPLY="\$\{HSE_APPLY:-NO\}"/.test(deploy) && /\[\[ "\$APPLY" != "YES" \]\]/.test(deploy), '部署脚本默认 PLAN_ONLY');
++add('DEPLOY_NO_MIGRATION', !/run-migrations|psql\s|npm run migrate|flyway|liquibase/i.test(deploy), '部署脚本不执行数据库迁移');
++add('DEPLOY_NO_NGINX_CHANGE', !/(cp|mv|rm|sed -i|tee).*nginx/i.test(deploy) && !/systemctl\s+(stop|restart|reload)\s+h5-mobile/.test(deploy), '部署脚本不修改 Nginx/不重启旧 H5');
++add('DEPLOY_NO_RECURSIVE_UBUNTU_CHOWN', !/chown\s+-R\s+[^\n]*ubuntu[^\n]*"\$DEPLOY_ROOT"|chown\s+-R\s+ubuntu:ubuntu\s+"\$DATA_ROOT"\s+"\$DEPLOY_ROOT"/.test(deploy), '禁止递归 chown ubuntu 应用目录');
++add('DEPLOY_CALLS_HARDEN_AND_VERIFY', /harden_release_tree\s+"\$TARGET"/.test(deploy) && /verify_release_tree_root_owned\s+"\$TARGET"/.test(deploy) && /verify_runtime_cannot_modify_release\s+"\$TARGET"/.test(deploy), '部署调用 root 只读收敛+运行账号写入实测');
++add('FIX07_DEPLOY_PRE_SCAN_SOURCE', /verify_release_sensitive_files\s+"\$RELEASE_SRC"/.test(deploy) && /verify_release_symlinks_safe\s+"\$RELEASE_SRC"/.test(deploy), '部署前对发布源执行敏感文件+软链接预检并拒绝');
++add('FIX07_DEPLOY_POST_SCAN_TARGET', /verify_release_tree_security\s+"\$TARGET"/.test(deploy), '安装后对最终 release 执行软链接+敏感文件门禁');
++add('FIX07_ROLLBACK_SCANS_PREV', /verify_release_symlinks_safe\s+"\$PREV"/.test(rollback) && /verify_release_sensitive_files\s+"\$PREV"/.test(rollback), '回滚前对 previous_release 执行软链接与敏感文件门禁');
++add('FIX07_LIB_SYMLINK_AND_SECRET_GATE', /verify_release_symlinks_safe\(\)/.test(lib) && /verify_release_sensitive_files\(\)/.test(lib) && /verify_release_tree_security\(\)/.test(lib) && /release-tree-security\.cjs/.test(lib), '安全库调用只读 Node 验证器');
++add('FIX07_SCANNER_EXISTS', fs.existsSync(path.join(dir, 'release-tree-security.cjs')) && /EXTERNAL_TARGET|release 根之外/.test(read('release-tree-security.cjs')), '发布树安全验证器存在且包含外部链接拒绝逻辑');
++add('LIB_ROOT_OWNED_READONLY', /chown -R root:root "\$target"/.test(lib) && /chmod 0755/.test(lib) && /chmod 0644/.test(lib), 'release 树 root:root 且移除组/其他写');
++add('LIB_RUNTIME_WRITE_DENIED_TEST', /runuser -u "\$run_user" -- test -w/.test(lib) && /实际写入 app\.js/.test(lib) && /实际在应用目录创建文件/.test(lib), '运行账号写/创建/删除失败实测');
++add('LIB_DATA_DIRS_SEPARATE', /for d in uploads attachments logs/.test(lib) && /install -d -o "\$run_user" -g "\$run_group" -m 0750 "\$data_root\/\$d"/.test(lib), '数据子目录单独授权');
++add('DEPLOY_READINESS_REQUIRES_TOKEN', /HSE_READINESS_TOKEN_FILE/.test(deploy) && /\/api\/postgres\/status/.test(deploy) && /"online":true/.test(deploy), 'DB 就绪探针要求管理员 JWT 且检查 online=true');
++add('DEPLOY_HEALTH_ANON_MINIMAL', /database/.test(deploy), '匿名健康响应不得含 database 字段');
++add('ROLLBACK_PLAN_ONLY_DEFAULT', /APPLY="\$\{HSE_APPLY_ROLLBACK:-NO\}"/.test(rollback) && /\[\[ "\$APPLY" != "YES" \]\]/.test(rollback), '回滚脚本默认 PLAN_ONLY');
++add('ROLLBACK_NO_DB_OR_H5', !/psql|run-migrations|systemctl\s+(stop|restart|reload)\s+h5-mobile/.test(rollback), '回滚不触碰 DB/旧 H5');
++add('ROLLBACK_VERIFIES_ROOT_ONLY', /verify_release_tree_root_owned "\$PREV"/.test(rollback) && /verify_deploy_root_control "\$DEPLOY_ROOT"/.test(rollback), '回滚校验 previous_release 与部署根权限');
++add('SHELL_LF_ONLY', !/\r/.test(deploy) && !/\r/.test(rollback) && !/\r/.test(lib), '脚本使用 LF 换行');
++
++const failed = checks.filter((c) => !c.ok);
++const out = { schema: 'hse.fix07.deploy-template-validation.v1', passed: failed.length === 0, total: checks.length, failed: failed.length, checks };
++const outPath = process.argv.indexOf('--out') > 0 ? path.resolve(process.argv[process.argv.indexOf('--out') + 1]) : '';
++if (outPath) { fs.mkdirSync(path.dirname(outPath), { recursive: true }); fs.writeFileSync(outPath, JSON.stringify(out, null, 2) + '\n'); }
++console.log(JSON.stringify(out, null, 2));
++process.exit(out.passed ? 0 : 1);
