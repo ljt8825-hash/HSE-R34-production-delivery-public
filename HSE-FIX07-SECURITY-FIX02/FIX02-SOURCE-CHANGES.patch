@@ -1,0 +1,584 @@
+diff --git a/deploy/fix07/release-tree-security.cjs b/deploy/fix07/release-tree-security.cjs
+index 99d5804c..d0864660 100644
+--- a/deploy/fix07/release-tree-security.cjs
++++ b/deploy/fix07/release-tree-security.cjs
+@@ -4,6 +4,8 @@
+  * FIX07 发布树安全验证器（只读、不修改 release 内容）
+  * FIX07-SECURITY-FIX01 补强：分块扫描 + 跨块重叠、禁止静默跳过 .git / 超大文件、
+  * 敏感赋值使用严格表达式分析（不再因括号/|| 放行字面量秘密）。
++ * FIX07-SECURITY-FIX02 补强：区分普通字符串/注释与真正的 JSON/JavaScript 对象属性名称，
++ * 安全解析带引号（含转义）的敏感属性名，避免因 lexicalMask 跳过字符串区域而漏报。
+  *
+  * 子命令：
+  *   symlinks --root <releaseRoot> [--json <report>]
+@@ -39,10 +41,19 @@ const SECRET_KEYS = [
+   'API_TOKEN', 'API_KEY', 'APP_SECRET', 'APPSECRET', 'CLIENT_SECRET', 'SECRET_KEY', 'ACCESS_KEY_SECRET', 'ACCESS_KEY_ID',
+   'JWT_SECRET', 'JWT_REFRESH_SECRET', 'ENCRYPTION_KEY', 'WPS_APP_SECRET', 'FEISHU_APP_SECRET', 'COS_SECRET_KEY', 'COS_SECRET_ID', 'TENCENT_SECRET_KEY',
+ ];
+-const SECRET_ASSIGN_RE = new RegExp('(?<![A-Za-z0-9_$.])["\\\']?(' + SECRET_KEYS.join('|') + ')["\\\']?(?![A-Za-z0-9_$])[ \\t]*[:=][ \\t]*', 'gi');
++const SECRET_KEY_SET = new Set(SECRET_KEYS.map((k) => k.toLowerCase()));
++// FIX02: 未加引号的赋值/对象属性（如 API_TOKEN=...、client_secret: ...）；
++// 带引号的属性名由下方 QUOTED_PROPERTY_RE 结合词法 token 与上下文单独安全解析，避免被字符串 mask 误跳过。
++const SECRET_ASSIGN_RE = new RegExp('(?<![A-Za-z0-9_$.\'"])(' + SECRET_KEYS.join('|') + ')(?![A-Za-z0-9_$])[ \\t]*[:=][ \\t]*', 'gi');
++// 任意带引号的字符串后跟冒号（不跨行）；命中后必须同时满足：位于代码层字符串起始 token、前置上下文为对象起始/属性分隔符、解码后的属性名属于 SECRET_KEY_SET。
++const QUOTED_PROPERTY_RE = /(["'])((?:\\.|[^\\\r\n])*?)\1[ \t]*(?:\r?\n[ \t]*)?:/g;
+ const PLACEHOLDER_RE = /^(?:$|<[^>]*>|\$\{[^}]*\}|\$[A-Za-z_][A-Za-z0-9_]*|\*{3,}|x{3,}|\.{3,}|your[-_].*|changeme|change[-_]?me|example.*|placeholder.*|dummy.*|test[-_]?only|replace[-_]?me|todo|none|null|undefined|__[A-Z0-9_]+__)$/i;
+ const STRING_LITERAL_PATTERN = "'(?:\\\\.|[^'\\\\])*'|\"(?:\\\\.|[^\"\\\\])*\"|`(?:\\\\.|[^`\\\\])*`";
+ function newStringLiteralRegex() { return new RegExp(STRING_LITERAL_PATTERN, 'g'); }
++function redactedPreview(raw) {
++  const s = String(raw == null ? '' : raw);
++  return (s.length <= 4 ? '***' : s.slice(0, 4) + '***') + `(len=${s.length})`;
++}
+ 
+ function isPlaceholder(value) {
+   let v = String(value == null ? '' : value).trim();
+@@ -225,10 +236,14 @@ function unquoteLiteral(raw) {
+   return body;
+ }
+ 
+-// 单次线性扫描生成词法掩码：字符串/模板字面量、行注释、块注释中的位置标记为 1。
+-// 用于 O(1) 判断赋值正则命中是否处于注释或字符串内部（避免大文件上逐命中重复扫描导致 O(n^2)）。
+-function buildLexicalMask(text) {
++// 单次线性扫描生成词法状态：
++// - mask[i]=1 表示位于字符串/模板字面量、行注释、块注释内部；
++// - tokenKind[i] 细分为：0 代码、1 注释、2 字符串/模板内容、3 单/双引号字符串起始引号、4 字符串结束引号、5 模板起始反引号。
++// 用途：识别代码层真正的带引号属性名（tokenKind===3）与普通字符串内容（tokenKind===2），
++// 同时继续跳过注释与普通字符串内的示例文本，避免简单删除 lexicalMask 检查造成误报。
++function buildLexicalState(text) {
+   const mask = new Uint8Array(text.length);
++  const tokenKind = new Uint8Array(text.length);
+   let quote = null;
+   let lineComment = false;
+   let blockComment = false;
+@@ -236,27 +251,84 @@ function buildLexicalMask(text) {
+     const ch = text[i];
+     const next = text[i + 1];
+     if (lineComment) {
+-      mask[i] = 1;
++      mask[i] = 1; tokenKind[i] = 1;
+       if (ch === '\n') lineComment = false;
+       continue;
+     }
+     if (blockComment) {
+-      mask[i] = 1;
+-      if (ch === '*' && next === '/') { mask[i + 1] = 1; i++; blockComment = false; }
++      mask[i] = 1; tokenKind[i] = 1;
++      if (ch === '*' && next === '/') { mask[i + 1] = 1; tokenKind[i + 1] = 1; i++; blockComment = false; }
+       continue;
+     }
+     if (quote) {
+       mask[i] = 1;
+-      if (ch === '\\') { if (i + 1 < text.length) { mask[i + 1] = 1; i++; } continue; }
+-      if (ch === quote) quote = null;
++      if (ch === '\\') { if (i + 1 < text.length) { tokenKind[i + 1] = 2; mask[i + 1] = 1; i++; } continue; }
++      if (ch === quote) { tokenKind[i] = 4; quote = null; continue; }
++      tokenKind[i] = 2;
++      continue;
++    }
++    if (ch === '\'' || ch === '"' || ch === '`') {
++      quote = ch; mask[i] = 1; tokenKind[i] = ch === '`' ? 5 : 3;
+       continue;
+     }
+-    if (ch === '\'' || ch === '"' || ch === '`') { quote = ch; mask[i] = 1; continue; }
+-    if (ch === '/' && next === '/') { lineComment = true; mask[i] = 1; mask[i + 1] = 1; i++; continue; }
+-    if (ch === '/' && next === '*') { blockComment = true; mask[i] = 1; mask[i + 1] = 1; i++; continue; }
+-    if (ch === '#' && (i === 0 || text[i - 1] === '\n' || /\s/.test(text[i - 1]))) { lineComment = true; mask[i] = 1; continue; }
++    if (ch === '/' && next === '/') { lineComment = true; mask[i] = 1; tokenKind[i] = 1; mask[i + 1] = 1; tokenKind[i + 1] = 1; i++; continue; }
++    if (ch === '/' && next === '*') { blockComment = true; mask[i] = 1; tokenKind[i] = 1; mask[i + 1] = 1; tokenKind[i + 1] = 1; i++; continue; }
++    if (ch === '#' && (i === 0 || text[i - 1] === '\n' || /\s/.test(text[i - 1]))) { lineComment = true; mask[i] = 1; tokenKind[i] = 1; continue; }
++  }
++  return { mask, tokenKind };
++}
++
++// 解析带引号属性名中的反斜杠转义（JSON \uXXXX/\xXX/常见控制字符，以及 JS 的 \' \" \\ 等）。
++// 返回 null 表示转义不完整/不可靠，调用方不得据此放行。
++function decodeQuotedPropertyName(raw) {
++  let out = '';
++  for (let i = 0; i < raw.length; i++) {
++    const ch = raw[i];
++    if (ch !== '\\') { out += ch; continue; }
++    if (i + 1 >= raw.length) return null;
++    const esc = raw[++i];
++    if (esc === 'u') {
++      const hex = raw.slice(i + 1, i + 5);
++      if (!/^[0-9A-Fa-f]{4}$/.test(hex)) return null;
++      out += String.fromCharCode(parseInt(hex, 16));
++      i += 4;
++    } else if (esc === 'x') {
++      const hex = raw.slice(i + 1, i + 3);
++      if (!/^[0-9A-Fa-f]{2}$/.test(hex)) return null;
++      out += String.fromCharCode(parseInt(hex, 16));
++      i += 2;
++    } else if (esc === 'n') out += '\n';
++    else if (esc === 'r') out += '\r';
++    else if (esc === 't') out += '\t';
++    else if (esc === 'b') out += '\b';
++    else if (esc === 'f') out += '\f';
++    else if (esc === 'v') out += '\v';
++    else if (esc === '0') out += '\0';
++    else if ('\'"\\/`'.includes(esc)) out += esc;
++    else return null;
++  }
++  return out;
++}
++
++// 判断带引号字符串起始引号是否处于对象/字面量的属性名位置：向前跳过空白与注释后必须紧邻 '{' 或 ','。
++// 这样可排除三目运算 cond ? "client_secret" : x、switch case "client_secret": 等普通字符串。
++function isQuotedPropertyContext(text, startIndex, tokenKind) {
++  let i = startIndex - 1;
++  while (i >= 0) {
++    const ch = text[i];
++    if (/\s/.test(ch)) { i--; continue; }
++    if (tokenKind[i] === 1) { i--; continue; }
++    return ch === '{' || ch === ',';
+   }
+-  return mask;
++  return false;
++}
++
++// 跳过右侧表达式前空白（含换行），避免 "client_secret":\n "literal" 被 extractRhs 立即截断为空而漏报。
++function skipLeadingWhitespace(text, startIndex) {
++  let i = startIndex;
++  let skipped = 0;
++  while (i < text.length && skipped < 1024 && /\s/.test(text[i])) { i++; skipped++; }
++  return i;
+ }
+ 
+ function isSafeTemplateLiteral(raw) {
+@@ -501,7 +573,7 @@ function scanSecrets(rootArg, jsonOut) {
+         if (process.env.HSE_SCAN_DEBUG) console.error('  chunk offset=' + offset + ' read=' + n);
+         // 二进制/未知格式统一按 latin1 逐字节映射扫描 ASCII 秘密模式，避免因解码/扩展名被静默跳过。
+         const text = combined.toString('latin1');
+-        const lexicalMask = buildLexicalMask(text);
++        const { mask: lexicalMask, tokenKind } = buildLexicalState(text);
+ 
+         for (const rule of SECRET_CONTENT_RULES) {
+           rule.re.lastIndex = 0;
+@@ -515,9 +587,11 @@ function scanSecrets(rootArg, jsonOut) {
+             const tok = m[0].replace(/^Bearer\s+/i, '');
+             if (isPlaceholder(tok) || /^(?:your|example|placeholder|test)/i.test(tok)) continue;
+           }
+-          addFinding({ path: e.rel, rule: rule.id, severity: 'REJECT', detail: rule.detail, matchPreview: String(m[0]).slice(0, 24).replace(/\s+/g, ' ') + '…' });
++          // FIX02: findings 不输出完整秘密，仅保留脱敏前缀与长度。
++          addFinding({ path: e.rel, rule: rule.id, severity: 'REJECT', detail: rule.detail, matchPreview: redactedPreview(m[0]) });
+         }
+ 
++        // 未加引号的敏感赋值/对象属性（继续使用词法 mask 跳过注释与普通字符串内部）。
+         SECRET_ASSIGN_RE.lastIndex = 0;
+         let am;
+         while ((am = SECRET_ASSIGN_RE.exec(text)) !== null) {
+@@ -529,7 +603,27 @@ function scanSecrets(rootArg, jsonOut) {
+           const verdict = analyzeSecretAssignment(rhs);
+           if (process.env.HSE_SCAN_DEBUG) console.error('  assign analyzed key=' + key + ' safe=' + verdict.safe);
+           if (!verdict.safe) {
+-            addFinding({ path: e.rel, rule: 'SECRET_LITERAL_ASSIGNMENT', severity: 'REJECT', detail: `${key} 被赋值为非占位符秘密或无法证明安全的表达式（${verdict.reason}）`, matchPreview: `${key}=${String(rhs).slice(0, 3)}***` });
++            addFinding({ path: e.rel, rule: 'SECRET_LITERAL_ASSIGNMENT', severity: 'REJECT', detail: `${key} 被赋值为非占位符秘密或无法证明安全的表达式（${verdict.reason}）`, matchPreview: `${key}=${redactedPreview(rhs)}` });
++          }
++        }
++
++        // FIX02: 带引号的敏感属性名（JSON/JavaScript 对象）。只有代码层字符串起始引号且前置上下文为 '{' 或 ','
++        // 才认定为真正属性名；注释、普通字符串内容、三目运算/case 标签中的普通字符串不会被误判。
++        QUOTED_PROPERTY_RE.lastIndex = 0;
++        let qm;
++        while ((qm = QUOTED_PROPERTY_RE.exec(text)) !== null) {
++          const quoteIndex = qm.index;
++          if (tokenKind[quoteIndex] !== 3) continue;
++          if (!isQuotedPropertyContext(text, quoteIndex, tokenKind)) continue;
++          const decodedKey = decodeQuotedPropertyName(qm[2]);
++          if (!decodedKey || !SECRET_KEY_SET.has(decodedKey.toLowerCase())) continue;
++          if (process.env.HSE_SCAN_DEBUG) console.error('  quoted property match key=' + decodedKey + ' idx=' + quoteIndex);
++          const rhs = extractRhs(text, skipLeadingWhitespace(text, qm.index + qm[0].length));
++          if (!rhs || isPlaceholder(rhs)) continue;
++          const verdict = analyzeSecretAssignment(rhs);
++          if (process.env.HSE_SCAN_DEBUG) console.error('  quoted property analyzed key=' + decodedKey + ' safe=' + verdict.safe);
++          if (!verdict.safe) {
++            addFinding({ path: e.rel, rule: 'SECRET_LITERAL_ASSIGNMENT', severity: 'REJECT', detail: `带引号敏感属性 ${decodedKey} 被赋值为非占位符秘密或无法证明安全的表达式（${verdict.reason}）`, matchPreview: `${decodedKey}=${redactedPreview(rhs)}` });
+           }
+         }
+ 
+@@ -556,7 +650,7 @@ function scanSecrets(rootArg, jsonOut) {
+   for (const f of findings) { const k = findingKey(f); if (seen.has(k)) continue; seen.add(k); dedup.push(f); }
+   const result = {
+     schema: 'hse.fix07.release-sensitive-scan.v1',
+-    scannerVersion: 'fix01-chunked-strict-expr.v1',
++    scannerVersion: 'fix02-json-quoted-property.v1',
+     generatedAt: new Date().toISOString(),
+     root: rootReal,
+     passed: dedup.length === 0 && unscannedFiles.length === 0,
+@@ -572,6 +666,8 @@ function scanSecrets(rootArg, jsonOut) {
+       maxTotalBytes: MAX_SCAN_TOTAL_BYTES,
+       allRegularFilesScanned: unscannedFiles.length === 0,
+       binaryPolicy: '所有普通文件按字节块扫描（未知格式/二进制不按扩展名跳过）；超过上限或无权限读取一律 REJECT，不视为 PASS。',
++      quotedPropertyPolicy: '带引号敏感属性名仅在代码层字符串起始引号、前置为 { 或 ,、且解码后命中敏感键白名单时按属性分析；注释与普通字符串内的示例文本跳过；转义/无法可靠解析的属性名不得视为安全。',
++      findingsRedaction: 'findings 仅记录文件、规则、拒绝原因及脱敏前缀+长度，不输出完整秘密值。',
+     },
+     unscannedFiles,
+     rejectionReasons: Array.from(new Set(dedup.map((f) => f.rule))),
+@@ -585,7 +681,7 @@ function scanSecrets(rootArg, jsonOut) {
+       permission: ['PERMISSION_GROUP_OR_WORLD_WRITABLE', 'PERMISSION_SETUID_OR_SETGID', 'PERMISSION_TEMPLATE_EXECUTABLE'],
+       content: [...SECRET_CONTENT_RULES.map((r) => r.id), 'SECRET_LITERAL_ASSIGNMENT', 'SCAN_LIMIT_EXCEEDED', 'SCAN_TOTAL_LIMIT_EXCEEDED', 'READ_ERROR'],
+     },
+-    falsePositiveHandling: '仅允许精确模板文件名白名单；占位符/空串/环境变量引用/安全转换函数/纯变量或函数引用不误报；含非占位符字面量（拼接/模板/对象属性）及无法准确解析的复杂表达式一律拒绝，不再因括号或 || 跳过。',
++    falsePositiveHandling: '仅允许精确模板文件名白名单；占位符/空串/环境变量引用/安全转换函数/纯变量或函数引用不误报；含非占位符字面量（拼接/模板/对象属性）及无法准确解析的复杂表达式一律拒绝，不再因括号或 || 跳过；注释和普通字符串中的示例文本不按对象属性误报，但真正的带引号 JSON/JavaScript 敏感属性必须接受与未加引号属性相同的严格表达式分析。',
+     findings: dedup,
+   };
+   if (jsonOut) { fs.mkdirSync(path.dirname(path.resolve(jsonOut)), { recursive: true }); fs.writeFileSync(jsonOut, JSON.stringify(result, null, 2) + '\n'); }
+diff --git a/deploy/fix07/run-fix02-regression.sh b/deploy/fix07/run-fix02-regression.sh
+new file mode 100644
+index 00000000..815bb1dd
+--- /dev/null
++++ b/deploy/fix07/run-fix02-regression.sh
+@@ -0,0 +1,36 @@
++#!/usr/bin/env bash
++# FIX07-SECURITY-FIX02 回归运行器（隔离 WSL2 ext4 工具副本；不触碰生产）
++# 覆盖：FIX02 JSON/带引号属性测试、FIX01 34 项扫描器测试、FIX07 40 项安全测试、
++# FIX01 57 项路径/凭据测试、模板 44 项校验、权限矩阵、真实候选源完整扫描。
++set -uo pipefail
++TOOLS="${HSE_FIX02_TOOLS:-/opt/hse-fix07-security-fix02-tools/deploy/fix07}"
++LOG_DIR="${HSE_FIX02_REPORT_DIR:-/root/fix02-evidence/regression-final}"
++RELEASE_SRC="${HSE_FIX02_RELEASE_SRC:-/opt/hse-fix07-release-src}"
++NODE_BIN="${HSE_NODE_BIN:-/opt/hse-node22/current/bin/node}"
++export PATH="/opt/hse-node22/current/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
++mkdir -p "$LOG_DIR"
++SUMMARY="$LOG_DIR/regression-summary.tsv"
++: > "$SUMMARY"
++FAIL=0
++run_step() {
++  local name="$1"; shift
++  local log="$LOG_DIR/${name}.log"
++  local rcfile="$LOG_DIR/${name}.exitcode"
++  local rc=0
++  ( cd "$TOOLS" && "$@" ) >"$log" 2>&1 || rc=$?
++  printf '%s\n' "$rc" > "$rcfile"
++  local status=PASS
++  if [[ "$rc" -ne 0 ]]; then status=FAIL; FAIL=$((FAIL+1)); fi
++  printf '%s\t%s\t%s\t%s\n' "$name" "$status" "$rc" "$log" >> "$SUMMARY"
++  echo "[$status] $name exit=$rc log=$log"
++}
++run_step "fix02-validate44" "$NODE_BIN" validate-deploy-templates.cjs
++run_step "fix02-old40-security" bash test-release-security.sh
++run_step "fix02-permission-matrix" bash test-release-permissions.sh
++run_step "fix02-path-security-57" env HSE_FIX01_REPORT_DIR="$LOG_DIR/reports-path-security" bash test-release-path-security.sh
++run_step "fix02-fix01-scanner-34" env HSE_FIX01_REPORT_DIR="$LOG_DIR/reports-fix01-scanner" bash test-release-scanner-fix01.sh
++run_step "fix02-json-property-41" env HSE_FIX02_TEST_REPORT_DIR="$LOG_DIR/reports-json-property" bash test-release-scanner-fix02.sh
++run_step "fix02-real-candidate-scan" "$NODE_BIN" release-tree-security.cjs secrets --root "$RELEASE_SRC" --json "$LOG_DIR/real-candidate-scan.json"
++echo "FIX02_REGRESSION_SUMMARY fail=$FAIL"
++if [[ "$FAIL" -ne 0 ]]; then echo "FIX02_REGRESSION_FAIL"; exit 1; fi
++echo "FIX02_REGRESSION_PASS"
+diff --git a/deploy/fix07/test-release-scanner-fix02.sh b/deploy/fix07/test-release-scanner-fix02.sh
+new file mode 100644
+index 00000000..0ada2378
+--- /dev/null
++++ b/deploy/fix07/test-release-scanner-fix02.sh
+@@ -0,0 +1,311 @@
++#!/usr/bin/env bash
++# FIX07-SECURITY-FIX02 JSON/带引号敏感属性扫描测试
++# 覆盖：JSON 双引号属性、单引号 JS 属性、多行/嵌套对象、拼接/模板/函数混合值、
++# 大小写、跨扫描块边界、占位符/运行时引用/注释/普通字符串不误报，以及逐用例机器可读结果。
++set -uo pipefail
++umask 077
++
++SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
++SCANNER="$SCRIPT_DIR/release-tree-security.cjs"
++NODE_BIN="${HSE_NODE_BIN:-/opt/hse-node22/current/bin/node}"
++[[ -x "$NODE_BIN" ]] || NODE_BIN="$(command -v node || true)"
++[[ "$(id -u)" -eq 0 ]] || { echo "[FAIL] 必须以 root 运行"; exit 1; }
++[[ -n "$NODE_BIN" && -x "$NODE_BIN" ]] || { echo "[FAIL] 缺少 Node"; exit 1; }
++
++REPORT_DIR="${HSE_FIX02_TEST_REPORT_DIR:-/root/fix02-evidence/scanner-json}"
++mkdir -p "$REPORT_DIR/cases" "$REPORT_DIR/raw-logs" "$REPORT_DIR/scan-reports"
++chmod 0700 "$REPORT_DIR"
++WORK="$(mktemp -d /tmp/hse-fix02-json-XXXXXX)"
++CASES="$WORK/cases.tsv"
++: > "$CASES"
++PASS=0; FAIL=0
++SECRET_SENTINEL='RealLongSecretValue1234567890abcdef'
++
++cleanup() { rm -rf "$WORK"; }
++trap cleanup EXIT
++
++new_dir() {
++  local name="$1"; local d="$WORK/cases/$name"
++  mkdir -p "$d"; chmod 0755 "$WORK" "$WORK/cases" "$d"
++  printf '%s\n' "$d"
++}
++scan_case() {
++  local name="$1" rel="$2" expect="$3" rule="$4" d="$5"
++  local json="$REPORT_DIR/scan-reports/$name.json"
++  local log="$REPORT_DIR/raw-logs/$name.log"
++  local rc=0
++  "$NODE_BIN" "$SCANNER" secrets --root "$d" --json "$json" >"$log" 2>&1 || rc=$?
++  local ok="YES" detail=""
++  local leak_sentinel="$SECRET_SENTINEL"
++  [[ "$rule" == "AWS_ACCESS_KEY_ID" ]] && leak_sentinel="AKIAABCDEFGHIJKLMNOP"
++  if [[ "$expect" == "reject" ]]; then
++    [[ "$rc" -ne 0 ]] || { ok="NO"; detail="$detail rc-zero"; }
++    grep -q '"passed": false' "$json" 2>/dev/null || { ok="NO"; detail="$detail passed-not-false"; }
++    if [[ -n "$rule" ]]; then grep -q "\"rule\": \"$rule\"" "$json" 2>/dev/null || { ok="NO"; detail="$detail rule-missing"; }; fi
++    # findings 必须包含文件路径与原因，且不得输出完整秘密值
++    "$NODE_BIN" - "$json" "$rel" "$rule" "$leak_sentinel" <<'NODE' || { ok="NO"; detail="$detail finding-shape-or-secret-leak"; }
++const fs = require('fs');
++const [jsonPath, rel, rule, sentinel] = process.argv.slice(2);
++const raw = fs.readFileSync(jsonPath, 'utf8');
++const r = JSON.parse(raw);
++const f = (r.findings || []).find(x => x.path === rel && x.rule === rule && typeof x.detail === 'string' && x.detail.length > 0);
++if (!f) process.exit(1);
++if (r.unscannedFilesCount !== 0) process.exit(1);
++if (raw.includes(sentinel)) process.exit(1);
++if (typeof f.severity !== 'string' || f.severity !== 'REJECT') process.exit(1);
++NODE
++  else
++    [[ "$rc" -eq 0 ]] || { ok="NO"; detail="$detail rc-nonzero"; }
++    "$NODE_BIN" - "$json" <<'NODE' || { ok="NO"; detail="$detail pass-report-mismatch"; }
++const fs = require('fs');
++const [jsonPath] = process.argv.slice(2);
++const r = JSON.parse(fs.readFileSync(jsonPath, 'utf8'));
++if (r.passed !== true || r.findingCount !== 0 || r.unscannedFilesCount !== 0 || !Array.isArray(r.findings) || r.findings.length !== 0) process.exit(1);
++NODE
++  fi
++  if [[ "$ok" == "YES" ]]; then
++    PASS=$((PASS+1)); status=PASS
++    echo "[PASS] $name expect=$expect rc=$rc rule=${rule:-any}"
++  else
++    FAIL=$((FAIL+1)); status=FAIL
++    echo "[FAIL] $name expect=$expect rc=$rc rule=${rule:-any} detail=$detail json=$json log=$log"
++  fi
++  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$name" "$rel" "$expect" "$rule" "$rc" "$status" "${detail:-ok}" "$json" >> "$CASES"
++}
++write_case() {
++  local name="$1" rel="$2" expect="$3" rule="$4" d
++  d="$(new_dir "$name")"
++  mkdir -p "$(dirname "$d/$rel")"
++  cat > "$d/$rel"
++  chmod 0644 "$d/$rel"
++  scan_case "$name" "$rel" "$expect" "$rule" "$d"
++}
++
++# ---------- 1. 必须拒绝：JSON 双引号属性名 ----------
++write_case "json-client_secret" "case.json" reject SECRET_LITERAL_ASSIGNMENT <<'EOF'
++{"client_secret":"RealLongSecretValue1234567890abcdef"}
++EOF
++write_case "json-jwt_secret" "case.json" reject SECRET_LITERAL_ASSIGNMENT <<'EOF'
++{"jwt_secret":"RealLongSecretValue1234567890abcdef"}
++EOF
++write_case "json-api_token" "case.json" reject SECRET_LITERAL_ASSIGNMENT <<'EOF'
++{"api_token":"RealLongSecretValue1234567890abcdef"}
++EOF
++write_case "json-DB_PASSWORD" "case.json" reject SECRET_LITERAL_ASSIGNMENT <<'EOF'
++{"DB_PASSWORD":"RealLongSecretValue1234567890abcdef"}
++EOF
++
++# 多行 JSON + 嵌套对象
++write_case "json-multiline-nested-client_secret" "nested.json" reject SECRET_LITERAL_ASSIGNMENT <<'EOF'
++{
++  "service": "hse",
++  "auth": {
++    "client_secret": "RealLongSecretValue1234567890abcdef",
++    "issuer": "local-test"
++  }
++}
++EOF
++write_case "json-multiline-nested-jwt_secret" "nested.json" reject SECRET_LITERAL_ASSIGNMENT <<'EOF'
++{
++  "outer": {
++    "middle": {
++      "jwt_secret": "RealLongSecretValue1234567890abcdef"
++    }
++  }
++}
++EOF
++write_case "json-multiline-value-on-next-line" "nextline.json" reject SECRET_LITERAL_ASSIGNMENT <<'EOF'
++{
++  "client_secret":
++    "RealLongSecretValue1234567890abcdef"
++}
++EOF
++write_case "json-inside-array-object" "array.json" reject SECRET_LITERAL_ASSIGNMENT <<'EOF'
++[
++  {
++    "name": "first",
++    "api_token": "RealLongSecretValue1234567890abcdef"
++  }
++]
++EOF
++
++# 单引号 JavaScript 对象属性 / 双引号属性名
++write_case "js-single-quoted-property" "case.js" reject SECRET_LITERAL_ASSIGNMENT <<'EOF'
++const cfg = { 'client_secret': 'RealLongSecretValue1234567890abcdef' };
++EOF
++write_case "js-double-quoted-property" "case.js" reject SECRET_LITERAL_ASSIGNMENT <<'EOF'
++const cfg = { "api_token": "RealLongSecretValue1234567890abcdef" };
++EOF
++write_case "js-quoted-property-squared-brackets" "case.js" reject SECRET_LITERAL_ASSIGNMENT <<'EOF'
++const cfg = { "jwt_secret": "RealLongSecretValue1234567890abcdef", "port": 3000 };
++EOF
++
++# 属性值为字符串拼接 / 模板字符串硬编码 / 函数调用与硬编码混合
++write_case "quoted-property-value-concat" "case.js" reject SECRET_LITERAL_ASSIGNMENT <<'EOF'
++const cfg = { "client_secret": "RealLongSecretValue1234567890abcdef" + '-suffix' };
++EOF
++write_case "quoted-property-value-concat-fn" "case.js" reject SECRET_LITERAL_ASSIGNMENT <<'EOF'
++const cfg = { 'client_secret': 'RealLongSecretValue1234567890abcdef' + getSuffix() };
++EOF
++write_case "quoted-property-value-template-hardcoded" "case.js" reject SECRET_LITERAL_ASSIGNMENT <<'EOF'
++const cfg = { "client_secret": `RealLongSecretValue1234567890abcdef` };
++EOF
++write_case "quoted-property-value-template-mixed" "case.js" reject SECRET_LITERAL_ASSIGNMENT <<'EOF'
++const cfg = { "jwt_secret": `RealLongSecretValue1234567890abcdef-${suffix}` };
++EOF
++write_case "quoted-property-value-fn-mixed-literal" "case.js" reject SECRET_LITERAL_ASSIGNMENT <<'EOF'
++const cfg = { "client_secret": "RealLongSecretValue1234567890abcdef" + resolveSecret() };
++EOF
++write_case "quoted-property-value-String-call-literal" "case.js" reject SECRET_LITERAL_ASSIGNMENT <<'EOF'
++const cfg = { "jwt_secret": String("RealLongSecretValue1234567890abcdef") };
++EOF
++write_case "quoted-property-value-String-or-literal" "case.js" reject SECRET_LITERAL_ASSIGNMENT <<'EOF'
++const cfg = { "api_token": String("RealLongSecretValue1234567890abcdef" || process.env.API_TOKEN) };
++EOF
++
++# 大小写不同的敏感字段名称
++write_case "quoted-property-case-client-secret" "case.json" reject SECRET_LITERAL_ASSIGNMENT <<'EOF'
++{"Client_Secret":"RealLongSecretValue1234567890abcdef"}
++EOF
++write_case "quoted-property-case-jwt-secret" "case.json" reject SECRET_LITERAL_ASSIGNMENT <<'EOF'
++{"JWT_SECRET":"RealLongSecretValue1234567890abcdef"}
++EOF
++write_case "quoted-property-case-api-token" "case.json" reject SECRET_LITERAL_ASSIGNMENT <<'EOF'
++{"Api_Token":"RealLongSecretValue1234567890abcdef"}
++EOF
++write_case "quoted-property-case-db-password" "case.json" reject SECRET_LITERAL_ASSIGNMENT <<'EOF'
++{"db_password":"RealLongSecretValue1234567890abcdef"}
++EOF
++
++# 带引号属性名中的 JSON Unicode 转义（安全解析后仍应识别）
++write_case "quoted-property-unicode-escaped-key" "case.json" reject SECRET_LITERAL_ASSIGNMENT <<'EOF'
++{"\u0063lient_secret":"RealLongSecretValue1234567890abcdef"}
++EOF
++
++# 敏感属性跨扫描块边界（1MiB 块）
++d="$(new_dir cross-key)"; head -c 1048572 /dev/zero | tr '\0' 'A' > "$d/cross-key.txt"
++printf '\n{"client_secret":"RealLongSecretValue1234567890abcdef"}\n' >> "$d/cross-key.txt"; chmod 0644 "$d/cross-key.txt"
++scan_case "cross-chunk-quoted-key" "cross-key.txt" reject SECRET_LITERAL_ASSIGNMENT "$d"
++
++d="$(new_dir cross-value)"; head -c 1048540 /dev/zero | tr '\0' 'A' > "$d/cross-value.txt"
++printf '\n{"client_secret":"RealLongSecretValue1234567890abcdef"}\n' >> "$d/cross-value.txt"; chmod 0644 "$d/cross-value.txt"
++scan_case "cross-chunk-quoted-value" "cross-value.txt" reject SECRET_LITERAL_ASSIGNMENT "$d"
++
++# 内容规则命中时 findings 也不得输出完整秘密（脱敏前缀+长度）
++write_case "content-aws-access-key-redacted" "content.js" reject AWS_ACCESS_KEY_ID <<'EOF'
++const sample = 'AKIAABCDEFGHIJKLMNOP';
++EOF
++
++# ---------- 2. 必须允许 ----------
++write_case "allow-json-placeholder-client-secret" "case.json" pass "" <<'EOF'
++{"client_secret":"<your-client-secret>"}
++EOF
++write_case "allow-json-multiline-process-env-resolveSecret" "case.js" pass "" <<'EOF'
++{
++  "client_secret": process.env.CLIENT_SECRET,
++  "jwt_secret": resolveSecret()
++}
++EOF
++write_case "allow-js-single-quoted-runtime-env" "case.js" pass "" <<'EOF'
++const cfg = { 'client_secret': process.env.CLIENT_SECRET };
++EOF
++write_case "allow-js-double-quoted-runtime-call" "case.js" pass "" <<'EOF'
++const cfg = { "jwt_secret": resolveSecret() };
++EOF
++write_case "allow-js-double-quoted-runtime-env-or-empty" "case.js" pass "" <<'EOF'
++const cfg = { "api_token": String(process.env.API_TOKEN || '') };
++EOF
++write_case "allow-js-double-quoted-runtime-template" "case.js" pass "" <<'EOF'
++const cfg = { "client_secret": `${process.env.CLIENT_SECRET}` };
++EOF
++write_case "allow-json-placeholder-other" "case.json" pass "" <<'EOF'
++{"jwt_secret":"replace-me","DB_PASSWORD":"<your-db-password>"}
++EOF
++
++# 注释中包含敏感字段示例，不应直接认定为真实秘密
++write_case "allow-line-comment-json-example" "case.js" pass "" <<'EOF'
++// "client_secret": "RealLongSecretValue1234567890abcdef"
++const ok = true;
++EOF
++write_case "allow-block-comment-json-example" "case.js" pass "" <<'EOF'
++/*
++{"api_token":"RealLongSecretValue1234567890abcdef"}
++*/
++const ok = true;
++EOF
++write_case "allow-hash-comment-example" "notes.sh" pass "" <<'EOF'
++# DB_PASSWORD=RealLongSecretValue1234567890abcdef
++HOST=localhost
++EOF
++
++# 普通字符串中包含字段名/JSON 示例，不应误判为对象属性
++write_case "allow-ordinary-string-field-name" "case.js" pass "" <<'EOF'
++const msg = "client_secret must be set via environment";
++const other = 'The jwt_secret property is required';
++EOF
++write_case "allow-ordinary-string-json-snippet" "case.js" pass "" <<'EOF'
++const doc = '{"client_secret":"RealLongSecretValue1234567890abcdef"}';
++const doc2 = "{\"jwt_secret\":\"RealLongSecretValue1234567890abcdef\"}";
++EOF
++write_case "allow-ternary-string-not-property" "case.js" pass "" <<'EOF'
++const cond = true;
++const label = cond ? "client_secret" : "other";
++EOF
++write_case "allow-switch-case-string-not-property" "case.js" pass "" <<'EOF'
++switch (key) {
++  case "client_secret":
++    return true;
++  default:
++    return false;
++}
++EOF
++write_case "allow-empty-assignment-followed-by-next-line" "case.env" pass "" <<'EOF'
++DB_PASSWORD=
++DB_SCHEMA=hse
++EOF
++
++# ---------- 3. 生成逐用例机器可读结果 ----------
++export REPORT_DIR CASES
++"$NODE_BIN" - <<'NODE'
++const fs = require('fs'); const path = require('path');
++const dir = process.env.REPORT_DIR;
++const rows = fs.readFileSync(process.env.CASES, 'utf8').trim().split(/\r?\n/).filter(Boolean).map(l => {
++  const [name, file, expect, expectRule, rc, status, detail, jsonPath] = l.split('\t');
++  let report = null;
++  try { report = JSON.parse(fs.readFileSync(jsonPath, 'utf8')); } catch (_) {}
++  const findings = report && Array.isArray(report.findings) ? report.findings.map(f => ({ path: f.path, rule: f.rule, severity: f.severity, detail: f.detail })) : [];
++  return {
++    name, file, expect, expectRule: expectRule || null,
++    status, detail,
++    exitCode: Number(rc),
++    scannerReportPassed: report ? report.passed : null,
++    filesTotalCount: report ? report.filesTotalCount : null,
++    filesScannedCount: report ? report.filesScannedCount : null,
++    totalBytesScanned: report ? report.totalBytesScanned : null,
++    unscannedFilesCount: report ? report.unscannedFilesCount : null,
++    findingCount: report ? report.findingCount : null,
++    findings,
++    scanReport: path.relative(dir, jsonPath).replace(/\\/g, '/'),
++    rawLog: `raw-logs/${name}.log`,
++  };
++});
++const passed = rows.filter(r => r.status === 'PASS').length;
++const failed = rows.filter(r => r.status === 'FAIL').length;
++const report = {
++  schema: 'hse.fix07.security-fix02.json-property-scan-test-report.v1',
++  generatedAt: new Date().toISOString(),
++  passed: failed === 0 && rows.length > 0,
++  total: rows.length,
++  passedCount: passed,
++  failedCount: failed,
++  rejectCaseCount: rows.filter(r => r.expect === 'reject').length,
++  allowCaseCount: rows.filter(r => r.expect === 'pass').length,
++  allUnscannedZero: rows.every(r => r.unscannedFilesCount === 0),
++  allFindingsHaveFileRuleDetail: rows.every(r => r.findings.every(f => f.path && f.rule && f.detail)),
++  cases: rows,
++};
++fs.writeFileSync(path.join(dir, 'json-property-test-report.json'), JSON.stringify(report, null, 2) + '\n');
++NODE
++echo "JSON_PROPERTY_TEST_SUMMARY pass=$PASS fail=$FAIL"
++if [[ "$FAIL" -ne 0 ]]; then echo "JSON_PROPERTY_TEST_FAIL"; exit 1; fi
++echo "JSON_PROPERTY_TEST_PASS"

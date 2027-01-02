@@ -1,0 +1,14 @@
+[fix07-deploy] mode=APPLY release=fix07sec02-smoke-20270102 node=22.23.2 bind=127.0.0.1:8791
+[fix07-deploy] targets: node=/opt/hse-node22 release=/opt/hse-production/releases/fix07sec02-smoke-20270102 data=/var/lib/hse-production env=/etc/hse-production.env service=hse-production.service run_user=ubuntu
+[fix07-deploy] h5-mobile before: inactive
+[fix07-deploy] Node22=v22.23.2 path=/opt/hse-node22/current/bin/node
+[fix07-deploy] FIX07 发布源敏感文件/软链接预检通过
+[fix07-deploy] FIX01 发布目标路径校验通过：/opt/hse-production/releases/fix07sec02-smoke-20270102
+[fix07-deploy] 安装服务端生产依赖（npm ci --omit=dev，以 root 构建，随后收敛只读权限）
+npm warn deprecated multer@1.4.5-lts.2: Multer 1.x is impacted by a number of vulnerabilities, which have been patched in 2.x. You should upgrade to the latest 2.x version.
+
+added 191 packages in 4s
+[fix07-deploy] release 权限校验通过：root:root 只读，ubuntu 无法修改/删除/创建代码
+[fix07-deploy] FIX07 release 树安全门禁通过：软链接全部在 release 根内且 root 只读；未发现敏感文件/密钥/凭据
+[fix07-deploy] 部署完成（仅候选服务；未改 Nginx/旧 H5/生产数据库）：hse-production.service @ /opt/hse-production/releases/fix07sec02-smoke-20270102 readiness=OK h5=inactive
+[fix07-deploy] 下一步：按审核后的 Nginx 变更单切换流量；回滚使用 deploy/fix07/rollback-production.sh

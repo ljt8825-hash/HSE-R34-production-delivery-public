@@ -1,0 +1,66 @@
+{
+  "schema": "hse.fix07.release-sensitive-scan.v1",
+  "scannerVersion": "fix02-json-quoted-property.v1",
+  "generatedAt": "2027-01-02T09:22:56.475Z",
+  "root": "/tmp/hse-fix01-scan-63FIRJ/cases/report-fields-clean",
+  "passed": true,
+  "filesTotalCount": 2,
+  "filesScannedCount": 2,
+  "unscannedFilesCount": 0,
+  "totalBytesScanned": 15,
+  "findingCount": 0,
+  "scanPolicy": {
+    "chunkSizeBytes": 1048576,
+    "chunkOverlapBytes": 131072,
+    "maxFileBytes": 33554432,
+    "maxTotalBytes": 1073741824,
+    "allRegularFilesScanned": true,
+    "binaryPolicy": "所有普通文件按字节块扫描（未知格式/二进制不按扩展名跳过）；超过上限或无权限读取一律 REJECT，不视为 PASS。",
+    "quotedPropertyPolicy": "带引号敏感属性名仅在代码层字符串起始引号、前置为 { 或 ,、且解码后命中敏感键白名单时按属性分析；注释与普通字符串内的示例文本跳过；转义/无法可靠解析的属性名不得视为安全。",
+    "findingsRedaction": "findings 仅记录文件、规则、拒绝原因及脱敏前缀+长度，不输出完整秘密值。"
+  },
+  "unscannedFiles": [],
+  "rejectionReasons": [],
+  "whitelist": {
+    "exactBasenames": [
+      ".env.example",
+      ".env.sample",
+      ".env.template",
+      "env.production.example"
+    ],
+    "rule": "仅精确文件名白名单（.env.example/.env.sample/.env.template/env.production.example）；不按前缀或相似名称放行；白名单文件仍执行权限与内容扫描，真实密钥仍拒绝。",
+    "used": []
+  },
+  "rules": {
+    "filename": [
+      "FORBIDDEN_GIT_METADATA",
+      "FILENAME_ENV_FILE",
+      "FILENAME_PRIVATE_KEY_MATERIAL",
+      "FILENAME_CREDENTIALS_FILE",
+      "FILENAME_PASSWORD_FILE"
+    ],
+    "permission": [
+      "PERMISSION_GROUP_OR_WORLD_WRITABLE",
+      "PERMISSION_SETUID_OR_SETGID",
+      "PERMISSION_TEMPLATE_EXECUTABLE"
+    ],
+    "content": [
+      "PRIVATE_KEY_BLOCK",
+      "OPENSSH_PRIVATE_KEY",
+      "AWS_ACCESS_KEY_ID",
+      "TENCENT_SECRET_ID",
+      "GITHUB_TOKEN",
+      "SLACK_TOKEN",
+      "OPENAI_STYLE_KEY",
+      "GOOGLE_API_KEY",
+      "BEARER_TOKEN_LITERAL",
+      "DB_URL_WITH_PASSWORD",
+      "SECRET_LITERAL_ASSIGNMENT",
+      "SCAN_LIMIT_EXCEEDED",
+      "SCAN_TOTAL_LIMIT_EXCEEDED",
+      "READ_ERROR"
+    ]
+  },
+  "falsePositiveHandling": "仅允许精确模板文件名白名单；占位符/空串/环境变量引用/安全转换函数/纯变量或函数引用不误报；含非占位符字面量（拼接/模板/对象属性）及无法准确解析的复杂表达式一律拒绝，不再因括号或 || 跳过；注释和普通字符串中的示例文本不按对象属性误报，但真正的带引号 JSON/JavaScript 敏感属性必须接受与未加引号属性相同的严格表达式分析。",
+  "findings": []
+}
