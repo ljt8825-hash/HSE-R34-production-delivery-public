@@ -1,0 +1,1090 @@
+diff --git a/.env.example b/.env.example
+index ce924244..989db872 100644
+--- a/.env.example
++++ b/.env.example
+@@ -24,6 +24,12 @@ DB_USER=hse_user
+ DB_PASSWORD=your_strong_password_here
+ DB_POOL_MIN=2
+ DB_POOL_MAX=20
++# ---- PostgreSQL TLS（HSE-GO-LIVE-ACCELERATION-03 P0）----
++# DB_SSLMODE=disable 仅允许非生产本机开发；NODE_ENV=production 时未设置或 disable 均拒绝启动（fail-closed）。
++# 生产可选 require（加密不校验证书）/ verify-ca（校验 CA 链不校验主机名）/ verify-full（校验 CA 链 + DB_HOST 主机名，推荐）。
++# verify-ca / verify-full 必须提供可信 CA PEM 文件：DB_SSLROOTCERT（别名 DB_SSL_CA_PATH）或内联 DB_SSL_CA。
++DB_SSLMODE=disable
++# DB_SSLROOTCERT=/etc/hse/certs/tencent-pg-ca.pem
+ 
+ # ---- JWT 认证配置 ----
+ # ⚠️ 必须修改！生成方式: node -e "console.log(require('crypto').randomBytes(64).toString('hex'))"
+diff --git a/deploy/.env.production.example b/deploy/.env.production.example
+index a6ed887c..d1117675 100644
+--- a/deploy/.env.production.example
++++ b/deploy/.env.production.example
+@@ -21,8 +21,13 @@ DB_NAME=safety_dashboard
+ DB_USER=hse_app
+ 
+ # 注意：不要在此文件另写 DB_PASSWORD；数据库密码统一取自 POSTGRES_PASSWORD（见上）。
+-# 数据库 TLS：本版本未在 server/config/db.js 实现 DB_SSLMODE 连接映射（受保护文件边界），
+-# 生产链路如要求强制 TLS 需在后续版本中单独评审并实现，当前不得在模板中放置无效变量。
++# 数据库 TLS：HSE-GO-LIVE-ACCELERATION-03 P0 已在 server/config/db.js + server/config/dbTls.js 实现。
++# 生产禁止明文：NODE_ENV=production 下未设置 DB_SSLMODE 或设为 disable 会在创建连接池前拒绝启动（fail-closed）。
++# verify-ca 校验证书链不校验主机名；verify-full 同时校验证书链与 DB_HOST 主机名（推荐，用于腾讯云 PG）。
++# verify-ca / verify-full 必须提供可读的 CA PEM 文件（DB_SSLROOTCERT，亦支持 DB_SSL_CA_PATH 或内联 DB_SSL_CA）；
++# 证书缺失、路径错误、空文件、非法 PEM 或与 DB_HOST 不匹配时拒绝建立连接（不会回退明文）。
++DB_SSLMODE=verify-full
++DB_SSLROOTCERT=/etc/hse/certs/tencent-pg-ca.pem
+ 
+ # ---- 服务与跨域 ----
+ NODE_ENV=production
+diff --git a/deploy/README.md b/deploy/README.md
+index 182bffa3..91789afa 100644
+--- a/deploy/README.md
++++ b/deploy/README.md
+@@ -754,7 +754,8 @@ NODE_OPTIONS=--max-old-space-size=384 --expose-gc
+ - [ ] `CORS_ALLOW_ALL` 设为 `false`
+ - [ ] `.env.production` 文件权限为 `600`
+ - [ ] `.env.production` 已添加到 `.gitignore`
+-- [ ] 数据库端口 5432 仅绑定 127.0.0.1
++- [ ] 数据库端口 5432 仅绑定 127.0.0.1（或通过私有网络/安全组限制）
++- [ ] PostgreSQL TLS 已启用：`DB_SSLMODE=verify-full`（或至少 `require`/`verify-ca`），CA 文件已部署到 `DB_SSLROOTCERT` 路径且权限受控；未见明文配置
+ - [ ] 后端端口 3000 仅绑定 127.0.0.1
+ - [ ] 已启用 HTTPS（生产环境）
+ - [ ] 已配置防火墙（仅开放 80/443 端口）
+@@ -842,9 +843,21 @@ file backups/db/hse_backup_*.sql.gz
+ - 生产由 Nginx 终止 TLS：80 端口 301 跳转 443，启用 TLS1.2/1.3；HSTS 在确认证书稳定后再开启
+   （见 `deploy/nginx/hse.conf` 与 `deploy/nginx.conf`）。
+ - 后端仅运行在可信反向代理之后（`TRUST_PROXY=1`），不直接暴露公网。
+-- **DB TLS（NOT_IMPLEMENTED）**：本版本未修改受保护文件 `server/config/db.js`，未实现
+-  `DB_SSLMODE` 到 `pg` SSL 参数的映射；模板中不放置无效变量。生产要求数据库强制 TLS 时须作为
+-  后续独立变更评审实现并配套证书链实测。
++- **DB TLS（IMPLEMENTED_CODE / 生产运行态 NOT_VERIFIED）**：`server/config/dbTls.js` 解析
++  `DB_SSLMODE`，并在 `server/config/db.js` 创建 `pg.Pool` 前把 `ssl` 配置真实传入连接池：
++  - 非生产未设置/空默认 `disable`（保留本机明文开发）；生产 `NODE_ENV=production` 未设置、设为
++    `disable` 或非法值均在启动阶段抛出 `DB_SSL_CONFIG_ERROR` 并拒绝创建连接池（fail-closed，不回退明文）。
++  - `require`：`rejectUnauthorized:false`、最低 `TLSv1.2`（加密但不校验证书）。
++  - `verify-ca`：`rejectUnauthorized:true` + `ca` 校验证书链，不校验主机名；`verify-full` 同时用
++    `DB_HOST` 校验证书 SAN/CN 或 IP SAN（推荐生产使用）。
++  - `verify-ca` / `verify-full` 必须提供可读且可解析的 CA PEM：`DB_SSLROOTCERT`（别名
++    `DB_SSL_CA_PATH`）或内联 `DB_SSL_CA`；缺失、路径错误、空文件、非法 PEM、多个变量值冲突均明确报错；
++    错误信息不含证书内容/密码。
++  - 生产模板 `deploy/.env.production.example` 与 `deploy/native/env/hse-api.env.example` 已给出
++    `DB_SSLMODE=verify-full` 与 `DB_SSLROOTCERT=/etc/hse/certs/tencent-pg-ca.pem`；腾讯云 CA 证书须由
++    部署方从控制台下载后放入该受控路径并核对权限。
++  - 本机已使用隔离 TLS PostgreSQL 集群实测连接池各模式/失败场景（见第三轮 TLS 日志）；腾讯云生产
++    CA、主机名、网络与运行态仍待生产只读核查时验证（见 `PRODUCTION-READINESS/`）。
+ 
+ **运行态说明（NOT_RUN）**
+ 
+diff --git a/deploy/native/env/hse-api.env.example b/deploy/native/env/hse-api.env.example
+index e7ffac53..f8d5785e 100644
+--- a/deploy/native/env/hse-api.env.example
++++ b/deploy/native/env/hse-api.env.example
+@@ -12,8 +12,12 @@ DB_PORT=5432
+ DB_NAME=REPLACE_WITH_PRODUCTION_DB_NAME
+ DB_USER=hse_app
+ DB_PASSWORD=__REQUIRED_STRONG_DB_PASSWORD_MIN_16__
+-# 数据库 TLS：本版本未实现 DB_SSLMODE 连接映射（受保护文件 server/config/db.js 不改动），
+-# 如生产必须强制 TLS，需后续版本单独评审实现；当前不在此放置无效变量。
++# 数据库 TLS（HSE-GO-LIVE-ACCELERATION-03 P0：server/config/dbTls.js -> pg Pool 真实生效）：
++# 生产禁止明文；未设置或 disable 会在创建连接池前 fail-closed 拒绝启动。推荐 verify-full（CA 链 + DB_HOST 主机名）。
++# verify-ca / verify-full 必须把腾讯云 PostgreSQL CA PEM 放到受控路径（权限 0644 或 0640 root:hse），
++# 也可用 DB_SSL_CA_PATH 或内联 DB_SSL_CA；证书缺失/无效/主机名不匹配将拒绝连接且不回退明文。
++DB_SSLMODE=verify-full
++DB_SSLROOTCERT=/etc/hse/certs/tencent-pg-ca.pem
+ # 兼容校验：如保留 POSTGRES_PASSWORD 必须与 DB_PASSWORD 一致；建议不在 env 文件重复写
+ # POSTGRES_PASSWORD=
+ 
+diff --git a/deploy/native/env/hse-outbox-worker.env.example b/deploy/native/env/hse-outbox-worker.env.example
+index fd31eda5..20f15517 100644
+--- a/deploy/native/env/hse-outbox-worker.env.example
++++ b/deploy/native/env/hse-outbox-worker.env.example
+@@ -10,6 +10,10 @@ DB_PORT=5432
+ DB_NAME=REPLACE_WITH_PRODUCTION_DB_NAME
+ DB_USER=hse_app
+ DB_PASSWORD=__REQUIRED_STRONG_DB_PASSWORD_MIN_16__
++# 数据库 TLS（与 API 相同 P0 实现）：生产禁止明文，未设置/disable 拒绝启动；推荐 verify-full。
++# CA PEM 文件由部署方放在受控路径（权限 0644 或 0640 root:hse），也可用 DB_SSL_CA_PATH / 内联 DB_SSL_CA。
++DB_SSLMODE=verify-full
++DB_SSLROOTCERT=/etc/hse/certs/tencent-pg-ca.pem
+ 
+ # run-outbox-worker.cjs 在 NODE_ENV=production 时与 API 共用 validateProductionSecrets 校验，
+ # 因此必须提供非占位强值；Worker 自身不对外提供 JWT 签发服务。
+diff --git a/server/__tests__/e2e/hazardBusinessLoop.e2e.test.js b/server/__tests__/e2e/hazardBusinessLoop.e2e.test.js
+index 0300d1d3..a7e0d6a7 100644
+--- a/server/__tests__/e2e/hazardBusinessLoop.e2e.test.js
++++ b/server/__tests__/e2e/hazardBusinessLoop.e2e.test.js
+@@ -418,7 +418,13 @@ describe('BIF-01 第一条业务闭环（正式隐患 public.hazards）', () =>
+     );
+     expect(count.rows[0].c).toBe(1);
+ 
+-    // 同一幂等键只产生一次创建审计（重复请求走幂等返回，不重复审计）
++    // 同一幂等键只产生一次创建审计（重复请求走幂等返回，不重复审计）。
++    // 创建审计由 hazardService auditLog() fire-and-forget 异步落库（已知不在业务事务内），
++    // 这里有限等待其落库后再做精确计数断言，避免不同连接调度造成的假阴性；标准仍为“恰好 1 条”。
++    for (let i = 0; i < 60 && (await countCreateAudits()) - auditsBefore < 1; i += 1) {
++      await new Promise((resolve) => setTimeout(resolve, 50));
++    }
++    await new Promise((resolve) => setTimeout(resolve, 150));
+     const auditsAfter = await countCreateAudits();
+     expect(auditsAfter - auditsBefore).toBe(1);
+   });
+diff --git a/server/__tests__/fixtures/goLive03Tls/bad-ca.crt b/server/__tests__/fixtures/goLive03Tls/bad-ca.crt
+new file mode 100644
+index 00000000..9b98e48c
+--- /dev/null
++++ b/server/__tests__/fixtures/goLive03Tls/bad-ca.crt
+@@ -0,0 +1,21 @@
++-----BEGIN CERTIFICATE-----
++MIIDXTCCAkWgAwIBAgIUEvC3/r/WFe/dzJTp2g+FfgciZ80wDQYJKoZIhvcNAQEL
++BQAwPjEeMBwGA1UEAwwVSFNFIEdvTGl2ZTAzIFdyb25nIENBMRwwGgYDVQQKDBNT
++eW50aGV0aWMgVGVzdCBPbmx5MB4XDTI3MDEwMjAyNDkwOVoXDTM2MTIzMDAyNDkw
++OVowPjEeMBwGA1UEAwwVSFNFIEdvTGl2ZTAzIFdyb25nIENBMRwwGgYDVQQKDBNT
++eW50aGV0aWMgVGVzdCBPbmx5MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKC
++AQEAyG85etwPr0zy6wzkCckcKWTRbj6aax3IgED+endTl1BCZ8ndIgkfZQBkSUsO
++cVXxHuSTcS/3uTBNgmWftGFDvjiwlctJhsaleDDggcOVpnCRpg1j+tddJpcXUXbG
++sQ1/WopavUA1etOSnb7zZfO6qIYQIEzY4Qrezqyf7X2TeXtmgi4+nRucYOEb59vI
++mcHnm/w5dGgG+ojQcoit8Ta/rk3d7kbkjZzJBRcqqCqbR/yuyfEQl+sRUEqqtHQW
++9yoUDdquBkZjTP/+4SGBGa/UYHNKm2Qeay82V+Z9Og3duD6l8PFpNfIXMOZdVIJR
++XWbyIIsE9G/Uf7otCfNJPTgjJQIDAQABo1MwUTAdBgNVHQ4EFgQUf7gbuBXEUvb5
++QQNutG+65iWdc2gwHwYDVR0jBBgwFoAUf7gbuBXEUvb5QQNutG+65iWdc2gwDwYD
++VR0TAQH/BAUwAwEB/zANBgkqhkiG9w0BAQsFAAOCAQEAhEyUHWERwhpr6HVoTyYy
++RQOjHKsHDOQ+2CE6dKWRE7cWgMA3nhgMFfpgp6quyf4HAi52O55J7RSiJ5qR8ogL
++rPUL0jSSTBLM0wTO+rUFbuuYxh4zGvWAjeuOV81Y0/EgHyOQXA4tsEIiycynRTGI
++aFVG0N/VIFDPxxdTqFS6oLAnap79nEjfvIUgKW0HU+dvVspOkBJsHFv39QTDpYOQ
++h+u77Nb958HHCutP/Uhv1Dmv67ARyIOWs3OLejiTTBUfX0+Ef3RA4lpme1QHDT2F
++OHuBdhCjO2xAAbUr8MiMa6OonAfz0Az2O0n/opbGkIphSpc17QiLFjqRaCfXX+M/
++Ew==
++-----END CERTIFICATE-----
+diff --git a/server/__tests__/fixtures/goLive03Tls/empty-ca.pem b/server/__tests__/fixtures/goLive03Tls/empty-ca.pem
+new file mode 100644
+index 00000000..d3f5a12f
+--- /dev/null
++++ b/server/__tests__/fixtures/goLive03Tls/empty-ca.pem
+@@ -0,0 +1 @@
++
+diff --git a/server/__tests__/fixtures/goLive03Tls/good-ca.crt b/server/__tests__/fixtures/goLive03Tls/good-ca.crt
+new file mode 100644
+index 00000000..bc16fa5f
+--- /dev/null
++++ b/server/__tests__/fixtures/goLive03Tls/good-ca.crt
+@@ -0,0 +1,21 @@
++-----BEGIN CERTIFICATE-----
++MIIDZTCCAk2gAwIBAgIUJlx35KMnlz2fvlLJPsVtIs1AOHYwDQYJKoZIhvcNAQEL
++BQAwQjEiMCAGA1UEAwwZSFNFIEdvTGl2ZTAzIFRlc3QgUm9vdCBDQTEcMBoGA1UE
++CgwTU3ludGhldGljIFRlc3QgT25seTAeFw0yNzAxMDIwMjQ5MDlaFw0zNjEyMzAw
++MjQ5MDlaMEIxIjAgBgNVBAMMGUhTRSBHb0xpdmUwMyBUZXN0IFJvb3QgQ0ExHDAa
++BgNVBAoME1N5bnRoZXRpYyBUZXN0IE9ubHkwggEiMA0GCSqGSIb3DQEBAQUAA4IB
++DwAwggEKAoIBAQCP5kTSVHYB3JMMvwowUteBLz7Ndeysjs5FCvSFokNz3KbEao2B
++qkihNh+GL2iaAr9tj+p7x5TVzvArKA+X3scHhsrq+mRo0QD7qVFKViU8GTq7dd3V
++zfov0V3ft/lNczTHE0CT93iNGHIYEQ2+ku9vECeY7cckS/a2iNvHFsU/O/4X34ra
++75AySJ7kXWcmzyuAsf2GmaSuAJ0GVXVDN7YUFtbQLcM7nliL37s8irwhCar17wY4
++zbo4SAjQgt9ZhxqF4tVM0RB2VNa/e6BGU/MPzNAzkLDhHPN4oWFfhB11PTF/dYvp
++qvXMJTmA0oypNWlrD0NysO8REaK6h9Xuq5ltAgMBAAGjUzBRMB0GA1UdDgQWBBTl
++Z9WIiSIJYntQw+tsXBPecCu9DzAfBgNVHSMEGDAWgBTlZ9WIiSIJYntQw+tsXBPe
++cCu9DzAPBgNVHRMBAf8EBTADAQH/MA0GCSqGSIb3DQEBCwUAA4IBAQAAPUMXN0/N
++5dnafdLmxqRQ99+1rE8Ez0gTtE6O48wY0Hb8MAJ5IPxi8ur7/RqFlBUX/bge7g1k
++JOabePS7w6bC8emua2hOyVjgBJG3sp7oLi5/I0TDvGXggOpnfh1sOc0I5fL4AjDf
++eB29E1LnJ08wd4T6+zo/ipUIrWUYPE3FqnATH9OSqsC5pv9AoaQBHjAiVpjZRmkS
++MCrH5WswqBKeCppDwaLppRGS+DN5hzbOCSP2uxBwIohJnvsRjeP8zS6LxAf08Fgz
++sDPhSsWaQSlg00k/d6jg2DorssIknMfqh0b/MRZFv6uPk6u4qv+Nm/lFJUW93XUO
++CZROrde7T4lc
++-----END CERTIFICATE-----
+diff --git a/server/__tests__/fixtures/goLive03Tls/invalid-ca.pem b/server/__tests__/fixtures/goLive03Tls/invalid-ca.pem
+new file mode 100644
+index 00000000..34239645
+--- /dev/null
++++ b/server/__tests__/fixtures/goLive03Tls/invalid-ca.pem
+@@ -0,0 +1 @@
++not a valid certificate
+diff --git a/server/__tests__/fixtures/goLive03Tls/malformed-ca.pem b/server/__tests__/fixtures/goLive03Tls/malformed-ca.pem
+new file mode 100644
+index 00000000..26dc5308
+--- /dev/null
++++ b/server/__tests__/fixtures/goLive03Tls/malformed-ca.pem
+@@ -0,0 +1,3 @@
++-----BEGIN CERTIFICATE-----
++MIIBINVALIDCERTBASE64
++-----END CERTIFICATE-----
+diff --git a/server/__tests__/fixtures/goLive03Tls/server-good.crt b/server/__tests__/fixtures/goLive03Tls/server-good.crt
+new file mode 100644
+index 00000000..e1cf8cb3
+--- /dev/null
++++ b/server/__tests__/fixtures/goLive03Tls/server-good.crt
+@@ -0,0 +1,22 @@
++-----BEGIN CERTIFICATE-----
++MIIDjzCCAnegAwIBAgIUBFSpCQpbFV1eMpSv0jCtDWSExG8wDQYJKoZIhvcNAQEL
++BQAwQjEiMCAGA1UEAwwZSFNFIEdvTGl2ZTAzIFRlc3QgUm9vdCBDQTEcMBoGA1UE
++CgwTU3ludGhldGljIFRlc3QgT25seTAeFw0yNzAxMDIwMjQ5MTBaFw0zNjEyMzAw
++MjQ5MTBaMDIxEjAQBgNVBAMMCWxvY2FsaG9zdDEcMBoGA1UECgwTU3ludGhldGlj
++IFRlc3QgT25seTCCASIwDQYJKoZIhvcNAQEBBQADggEPADCCAQoCggEBANdFrK5y
++ul3xR7G9Ewv/yFmpS2zr8PZkf44Moue2Lhs3D7f5w3Q0yTAYApmASdIukPSZn+UT
++38lpCtmMGzwaTwE/aXGjYrDiGXy/Cn1NXRp8BQFQSG1Ta7H3t8DiZGYGC4J/RCDS
++ZUHEP6XxeLr2iiKhRZlv2pK3f70FfrYayN3PmQXkKx70dkxZwYAi+XOGnUWYMWH0
++aKqc/1DHn0L2M7fgvTF32P2xeJxE9lF7cCUe3CsX0YsbGTq1WGuUNMeeks5Czr49
++oraDFoIELcH9R18HKu00xppsnhZ/6ty4kbqVK+wnxkMOL5Rn2CEg0ehfMjiyoeX9
++xiJTCkUWWl1zsXUCAwEAAaOBjDCBiTAJBgNVHRMEAjAAMAsGA1UdDwQEAwIFoDAT
++BgNVHSUEDDAKBggrBgEFBQcDATAaBgNVHREEEzARgglsb2NhbGhvc3SHBH8AAAEw
++HQYDVR0OBBYEFJqyAWjwqr9MU7MCxrnlXd3ekG7iMB8GA1UdIwQYMBaAFOVn1YiJ
++Iglie1DD62xcE95wK70PMA0GCSqGSIb3DQEBCwUAA4IBAQApJ6X2v9TqtD7cYttz
++p9bQ4qVYMzop1piADN4RSV5SQ0Lcfo/L0TOOfBy8LYJ+R6zDqyww1NbbIzL939mP
++7xnybqGAPBO91227Rm+Cg9Q+pw7iPEhZABhW6K/FRiB8onm9JnfVlvZf3HQGzVKv
++H/aV05MgxclLnHPoi5ja8oKUzCZKTg6shNDS7Ioty9pEIchiAWqWJpAIsCIM6KQj
++QG7jrDyB5HxsHbAsT7h4mLGjFB95ZSCGLQFjWe+5cFShncYd1+Q9nbYo91I/gOKd
++K7twUL4r2KHzYnbF5PNBPiR1C7th4IAUOWkdqfF0V41z7/wfphAtfBDUIvQcMurr
++ZHid
++-----END CERTIFICATE-----
+diff --git a/server/__tests__/fixtures/goLive03Tls/server-wronghost.crt b/server/__tests__/fixtures/goLive03Tls/server-wronghost.crt
+new file mode 100644
+index 00000000..3ab3ee9c
+--- /dev/null
++++ b/server/__tests__/fixtures/goLive03Tls/server-wronghost.crt
+@@ -0,0 +1,22 @@
++-----BEGIN CERTIFICATE-----
++MIIDlzCCAn+gAwIBAgIUBFSpCQpbFV1eMpSv0jCtDWSExHAwDQYJKoZIhvcNAQEL
++BQAwQjEiMCAGA1UEAwwZSFNFIEdvTGl2ZTAzIFRlc3QgUm9vdCBDQTEcMBoGA1UE
++CgwTU3ludGhldGljIFRlc3QgT25seTAeFw0yNzAxMDIwMjQ5MTBaFw0zNjEyMzAw
++MjQ5MTBaMDIxEjAQBgNVBAMMCWxvY2FsaG9zdDEcMBoGA1UECgwTU3ludGhldGlj
++IFRlc3QgT25seTCCASIwDQYJKoZIhvcNAQEBBQADggEPADCCAQoCggEBAJrRu5/Y
++ilnX8dqSk6f85aOSA3CbFyE9XkjWundih4AjgQmKsLCe3NN0PCwgdZgnDlhQ3jl5
++d3AKtzDAJsnNPFPy2IpN4kSVfVHHGj+Q6CIkbd7SRlcP53rMG/SZOvj7tFZaTWUJ
++3zQqb3vD8fgUm9RCekaiwpRqSZv5AahJmFZq4NPj+WTg5Ad1mkj/LhEzOXZ8f7gQ
++kSY/WCRiShFV4DkMkUTkWpHpfDJNCjvKx039Z+K3wrOi4WK4iQn/asIhMiPZA2KY
++pvp5i1NWdf7SgVXhz28CeM4jkquYFDESdrxFhSYiOMEdEUTbTHY/9pcofPGIO0E0
++LZiFON0VpQm13vMCAwEAAaOBlDCBkTAJBgNVHRMEAjAAMAsGA1UdDwQEAwIFoDAT
++BgNVHSUEDDAKBggrBgEFBQcDATAiBgNVHREEGzAZghd3cm9uZy1ob3N0LmV4YW1w
++bGUudGVzdDAdBgNVHQ4EFgQUhai1y1Tw2SJycfiGjnAH042cPu0wHwYDVR0jBBgw
++FoAU5WfViIkiCWJ7UMPrbFwT3nArvQ8wDQYJKoZIhvcNAQELBQADggEBACmPuiTk
++DPN+/P2NeGfeDzPXDt8URq47MhdP8mhY5aQFaZaBaavBGNjdtLYqZyQ4AHrpIugt
++YPC+E5mC8ysNnV0Fb/9BztKCROs1ds3rmlSq3dXZ6GsUDcUsW8461x6z9/WQGzhI
++v/uQRwbAOXAG5jZomk4Q+/WGmA1knBLstyRBeOVCYLJCAITXmLWfhFno8iJ3ubuf
++e6+Zd2LsPi++PDiy3o1+i565eL9GVf90cDOO+q43FfzEwsxa4PNBLoatScp37PRZ
++k7YhWUhlXs1cFT0jvQ86RQpUGGZu1+sNPuMaQWxgGgdMn/F39RLrId10k73j4Nb5
++2oN/zc36eGfzsZU=
++-----END CERTIFICATE-----
+diff --git a/server/__tests__/goLive03DbTls.pg.integration.test.js b/server/__tests__/goLive03DbTls.pg.integration.test.js
+new file mode 100644
+index 00000000..53fe0e8a
+--- /dev/null
++++ b/server/__tests__/goLive03DbTls.pg.integration.test.js
+@@ -0,0 +1,140 @@
++'use strict';
++
++/**
++ * HSE-GO-LIVE-ACCELERATION-03 P0：PostgreSQL TLS 真实连接集成测试。
++ *
++ * 需要本机隔离 TLS 测试集群（非生产），通过 GO_LIVE03_TLS_PG=1 显式开启：
++ *   - good 集群：127.0.0.1:${GO_LIVE03_TLS_PG_GOOD_PORT:-55438}，证书 SAN 含 DNS:localhost / IP:127.0.0.1，pg_hba 仅 hostssl
++ *   - wronghost 集群：127.0.0.1:${GO_LIVE03_TLS_PG_WRONGHOST_PORT:-55440}，证书 SAN 仅 DNS:wrong-host.example.test，pg_hba 仅 hostssl
++ * CA 证书来自公开测试夹具 __tests__/fixtures/goLive03Tls/*.crt（仅证书，无私钥）。
++ * 测试通过 child 进程真实加载 server/config/db.js（即生产同一连接池代码）并查询 pg_stat_ssl。
++ */
++
++const path = require('path');
++const { spawnSync } = require('child_process');
++
++const SERVER_DIR = path.resolve(__dirname, '..');
++const FIX_DIR = path.join(__dirname, 'fixtures', 'goLive03Tls');
++const GOOD_CA = path.join(FIX_DIR, 'good-ca.crt');
++const BAD_CA = path.join(FIX_DIR, 'bad-ca.crt');
++const GOOD_PORT = Number(process.env.GO_LIVE03_TLS_PG_GOOD_PORT || '55438');
++const WRONGHOST_PORT = Number(process.env.GO_LIVE03_TLS_PG_WRONGHOST_PORT || '55440');
++
++const PG_CHILD = `
++(async () => {
++  let db;
++  try {
++    db = require('./config/db');
++    const r = await db.pool.query("SELECT ssl, version, cipher, current_database() AS db FROM pg_stat_ssl WHERE pid = pg_backend_pid()");
++    console.log('PG_TLS_RESULT ' + JSON.stringify({ ok: true, row: r.rows[0], summary: db.dbTlsSummary }));
++    await db.pool.end();
++  } catch (e) {
++    let dbTlsSummary = null;
++    try { dbTlsSummary = db && db.dbTlsSummary ? db.dbTlsSummary : null; } catch (_) {}
++    console.log('PG_TLS_RESULT ' + JSON.stringify({ ok: false, code: e && e.code || null, reason: e && e.reason || null, message: e && e.message ? String(e.message).slice(0, 500) : String(e), summary: dbTlsSummary }));
++    if (db && db.pool) { try { await db.pool.end(); } catch (_) {} }
++    process.exit(2);
++  }
++})();
++`;
++
++function runTlsChild(extraEnv) {
++  const env = {
++    SystemRoot: process.env.SystemRoot,
++    PATH: process.env.PATH,
++    DB_USER: 'postgres',
++    DB_NAME: 'postgres',
++    DB_HOST: '127.0.0.1',
++    ...extraEnv,
++  };
++  // 避免父 Jest 环境的 DB_SSLMODE / CA 变量泄漏到场景
++  delete env.DB_PASSWORD;
++  const r = spawnSync(process.execPath, ['-e', PG_CHILD], {
++    cwd: SERVER_DIR,
++    env,
++    encoding: 'utf8',
++    timeout: 25000,
++    windowsHide: true,
++  });
++  const line = (r.stdout || '').split(/\r?\n/).find((l) => l.startsWith('PG_TLS_RESULT '));
++  if (!line) {
++    throw new Error(`TLS child produced no result status=${r.status} stderr=${(r.stderr || '').slice(-1000)} stdout=${(r.stdout || '').slice(-500)}`);
++  }
++  const parsed = JSON.parse(line.slice('PG_TLS_RESULT '.length));
++  return { ...parsed, exit: r.status, stdout: r.stdout, stderr: r.stderr };
++}
++
++const describePg = process.env.GO_LIVE03_TLS_PG === '1' ? describe : describe.skip;
++
++describePg('goLive03 PostgreSQL TLS 真实连接（隔离本地 TLS 集群）', () => {
++  jest.setTimeout(90000);
++
++  test('verify-full + 正确 CA + IP SAN 匹配：经 config/db.js 池真实建立 TLS 连接', () => {
++    const r = runTlsChild({ NODE_ENV: 'production', DB_SSLMODE: 'verify-full', DB_HOST: '127.0.0.1', DB_PORT: String(GOOD_PORT), DB_SSLROOTCERT: GOOD_CA });
++    expect(r.ok).toBe(true);
++    expect(r.row.ssl).toBe(true);
++    expect(r.row.version).toMatch(/^TLSv1\.[23]$/);
++    expect(r.row.db).toBe('postgres');
++    expect(r.summary).toMatchObject({ mode: 'verify-full', enabled: true, production: true, rejectUnauthorized: true, hostnameVerification: true, expectedHost: '127.0.0.1' });
++    expect(JSON.stringify(r.summary)).not.toContain('BEGIN CERTIFICATE');
++  });
++
++  test('verify-ca + 正确 CA：经 config/db.js 池真实建立 TLS 连接（校验证书链）', () => {
++    const r = runTlsChild({ NODE_ENV: 'production', DB_SSLMODE: 'verify-ca', DB_HOST: '127.0.0.1', DB_PORT: String(GOOD_PORT), DB_SSLROOTCERT: GOOD_CA });
++    expect(r.ok).toBe(true);
++    expect(r.row.ssl).toBe(true);
++    expect(r.row.version).toMatch(/^TLSv1\.[23]$/);
++    expect(r.summary).toMatchObject({ mode: 'verify-ca', rejectUnauthorized: true, hostnameVerification: false });
++  });
++
++  test('require：加密但不校验证书，无 CA 也能连接成功（仍为 TLS 而非明文）', () => {
++    const r = runTlsChild({ NODE_ENV: 'production', DB_SSLMODE: 'require', DB_HOST: '127.0.0.1', DB_PORT: String(GOOD_PORT) });
++    expect(r.ok).toBe(true);
++    expect(r.row.ssl).toBe(true);
++    expect(r.summary).toMatchObject({ mode: 'require', caConfigured: false, rejectUnauthorized: false });
++  });
++
++  test('verify-ca + 错误 CA：TLS 证书链校验失败，连接失败而非回退明文', () => {
++    const r = runTlsChild({ NODE_ENV: 'production', DB_SSLMODE: 'verify-ca', DB_HOST: '127.0.0.1', DB_PORT: String(GOOD_PORT), DB_SSLROOTCERT: BAD_CA });
++    expect(r.ok).toBe(false);
++    expect(r.message).toMatch(/certificate|self[- ]signed|unable to verify|verify failed/i);
++    expect(r.summary).toMatchObject({ mode: 'verify-ca', rejectUnauthorized: true });
++    expect(r.stdout).not.toMatch(/BEGIN CERTIFICATE/);
++  });
++
++  test('verify-full + 正确 CA 但服务器证书主机名不匹配：拒绝连接', () => {
++    const r = runTlsChild({ NODE_ENV: 'production', DB_SSLMODE: 'verify-full', DB_HOST: '127.0.0.1', DB_PORT: String(WRONGHOST_PORT), DB_SSLROOTCERT: GOOD_CA });
++    expect(r.ok).toBe(false);
++    expect(r.message).toMatch(/Hostname\/IP does not match|altnames|does not match/i);
++    expect(r.summary).toMatchObject({ mode: 'verify-full', hostnameVerification: true, expectedHost: '127.0.0.1' });
++  });
++
++  test('verify-ca + 正确 CA 对 SAN 不含该 IP 的服务器：只校验证书链因此成功（体现 verify-ca 与 verify-full 差异）', () => {
++    const r = runTlsChild({ NODE_ENV: 'production', DB_SSLMODE: 'verify-ca', DB_HOST: '127.0.0.1', DB_PORT: String(WRONGHOST_PORT), DB_SSLROOTCERT: GOOD_CA });
++    expect(r.ok).toBe(true);
++    expect(r.row.ssl).toBe(true);
++    expect(r.summary.mode).toBe('verify-ca');
++  });
++
++  test('TLS-only 集群上非生产明文 disable 被 pg_hba 拒绝：不会回退或成功明文连接', () => {
++    const r = runTlsChild({ NODE_ENV: 'test', DB_SSLMODE: 'disable', DB_HOST: '127.0.0.1', DB_PORT: String(GOOD_PORT) });
++    expect(r.ok).toBe(false);
++    expect(r.message).toMatch(/no encryption|rejects connection|pg_hba\.conf|SSL|TLS/i);
++    expect(r.summary).toMatchObject({ mode: 'disable', enabled: false });
++  });
++
++  test('生产 disable 在加载连接池前被拒绝（DB_SSL_PLAINTEXT_FORBIDDEN_IN_PRODUCTION）', () => {
++    const r = runTlsChild({ NODE_ENV: 'production', DB_SSLMODE: 'disable', DB_HOST: '127.0.0.1', DB_PORT: String(GOOD_PORT) });
++    expect(r.ok).toBe(false);
++    expect(r.reason).toBe('DB_SSL_PLAINTEXT_FORBIDDEN_IN_PRODUCTION');
++    expect(r.summary).toBeNull();
++  });
++
++  test('verify-full 连接成功后 pg_stat_ssl 记录 TLS 版本为 TLSv1.2 或 TLSv1.3（服务端实测）', () => {
++    const r = runTlsChild({ NODE_ENV: 'production', DB_SSLMODE: 'verify-full', DB_HOST: '127.0.0.1', DB_PORT: String(GOOD_PORT), DB_SSLROOTCERT: GOOD_CA });
++    expect(r.ok).toBe(true);
++    expect(['TLSv1.2', 'TLSv1.3']).toContain(r.row.version);
++    expect(typeof r.row.cipher).toBe('string');
++    expect(r.row.cipher.length).toBeGreaterThan(3);
++  });
++});
+diff --git a/server/__tests__/goLive03DbTls.unit.test.js b/server/__tests__/goLive03DbTls.unit.test.js
+new file mode 100644
+index 00000000..0bb7a1eb
+--- /dev/null
++++ b/server/__tests__/goLive03DbTls.unit.test.js
+@@ -0,0 +1,328 @@
++'use strict';
++
++/**
++ * HSE-GO-LIVE-ACCELERATION-03 P0：PostgreSQL TLS 配置解析单元测试（不连接数据库）。
++ * 覆盖 DB_SSLMODE 语义、生产禁止明文、CA 文件/PEM 校验、verify-ca/verify-full 主机名校验，
++ * 以及 server/config/db.js 是否把解析结果真实传入 pg Pool 构造函数（通过 child 进程拦截 pg 模块验证）。
++ */
++
++const fs = require('fs');
++const path = require('path');
++const crypto = require('crypto');
++const { spawnSync } = require('child_process');
++
++const {
++  resolveDbSslConfig,
++  loadCaCertificate,
++  validateCaPem,
++  isProductionEnv,
++  DbTlsConfigError,
++  DB_SSL_CONFIG_ERROR_CODE,
++  MIN_TLS_VERSION,
++} = require('../config/dbTls');
++
++const SERVER_DIR = path.resolve(__dirname, '..');
++const FIX_DIR = path.join(__dirname, 'fixtures', 'goLive03Tls');
++const GOOD_CA = path.join(FIX_DIR, 'good-ca.crt');
++const BAD_CA = path.join(FIX_DIR, 'bad-ca.crt');
++const GOOD_CA_PEM = fs.readFileSync(GOOD_CA, 'utf8');
++const SERVER_GOOD_CERT = fs.readFileSync(path.join(FIX_DIR, 'server-good.crt'), 'utf8');
++const SERVER_WRONGHOST_CERT = fs.readFileSync(path.join(FIX_DIR, 'server-wronghost.crt'), 'utf8');
++
++function tlsErrorReason(fn) {
++  try {
++    fn();
++  } catch (err) {
++    expect(err).toBeInstanceOf(DbTlsConfigError);
++    expect(err.code).toBe(DB_SSL_CONFIG_ERROR_CODE);
++    return err.reason;
++  }
++  throw new Error('expected DbTlsConfigError to be thrown');
++}
++
++function certObject(pem) {
++  const x = new crypto.X509Certificate(pem);
++  const cnMatch = x.subject.match(/CN=([^\n,]+)/);
++  return { subject: { CN: cnMatch ? cnMatch[1] : 'unknown' }, subjectaltname: x.subjectAltName };
++}
++
++function childEnv(extra) {
++  const env = {
++    SystemRoot: process.env.SystemRoot,
++    PATH: process.env.PATH,
++    NODE_ENV: 'test',
++    ...extra,
++  };
++  return env;
++}
++
++const POOL_PROBE_SCRIPT = `
++const Module = require('module');
++const origLoad = Module._load;
++let captured = null;
++class FakePool {
++  constructor(config) { captured = config; }
++  on() {}
++}
++Module._load = function (request, parent, isMain) {
++  if (request === 'pg') return { Pool: FakePool };
++  return origLoad.call(this, request, parent, isMain);
++};
++const db = require('./config/db');
++const ssl = captured && captured.ssl;
++const out = {
++  poolConstructed: Boolean(captured),
++  hasOwnSsl: Boolean(captured) && Object.prototype.hasOwnProperty.call(captured, 'ssl'),
++  host: captured && captured.host,
++  port: captured && captured.port,
++  database: captured && captured.database,
++  ssl: ssl ? {
++    rejectUnauthorized: ssl.rejectUnauthorized,
++    minVersion: ssl.minVersion,
++    caType: typeof ssl.ca,
++    caMatchesGoodFile: typeof ssl.ca === 'string' && ssl.ca === process.env.PROBE_EXPECTED_CA_NORMALIZED,
++    caHasBeginCert: typeof ssl.ca === 'string' && ssl.ca.includes('-----BEGIN CERTIFICATE-----'),
++    checkServerIdentityType: typeof ssl.checkServerIdentity,
++  } : null,
++  summary: db.dbTlsSummary,
++};
++console.log('POOL_PROBE_RESULT ' + JSON.stringify(out));
++`;
++
++function runPoolProbe(extraEnv) {
++  const r = spawnSync(process.execPath, ['-e', POOL_PROBE_SCRIPT], {
++    cwd: SERVER_DIR,
++    env: childEnv({ PROBE_EXPECTED_CA_NORMALIZED: GOOD_CA_PEM.trim() + '\n', ...extraEnv }),
++    encoding: 'utf8',
++    timeout: 30000,
++    windowsHide: true,
++  });
++  const line = (r.stdout || '').split(/\r?\n/).find((l) => l.startsWith('POOL_PROBE_RESULT '));
++  if (!line) {
++    throw new Error(`pool probe failed status=${r.status} stderr=${(r.stderr || '').slice(-1200)} stdout=${(r.stdout || '').slice(-800)}`);
++  }
++  return JSON.parse(line.slice('POOL_PROBE_RESULT '.length));
++}
++
++function runDbRequireFailure(extraEnv) {
++  return spawnSync(process.execPath, ['-e', "require('./config/db')"], {
++    cwd: SERVER_DIR,
++    env: childEnv(extraEnv),
++    encoding: 'utf8',
++    timeout: 30000,
++    windowsHide: true,
++  });
++}
++
++describe('goLive03 DB_SSLMODE 配置语义（非生产开发模式）', () => {
++  test('非生产未设置或空 DB_SSLMODE 默认 disable，不传 ssl 给 pg', () => {
++    for (const env of [{ NODE_ENV: 'development' }, { NODE_ENV: 'test', DB_SSLMODE: '' }, { NODE_ENV: 'development', DB_SSLMODE: '   ' }]) {
++      const r = resolveDbSslConfig(env);
++      expect(r.mode).toBe('disable');
++      expect(r.ssl).toBe(false);
++      expect(r.summary).toMatchObject({ mode: 'disable', enabled: false, production: false, rejectUnauthorized: false, hostnameVerification: false, caConfigured: false });
++    }
++  });
++
++  test('非生产显式 disable 仍保留本机明文开发模式', () => {
++    const r = resolveDbSslConfig({ NODE_ENV: 'development', DB_SSLMODE: 'disable' });
++    expect(r.mode).toBe('disable');
++    expect(r.ssl).toBe(false);
++  });
++
++  test('isProductionEnv 对 NODE_ENV 大小写与空白做归一化', () => {
++    expect(isProductionEnv({ NODE_ENV: 'production' })).toBe(true);
++    expect(isProductionEnv({ NODE_ENV: ' Production ' })).toBe(true);
++    expect(isProductionEnv({ NODE_ENV: 'test' })).toBe(false);
++    expect(isProductionEnv({})).toBe(false);
++  });
++});
++
++describe('goLive03 生产环境 fail-closed（禁止明文/缺配置/非法值）', () => {
++  test('生产未设置 DB_SSLMODE -> DB_SSL_MODE_REQUIRED', () => {
++    expect(tlsErrorReason(() => resolveDbSslConfig({ NODE_ENV: 'production' }))).toBe('DB_SSL_MODE_REQUIRED');
++  });
++
++  test('生产 DB_SSLMODE=disable -> DB_SSL_PLAINTEXT_FORBIDDEN_IN_PRODUCTION', () => {
++    expect(tlsErrorReason(() => resolveDbSslConfig({ NODE_ENV: 'production', DB_SSLMODE: 'disable' }))).toBe('DB_SSL_PLAINTEXT_FORBIDDEN_IN_PRODUCTION');
++  });
++
++  test('非法 DB_SSLMODE -> DB_SSL_MODE_INVALID', () => {
++    for (const value of ['prefer', 'allow', 'no-verify', 'verify-ca-extra', 'true']) {
++      expect(tlsErrorReason(() => resolveDbSslConfig({ NODE_ENV: 'production', DB_SSLMODE: value }))).toBe('DB_SSL_MODE_INVALID');
++      expect(tlsErrorReason(() => resolveDbSslConfig({ NODE_ENV: 'development', DB_SSLMODE: value }))).toBe('DB_SSL_MODE_INVALID');
++    }
++  });
++
++  test('生产 require 不要求 CA：rejectUnauthorized=false，最低 TLS1.2，不提供 CA 对象', () => {
++    const r = resolveDbSslConfig({ NODE_ENV: 'production', DB_SSLMODE: 'require', DB_HOST: 'db.internal.example' });
++    expect(r.mode).toBe('require');
++    expect(r.ssl).toEqual({ rejectUnauthorized: false, minVersion: MIN_TLS_VERSION });
++    expect(r.ssl.minVersion).toBe('TLSv1.2');
++    expect(r.ssl).not.toHaveProperty('ca');
++    expect(r.summary).toMatchObject({ mode: 'require', enabled: true, production: true, rejectUnauthorized: false, hostnameVerification: false, caConfigured: false });
++    expect(JSON.stringify(r.summary)).not.toContain('BEGIN CERTIFICATE');
++  });
++
++  test('生产 verify-full 缺 CA 时先报 CA 缺失而不是降级', () => {
++    expect(tlsErrorReason(() => resolveDbSslConfig({ NODE_ENV: 'production', DB_SSLMODE: 'verify-full', DB_HOST: 'db.internal.example' }))).toBe('DB_SSL_CA_MISSING');
++  });
++});
++
++describe('goLive03 CA 证书加载与校验（verify-ca/verify-full）', () => {
++  test('CA 文件路径读取成功：verify-ca 启用 rejectUnauthorized=true、CA 规范化、仅校验证书链不校验主机名', () => {
++    const r = resolveDbSslConfig({ NODE_ENV: 'production', DB_SSLMODE: 'verify-ca', DB_HOST: 'db.internal.example', DB_SSLROOTCERT: GOOD_CA });
++    expect(r.mode).toBe('verify-ca');
++    expect(r.ssl.rejectUnauthorized).toBe(true);
++    expect(r.ssl.minVersion).toBe('TLSv1.2');
++    expect(r.ssl.ca).toBe(GOOD_CA_PEM.trim() + '\n');
++    expect(typeof r.ssl.checkServerIdentity).toBe('function');
++    expect(r.ssl.checkServerIdentity('any-host.example', { subject: { CN: 'not-matching' } })).toBeUndefined();
++    expect(r.summary).toMatchObject({ mode: 'verify-ca', production: true, rejectUnauthorized: true, hostnameVerification: false, caConfigured: true, expectedHost: null });
++    expect(r.summary.caSource).toMatchObject({ envKey: 'DB_SSLROOTCERT', kind: 'file', path: GOOD_CA });
++    expect(JSON.stringify(r.summary)).not.toContain('BEGIN CERTIFICATE');
++  });
++
++  test('DB_SSL_CA_PATH 与 DB_SSL_CA 可作为 CA 文件变量别名', () => {
++    const byPath = resolveDbSslConfig({ NODE_ENV: 'production', DB_SSLMODE: 'verify-ca', DB_SSL_CA_PATH: GOOD_CA });
++    expect(byPath.ssl.ca).toBe(GOOD_CA_PEM.trim() + '\n');
++    expect(byPath.summary.caSource.envKey).toBe('DB_SSL_CA_PATH');
++  });
++
++  test('内联 PEM（DB_SSL_CA）可解析；同值文件路径别名不冲突', () => {
++    const inline = resolveDbSslConfig({ NODE_ENV: 'production', DB_SSLMODE: 'verify-ca', DB_SSL_CA: GOOD_CA_PEM });
++    expect(inline.ssl.ca).toBe(GOOD_CA_PEM.trim() + '\n');
++    expect(inline.summary.caSource).toMatchObject({ envKey: 'DB_SSL_CA', kind: 'inline' });
++    const same = resolveDbSslConfig({ NODE_ENV: 'production', DB_SSLMODE: 'verify-ca', DB_SSLROOTCERT: GOOD_CA, DB_SSL_CA_PATH: GOOD_CA });
++    expect(same.ssl.ca).toBe(GOOD_CA_PEM.trim() + '\n');
++  });
++
++  test('多个 CA 环境变量值不一致 -> DB_SSL_CA_CONFLICT（不猜测使用哪一个）', () => {
++    expect(tlsErrorReason(() => resolveDbSslConfig({ NODE_ENV: 'production', DB_SSLMODE: 'verify-ca', DB_SSLROOTCERT: GOOD_CA, DB_SSL_CA_PATH: BAD_CA }))).toBe('DB_SSL_CA_CONFLICT');
++  });
++
++  test('CA 路径不存在 -> DB_SSL_CA_READ_FAILED（含系统码 ENOENT，不泄露内容）', () => {
++    try {
++      resolveDbSslConfig({ NODE_ENV: 'production', DB_SSLMODE: 'verify-ca', DB_SSLROOTCERT: path.join(FIX_DIR, 'no-such-ca-file.pem') });
++      throw new Error('should throw');
++    } catch (err) {
++      expect(err).toBeInstanceOf(DbTlsConfigError);
++      expect(err.reason).toBe('DB_SSL_CA_READ_FAILED');
++      expect(err.details.systemCode).toBe('ENOENT');
++      expect(err.message).toContain('ENOENT');
++    }
++  });
++
++  test('空 CA 文件 -> DB_SSL_CA_EMPTY', () => {
++    expect(tlsErrorReason(() => resolveDbSslConfig({ NODE_ENV: 'production', DB_SSLMODE: 'verify-ca', DB_SSLROOTCERT: path.join(FIX_DIR, 'empty-ca.pem') }))).toBe('DB_SSL_CA_EMPTY');
++  });
++
++  test('非 PEM 文本 -> DB_SSL_CA_INVALID', () => {
++    expect(tlsErrorReason(() => resolveDbSslConfig({ NODE_ENV: 'production', DB_SSLMODE: 'verify-ca', DB_SSLROOTCERT: path.join(FIX_DIR, 'invalid-ca.pem') }))).toBe('DB_SSL_CA_INVALID');
++  });
++
++  test('畸形 PEM 证书块 -> DB_SSL_CA_INVALID（逐证书 X509 解析拦截）', () => {
++    expect(tlsErrorReason(() => resolveDbSslConfig({ NODE_ENV: 'production', DB_SSLMODE: 'verify-ca', DB_SSLROOTCERT: path.join(FIX_DIR, 'malformed-ca.pem') }))).toBe('DB_SSL_CA_INVALID');
++    expect(tlsErrorReason(() => validateCaPem('-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----', 'unit'))).toBe('DB_SSL_CA_INVALID');
++    expect(tlsErrorReason(() => validateCaPem('   \r\n', 'unit'))).toBe('DB_SSL_CA_EMPTY');
++  });
++
++  test('相对 CA 路径按 options.cwd 解析（不依赖进程当前目录）', () => {
++    const r = resolveDbSslConfig({ NODE_ENV: 'production', DB_SSLMODE: 'verify-ca', DB_SSLROOTCERT: 'goLive03Tls/good-ca.crt' }, { cwd: path.join(__dirname, 'fixtures') });
++    expect(r.ssl.ca).toBe(GOOD_CA_PEM.trim() + '\n');
++  });
++
++  test('loadCaCertificate 直接调用：缺变量 -> DB_SSL_CA_MISSING；错误对象含 code/reason/details 且不包含 CA 内容', () => {
++    expect(tlsErrorReason(() => loadCaCertificate({}))).toBe('DB_SSL_CA_MISSING');
++    const err = new DbTlsConfigError('DB_SSL_MODE_INVALID', 'demo');
++    expect(err.code).toBe(DB_SSL_CONFIG_ERROR_CODE);
++    expect(err.reason).toBe('DB_SSL_MODE_INVALID');
++    expect(err.details).toEqual({});
++  });
++});
++
++describe('goLive03 verify-full 主机名校验（使用真实测试证书 SAN）', () => {
++  test('server-good（SAN DNS:localhost, IP:127.0.0.1）：DB_HOST=127.0.0.1 通过，DB_HOST=wrong-host.example.test 拒绝', () => {
++    const cert = certObject(SERVER_GOOD_CERT);
++    const ok = resolveDbSslConfig({ NODE_ENV: 'production', DB_SSLMODE: 'verify-full', DB_HOST: '127.0.0.1', DB_SSLROOTCERT: GOOD_CA });
++    expect(ok.ssl.rejectUnauthorized).toBe(true);
++    expect(ok.summary).toMatchObject({ mode: 'verify-full', hostnameVerification: true, expectedHost: '127.0.0.1' });
++    expect(ok.ssl.checkServerIdentity('127.0.0.1', cert)).toBeUndefined();
++    const mismatch = resolveDbSslConfig({ NODE_ENV: 'production', DB_SSLMODE: 'verify-full', DB_HOST: 'wrong-host.example.test', DB_SSLROOTCERT: GOOD_CA });
++    const err = mismatch.ssl.checkServerIdentity('wrong-host.example.test', cert);
++    expect(err).toBeTruthy();
++    expect(String(err.message)).toMatch(/altnames|Hostname\/IP does not match/i);
++  });
++
++  test('server-wronghost（SAN DNS:wrong-host.example.test）：DB_HOST=127.0.0.1 拒绝，DB_HOST=wrong-host.example.test 通过', () => {
++    const cert = certObject(SERVER_WRONGHOST_CERT);
++    const mismatch = resolveDbSslConfig({ NODE_ENV: 'production', DB_SSLMODE: 'verify-full', DB_HOST: '127.0.0.1', DB_SSLROOTCERT: GOOD_CA });
++    const err = mismatch.ssl.checkServerIdentity('127.0.0.1', cert);
++    expect(err).toBeTruthy();
++    expect(String(err.message)).toMatch(/altnames|Hostname\/IP does not match/i);
++    const ok = resolveDbSslConfig({ NODE_ENV: 'production', DB_SSLMODE: 'verify-full', DB_HOST: 'wrong-host.example.test', DB_SSLROOTCERT: GOOD_CA });
++    expect(ok.ssl.checkServerIdentity('wrong-host.example.test', cert)).toBeUndefined();
++  });
++});
++
++describe('goLive03 config/db.js 真实连接池配置接线（child 进程拦截 pg.Pool）', () => {
++  test('非生产默认 disable：new Pool(pgConfig) 不携带 ssl 属性', () => {
++    const r = runPoolProbe({ NODE_ENV: 'development', DB_HOST: '127.0.0.1', DB_PORT: '55437', DB_USER: 'postgres', DB_NAME: 'test_gl_accel03_probe' });
++    expect(r.poolConstructed).toBe(true);
++    expect(r.hasOwnSsl).toBe(false);
++    expect(r.ssl).toBeNull();
++    expect(r.summary.mode).toBe('disable');
++    expect(r.host).toBe('127.0.0.1');
++    expect(r.port).toBe(55437);
++    expect(r.database).toBe('test_gl_accel03_probe');
++  });
++
++  test('生产 require：Pool 实际收到 { rejectUnauthorized:false, minVersion:TLSv1.2 }', () => {
++    const r = runPoolProbe({ NODE_ENV: 'production', DB_SSLMODE: 'require', DB_HOST: '127.0.0.1', DB_PORT: '55437', DB_USER: 'postgres', DB_NAME: 'test_gl_accel03_probe' });
++    expect(r.hasOwnSsl).toBe(true);
++    expect(r.ssl).toEqual({ rejectUnauthorized: false, minVersion: 'TLSv1.2', caType: 'undefined', caMatchesGoodFile: false, caHasBeginCert: false, checkServerIdentityType: 'undefined' });
++    expect(r.summary).toMatchObject({ mode: 'require', enabled: true, production: true, rejectUnauthorized: false });
++  });
++
++  test('生产 verify-ca：Pool 实际收到 CA PEM、rejectUnauthorized:true 与 checkServerIdentity 函数', () => {
++    const r = runPoolProbe({ NODE_ENV: 'production', DB_SSLMODE: 'verify-ca', DB_HOST: '127.0.0.1', DB_PORT: '55437', DB_USER: 'postgres', DB_NAME: 'test_gl_accel03_probe', DB_SSLROOTCERT: GOOD_CA });
++    expect(r.hasOwnSsl).toBe(true);
++    expect(r.ssl).toMatchObject({ rejectUnauthorized: true, minVersion: 'TLSv1.2', caType: 'string', caMatchesGoodFile: true, caHasBeginCert: true, checkServerIdentityType: 'function' });
++    expect(r.summary).toMatchObject({ mode: 'verify-ca', caConfigured: true, hostnameVerification: false });
++    expect(JSON.stringify(r.summary)).not.toContain('BEGIN CERTIFICATE');
++  });
++
++  test('生产 verify-full：Pool 实际收到 CA PEM 与主机名校验函数，summary 记录期望主机', () => {
++    const r = runPoolProbe({ NODE_ENV: 'production', DB_SSLMODE: 'verify-full', DB_HOST: '127.0.0.1', DB_PORT: '55437', DB_USER: 'postgres', DB_NAME: 'test_gl_accel03_probe', DB_SSLROOTCERT: GOOD_CA });
++    expect(r.hasOwnSsl).toBe(true);
++    expect(r.ssl).toMatchObject({ rejectUnauthorized: true, minVersion: 'TLSv1.2', caType: 'string', caMatchesGoodFile: true, checkServerIdentityType: 'function' });
++    expect(r.summary).toMatchObject({ mode: 'verify-full', hostnameVerification: true, expectedHost: '127.0.0.1', caConfigured: true });
++  });
++
++  test('生产缺失 DB_SSLMODE 时 require(config/db) 直接失败（exit 1），不创建连接池、不泄露密码', () => {
++    const secret = 'Synthetic-Db-Password-Do-Not-Leak-9x7';
++    const r = runDbRequireFailure({ NODE_ENV: 'production', DB_HOST: '127.0.0.1', DB_PORT: '55437', DB_USER: 'postgres', DB_PASSWORD: secret, DB_NAME: 'test_gl_accel03_probe' });
++    expect(r.status).toBe(1);
++    const output = `${r.stdout}\n${r.stderr}`;
++    expect(output).toContain('[DB][FATAL]');
++    expect(output).toContain('DB_SSL_MODE_REQUIRED');
++    expect(output).not.toContain(secret);
++    expect(output).not.toContain('BEGIN CERTIFICATE');
++  });
++
++  test('生产非法 CA 文件时 require(config/db) 直接失败（exit 1），错误含原因不含证书文本/密码', () => {
++    const secret = 'Synthetic-Db-Password-Do-Not-Leak-9x7';
++    const r = runDbRequireFailure({ NODE_ENV: 'production', DB_SSLMODE: 'verify-ca', DB_HOST: '127.0.0.1', DB_PORT: '55437', DB_USER: 'postgres', DB_PASSWORD: secret, DB_NAME: 'test_gl_accel03_probe', DB_SSLROOTCERT: path.join(FIX_DIR, 'malformed-ca.pem') });
++    expect(r.status).toBe(1);
++    const output = `${r.stdout}\n${r.stderr}`;
++    expect(output).toContain('DB_SSL_CA_INVALID');
++    expect(output).not.toContain('MIIBINVALIDCERTBASE64');
++    expect(output).not.toContain(secret);
++  });
++
++  test('生产非法 DB_SSLMODE 时 require(config/db) 直接失败（exit 1），错误含 DB_SSL_MODE_INVALID', () => {
++    const r = runDbRequireFailure({ NODE_ENV: 'production', DB_SSLMODE: 'prefer', DB_HOST: '127.0.0.1', DB_PORT: '55437', DB_USER: 'postgres', DB_NAME: 'test_gl_accel03_probe' });
++    expect(r.status).toBe(1);
++    expect(`${r.stdout}\n${r.stderr}`).toContain('DB_SSL_MODE_INVALID');
++  });
++});
+diff --git a/server/__tests__/test-governance-config.unit.test.js b/server/__tests__/test-governance-config.unit.test.js
+index 7b6feb9d..4f1dfb2c 100644
+--- a/server/__tests__/test-governance-config.unit.test.js
++++ b/server/__tests__/test-governance-config.unit.test.js
+@@ -904,18 +904,26 @@ describe('package.json 与非授权保护文件边界', () => {
+     expect(pkg.scripts['test:baseline']).toContain('check-unit-baseline.cjs');
+   });
+ 
+-  test('非 augFiles 保护文件（jest.config.js、test/setup.js、两个门控 .cjs）未被修改', () => {
++  test('非 augFiles 保护文件（jest.config.js、test/setup.js、两个门控 .cjs、externalRecordMapService）未被修改；config/db.js 仅按 P0 TLS 授权变更', () => {
+     for (const rel of [
+       'server/jest.config.js',
+       'server/test/setup.js',
+       'server/scripts/check-integration-gate.cjs',
+       'server/scripts/jest-integration-gate-setup.cjs',
+-      'server/config/db.js',
+       'server/services/externalRecordMapService.js',
+     ]) {
+       const headText = execFileSync('git', ['show', `HEAD:${rel}`], { cwd: WT_ROOT, encoding: 'utf8' });
+       const curText = fs.readFileSync(path.join(WT_ROOT, rel), 'utf8');
+       expect(curText.replace(/\r\n/g, '\n')).toBe(headText.replace(/\r\n/g, '\n'));
+     }
++    // HSE-GO-LIVE-ACCELERATION-03 P0 明确要求在真实连接池配置中实现 DB_SSLMODE；
++    // server/config/db.js 从“逐字不变”保护清单移出，但改为校验其必须委托 dbTls 解析并把 ssl 传入 Pool；
++    // 其余治理保护与业务断言不弱化，TLS 语义由 goLive03DbTls.* 专门测试覆盖。
++    const dbText = fs.readFileSync(path.join(WT_ROOT, 'server/config/db.js'), 'utf8');
++    expect(dbText).toContain("require('./dbTls')");
++    expect(dbText).toContain('resolveDbSslConfig(process.env)');
++    expect(dbText).toContain('pgConfig.ssl = dbTls.ssl');
++    expect(dbText).toContain('new Pool(pgConfig)');
++    expect(dbText).not.toContain('rejectUnauthorized');
+   });
+ });
+diff --git a/server/config/db.js b/server/config/db.js
+index 7a1825df..c9cb99b2 100644
+--- a/server/config/db.js
++++ b/server/config/db.js
+@@ -1,6 +1,17 @@
+ const { Pool } = require('pg');
+ const path = require('path');
+ require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
++const { resolveDbSslConfig } = require('./dbTls');
++
++// P0（HSE-GO-LIVE-ACCELERATION-03）：在创建连接池之前解析并校验 DB_SSLMODE/CA 配置。
++// 配置缺失/非法（尤其生产环境未显式启用 TLS）在此 fail-closed，错误信息不含口令或证书内容。
++let dbTls;
++try {
++  dbTls = resolveDbSslConfig(process.env);
++} catch (err) {
++  console.error('[DB][FATAL] PostgreSQL TLS 配置无效，拒绝创建连接池:', err && err.message ? err.message : err);
++  throw err;
++}
+ 
+ const pgConfig = {
+   host: process.env.DB_HOST || '127.0.0.1',
+@@ -13,6 +24,11 @@ const pgConfig = {
+   client_encoding: 'UTF8'
+ };
+ 
++// 仅在显式启用 TLS 时把 ssl 对象传入 pg Pool；非生产默认/显式 disable 保持本地明文开发模式。
++if (dbTls.ssl) {
++  pgConfig.ssl = dbTls.ssl;
++}
++
+ // 空密码时使用 trust 认证，不传 password 字段
+ const dbPassword = process.env.DB_PASSWORD;
+ if (dbPassword && dbPassword.length > 0) {
+@@ -82,5 +98,7 @@ const isConnected = () => {
+ module.exports = {
+   pool,
+   testConnection,
+-  isConnected
++  isConnected,
++  // 只读安全摘要（不含密码/证书内容），用于启动诊断与测试断言实际生效模式
++  dbTlsSummary: Object.freeze({ ...dbTls.summary })
+ };
+diff --git a/server/config/dbTls.js b/server/config/dbTls.js
+new file mode 100644
+index 00000000..82fce5e3
+--- /dev/null
++++ b/server/config/dbTls.js
+@@ -0,0 +1,253 @@
++'use strict';
++
++/**
++ * HSE-GO-LIVE-ACCELERATION-03 P0：PostgreSQL TLS 配置解析（无新增依赖）
++ *
++ * 设计目标：
++ *   - DB_SSLMODE 仅支持显式 require / verify-ca / verify-full（disable 仅非生产允许）；
++ *   - 生产环境（NODE_ENV=production）禁止未配置或 disable，绝不静默降级明文连接；
++ *   - verify-ca：使用受信任 CA 验证服务器证书链（rejectUnauthorized=true），不校验证书主机名；
++ *   - verify-full：在 verify-ca 基础上，用 DB_HOST 作为期望主机名校验证书 SAN/CN（含 IP SAN）；
++ *   - require：加密连接但不校验证书（rejectUnauthorized=false），仍不会在 TLS 失败时回退明文；
++ *   -  CA 证书缺失/路径错误/空文件/非法 PEM 在建立连接池前抛出 DB_SSL_CONFIG_ERROR；
++ *   - 错误信息不包含证书内容、口令或连接串。
++ *
++ * 注意：本模块只生成传给 pg Pool/Client 的 ssl 配置；是否在运行时真正完成
++ * TLS 握手/证书链验证由 PostgreSQL 与 Node TLS 栈执行，测试见 goLive03DbTls.*。
++ */
++
++const fs = require('fs');
++const path = require('path');
++const tls = require('tls');
++const crypto = require('crypto');
++
++const DB_SSL_CONFIG_ERROR_CODE = 'DB_SSL_CONFIG_ERROR';
++const VALID_SSLMODES = Object.freeze(['disable', 'require', 'verify-ca', 'verify-full']);
++const PRODUCTION_ALLOWED_SSLMODES = Object.freeze(['require', 'verify-ca', 'verify-full']);
++const CA_ENV_KEYS = Object.freeze(['DB_SSLROOTCERT', 'DB_SSL_CA_PATH', 'DB_SSL_CA']);
++const MIN_TLS_VERSION = 'TLSv1.2';
++
++class DbTlsConfigError extends Error {
++  constructor(reason, message, details = {}) {
++    super(`${reason}: ${message}`);
++    this.name = 'DbTlsConfigError';
++    this.code = DB_SSL_CONFIG_ERROR_CODE;
++    this.reason = reason;
++    this.details = details;
++  }
++}
++
++function normalizeEnvValue(value) {
++  if (value === undefined || value === null) return '';
++  return String(value).trim();
++}
++
++function isProductionEnv(env = process.env) {
++  return normalizeEnvValue(env && env.NODE_ENV).toLowerCase() === 'production';
++}
++
++function validateCaPem(pem, sourceLabel) {
++  if (typeof pem !== 'string' || pem.trim().length === 0) {
++    throw new DbTlsConfigError('DB_SSL_CA_EMPTY', `CA certificate is empty (${sourceLabel})`, { source: sourceLabel });
++  }
++  const blockRegex = /-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g;
++  const blocks = pem.match(blockRegex) || [];
++  if (blocks.length === 0) {
++    throw new DbTlsConfigError('DB_SSL_CA_INVALID', `CA certificate is not a valid PEM certificate bundle (${sourceLabel})`, { source: sourceLabel });
++  }
++  for (let i = 0; i < blocks.length; i++) {
++    try {
++      // 逐个证书解析，拒绝损坏/截断/非证书内容
++      // eslint-disable-next-line no-new
++      new crypto.X509Certificate(blocks[i]);
++    } catch (_err) {
++      throw new DbTlsConfigError('DB_SSL_CA_INVALID', `CA certificate PEM parse failed at certificate #${i + 1} (${sourceLabel})`, { source: sourceLabel, certificateIndex: i + 1 });
++    }
++  }
++  const normalizedPem = blocks.join('\n') + '\n';
++  try {
++    tls.createSecureContext({ ca: normalizedPem });
++  } catch (_err) {
++    throw new DbTlsConfigError('DB_SSL_CA_INVALID', `CA certificate cannot initialize TLS context (${sourceLabel})`, { source: sourceLabel });
++  }
++  return normalizedPem;
++}
++
++function loadCaCertificate(env, cwd = process.cwd()) {
++  const provided = CA_ENV_KEYS
++    .map((key) => ({ key, raw: normalizeEnvValue(env && env[key]) }))
++    .filter((item) => item.raw.length > 0);
++  if (provided.length === 0) {
++    throw new DbTlsConfigError(
++      'DB_SSL_CA_MISSING',
++      'verify-ca/verify-full require DB_SSLROOTCERT (or alias DB_SSL_CA_PATH / DB_SSL_CA) pointing to a trusted CA PEM file'
++    );
++  }
++  // 多变量同时配置时，若值不一致则拒绝，避免“实际用哪个 CA”不明确。
++  if (provided.length > 1) {
++    const distinct = new Set(provided.map((item) => item.raw));
++    if (distinct.size > 1) {
++      throw new DbTlsConfigError(
++        'DB_SSL_CA_CONFLICT',
++        `conflicting CA configuration variables: ${provided.map((item) => item.key).join(', ')}`,
++        { keys: provided.map((item) => item.key) }
++      );
++    }
++  }
++  const chosen = provided[0];
++  const value = chosen.raw;
++  const inline = value.includes('-----BEGIN CERTIFICATE-----');
++  if (inline) {
++    const pem = validateCaPem(value, `${chosen.key}:inline`);
++    return { pem, source: { envKey: chosen.key, kind: 'inline', label: `${chosen.key}:inline` } };
++  }
++  const filePath = path.isAbsolute(value) ? value : path.resolve(cwd, value);
++  let pemText;
++  try {
++    pemText = fs.readFileSync(filePath, 'utf8');
++  } catch (err) {
++    throw new DbTlsConfigError(
++      'DB_SSL_CA_READ_FAILED',
++      `cannot read CA certificate file (${filePath}): ${err && err.code ? err.code : 'READ_ERROR'}`,
++      { envKey: chosen.key, path: filePath, systemCode: err && err.code ? err.code : 'READ_ERROR' }
++    );
++  }
++  const pem = validateCaPem(pemText, filePath);
++  return { pem, source: { envKey: chosen.key, kind: 'file', path: filePath, label: filePath } };
++}
++
++/**
++ * 解析数据库 TLS 配置。
++ * @param {Record<string,string|undefined>} env 环境变量来源（默认 process.env）
++ * @param {{ production?: boolean, cwd?: string }} options 测试可显式覆盖生产判定与相对路径根
++ * @returns {{ mode: string, ssl: false | object, summary: object }}
++ */
++function resolveDbSslConfig(env = process.env, options = {}) {
++  const production = options.production !== undefined ? Boolean(options.production) : isProductionEnv(env);
++  const rawMode = normalizeEnvValue(env && env.DB_SSLMODE);
++  const normalizedMode = rawMode.toLowerCase();
++
++  let mode;
++  if (normalizedMode.length === 0) {
++    if (production) {
++      throw new DbTlsConfigError(
++        'DB_SSL_MODE_REQUIRED',
++        'NODE_ENV=production requires explicit DB_SSLMODE=require|verify-ca|verify-full; plaintext connection is not allowed'
++      );
++    }
++    mode = 'disable'; // 仅本机非生产开发/测试保留的默认明文模式
++  } else if (!VALID_SSLMODES.includes(normalizedMode)) {
++    throw new DbTlsConfigError(
++      'DB_SSL_MODE_INVALID',
++      `unsupported DB_SSLMODE="${rawMode.slice(0, 40)}"; allowed values: require, verify-ca, verify-full (disable only non-production)`,
++      { providedMode: rawMode.slice(0, 40) }
++    );
++  } else {
++    mode = normalizedMode;
++  }
++
++  if (production && !PRODUCTION_ALLOWED_SSLMODES.includes(mode)) {
++    throw new DbTlsConfigError(
++      'DB_SSL_PLAINTEXT_FORBIDDEN_IN_PRODUCTION',
++      'NODE_ENV=production forbids DB_SSLMODE=disable; use require, verify-ca or verify-full'
++    );
++  }
++
++  const host = normalizeEnvValue(env && env.DB_HOST) || '127.0.0.1';
++
++  if (mode === 'disable') {
++    return {
++      mode,
++      ssl: false,
++      summary: {
++        mode,
++        enabled: false,
++        production,
++        rejectUnauthorized: false,
++        hostnameVerification: false,
++        caConfigured: false,
++        expectedHost: null,
++      },
++    };
++  }
++
++  if (mode === 'require') {
++    return {
++      mode,
++      ssl: {
++        rejectUnauthorized: false,
++        minVersion: MIN_TLS_VERSION,
++      },
++      summary: {
++        mode,
++        enabled: true,
++        production,
++        rejectUnauthorized: false,
++        hostnameVerification: false,
++        caConfigured: false,
++        expectedHost: null,
++      },
++    };
++  }
++
++  // verify-ca / verify-full 必须提供可读、可解析、可信的 CA PEM。
++  const ca = loadCaCertificate(env, options.cwd || process.cwd());
++  const baseSsl = {
++    rejectUnauthorized: true,
++    ca: ca.pem,
++    minVersion: MIN_TLS_VERSION,
++  };
++  if (mode === 'verify-ca') {
++    return {
++      mode,
++      ssl: {
++        ...baseSsl,
++        // 证书链已由 rejectUnauthorized+ca 验证；verify-ca 语义不要求主机名匹配
++        checkServerIdentity: () => undefined,
++      },
++      summary: {
++        mode,
++        enabled: true,
++        production,
++        rejectUnauthorized: true,
++        hostnameVerification: false,
++        caConfigured: true,
++        caSource: ca.source,
++        expectedHost: null,
++      },
++    };
++  }
++
++  // verify-full：用实际 DB_HOST 校验服务器证书（DNS SAN/CN 或 IP SAN），
++  // 不依赖 pg 对 IP 地址 host 是否自动设置 servername 的行为。
++  return {
++    mode,
++    ssl: {
++      ...baseSsl,
++      checkServerIdentity: (_servername, cert) => tls.checkServerIdentity(host, cert),
++    },
++    summary: {
++      mode,
++      enabled: true,
++      production,
++      rejectUnauthorized: true,
++      hostnameVerification: true,
++      caConfigured: true,
++      caSource: ca.source,
++      expectedHost: host,
++    },
++  };
++}
++
++module.exports = {
++  DB_SSL_CONFIG_ERROR_CODE,
++  VALID_SSLMODES,
++  PRODUCTION_ALLOWED_SSLMODES,
++  CA_ENV_KEYS,
++  MIN_TLS_VERSION,
++  DbTlsConfigError,
++  isProductionEnv,
++  validateCaPem,
++  loadCaCertificate,
++  resolveDbSslConfig,
++};
+diff --git a/server/db/audit/t3-schema-compat-audit.json b/server/db/audit/t3-schema-compat-audit.json
+index 688877c2..4f2ec36f 100644
+--- a/server/db/audit/t3-schema-compat-audit.json
++++ b/server/db/audit/t3-schema-compat-audit.json
+@@ -66,7 +66,7 @@
+     ]
+   },
+   "summary": {
+-    "scannedJsFiles": 1135,
++    "scannedJsFiles": 1138,
+     "scannedSqlSourceFiles": 212,
+     "totalOccurrences": 3639,
+     "distinctTargetTablesWithReferences": [

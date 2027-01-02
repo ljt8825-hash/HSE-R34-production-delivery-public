@@ -1,0 +1,570 @@
+{
+  "auditMeta": {
+    "task": "第三轮基线代码 数据库迁移装配/账本/兼容性/健康检查只读审计",
+    "round": "HSE-GO-LIVE-ACCELERATION-03",
+    "auditedAt": "2027-01-02",
+    "timezone": "Asia/Shanghai",
+    "evidenceClassification": [
+      "STATIC_INVENTORY_AUDIT",
+      "PRIOR_ROUND_EVIDENCE",
+      "NOT_RUN_THIS_ROUND"
+    ],
+    "boundary": [
+      "只读审计：未修改工作树源码/测试/配置，未执行任何 git 写操作，未连接或操作生产数据库，未运行真实 PG 迁移/DDL/DML，未安装新依赖",
+      "build-inventory.cjs 为只读清单脚本，输出仅写入本证据目录；工作树源码未被脚本写入",
+      "本报告不构成生产 READY；空库初始化、幂等、回滚、健康检查与 TLS 运行态均须在第三轮最终 HEAD 上重跑"
+    ]
+  },
+  "baselineHead": {
+    "worktree": "F:\\hse-production-acceleration-03\\worktrees\\go-live-acceleration-03",
+    "branch": "integration/hse-go-live-acceleration-03",
+    "headCommit": "3b8e90b1c14f04ca7e279561bba5ae20341f3e2d",
+    "headTree": "08baef8bf2644ca02e237fa1b21f5485a71d834a",
+    "parentCommit": "b4422d8fef0c00e9e7fdf834f29614f6736ce2f3",
+    "reportedManifestCandidateHead": "b4422d8fef0c00e9e7fdf834f29614f6736ce2f3",
+    "manifestHeadNote": "bootstrap-manifest.json 的 candidateHeadReported 仍为上一轮 b4422d8f，属上一轮登记口径；本轮 HEAD 为 3b8e90b1，清单字段未随本轮 HEAD 更新（记为待办，不影响静态一致性判定）",
+    "worktreeCleanStatus": "NOT_CLEAN",
+    "worktreePreExistingChanges": {
+      "note": "以下为工作树内既有的第三轮 P0 TLS 线改动，非本审计产生；审计未触碰、未暂存、未提交",
+      "modified": [
+        "server/__tests__/test-governance-config.unit.test.js",
+        "server/config/db.js"
+      ],
+      "untracked": [
+        "server/config/dbTls.js"
+      ]
+    },
+    "gitReadonlyChecks": [
+      "git rev-parse HEAD = 3b8e90b1c14f04ca7e279561bba5ae20341f3e2d（与任务书一致）",
+      "git rev-parse HEAD^{tree} = 08baef8bf2644ca02e237fa1b21f5485a71d834a",
+      "git status --porcelain 显示上述 2 个 modified + 1 个 untracked，审计前后未新增此类变更"
+    ]
+  },
+  "inventorySummary": {
+    "classification": "STATIC_INVENTORY_AUDIT",
+    "command": "node server/db/migrations/build-inventory.cjs --out F:\\HSE-GO-LIVE-ACCELERATION-03\\evidence --repo F:\\hse-production-acceleration-03\\worktrees\\go-live-acceleration-03",
+    "nodeVersion": "v22.23.2",
+    "totalScannedSql": 190,
+    "byCategory": {
+      "formal_migration": 11,
+      "rollback_down": 7,
+      "historical_init": 53,
+      "pending_approval": 13,
+      "pending_approval_rollback": 5,
+      "precondition_external": 1,
+      "test_seed": 1,
+      "test_fixture": 1,
+      "candidate_other": 97,
+      "excluded_out_of_scope": 1
+    },
+    "problems": [],
+    "problemsInterpretation": "problems 为空：无 MANIFEST_MISSING_ON_DISK（清单登记文件均在磁盘）、无 UNLISTED_SQL（作用域内正式/待审批/种子类 SQL 均已登记）、无 FORMAL_VERSION_MISMATCH",
+    "formalVersions": ["001", "005", "006", "007", "008", "009", "010", "011", "012", "013", "014"],
+    "missingFormalNumbers": ["002", "003", "004"],
+    "missingNumbersInterpretation": "002/003/004 为历史空号，目录中无对应编号 SQL，非缺失迁移；清单已显式记录",
+    "outputs": [
+      {
+        "path": "F:\\HSE-GO-LIVE-ACCELERATION-03\\evidence\\migration-inventory.json",
+        "bytes": 68165,
+        "sha256": "c8eac8c7b82bb18192298ed3d9fbd56ae28977ceafeb92fcbb4809580417aa58"
+      },
+      {
+        "path": "F:\\HSE-GO-LIVE-ACCELERATION-03\\evidence\\migration-inventory.csv",
+        "bytes": 31764,
+        "sha256": "374025727d0043df8284d2597dfcd52bf1b51a93a4626f2bbc463cfdeaba905e"
+      }
+    ],
+    "priorRoundInventoryComparison": {
+      "priorRoundDir": "F:\\HSE-GO-LIVE-ACCELERATION-02\\evidence\\migration-inventory.json",
+      "priorRoundTotal": 190,
+      "priorRoundByCategory": {
+        "formal_migration": 11,
+        "rollback_down": 7,
+        "historical_init": 53,
+        "pending_approval": 13,
+        "pending_approval_rollback": 5,
+        "precondition_external": 1,
+        "test_seed": 1,
+        "test_fixture": 1,
+        "candidate_other": 97,
+        "excluded_out_of_scope": 1
+      },
+      "result": "本轮分类计数与上一轮完全一致，problems 均为空"
+    },
+    "duplicateCreateTableStaticCheck": {
+      "method": "静态抽取正式迁移 CREATE TABLE 表名与历史基线 CREATE TABLE 表名比对（STATIC_INVENTORY_AUDIT）",
+      "formalTablesMatched": 56,
+      "historicalTablesMatched": 137,
+      "overlap": ["hazards", "sys_operation_log"],
+      "overlapMitigation": [
+        "hazards：010 用 to_regclass('public.hazards') 判存，不存在才建（010_r04_mobile_v1_operations.sql:28-54），历史库已存在时原样保留并跳过登记",
+        "sys_operation_log：006 用 CREATE TABLE IF NOT EXISTS + ALTER ADD COLUMN IF NOT EXISTS（006_r04_dual_deploy_audit_table.sql:10,30-43），重复不报错"
+      ],
+      "residualRisk": "静态比对无法替代在生产旧库真实结构上的字段类型/约束/索引冲突核验"
+    }
+  },
+  "formalMigrations": [
+    {
+      "version": "001",
+      "file": "server/db/migrations/001_r03_core_tables.sql",
+      "bytes": 12392,
+      "sha256": "f983bad5ba1cba249d4efa0bdeeae576eaca5d6fd51753b14ee94fbfc3639c01",
+      "priorRoundFileSha256": "f983bad5ba1cba249d4efa0bdeeae576eaca5d6fd51753b14ee94fbfc3639c01",
+      "shaMatchesPriorRound": true,
+      "purpose": "六张规划核心表：training_activity_records / employee_induction_records / biz_attachments / wechat_user_bindings / external_record_map / pg_sync_outbox",
+      "coreObjects": [
+        "public.training_activity_records（含 UNIQUE biz_uuid/record_no/client_request_id，多组 CHECK 与索引）",
+        "public.employee_induction_records",
+        "public.wechat_user_bindings",
+        "public.biz_attachments",
+        "public.pg_sync_outbox",
+        "public.external_record_map"
+      ],
+      "dependencies": "外键引用 public.employee(id)、public.users(id)，依赖认证线 users 表与员工主表前置就位",
+      "risks": "历史旧库若已存在同名列但类型/唯一约束不一致，CREATE TABLE IF NOT EXISTS 不会改既有表结构；外键目标缺失会使建表失败",
+      "rollbackNature": "DROP 6 张本迁移创建的技术/同步表；回滚删除已写入业务/同步行，仅 test 库空表或确认无业务数据时可用",
+      "downFile": "server/db/migrations/rollback/001_r03_core_tables_down.sql"
+    },
+    {
+      "version": "005",
+      "file": "server/db/migrations/005_r04_t0b_pkg4_attachment_gc.sql",
+      "bytes": 2618,
+      "sha256": "5d3812e5655c5fa4e90478aab4b3e729de7c4120cf80e2a04e792917806daf63",
+      "priorRoundFileSha256": "5d3812e5655c5fa4e90478aab4b3e729de7c4120cf80e2a04e792917806daf63",
+      "shaMatchesPriorRound": true,
+      "purpose": "私有附件存储补偿任务表 attachment_storage_gc_tasks 及 updated_at 触发器",
+      "coreObjects": ["public.attachment_storage_gc_tasks", "updated_at 触发器 trg_attachment_storage_gc_tasks_updated_at"],
+      "dependencies": "attachment_id 外键引用 001 创建的 biz_attachments(id)",
+      "risks": "纯技术基础设施；回滚删除补偿任务记录，仅 test 库可用",
+      "rollbackNature": "DROP 触发器/函数/补偿任务表",
+      "downFile": "server/db/migrations/rollback/005_r04_t0b_pkg4_attachment_gc_down.sql"
+    },
+    {
+      "version": "006",
+      "file": "server/db/migrations/006_r04_dual_deploy_audit_table.sql",
+      "bytes": 6936,
+      "sha256": "c445f4cbfa697eace58190bdf75f6873380a88819fa3de35e40a043050bfeb90",
+      "priorRoundFileSha256": "c445f4cbfa697eace58190bdf75f6873380a88819fa3de35e40a043050bfeb90",
+      "shaMatchesPriorRound": true,
+      "purpose": "统一补齐 sys_operation_log 规范结构，保留旧版兼容列，新旧审计写入共存",
+      "coreObjects": [
+        "public.sys_operation_log（IF NOT EXISTS + 多列 ADD COLUMN IF NOT EXISTS）",
+        "action/module 列宽扩容（按 information_schema 判定）",
+        "5 组审计回填 UPDATE（operator/ip 等旧列 -> 新列）",
+        "5 个审计索引"
+      ],
+      "dependencies": "无跨迁移硬依赖；兼容既有审计表",
+      "risks": "含一次性 UPDATE 回填历史审计行；列宽扩容在存在超长值时类型转换可能失败（需在只读核查时确认现有值长度）",
+      "rollbackNature": "非破坏性 down：仅 SELECT 1，不 DROP 审计数据，回滚只撤账本标记",
+      "downFile": "server/db/migrations/rollback/006_r04_dual_deploy_audit_table_down.sql"
+    },
+    {
+      "version": "007",
+      "file": "server/db/migrations/007_r04_legacy_migration_ledger.sql",
+      "bytes": 2958,
+      "sha256": "a81289efdfab25062fda9ac6b8ac630900998f789beb782ad283000fa4fe4431",
+      "priorRoundFileSha256": "a81289efdfab25062fda9ac6b8ac630900998f789beb782ad283000fa4fe4431",
+      "shaMatchesPriorRound": true,
+      "purpose": "历史 H5/飞书数据迁移控制面：batches/records/failures 账本，断点续跑与对账基础",
+      "coreObjects": [
+        "public.legacy_migration_batches",
+        "public.legacy_migration_records（外键 -> batches）",
+        "public.legacy_migration_failures（外键 -> batches）"
+      ],
+      "dependencies": "records/failures 引用 batches(batch_id)",
+      "risks": "DROP 三张控制面账本表会删除迁移批次/记录/失败台账，仅 test 库可用",
+      "rollbackNature": "DROP 三张迁移控制面账本表",
+      "downFile": "server/db/migrations/rollback/007_r04_legacy_migration_ledger_down.sql"
+    },
+    {
+      "version": "008",
+      "file": "server/db/migrations/008_r04_legacy_batch_partial_status.sql",
+      "bytes": 407,
+      "sha256": "ba7da4ea825056e7d20608ac0abc1655b36d9a4d095943fe5dac563795f82f5f",
+      "priorRoundFileSha256": "ba7da4ea825056e7d20608ac0abc1655b36d9a4d095943fe5dac563795f82f5f",
+      "shaMatchesPriorRound": true,
+      "purpose": "放宽 legacy_migration_batches.status CHECK，支持 completed_with_errors",
+      "coreObjects": [
+        "DROP CONSTRAINT legacy_migration_batches_status_check，重建含 completed_with_errors 的 CHECK"
+      ],
+      "dependencies": "依赖 007 创建的 legacy_migration_batches",
+      "risks": "回滚恢复旧三态 CHECK 时，若存在 completed_with_errors 行，约束会失败；需先处理数据",
+      "rollbackNature": "约束收紧型 down，带数据前置条件",
+      "downFile": "server/db/migrations/rollback/008_r04_legacy_batch_partial_status_down.sql"
+    },
+    {
+      "version": "009",
+      "file": "server/db/migrations/009_r04_legacy_batch_status_width.sql",
+      "bytes": 219,
+      "sha256": "f8031813aefa5e8a9d15ffe93ca46cd43b9882bc688d5647b01c4f1b9e7eef04",
+      "priorRoundFileSha256": "f8031813aefa5e8a9d15ffe93ca46cd43b9882bc688d5647b01c4f1b9e7eef04",
+      "shaMatchesPriorRound": true,
+      "purpose": "legacy_migration_batches.status 由 varchar(16) 扩为 varchar(24)",
+      "coreObjects": ["ALTER COLUMN ... TYPE varchar(24)"],
+      "dependencies": "依赖 007 的批次表",
+      "risks": "缩回 varchar(16) 仅当无超长状态值行时可行，否则类型转换失败",
+      "rollbackNature": "类型宽度 down，带数据前置条件",
+      "downFile": "server/db/migrations/rollback/009_r04_legacy_batch_status_width_down.sql"
+    },
+    {
+      "version": "010",
+      "file": "server/db/migrations/010_r04_mobile_v1_operations.sql",
+      "bytes": 39843,
+      "sha256": "e081c317b0e6dbec66dc86d8c57e917b1d50c1d306c30c10cc182e2c52218c4b",
+      "priorRoundFileSha256": "e081c317b0e6dbec66dc86d8c57e917b1d50c1d306c30c10cc182e2c52218c4b",
+      "shaMatchesPriorRound": true,
+      "purpose": "移动端 V1 运行表/列/索引，hazards/grid_inspection_records 补齐列、mobile_dispatch_tasks，并登记对象来源账本",
+      "coreObjects": [
+        "public.migration_010_created_objects（对象来源/指纹账本，回滚时永久保留）",
+        "public.hazards（判存后创建）",
+        "public.grid_inspection_records（判存后创建）",
+        "public.mobile_dispatch_tasks（含 CHECK）",
+        "hazards/grid_inspection_records 多列与索引（information_schema 判存后 ADD）"
+      ],
+      "dependencies": "对既有 hazards/grid 表做列补齐；来源账本随本迁移建立",
+      "risks": "既有 hazards/grid 表若缺列或列类型与规格不一致，ADD COLUMN 不会改既有列类型；回滚按来源账本+指纹核验，含业务数据时进入保表保列补偿模式，零 DDL；hazards/grid 表本体永不 DROP",
+      "rollbackNature": "数据防护型 down",
+      "downFile": "server/db/migrations/rollback/010_r04_mobile_v1_operations_down.sql"
+    },
+    {
+      "version": "011",
+      "file": "server/db/migrations/011_legacy_core_schema.sql",
+      "bytes": 18168,
+      "sha256": "e741437ac271526f3ba857928a3c2726e519b997f6ee4f6eb1cb29714cf011fa",
+      "priorRoundFileSha256": "e741437ac271526f3ba857928a3c2726e519b997f6ee4f6eb1cb29714cf011fa",
+      "shaMatchesPriorRound": true,
+      "purpose": "既有业务模块表结构基线（三违/培训/风险评分/月度三违与安全文化等），并向 training_records 追加历史兼容列",
+      "coreObjects": [
+        "public.violation_records",
+        "public.training_plans",
+        "public.training_attachments",
+        "public.training_versions",
+        "public.training_requirements",
+        "public.assessment_records",
+        "public.certificates",
+        "public.personnel_assessment_summary",
+        "public.risk_score_records",
+        "public.risk_level_records",
+        "public.risk_score_history",
+        "public.risk_level_config",
+        "public.hse_grid_inspection_records",
+        "public.license_demerit_records",
+        "public.vehicle_inspection_records",
+        "public.hse_sanwei_score_monthly",
+        "public.hse_safety_culture_monthly",
+        "training_records 约 21 个历史兼容列（ADD COLUMN IF NOT EXISTS）"
+      ],
+      "dependencies": "业务表多引用员工/培训/风险基础表；历史基线须先就位",
+      "risks": "新建表承载业务数据；既有 training_records 若存在同名列但类型/约束不同，ADD COLUMN IF NOT EXISTS 不修正既有定义",
+      "rollbackNature": "data_bearing_structural（承载业务数据的结构基线）",
+      "downFile": null,
+      "downDecision": "不提供自动 down。一旦写入业务数据，DROP TABLE / DROP COLUMN 会销毁业务数据；生产回滚只能走备份恢复或前向修复；隔离库如需撤销以整库重建为准"
+    },
+    {
+      "version": "012",
+      "file": "server/db/migrations/012_runtime_module_tables.sql",
+      "bytes": 22702,
+      "sha256": "286258ed1943a327ed669981fcef8a6b2b43db70826551e4b3661fe74a7ffcc6",
+      "priorRoundFileSha256": "286258ed1943a327ed669981fcef8a6b2b43db70826551e4b3661fe74a7ffcc6",
+      "shaMatchesPriorRound": true,
+      "purpose": "运行期 ensureTables() 懒建表基线收敛（隐患/风险/应急/目标责任/驾驶员检查等附件、版本、关联表，并向 hazards/risk_sources/grid/users/training_records 补齐列与索引）",
+      "coreObjects": [
+        "hazard_attachments / hazard_versions / risk_attachments / risk_versions / risk_hazard_links",
+        "emergency_plan_attachments / emergency_plan_versions / emergency_materials / emergency_teams / emergency_team_members / emergency_events / emergency_attachments",
+        "hse_target_contracts / hse_target_contract_indicators / hse_safety_committee / hse_safety_committee_activity / hse_responsibility_assessment / hse_safety_budget / hse_objectives_attachments / safety_goals / hse_responsibility_unmatched / hse_driver_inspection_records",
+        "risk_sources/hazards/grid_inspection_records/users/training_records 补齐列（含 hazards、grid 的 sync_revision NOT NULL DEFAULT 1）"
+      ],
+      "dependencies": "对既有运行期表补列；跨表外键/索引依赖历史基线与 010",
+      "risks": "新增 NOT NULL DEFAULT 列在既有数据上由默认值填充；既有表同名列类型/定义冲突时 IF NOT EXISTS 不修正；DROP 新建表/列会销毁业务附件/版本/关联数据",
+      "rollbackNature": "data_bearing_structural",
+      "downFile": null,
+      "downDecision": "不提供自动 down；生产回滚走备份恢复/前向修复，隔离库以整库重建为准"
+    },
+    {
+      "version": "013",
+      "file": "server/db/migrations/013_legacy_schema_upgrade_compat.sql",
+      "bytes": 5412,
+      "sha256": "0829c7da36fa67e7daed275cbdc284a02bdba8e6660f944d37d4a33a99d29131",
+      "priorRoundFileSha256": "0829c7da36fa67e7daed275cbdc284a02bdba8e6660f944d37d4a33a99d29131",
+      "shaMatchesPriorRound": true,
+      "purpose": "历史库升级兼容：补齐 file_records/import_logs 兼容列与索引，并对 import_logs 历史行回填默认值、提升 NOT NULL 语义",
+      "coreObjects": [
+        "file_records 兼容列（file_type/user_id/uploaded_by/mime_type/module_type/data_period/file_hash/status/import_job_id/metadata）及 5 个索引",
+        "import_logs 兼容列（file_record_id/job_id/module_type/data_period/target_table/各计数字段/status/started_at/finished_at/operator/error_details/created_at）及 5 个索引",
+        "7 条 UPDATE 回填 job_id/module_type/data_period/target_table/status/operator/error_details",
+        "对 job_id/module_type/data_period/target_table SET NOT NULL"
+      ],
+      "dependencies": "表存在时才执行（to_regclass 判存）；不添加可能被脏数据阻断的外键",
+      "risks": "NOT NULL 提升在仍存在无法回填的 NULL 行时会失败（单事务回滚）；gen_random_uuid 依赖 PG 内置能力（PG13+ 内置，本机 PG17 满足，生产版本需只读确认）",
+      "rollbackNature": "data_migration_irreversible（不可逆数据迁移）",
+      "downFile": null,
+      "downDecision": "不提供 down。反向无法把回填值恢复为原始 NULL/空串，DROP COLUMN 也会丢失兼容语义；生产只能前向修复或备份恢复，恢复条件为变更前全量备份 + 恢复演练通过"
+    },
+    {
+      "version": "014",
+      "file": "server/db/migrations/014_rule_engine_observability_columns.sql",
+      "bytes": 3116,
+      "sha256": "7243e9994dc2ddb5925de223a0442c5ea7ed306ba88d49c6294e5e3ece62dae5",
+      "priorRoundFileSha256": "7243e9994dc2ddb5925de223a0442c5ea7ed306ba88d49c6294e5e3ece62dae5",
+      "shaMatchesPriorRound": true,
+      "purpose": "向 hse_assessment_rule 追加规则引擎可观测性列（adapter_key/integration_status/last_run_* 等）、注释与部分索引",
+      "coreObjects": [
+        "hse_assessment_rule: adapter_key, integration_status NOT NULL DEFAULT 'manual', integration_note, last_run_at, last_run_cycle_id, last_scanned_count, last_deducted_count, last_run_summary",
+        "列 COMMENT，部分索引 idx_rule_integration WHERE is_deleted = FALSE"
+      ],
+      "dependencies": "依赖历史基线存在 hse_assessment_rule 表",
+      "risks": "integration_status NOT NULL DEFAULT 'manual' 由默认值填充既有行；不改变权限/扣分行为；既有同名列类型不一致时不修正",
+      "rollbackNature": "structure_additive_new_columns（新增可观测列，结构理论可逆转）",
+      "downFile": null,
+      "downDecision": "不提供生产自动 down。理论可 DROP 列+索引撤销，但会丢失已写入的接入状态与最近运行遥测；确需撤销须人工评审后在前向版本处理或备份恢复；隔离库不写遥测时可视为结构可逆，本轮不落地 down 文件"
+    }
+  ],
+  "manifestIntegrity": {
+    "classification": "STATIC_INVENTORY_AUDIT",
+    "manifestFile": "server/db/migrations/bootstrap-manifest.json",
+    "manifestVersion": "gl-accel02-d-1.0.0",
+    "ledgerTable": "public.schema_migrations",
+    "ledgerSchema": ["version", "name", "sha256", "execution_ms", "applied_at"],
+    "consumers": [
+      {
+        "file": "server/db/migrations/run-migrations.cjs",
+        "lines": "68-125 (listMigrationFiles)",
+        "consumption": "正式迁移集合只认 manifest.formalMigrations；校验清单非空、文件名无重复、磁盘编号 SQL 与清单一致；未登记/缺失均 fail-closed 拒绝（错误码 MIGRATION_MANIFEST_DISK_MISMATCH 等）",
+        "ledgerLogic": "168: 已入账版本 SHA256 与账本不一致即拒绝；208-236: 单迁移 BEGIN -> advisory xact lock 781003001 -> SQL -> 写账本 -> COMMIT/ROLLBACK；219-222: 账本写入 version/name/sha256/execution_ms"
+      },
+      {
+        "file": "server/db/migrations/build-inventory.cjs",
+        "lines": "55-67, 98-104, 150-171",
+        "consumption": "按 manifest.stages 赋分类/阶段/顺序，formalMigrations 补充正式类；核对清单登记文件磁盘存在性、正式版本连续性、未登记 SQL 漏登"
+      },
+      {
+        "file": "server/db/migrations/run-production-migrations.cjs",
+        "lines": "32-37, 346-349, 587-596",
+        "consumption": "复用 applyUpCore 与 listMigrationFiles；版本范围须在正式清单内；不复制/改写迁移 SQL；不执行任何 down"
+      }
+    ],
+    "checks": [
+      { "item": "正式迁移清单 001,005~014 登记", "result": "通过", "evidence": "manifest.formalMigrations 11 条，与磁盘编号 SQL 一一对应" },
+      { "item": "历史空号 002/003/004", "result": "通过", "evidence": "磁盘无对应 SQL；inventory.missingFormalNumbers = [002,003,004]" },
+      { "item": "清单登记文件磁盘存在", "result": "通过", "evidence": "inventory.problems 无 MANIFEST_MISSING_ON_DISK" },
+      { "item": "作用域内 SQL 漏登", "result": "通过", "evidence": "inventory.problems 无 UNLISTED_SQL" },
+      { "item": "磁盘一致性", "result": "通过", "evidence": "run-migrations 磁盘/清单双向核对在静态代码路径上保持；本轮未连库执行" },
+      { "item": "正式迁移文件内顶层事务控制", "result": "通过", "evidence": "11 个正式 SQL 未检出顶层 BEGIN/COMMIT（validateMigrationFileContent 拒绝此类）" }
+    ],
+    "ledgerAndRunnerNotes": [
+      "重复执行保护：applyUpCore 按 appliedMap 跳过已入账版本；已入账但文件 SHA256 变化则抛错拒绝（run-migrations.cjs:168-170）",
+      "事务行为：每个迁移独立事务，advisory xact lock 781003001 串行化；SQL 与账本写入同事务，失败 ROLLBACK 不留脏表/脏账本",
+      "失败处理：catch 后 ROLLBACK，错误携带 migrationVersion/migrationName/migrationElapsedMs，重新抛出",
+      "test runner 门禁：run-migrations.cjs 主入口强制 test_* 库名、非默认端口、连接后二次核对 current_database()；生产路径只允许走 run-production-migrations.cjs",
+      "run-production-migrations.cjs 门禁：ALLOW_PRODUCTION_MIGRATION=1、期望库/主机、版本范围、备份校验文件、精确人工确认令牌；禁止 --force/--skip-sha/--down 等绕过参数；备份文件重算 SHA256/大小/PGDMP 魔数并 pg_restore --list 复验；连接身份核对（库/用户/主机/端口/恢复态）"
+    ],
+    "otherReferenceFile": "server/db/migrations/schema-contract.json 为参考契约，未被 runner 代码 require/读取；仅在测试注释中被引用，不参与装配决策"
+  },
+  "healthCheckFindings": {
+    "classification": "STATIC_INVENTORY_AUDIT（运行态 NOT_RUN_THIS_ROUND）",
+    "files": {
+      "service": "server/services/healthLedgerService.js",
+      "readyEndpoint": "server/app.js:332-397 GET /api/health/ready",
+      "healthEndpoint": "server/app.js:402-479 GET /api/health",
+      "appVersion": "server/utils/appVersion.js",
+      "authWhitelist": "server/middleware/auth.js:107-108",
+      "dbTlsConfig": "server/config/dbTls.js",
+      "dbPool": "server/config/db.js"
+    },
+    "observations": [
+      {
+        "item": "最低兼容版本",
+        "result": "MIN_DB_MIGRATION_VERSION = '014'（healthLedgerService.js:17）；可被 HSE_MIN_DB_MIGRATION_VERSION 环境变量覆盖（:20-23），注释明确生产不得调低",
+        "finding": "静态一致：账本 latestVersion 低于 014 判 incompatible"
+      },
+      {
+        "item": "strict 生产 fail-closed",
+        "result": "isStrictLedger：NODE_ENV=production 默认 strict，HEALTH_STRICT_LEDGER 可显式 true/false 覆盖（:123-128）；resolveHealthDecision 中 strict 下 unknown/incompatible/unhealthy -> 503（:143-153）",
+        "finding": "ready 端点：strict 下账本 unknown/incompatible 直接 503 not_ready（app.js:375-386）"
+      },
+      {
+        "item": "匿名信息最小化",
+        "result": "/api/health 匿名（无有效 token）仅返回 status/timestamp/uptime/environment/app 版本；database/memory/ai 详情仅认证后返回（app.js:417-473）；匿名响应不含 DB 主机/库名/账号/原始错误",
+        "finding": "ready 探针返回 ledger 版本计数与 compatibility 状态，不含连接串/凭据；探针 CLI api-readiness-probe.cjs 同样不输出主机/库名/账号"
+      },
+      {
+        "item": "只读查询",
+        "result": "readLedger 仅 SELECT version/name/applied_at FROM public.schema_migrations（healthLedgerService.js:55）；端点未对账本做任何写操作",
+        "finding": "health/ready 真实 SELECT 1（app.js:340）；health 端点 SELECT NOW()（app.js:425）"
+      },
+      {
+        "item": "版本可追溯",
+        "result": "appVersion 优先 server/package.json，其次根 package.json，APP_VERSION/BUILD_VERSION/GIT_COMMIT 可覆盖并标注来源；缺失返回 unknown 不伪装（appVersion.js:41-74）"
+      }
+    ],
+    "gaps": [
+      {
+        "gap": "DB TLS 健康可见性不足",
+        "detail": "db.js 解析 dbTls.summary 并冻结为 dbTlsSummary（db.js:103），但 /api/health 与 /api/health/ready 响应均未透出 TLS 模式、证书链/主机名校验结果、是否加密；运行态是否真实握手成功在健康响应中不可见",
+        "classification": "NOT_RUN_THIS_ROUND / 设计缺口"
+      },
+      {
+        "gap": "Linux 运行态未验证",
+        "detail": "本轮审计在 Windows 本机静态完成；健康检查、探针超时、TLS、systemd/原生进程下的端点行为均未在 Linux 目标运行态验证",
+        "classification": "NOT_RUN_THIS_ROUND"
+      },
+      {
+        "gap": "dbTls 专项测试在当前工作树缺失",
+        "detail": "dbTls.js 注释与治理测试均引用 goLive03DbTls.* 专门测试；server/__tests__/fixtures/goLive03Tls/ 已存在 good/bad CA、wronghost 等夹具，但全 __tests__ 仅治理测试引用 dbTls，未见引用这些夹具的 TLS 行为测试用例落盘；CA 缺失/非法、verify-full 主机名校验等单元覆盖仍缺",
+        "classification": "STATIC_INVENTORY_AUDIT 发现缺口，NOT_RUN_THIS_ROUND"
+      },
+      {
+        "gap": "账本哈希与端点联动未在真实库复核",
+        "detail": "健康判定依赖账本 latestVersion 与账本记录的 SHA256；本轮未连真实 PG 复核账本条目与当前文件 SHA 一致性",
+        "classification": "NOT_RUN_THIS_ROUND"
+      }
+    ]
+  },
+  "upgradeCompatibilityFindings": {
+    "classification": "STATIC_INVENTORY_AUDIT 推演；未在生产旧库实测，不声称已验证生产旧库升级",
+    "method": "基于 11 个正式迁移 SQL、53 个历史基线文件与 13 个待审批候选脚本做静态结构/依赖/冲突推演",
+    "candidateScripts": {
+      "pendingApprovalCount": 13,
+      "note": "5 个历史后置补强（sql/ 下 sprint10_*、hse_accidents_reporter_id）+ 8 个 server/sql/pending-approval/ 脚本；文件头标注 EXTERNAL_APPROVAL_REQUIRED/PENDING APPROVAL，授权前不得进入生产正式链",
+      "rollbackCompanions": "server/sql/pending-approval/rollback/ 5 个配套补偿 SQL，随候选一并待审批，不被生产包装器调度"
+    },
+    "potentialConflicts": [
+      "同表已存在但列类型/长度/默认值不一致：正式迁移普遍 IF NOT EXISTS / 判存跳过，不会改写既有列定义；静态无法识别既有定义偏差，需生产只读比对 information_schema.columns",
+      "hazards / sys_operation_log 在历史基线 unified_schema.sql 与正式迁移中重复出现；已有存在性守卫，结构差异仍需只读核对",
+      "008 放宽 CHECK、009 加宽状态列：若既有批次表已有非三态或超长状态值，回滚方向有约束风险；前向应用方向 008/009 为放宽/加宽，风险较低，但仍需核对现有状态值集合",
+      "014 在 hse_assessment_rule 新增 integration_status NOT NULL DEFAULT 'manual'：既有表无该列时由默认值填充；若既有列已存在且非 NOT NULL 语义，ADD COLUMN IF NOT EXISTS 不提升约束",
+      "012 为 hazards/grid 增加 sync_revision NOT NULL DEFAULT 1：既有数据由默认值填充；需确认既有列未携带冲突语义"
+    ],
+    "irreversibleSteps": [
+      "013 对 import_logs 历史行 UPDATE 回填并 SET NOT NULL：回填后原始 NULL/空串不可逆向恢复（data_migration_irreversible）",
+      "011/012 新建业务表与追加业务承载列：DROP 会销毁业务数据",
+      "010 来源账本登记的对象在含业务数据时不可破坏性回滚"
+    ],
+    "preconditions": [
+      "认证线 users / token_blacklist / login_attempts 等身份基础表已就位（外部前置 sql/auth_schema.sql，本线只读引用）",
+      "53 个历史基线 SQL 已在目标库按固定顺序完成装配，员工主表/组织/基础数据/各业务模块表存在",
+      "001 的外键目标 employee(id)、users(id) 存在且类型匹配",
+      "生产 PG 版本支持 gen_random_uuid()（PG13+ 内置；本机 PG17 满足，生产版本需只读确认）",
+      "迁移前完成全量备份并通过 pg_restore --list 与 SHA256/大小/魔数复验",
+      "待审批 13 候选脚本在获得明确授权前不并入正式链"
+    ],
+    "readonlyFactsToCollectInProduction": [
+      "SELECT version() 与 server_version_num、pg_is_in_recovery()、pg_control_system() system_identifier",
+      "public.schema_migrations 现有 version/name/sha256 清单及条目数，与当前文件 SHA256 逐条比对",
+      "关键表是否存在：users, employee, biz_attachments, hazards, grid_inspection_records, sys_operation_log, legacy_migration_batches, file_records, import_logs, hse_assessment_rule, risk_sources, training_records",
+      "information_schema.columns：上述正式迁移涉及列是否已存在、数据类型/长度/可空性/默认值是否与迁移规格一致",
+      "import_logs 行数及 job_id/module_type/data_period/target_table/status/operator/error_details 的 NULL/空串计数，评估 NOT NULL 提升是否会阻断",
+      "legacy_migration_batches.status 现有值集合与最大字符长度（008/009 前置）",
+      "既有索引/约束名称与定义，识别与正式迁移 CREATE INDEX / CONSTRAINT 重名或冲突",
+      "现有 hse_assessment_rule 行数与 integration_status 等可观测列现状",
+      "数据库 TLS/连接加密方式与证书校验模式（只读，不采集凭据）",
+      "业务低峰窗口、锁等待预算、现有长事务/锁阻塞情况"
+    ],
+    "productionVerified": false
+  },
+  "irreversibleRecovery": {
+    "principle": "不提供危险自动 down；有 down 文件的仅限 test runner 使用，生产包装器不执行任何 down",
+    "perVersion": [
+      {
+        "version": "011",
+        "nature": "data_bearing_structural",
+        "autoDown": false,
+        "recovery": "生产回滚只能走备份恢复或前向修复；隔离库如需撤销以整库重建为准"
+      },
+      {
+        "version": "012",
+        "nature": "data_bearing_structural",
+        "autoDown": false,
+        "recovery": "备份恢复/前向修复；隔离库整库重建"
+      },
+      {
+        "version": "013",
+        "nature": "data_migration_irreversible",
+        "autoDown": false,
+        "irreversibleConfirmed": true,
+        "recovery": "含历史行 UPDATE 回填与 NOT NULL 提升，反向无法恢复原始 NULL/空串；生产只能前向修复或备份恢复；恢复条件：变更前全量备份 + 恢复演练通过"
+      },
+      {
+        "version": "014",
+        "nature": "structure_additive_new_columns",
+        "autoDown": false,
+        "recovery": "理论可 DROP 列+索引撤销但丢失遥测；确需撤销须人工评审在前向版本处理或备份恢复；隔离库不写遥测时可视为结构可逆，本轮不落地 down"
+      }
+    ],
+    "syntheticLibraryCaveat": "本机合成库空库/回滚演练不能替代生产克隆库演练；生产升级前必须在生产克隆/隔离副本上完成备份恢复演练与升级链路重放，本轮未执行",
+    "existingDownScripts": "001/005/007 down 为 DROP 技术/同步/账本表；006 down 非破坏性；008/009 down 带数据前置条件；010 down 为数据防护型。这些 down 仅 test runner --down 使用"
+  },
+  "gaps": [
+    "第三轮最终 HEAD 上的空库全链初始化、幂等二次执行、失败事务回滚、可逆迁移 down+重跑均 NOT_RUN_THIS_ROUND（上一轮合成库证据见下，待第三轮重跑）",
+    "生产包装器 fail-closed 负向门禁（无参/缺门禁 exit 2）本轮未重跑；上一轮合成库证据仅作历史参考",
+    "健康检查端点在真实 PG 上的 ready/healthy/503 联动未复核",
+    "dbTls 专项单元测试缺失；TLS 解析与证书校验未在本树落盘覆盖",
+    "manifest.candidateHeadReported 仍为上一轮 HEAD，建议在第三轮最终 HEAD 收口时更新到实际 commit",
+    "待审批 13 候选及其回滚脚本未在本轮任何环境执行"
+  ],
+  "priorRoundEvidence": {
+    "classification": "PRIOR_ROUND_EVIDENCE —— 上一轮合成库结果，待第三轮最终 HEAD 重跑，不得计为本轮通过",
+    "priorRoundDir": "F:\\HSE-GO-LIVE-ACCELERATION-02",
+    "items": [
+      {
+        "ref": "evidence/migration-verification-final.json",
+        "content": "fresh 空库全链 11 版本入账、账本 SHA 11/11 匹配；idempotent 二次执行 0 入账；fail 单事务回滚不留脏表；rollback 006 down+重跑回到 11 条",
+        "priorCounts": "204 表 / 12 视图 / 950 索引 / 57 外键 / 1390 CHECK / 21 触发器 / 187 序列（仅前置基线+正式链口径）"
+      },
+      {
+        "ref": "TEST-LOGS/goLive02Health.unit.test.js 运行日志",
+        "content": "上一轮健康/版本/账本兼容单元测试通过；本轮未在新 HEAD 重跑"
+      },
+      {
+        "ref": "TEST-LOGS/wrapper-failclosed.log / final-wrapper-failclosed.log",
+        "content": "上一轮生产包装器无参负向 exit 2、REJECTED、8 项 blockers；本轮未重跑"
+      }
+    ],
+    "note": "上述结论来自上一轮本机隔离 PG 17.10 @127.0.0.1:55437；本轮未连接该实例，亦未连接生产库"
+  },
+  "recommendedCommands": {
+    "note": "以下为建议在第三轮最终 HEAD 上由主执行线/验收线重跑的命令；本轮 NOT_RUN，不得据此标记通过",
+    "readOnlyInventory": [
+      "node server/db/migrations/build-inventory.cjs --out <evidence-dir> --repo <worktree>"
+    ],
+    "unitTests": [
+      "cd server && npm run test:unit -- --runTestsByPath __tests__/goLive02Health.unit.test.js",
+      "cd server && npm run test:governance",
+      "补充并运行 goLive03DbTls 专项单元测试（dbTls 解析/CA 缺失非法/verify-full 主机名校验/disable 仅本机）"
+    ],
+    "localSyntheticReplay": [
+      "以本机隔离 test_* 前缀库、非默认端口；前置 auth_schema.sql + 53 历史基线",
+      "node server/db/migrations/run-migrations.cjs --up（空库全链）",
+      "node server/db/migrations/run-migrations.cjs --up（幂等二次执行，应 0 入账）",
+      "node server/db/migrations/run-migrations.cjs --status（账本版本与 SHA 核对）",
+      "单事务失败回滚注入用例；可逆版本 down + 重跑用例"
+    ],
+    "productionWrapperNegative": [
+      "ALLOW_PRODUCTION_MIGRATION 未设置、缺期望库/主机/版本范围/备份校验/人工确认时，run-production-migrations.cjs 应 exit 2 REJECTED 并列 blockers（不得连接生产执行）"
+    ],
+    "healthProbe": [
+      "服务起来后：GET /api/health（匿名最小化）、GET /api/health/ready（SELECT 1 + 账本 014 兼容 -> 200 ready；账本缺失/过低 -> 503）",
+      "node server/scripts/api-readiness-probe.cjs --url <ready-url> --require-db"
+    ],
+    "productionReadOnly": [
+      "仅执行 SELECT/information_schema/pg_catalog 只读采集（见 upgradeCompatibilityFindings.readonlyFactsToCollectInProduction）；禁止 DDL/DML/迁移写入"
+    ]
+  },
+  "status": {
+    "overall": "STATIC_AUDIT_PASS_WITH_GAPS",
+    "migrationInventory": "PASS_STATIC",
+    "manifestIntegrity": "PASS_STATIC",
+    "ledgerAndRunnerStatic": "PASS_STATIC",
+    "healthCheckStatic": "PASS_STATIC_WITH_GAPS",
+    "upgradeCompatibility": "ANALYZED_STATIC_ONLY",
+    "irreversibleRecovery": "DOCUMENTED",
+    "productionReplay": "NOT_RUN_THIS_ROUND",
+    "priorRoundEvidence": "REFERENCED_NOT_REPLAYED",
+    "productionReady": false,
+    "blockers": [
+      "第三轮最终 HEAD 空库初始化/幂等/回滚/健康联动真实重跑尚未执行",
+      "dbTls 专项测试在本树缺失",
+      "生产旧库只读结构比对与克隆库升级/恢复演练尚未执行"
+    ]
+  }
+}

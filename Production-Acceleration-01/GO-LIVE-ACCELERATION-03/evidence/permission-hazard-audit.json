@@ -1,0 +1,347 @@
+{
+  "auditType": "STATIC_CODE_AUDIT",
+  "scope": {
+    "description": "P0 权限与 PC 隐患闭环只读审计：PC 隐患完整闭环、移动端四个隐患写入口硬关闭、角色与数据范围、D-1~D-4 待决规则、幂等与并发（培训仅风险确认）、最小回归测试清单。",
+    "worktree": "F:\\hse-production-acceleration-03\\worktrees\\go-live-acceleration-03",
+    "readOnly": true,
+    "modifiedSource": false,
+    "modifiedTests": false,
+    "modifiedGitState": false,
+    "ranAgainstRealPgOrProduction": false,
+    "outputs": [
+      "F:\\HSE-GO-LIVE-ACCELERATION-03\\PERMISSIONS-AND-HAZARD-AUDIT.md",
+      "F:\\HSE-GO-LIVE-ACCELERATION-03\\evidence\\permission-hazard-audit.json"
+    ]
+  },
+  "baselineHead": {
+    "head": "3b8e90b1c14f04ca7e279561bba5ae20341f3e2d",
+    "tree": "08baef8bf2644ca02e237fa1b21f5485a71d834a",
+    "parent": "b4422d8fef0c00e9e7fdf834f29614f6736ce2f3",
+    "gitStatus": "clean",
+    "verifiedBy": "git rev-parse HEAD / git cat-file -p HEAD"
+  },
+  "evidenceLevels": {
+    "STATIC_CODE_AUDIT": "本轮在基线代码上阅读源码得出，附 文件:行号",
+    "PRIOR_ROUND_EVIDENCE": "上一轮/既有用例或报告，第三轮未重跑，不作本轮实测通过证据",
+    "NOT_RUN_THIS_ROUND": "本轮未执行、未在真实库验证"
+  },
+  "findings": [
+    {
+      "id": "F-01",
+      "area": "PC 隐患闭环-路由与权限",
+      "level": "STATIC_CODE_AUDIT",
+      "status": "PASS_WITH_NOTES",
+      "evidence": [
+        "server/app.js:260 全局 authMiddleware",
+        "server/app.js:525 app.use('/api/hazards', hazardsRoutes)",
+        "server/routes/hazards.js:7 聚合到 routes/hazards/main.js",
+        "server/routes/hazards/main.js:33 view / 34 statistics:view / 55 export / 60 create / 61 update / 62 delete / 65 rectify / 66 submit-review / 68 review / 69 close",
+        "server/controllers/hazardController.js:71-77 薄 controller 透传"
+      ],
+      "note": "复查 hse:hazard:review 与关闭 hse:hazard:close 已从 hse:hazard:update 独立分离。"
+    },
+    {
+      "id": "F-02",
+      "area": "PC 隐患闭环-状态机",
+      "level": "STATIC_CODE_AUDIT",
+      "status": "PASS_WITH_NOTES",
+      "evidence": [
+        "server/services/hazardStatusVocab.js:12-17 标准四态 discovered/processing/pending_review/closed",
+        "server/services/hazardService.js:1205-1208 discovered->processing 前置校验",
+        "server/services/hazardService.js:1291-1294 processing->pending_review 前置校验",
+        "server/services/hazardService.js:1431-1434 pending_review 才可复查",
+        "server/services/hazardService.js:1445-1447 pass 停留 pending_review / fail 回退 processing",
+        "server/services/hazardService.js:1541-1552 close 必须 pending_review + review_result=pass + 复查人/日期完整"
+      ],
+      "note": "建档强制 discovered 并拒绝状态/复查字段：hazardService.js:858-866；通用编辑拒绝状态与整改专属字段：1011-1018。"
+    },
+    {
+      "id": "F-03",
+      "area": "PC 隐患闭环-事务与行锁",
+      "level": "STATIC_CODE_AUDIT",
+      "status": "PASS",
+      "evidence": [
+        "server/services/hazardService.js:1192-1255 rectify BEGIN/FOR UPDATE/COMMIT/ROLLBACK",
+        "server/services/hazardService.js:1278-1340 submitReview 事务与行锁",
+        "server/services/hazardService.js:1414-1501 review 事务与行锁",
+        "server/services/hazardService.js:1524-1603 close 事务与行锁"
+      ],
+      "note": "四动作均 hazards 单表 FOR UPDATE，锁后重校验存在性/软删/状态，失败整体回滚。"
+    },
+    {
+      "id": "F-04",
+      "area": "PC 隐患闭环-履历与审计",
+      "level": "STATIC_CODE_AUDIT",
+      "status": "PASS_WITH_NOTES",
+      "evidence": [
+        "server/services/hazardService.js:1348-1354 writeHazardVersionInTx 同事务写 hazard_versions",
+        "server/services/hazardService.js:1356-1372 writeAuditInTx 同事务写 sys_operation_log",
+        "server/services/hazardService.js:1222-1245,1308-1331,1463-1486,1565-1588 四动作履历+审计调用点",
+        "server/routes/audit.js:42-71 auditLog 非阻塞、失败吞错仅记日志",
+        "server/services/hazardService.js:984,1123,1162 create/update/remove 旁路 auditLog",
+        "server/services/hseEventSyncService.js:83-171 与 hazardService.js:976-978 hse_events 异步 fire-and-forget"
+      ],
+      "note": "缺口 GAP-5：创建/编辑/删除审计与 hse_events 同步不在业务事务内，需 ChatGPT 评审是否要求事务化。"
+    },
+    {
+      "id": "F-05",
+      "area": "移动端隐患写入口-硬关闭",
+      "level": "STATIC_CODE_AUDIT",
+      "status": "PASS",
+      "evidence": [
+        "server/routes/mobileV1.js:12 mobileAuthGuard",
+        "server/routes/mobileV1Legacy.js:53,55,56,57 四个隐患写端点",
+        "server/services/mobileV1OpsService.js:44-45 MOBILE_HAZARD_WRITE_DISABLED 错误码与消息",
+        "server/services/mobileV1OpsService.js:51-53 denyMobileHazardWrite 返回 403",
+        "server/services/mobileV1OpsService.js:640-641 submitHazard 首行拒绝",
+        "server/services/mobileV1OpsService.js:779-782 assignHazard 无条件拒绝",
+        "server/services/mobileV1OpsService.js:802-804 rectifyHazard 无条件拒绝",
+        "server/services/mobileV1OpsService.js:822-824 reviewHazard 无条件拒绝"
+      ],
+      "note": "assign/rectify/review 旧逻辑为 istanbul ignore next 不可达死代码。"
+    },
+    {
+      "id": "F-06",
+      "area": "移动端隐患写入口-bypass 核对",
+      "level": "STATIC_CODE_AUDIT",
+      "status": "PASS",
+      "evidence": [
+        "server/services/mobileV1OpsService.js:49 模块内 hazardWriteTestBypass 布尔标志",
+        "server/services/mobileV1OpsService.js:725-732 submitHazardForTest 仅 NODE_ENV=test 置位并 finally 复位",
+        "server/routes/mobileV1Legacy.js:57 路由层只调 submitHazard，不调 test helper"
+      ],
+      "note": "全仓未发现可放开隐患写门禁的环境变量；FEISHU_SYNC_ENABLED 仅控制 Outbox/Worker。"
+    },
+    {
+      "id": "F-07",
+      "area": "角色与数据范围-注册表",
+      "level": "STATIC_CODE_AUDIT",
+      "status": "PASS_WITH_NOTES",
+      "evidence": [
+        "server/services/hazardScope.js:49-55 SCOPE_CLASS",
+        "server/services/hazardScope.js:58-64 COMPANY_LEVEL_ROLES 含 hse_manager",
+        "server/services/hazardScope.js:67 IDENTITY_SCOPE_ROLES production/township_manager",
+        "server/services/hazardScope.js:70 LEGACY_READONLY viewer",
+        "server/services/hazardScope.js:73 LEGACY_EXEC manager/grid_inspector",
+        "server/services/hazardScope.js:80-90 未知角色 UNKNOWN",
+        "server/services/hazardScope.js:100-126 resolveHazardRoleScope"
+      ],
+      "note": "hse_manager 仍为有效公司级角色。"
+    },
+    {
+      "id": "F-08",
+      "area": "角色与数据范围-身份链",
+      "level": "STATIC_CODE_AUDIT",
+      "status": "PASS",
+      "evidence": [
+        "server/services/hazardScope.js:177-235 resolveIdentityOrgScope",
+        "server/services/hazardScope.js:183-190 users.employee_id + is_active 校验",
+        "server/services/hazardScope.js:193-202 employee_assignment is_current/未删除/status=active",
+        "server/services/hazardScope.js:209-217 hse_org_unit parent_id 递归子树",
+        "server/services/hazardScope.js:252-260 归属为空/越出子树拒绝",
+        "server/services/hazardScope.js:269-286 scopeClause ANY(orgUnitIds)，失败生成 1=0"
+      ]
+    },
+    {
+      "id": "F-09",
+      "area": "统计域同源性",
+      "level": "STATIC_CODE_AUDIT",
+      "status": "GAP",
+      "evidence": [
+        "server/services/statisticsTrustService.js:36,43 复用 hazardScope COMPANY_LEVEL_ROLES",
+        "server/services/statisticsTrustService.js:116-118 unavailable scope fail-closed",
+        "server/services/statisticsTrustService.js:125-137 resolveStatisticsScope：非公司级一律走身份链",
+        "server/services/hazardScope.js:122-123 legacy 角色不收敛"
+      ],
+      "note": "GAP-3：隐患域与统计域对 viewer/manager/grid_inspector 口径不完全一致，需确认是否为有意保守。"
+    },
+    {
+      "id": "F-10",
+      "area": "权限码-角色映射",
+      "level": "STATIC_CODE_AUDIT",
+      "status": "PASS",
+      "evidence": [
+        "server/middleware/auth.js:411 system_admin ['*']",
+        "server/middleware/auth.js:418-420 hse_manager 含 review/close",
+        "server/middleware/auth.js:424-435 production 无 review/close/delete",
+        "server/middleware/auth.js:458-467 township_manager 无 review/close",
+        "server/middleware/auth.js:446-455 group_admin 只读",
+        "server/middleware/auth.js:538-542 未知角色权限为空",
+        "server/middleware/auth.js:550-578 requirePermission 401/403 边界"
+      ]
+    },
+    {
+      "id": "F-11",
+      "area": "幂等与并发-隐患/巡查/任务",
+      "level": "STATIC_CODE_AUDIT",
+      "status": "PASS_WITH_GAPS",
+      "evidence": [
+        "server/services/hazardService.js:843-856,950-957,959-972 主表创建幂等与跨用户冲突",
+        "server/services/mobileV1OpsService.js:239-258,284-317 submitPatrol 幂等/409/ON CONFLICT",
+        "server/services/mobileV1OpsService.js:430-446,448-472 createTask 幂等/409/ON CONFLICT",
+        "server/services/mobileV1OpsService.js:479-501 completeTask 无事务、无 FOR UPDATE、仅 done 幂等"
+      ],
+      "note": "GAP-2：completeTask 并发加固缺口。"
+    },
+    {
+      "id": "F-12",
+      "area": "旁路/占位路由",
+      "level": "STATIC_CODE_AUDIT",
+      "status": "GAP",
+      "evidence": [
+        "server/routes/hse-hazard-baseline.js:13-23 占位 POST/PUT/DELETE echo 成功，无路由层守卫",
+        "server/routes/demo-data.js:271 INSERT INTO hazards；530 generate；609 clear",
+        "server/app.js:585 挂载 /api/demo-data"
+      ],
+      "note": "GAP-4：需确认生产是否下线或收紧为 admin 专用。"
+    },
+    {
+      "id": "F-13",
+      "area": "培训模块（仅风险确认）",
+      "level": "NOT_RUN_THIS_ROUND",
+      "status": "RISK_NOT_HARDENED",
+      "evidence": [
+        "server/services/trainingLedgerService.js:247 ON CONFLICT",
+        "server/services/trainingRegisterService.js:402 ON CONFLICT",
+        "server/services/trainingShared.js:573,643 FOR UPDATE",
+        "server/routes/mobileV1Legacy.js:74,79,80 移动培训提交/入职/复查不在隐患门禁内"
+      ],
+      "note": "GAP-6：培训双表主从、并发与状态守卫本轮未加固，不宣称并发安全已闭环。"
+    },
+    {
+      "id": "F-14",
+      "area": "测试覆盖",
+      "level": "NOT_RUN_THIS_ROUND",
+      "status": "PRIOR_ROUND_EVIDENCE",
+      "evidence": [
+        "__tests__/hazard-state-guard.unit.test.js",
+        "__tests__/hazardTransitionAudit.unit.test.js",
+        "__tests__/fix09-hazard-safe-closure.unit.test.js",
+        "__tests__/goLive02RoleScope.unit.test.js",
+        "__tests__/gl-accel02-mobile-write.gate.unit.test.js",
+        "__tests__/hazardProductionScope.integration.test.js"
+      ],
+      "note": "上述用例为既有静态/历史用例，第三轮基线未重跑。"
+    }
+  ],
+  "d1ToD4": [
+    {
+      "id": "D-1",
+      "title": "正式隐患唯一权威表与旧整改台账如何收口",
+      "status": "PENDING_DECISION",
+      "currentBehavior": "正式写路径为 public.hazards；遗留模块 hazard_record/rectification_task/review_record 独立闭环：hazardRectificationService.js:76-78,189,237,432-459；遗留复查 pass 直接 closed hazard_record，reviewer_id 取自请求体，review_result 允许 partial。",
+      "recommendation": "建议（未实施）：优先旧台账停新增并回挂 hazards；过渡期 hazard_record 仅作历史/检查源，其 closed 不作正式闭环口径。",
+      "businessImpactRisk": "双轨可导致统计重复计隐患、复查结案与主链路状态分叉。",
+      "decisionNeeded": "旧台账是回挂主表还是保留双轨并划定只读/归档边界；历史数据迁移与对账责任。",
+      "implemented": false
+    },
+    {
+      "id": "D-2",
+      "title": "hazards.hazard_record_id/inspection_record_id 关联列是否批准迁移",
+      "status": "PENDING_DECISION",
+      "currentBehavior": "桥接有关联列时回填 inspectionHazardBridgeService.js:328-335，否则退化 hazard_source 文本追溯；候选 SQL server/sql/pending-approval/20261204_hazard_inspection_link.sql 标注 EXTERNAL_APPROVAL_REQUIRED，未执行。",
+      "recommendation": "建议（未实施）：审批后走正式迁移链回填存量并加唯一部分索引；或确认接受文本追溯口径。",
+      "businessImpactRisk": "不迁移则检查记录与正式隐患溯源/去重可靠性弱。",
+      "decisionNeeded": "是否批准 pending DDL；回填口径与无法解析历史行处理。",
+      "implemented": false
+    },
+    {
+      "id": "D-3",
+      "title": "accident_investigations 事故调查台账 DDL 是否批准执行",
+      "status": "PENDING_DECISION",
+      "currentBehavior": "候选 server/sql/pending-approval/20261229_accident_aux_tables.sql 标注 EXTERNAL_APPROVAL_REQUIRED；缺表时事故接口 503 SCHEMA_NOT_READY fail-closed；本轮未执行迁移。",
+      "recommendation": "建议（未实施）：隔离库 apply→rollback→apply 验证后正式迁移；或明确事故调查台账不纳入首发、接口保持 503/只读。",
+      "businessImpactRisk": "若首发含事故模块，此为阻断项。",
+      "decisionNeeded": "事故调查台账是否进入本轮/下一批准入范围。",
+      "implemented": false
+    },
+    {
+      "id": "D-4",
+      "title": "事故涉事人员 personnel_id 与 employee.id 映射规则",
+      "status": "PENDING_DECISION",
+      "currentBehavior": "既有 schema 使用 personnel_id；本轮未改字段，统计不宣称跨表闭环。",
+      "recommendation": "建议（未实施）：统一绑定 employee_id，或保留独立人员表并定义明确映射/对账规则。",
+      "businessImpactRisk": "映射不清导致事故人员与花名册/考核无法贯通。",
+      "decisionNeeded": "人员主数据以哪张表为准、历史数据如何对账。",
+      "implemented": false
+    }
+  ],
+  "gaps": [
+    {
+      "id": "GAP-1",
+      "title": "遗留双台账未收口",
+      "ref": "D-1",
+      "evidence": "hazardRectificationService.js:76-78,189,237,432-459"
+    },
+    {
+      "id": "GAP-2",
+      "title": "completeTask 缺事务/行锁/非法状态守卫",
+      "evidence": "mobileV1OpsService.js:479-501"
+    },
+    {
+      "id": "GAP-3",
+      "title": "统计域与隐患域 legacy 角色口径分叉",
+      "evidence": "statisticsTrustService.js:126-136 vs hazardScope.js:122-123"
+    },
+    {
+      "id": "GAP-4",
+      "title": "占位/演示路由缺角色守卫",
+      "evidence": "hse-hazard-baseline.js:13-23；demo-data.js:271,530,609；app.js:585"
+    },
+    {
+      "id": "GAP-5",
+      "title": "旁路审计与 hse_events 同步不在业务事务内",
+      "evidence": "audit.js:42-71；hazardService.js:984,1123,1162,976-978"
+    },
+    {
+      "id": "GAP-6",
+      "title": "培训路径未纳入本轮加固",
+      "evidence": "mobileV1Legacy.js:74,79,80；trainingShared.js:573,643"
+    },
+    {
+      "id": "GAP-7",
+      "title": "pending DDL 未执行核验",
+      "evidence": "sql/pending-approval/20261204_hazard_inspection_link.sql；20261229_accident_aux_tables.sql"
+    },
+    {
+      "id": "GAP-8",
+      "title": "集成/E2E/真实库并发与跨组织隔离本轮未重跑",
+      "level": "NOT_RUN_THIS_ROUND"
+    }
+  ],
+  "recommendedTestSuites": {
+    "unit": [
+      { "file": "__tests__/hazard-state-guard.unit.test.js", "focus": "四态合法/非法转移、通用编辑拦截", "command": "npm test" },
+      { "file": "__tests__/hazardTransitionAudit.unit.test.js", "focus": "四动作事务内履历+审计、失败回滚", "command": "npm test" },
+      { "file": "__tests__/fix09-hazard-safe-closure.unit.test.js", "focus": "复查/关闭安全、身份冒用、重复关闭", "command": "npm test" },
+      { "file": "__tests__/goLive02RoleScope.unit.test.js", "focus": "注册表、UNKNOWN fail-closed、权限矩阵", "command": "npm test" },
+      { "file": "__tests__/gl-accel02-mobile-write.gate.unit.test.js", "focus": "四写入口硬关闭、无开关绕过、test-only helper", "command": "npm test" },
+      { "file": "__tests__/hazard-create-idempotency.unit.test.js", "focus": "创建幂等键契约", "command": "npm test" },
+      { "file": "__tests__/hazard-edit-delete-boundary.unit.test.js", "focus": "编辑/删除边界", "command": "npm test" },
+      { "file": "__tests__/w2-hazard-single-path.unit.test.js", "focus": "单一路径静态扫描、旧端点 410", "command": "npm test" },
+      { "file": "__tests__/statisticsTrust.unit.test.js", "focus": "统计范围与口径", "command": "npm test" },
+      { "file": "__tests__/w3-data-scope.unit.test.js", "focus": "数据范围", "command": "npm test" }
+    ],
+    "integration": [
+      { "file": "__tests__/hazardProductionScope.integration.test.js", "focus": "production 跨单位/无归属隔离", "command": "ALLOW_INTEGRATION_TESTS=true NODE_ENV=test npm run test:integration" },
+      { "file": "__tests__/goLive02RoleScope.integration.test.js", "focus": "角色-范围真实库核验", "command": "ALLOW_INTEGRATION_TESTS=true NODE_ENV=test npm run test:integration" },
+      { "file": "__tests__/hazardBusinessLoop.e2e.test.js", "focus": "闭环 E2E", "command": "ALLOW_INTEGRATION_TESTS=true NODE_ENV=test npm run test:integration" },
+      { "file": "__tests__/legacy-hazard-read-permission-closure.test.js", "focus": "只读权限码闭环", "command": "ALLOW_INTEGRATION_TESTS=true NODE_ENV=test npm run test:integration" }
+    ],
+    "concurrency": [
+      { "script": "scripts/verify-inspection-hazard-concurrency.js", "focus": "跨用户 409、同键并发多轮、跨键抢指针拒绝" },
+      { "script": "scripts/verify-inspection-hazard-persistence.js", "focus": "持久化一致性" }
+    ]
+  },
+  "status": "PASS_WITH_GAPS",
+  "statusRationale": "静态代码审计显示 PC 主链路状态机/事务行锁/履历审计/行级范围/权限分层与移动端隐患写门禁成立；但存在双台账、任务完成并发、统计口径分叉、占位路由鉴权、旁路审计非事务等缺口，且集成/E2E/真实库用例本轮未重跑，故静态结论为 PASS_WITH_GAPS，不构成生产 READY。",
+  "chatgptReviewPoints": [
+    "复查/关闭权限码与前端菜单、角色授权表是否完全对齐；hse_manager 是否应同时持有 review 与 close。",
+    "遗留 hazard_record 模块是否在首发前收口或下线写能力；reviewer_id 是否应绑定登录态。",
+    "统计域 legacy 角色走身份链是否为有意保守，是否需与 hazardScope 统一。",
+    "completeTask 是否纳入事务 + FOR UPDATE + 状态守卫加固。",
+    "生产环境是否下线 hazard-baseline 占位路由与 demo-data 种子/清理端点或收紧为 admin。",
+    "D-1~D-4 裁决后再决定是否放开移动端隐患写门禁、是否执行 pending DDL。",
+    "上线门禁前须在隔离库完成单元+集成+E2E+并发重跑，回执区分 STATIC / PRIOR / NOT_RUN。"
+  ]
+}

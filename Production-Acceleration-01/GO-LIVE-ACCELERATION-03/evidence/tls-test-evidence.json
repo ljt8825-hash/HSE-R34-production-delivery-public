@@ -1,0 +1,107 @@
+{
+  "task": "HSE-GO-LIVE-ACCELERATION-03",
+  "generatedAt": "2027-01-02T03:51:46.327Z",
+  "head": "a622f43a5c79b543365ce56ffa913827f7ab2fd4",
+  "tree": "86ac4ce9fc7daa02ba92c77740d551c8db274f39",
+  "parent": "3b8e90b1c14f04ca7e279561bba5ae20341f3e2d",
+  "implementation": {
+    "config": "server/config/dbTls.js",
+    "poolWiring": "server/config/db.js",
+    "modes": [
+      "disable",
+      "require",
+      "verify-ca",
+      "verify-full"
+    ],
+    "productionAllowedModes": [
+      "require",
+      "verify-ca",
+      "verify-full"
+    ],
+    "minTlsVersion": "TLSv1.2",
+    "productionFailClosedReasons": [
+      "DB_SSL_MODE_REQUIRED",
+      "DB_SSL_MODE_INVALID",
+      "DB_SSL_PLAINTEXT_FORBIDDEN_IN_PRODUCTION",
+      "DB_SSL_CA_MISSING",
+      "DB_SSL_CA_CONFLICT",
+      "DB_SSL_CA_READ_FAILED",
+      "DB_SSL_CA_EMPTY",
+      "DB_SSL_CA_INVALID"
+    ],
+    "caEnvKeys": [
+      "DB_SSLROOTCERT",
+      "DB_SSL_CA_PATH",
+      "DB_SSL_CA"
+    ],
+    "productionTemplates": [
+      "deploy/.env.production.example",
+      "deploy/native/env/hse-api.env.example",
+      "deploy/native/env/hse-outbox-worker.env.example",
+      "deploy/README.md"
+    ]
+  },
+  "unitTests": {
+    "suites": {
+      "failed": 0,
+      "passed": 1,
+      "total": 1
+    },
+    "tests": {
+      "failed": 0,
+      "passed": 27,
+      "total": 27
+    },
+    "rawStatus": "Test Suites: 1 passed, 1 total",
+    "rawTests": "Tests:       27 passed, 27 total",
+    "failedSuites": [],
+    "log": "TEST-LOGS/final-tls-unit-jest.log",
+    "command": "NODE_ENV=test node node_modules/jest/bin/jest.js --runInBand --ci --runTestsByPath __tests__/goLive03DbTls.unit.test.js (cwd server)"
+  },
+  "realPgIntegrationTests": {
+    "suites": {
+      "failed": 0,
+      "passed": 1,
+      "total": 1
+    },
+    "tests": {
+      "failed": 0,
+      "passed": 9,
+      "total": 9
+    },
+    "rawStatus": "Test Suites: 1 passed, 1 total",
+    "rawTests": "Tests:       9 passed, 9 total",
+    "failedSuites": [],
+    "log": "TEST-LOGS/final-tls-pg-integration-jest.log",
+    "command": "GO_LIVE03_TLS_PG=1 ALLOW_INTEGRATION_TESTS=true NODE_ENV=test ... jest.integration.config.js --runTestsByPath __tests__/goLive03DbTls.pg.integration.test.js",
+    "isolatedClusters": {
+      "good": "127.0.0.1:55438 (cert SAN DNS:localhost, IP:127.0.0.1; hostssl only)",
+      "wronghost": "127.0.0.1:55440 (cert SAN DNS:wrong-host.example.test; hostssl only)"
+    },
+    "scenarios": [
+      "verify-full good CA + IP SAN match => TLSv1.2/1.3 success",
+      "verify-ca good CA => success",
+      "require no CA => encrypted success, cert not verified",
+      "verify-ca bad CA => certificate verify failure, no plaintext fallback",
+      "verify-full wronghost => hostname mismatch rejected",
+      "verify-ca wronghost => CA chain accepted (hostname not checked)",
+      "non-production disable against hostssl-only cluster => pg_hba no encryption rejection",
+      "production disable => DB_SSL_PLAINTEXT_FORBIDDEN_IN_PRODUCTION before pool creation",
+      "verify-full success records pg_stat_ssl ssl=true TLSv1.2/1.3"
+    ]
+  },
+  "fixtures": {
+    "directory": "server/__tests__/fixtures/goLive03Tls",
+    "files": [
+      "bad-ca.crt",
+      "empty-ca.pem",
+      "good-ca.crt",
+      "invalid-ca.pem",
+      "malformed-ca.pem",
+      "server-good.crt",
+      "server-wronghost.crt"
+    ],
+    "privateKeysIncluded": false,
+    "note": "仅公开测试证书与坏 CA 文本夹具；测试私钥仅保存在本地 F:\\hse-local-test\\tls-go-live-03\\certs，未进入源码提交/交付包。"
+  }
+}

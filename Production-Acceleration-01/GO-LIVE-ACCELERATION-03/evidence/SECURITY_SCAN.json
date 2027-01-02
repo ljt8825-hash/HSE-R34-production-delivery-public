@@ -1,0 +1,106 @@
+{
+  "task": "HSE-GO-LIVE-ACCELERATION-03",
+  "scannedAt": "2027-01-02T03:54:01.910Z",
+  "scope": "All text-like files in upload staging before MANIFEST/ZIP/SHA256SUMS generation; screenshots/PNG excluded from text scan; ZIP contains MANIFEST.json plus all listed files.",
+  "scannedTextFiles": 58,
+  "scannedTextBytes": 2207008,
+  "classification": "PASS_WITH_DOCUMENTED_SYNTHETIC_FIXTURES_AND_PLACEHOLDERS",
+  "realSecretsFound": false,
+  "productionDataFound": false,
+  "realPersonalInformationFound": false,
+  "hseBusinessSourceIncluded": false,
+  "sourceSnapshotIncluded": false,
+  "privateKeysIncluded": false,
+  "ruleSummary": {
+    "github_token": 0,
+    "private_key": 0,
+    "aws_access_key": 0,
+    "url_with_password": 0,
+    "openai_style_key": 0,
+    "jwt_token": 0,
+    "tencent_secret": 0
+  },
+  "findingCounts": {
+    "total": 5,
+    "reviewRequired": 0,
+    "syntheticTestFixture": 3,
+    "syntheticPlaceholderIdentity": 2
+  },
+  "reviewFindings": [],
+  "findings": [
+    {
+      "rule": "synthetic_test_fixture",
+      "file": "PATCHES/001-go-live-03-candidate.patch",
+      "line": 717,
+      "excerpt": "+ const secret = 'Synthetic-Db-Password-Do-Not-Leak-9x7';",
+      "classification": "SYNTHETIC_LOCAL_TEST_FIXTURE_NOT_PRODUCTION_CREDENTIAL (local isolated test_* template / synthetic local PG placeholder / synthetic JWT secret constant; grants nothing outside local tests; no production credential)"
+    },
+    {
+      "rule": "synthetic_test_fixture",
+      "file": "PATCHES/001-go-live-03-candidate.patch",
+      "line": 728,
+      "excerpt": "+ const secret = 'Synthetic-Db-Password-Do-Not-Leak-9x7';",
+      "classification": "SYNTHETIC_LOCAL_TEST_FIXTURE_NOT_PRODUCTION_CREDENTIAL (local isolated test_* template / synthetic local PG placeholder / synthetic JWT secret constant; grants nothing outside local tests; no production credential)"
+    },
+    {
+      "rule": "synthetic_test_fixture",
+      "file": "TEST-LOGS/final-jest-full.log",
+      "line": 2851,
+      "excerpt": "√ 强临时密码 Hse@2026Test 通过校验、bcrypt 哈希后 UPDATE 并写审计 (270 ms)",
+      "classification": "SYNTHETIC_LOCAL_TEST_FIXTURE_NOT_PRODUCTION_CREDENTIAL (local isolated test_* template / synthetic local PG placeholder / synthetic JWT secret constant; grants nothing outside local tests; no production credential)"
+    },
+    {
+      "rule": "synthetic_placeholder_identity",
+      "file": "TEST-LOGS/final-jest-full.log",
+      "line": 3692,
+      "excerpt": "2027-01-02 11:49:22.145 \u001b[34mdebug\u001b[39m: [Auth/Login] 用户查询完成 {\"module\":\"auth\",\"service\":\"safety-dashboard-server\",\"version\":\"4.1\",\"env\":\"test\",\"username\":\"admin\",\"rowCount\":1,\"user\":{\"id\":1,\"username\":\"admin\",\"realName\":",
+      "classification": "SYNTHETIC_TEST_PLACEHOLDER_IN_TEST_LOG_OR_FIXTURE (not real personal information)"
+    },
+    {
+      "rule": "synthetic_placeholder_identity",
+      "file": "TEST-LOGS/final-jest-full.log",
+      "line": 3703,
+      "excerpt": "2027-01-02 11:49:22.215 \u001b[32minfo\u001b[39m: [Auth/Login] 登录流程成功 {\"module\":\"auth\",\"service\":\"safety-dashboard-server\",\"version\":\"4.1\",\"env\":\"test\",\"user\":{\"id\":1,\"username\":\"admin\",\"realName\":\"管理员\",\"role\":\"admin\",\"department\"",
+      "classification": "SYNTHETIC_TEST_PLACEHOLDER_IN_TEST_LOG_OR_FIXTURE (not real personal information)"
+    }
+  ],
+  "domains": [
+    "http://127.0.0.1",
+    "http://localhost",
+    "http://www.w3.org",
+    "https://doc.vben.pro",
+    "https://github.com",
+    "https://goo.gl",
+    "https://react.dev"
+  ],
+  "knownHarmlessDomains": [
+    "http://127.0.0.1",
+    "http://172.26.48.1",
+    "http://192.168.10.101",
+    "http://localhost",
+    "http://www.w3.org",
+    "https://api.x.ai",
+    "https://doc.vben.pro",
+    "https://github.com",
+    "https://goo.gl",
+    "https://hse.example.com",
+    "https://raw.githubusercontent.com",
+    "https://react.dev"
+  ],
+  "unexpectedDomains": [],
+  "nonLoopbackIps": [
+    "0.0.0.0",
+    "01.147.038.246",
+    "018.066.079.158",
+    "02.03.085.076",
+    "029.109.101.143",
+    "067.019.177.011",
+    "1.53.27.161",
+    "1.82.63.27",
+    "123.082.233.09",
+    "138.112.25.25",
+    "159.0.0.0",
+    "2.1.9.9",
+    "212.224.231.114"
+  ]
+}

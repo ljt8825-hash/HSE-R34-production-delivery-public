@@ -1,0 +1,186 @@
+[integration-gate] OK: 数据库门控通过
+  console.log
+    [DB] PostgreSQL 连接池初始化成功
+
+      at Object.log [as testConnection] (config/db.js:64:13)
+
+  console.warn
+    [CONFIG] 以下推荐变量未设置，将使用默认值: PORT, CORS_ORIGINS
+
+    [0m [90m 89 |[39m   [36mconst[39m missingRecommended [33m=[39m [33mRECOMMENDED_ENV_VARS[39m[33m.[39mfilter(key [33m=>[39m [33m![39mprocess[33m.[39menv[key])[33m;[39m
+     [90m 90 |[39m   [36mif[39m (missingRecommended[33m.[39mlength [33m>[39m [35m0[39m) {
+    [31m[1m>[22m[39m[90m 91 |[39m     console[33m.[39mwarn([32m`[CONFIG] 以下推荐变量未设置，将使用默认值: ${missingRecommended.join(', ')}`[39m)[33m;[39m
+     [90m    |[39m             [31m[1m^[22m[39m
+     [90m 92 |[39m   }
+     [90m 93 |[39m
+     [90m 94 |[39m   [90m// 4. 校验密钥强度[39m[0m
+
+      at warn (utils/validateEnv.js:91:13)
+      at Object.validateEnv (routes/auth.js:19:1)
+      at require (__tests__/goLive02RoleScope.integration.test.js:39:29)
+      at Object.buildApp (__tests__/goLive02RoleScope.integration.test.js:106:9)
+
+2027-01-02 11:46:56.806 [32minfo[39m: [Auth/Login] 登录流程开始 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","ip":"::ffff:127.0.0.1","db":{"host":"127.0.0.1","port":"55437","user":"postgres","database":"test_gl_accel02_c","passwordConfigured":true,"passwordMasked":"loc***der"},"username":"qa_admin","passwordProvided":true}
+2027-01-02 11:46:56.808 [34mdebug[39m: [Auth/Login] 开发环境跳过锁定检查 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","username":"qa_admin"}
+2027-01-02 11:46:56.808 [34mdebug[39m: [Auth/Login] 执行 SQL {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","context":"login.findUser","sql":"SELECT id, username, password_hash, real_name, role, department, phone, email, avatar, is_active FROM users WHERE username = $1","params":["qa_admin"]}
+2027-01-02 11:46:56.814 [34mdebug[39m: [Auth/Login] 用户查询完成 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","username":"qa_admin","rowCount":1,"user":{"id":1,"username":"qa_admin","realName":"本地测试管理员","role":"admin","department":"本地测试部","phone":null,"email":null,"avatar":false,"isActive":true,"passwordHashPresent":true}}
+2027-01-02 11:46:56.814 [34mdebug[39m: [Auth/Login] 账户状态正常 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","userId":1,"username":"qa_admin"}
+2027-01-02 11:46:56.896 [34mdebug[39m: [Auth/Login] 密码校验完成 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","username":"qa_admin","validPassword":true}
+2027-01-02 11:46:56.896 [34mdebug[39m: [Auth/Login] 执行 SQL {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","context":"recordLoginAttempt","sql":"INSERT INTO login_attempts (username, ip_address, success) VALUES ($1, $2, $3)","params":["qa_admin","::ffff:127.0.0.1",true]}
+2027-01-02 11:46:56.902 [34mdebug[39m: [Auth/Login] 登录尝试已记录 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","username":"qa_admin","ipAddress":"::ffff:127.0.0.1","success":true}
+2027-01-02 11:46:56.902 [34mdebug[39m: [Auth/Login] 执行 SQL {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","context":"cleanupLoginAttempts","sql":"DELETE FROM login_attempts WHERE attempt_time < NOW() - INTERVAL '1 day'","params":[]}
+2027-01-02 11:46:56.903 [34mdebug[39m: [Auth/Login] 过期登录记录清理完成 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","rowCount":0}
+2027-01-02 11:46:56.904 [34mdebug[39m: [Auth/Login] 执行 SQL {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","context":"login.updateLastLogin","sql":"UPDATE users SET last_login_at = NOW() WHERE id = $1","params":[1]}
+2027-01-02 11:46:56.905 [34mdebug[39m: [Auth/Login] 最后登录时间已更新 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","userId":1}
+2027-01-02 11:46:56.905 [34mdebug[39m: [Auth/Login] Token Payload 已准备 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","id":1,"username":"qa_admin","role":"admin","realName":"本地测试管理员"}
+2027-01-02 11:46:56.910 [32minfo[39m: [Auth/Login] Token 生成完成 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","accessToken":{"type":"access","generated":true,"length":315,"jti":"69750ec9-9f68-4b0b-a8b0-a04b167b8052","exp":1798904816,"iat":1798861616},"refreshToken":{"type":"refresh","generated":true,"length":316,"jti":"49c3e490-e38c-4344-81d4-e474cd394245","exp":1799466416,"iat":1798861616},"jwtSecretConfigured":true,"jwtRefreshSecretConfigured":true}
+2027-01-02 11:46:56.914 [32minfo[39m: [Auth/Login] 登录流程成功 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","user":{"id":1,"username":"qa_admin","realName":"本地测试管理员","role":"admin","department":"本地测试部","phone":null,"email":null,"avatar":null},"durationMs":110}
+2027-01-02 11:46:56.927 [32minfo[39m: [Auth/Login] 登录流程开始 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","ip":"::ffff:127.0.0.1","db":{"host":"127.0.0.1","port":"55437","user":"postgres","database":"test_gl_accel02_c","passwordConfigured":true,"passwordMasked":"loc***der"},"username":"qa_hse","passwordProvided":true}
+2027-01-02 11:46:56.927 [34mdebug[39m: [Auth/Login] 开发环境跳过锁定检查 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","username":"qa_hse"}
+2027-01-02 11:46:56.927 [34mdebug[39m: [Auth/Login] 执行 SQL {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","context":"login.findUser","sql":"SELECT id, username, password_hash, real_name, role, department, phone, email, avatar, is_active FROM users WHERE username = $1","params":["qa_hse"]}
+2027-01-02 11:46:56.929 [34mdebug[39m: [Auth/Login] 用户查询完成 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","username":"qa_hse","rowCount":1,"user":{"id":2,"username":"qa_hse","realName":"本地测试安环管理","role":"hse_manager","department":"本地测试部","phone":null,"email":null,"avatar":false,"isActive":true,"passwordHashPresent":true}}
+2027-01-02 11:46:56.929 [34mdebug[39m: [Auth/Login] 账户状态正常 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","userId":2,"username":"qa_hse"}
+2027-01-02 11:46:57.001 [34mdebug[39m: [Auth/Login] 密码校验完成 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","username":"qa_hse","validPassword":true}
+2027-01-02 11:46:57.001 [34mdebug[39m: [Auth/Login] 执行 SQL {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","context":"recordLoginAttempt","sql":"INSERT INTO login_attempts (username, ip_address, success) VALUES ($1, $2, $3)","params":["qa_hse","::ffff:127.0.0.1",true]}
+2027-01-02 11:46:57.002 [34mdebug[39m: [Auth/Login] 登录尝试已记录 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","username":"qa_hse","ipAddress":"::ffff:127.0.0.1","success":true}
+2027-01-02 11:46:57.003 [34mdebug[39m: [Auth/Login] 执行 SQL {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","context":"cleanupLoginAttempts","sql":"DELETE FROM login_attempts WHERE attempt_time < NOW() - INTERVAL '1 day'","params":[]}
+2027-01-02 11:46:57.003 [34mdebug[39m: [Auth/Login] 过期登录记录清理完成 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","rowCount":0}
+2027-01-02 11:46:57.003 [34mdebug[39m: [Auth/Login] 执行 SQL {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","context":"login.updateLastLogin","sql":"UPDATE users SET last_login_at = NOW() WHERE id = $1","params":[2]}
+2027-01-02 11:46:57.004 [34mdebug[39m: [Auth/Login] 最后登录时间已更新 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","userId":2}
+2027-01-02 11:46:57.005 [34mdebug[39m: [Auth/Login] Token Payload 已准备 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","id":2,"username":"qa_hse","role":"hse_manager","realName":"本地测试安环管理"}
+2027-01-02 11:46:57.006 [32minfo[39m: [Auth/Login] Token 生成完成 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","accessToken":{"type":"access","generated":true,"length":324,"jti":"c981c456-a63b-4851-8889-fb0ac200a17a","exp":1798904817,"iat":1798861617},"refreshToken":{"type":"refresh","generated":true,"length":325,"jti":"a08338d7-b8a8-4a3c-a88f-448e1684386b","exp":1799466417,"iat":1798861617},"jwtSecretConfigured":true,"jwtRefreshSecretConfigured":true}
+2027-01-02 11:46:57.008 [32minfo[39m: [Auth/Login] 登录流程成功 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","user":{"id":2,"username":"qa_hse","realName":"本地测试安环管理","role":"hse_manager","department":"本地测试部","phone":null,"email":null,"avatar":null},"durationMs":82}
+2027-01-02 11:46:57.015 [32minfo[39m: [Auth/Login] 登录流程开始 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","ip":"::ffff:127.0.0.1","db":{"host":"127.0.0.1","port":"55437","user":"postgres","database":"test_gl_accel02_c","passwordConfigured":true,"passwordMasked":"loc***der"},"username":"qa_unknown","passwordProvided":true}
+2027-01-02 11:46:57.015 [34mdebug[39m: [Auth/Login] 开发环境跳过锁定检查 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","username":"qa_unknown"}
+2027-01-02 11:46:57.015 [34mdebug[39m: [Auth/Login] 执行 SQL {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","context":"login.findUser","sql":"SELECT id, username, password_hash, real_name, role, department, phone, email, avatar, is_active FROM users WHERE username = $1","params":["qa_unknown"]}
+2027-01-02 11:46:57.016 [34mdebug[39m: [Auth/Login] 用户查询完成 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","username":"qa_unknown","rowCount":1,"user":{"id":8,"username":"qa_unknown","realName":"本地测试未知角色","role":"unknown_role","department":"本地测试部","phone":null,"email":null,"avatar":false,"isActive":true,"passwordHashPresent":true}}
+2027-01-02 11:46:57.016 [34mdebug[39m: [Auth/Login] 账户状态正常 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","userId":8,"username":"qa_unknown"}
+2027-01-02 11:46:57.087 [34mdebug[39m: [Auth/Login] 密码校验完成 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","username":"qa_unknown","validPassword":true}
+2027-01-02 11:46:57.088 [34mdebug[39m: [Auth/Login] 执行 SQL {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","context":"recordLoginAttempt","sql":"INSERT INTO login_attempts (username, ip_address, success) VALUES ($1, $2, $3)","params":["qa_unknown","::ffff:127.0.0.1",true]}
+2027-01-02 11:46:57.090 [34mdebug[39m: [Auth/Login] 登录尝试已记录 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","username":"qa_unknown","ipAddress":"::ffff:127.0.0.1","success":true}
+2027-01-02 11:46:57.090 [34mdebug[39m: [Auth/Login] 执行 SQL {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","context":"cleanupLoginAttempts","sql":"DELETE FROM login_attempts WHERE attempt_time < NOW() - INTERVAL '1 day'","params":[]}
+2027-01-02 11:46:57.091 [34mdebug[39m: [Auth/Login] 过期登录记录清理完成 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","rowCount":0}
+2027-01-02 11:46:57.091 [34mdebug[39m: [Auth/Login] 执行 SQL {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","context":"login.updateLastLogin","sql":"UPDATE users SET last_login_at = NOW() WHERE id = $1","params":[8]}
+2027-01-02 11:46:57.092 [34mdebug[39m: [Auth/Login] 最后登录时间已更新 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","userId":8}
+2027-01-02 11:46:57.092 [34mdebug[39m: [Auth/Login] Token Payload 已准备 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","id":8,"username":"qa_unknown","role":"unknown_role","realName":"本地测试未知角色"}
+2027-01-02 11:46:57.093 [32minfo[39m: [Auth/Login] Token 生成完成 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","accessToken":{"type":"access","generated":true,"length":331,"jti":"92c4e737-38ee-4a31-aac4-5d39a7b6aa88","exp":1798904817,"iat":1798861617},"refreshToken":{"type":"refresh","generated":true,"length":332,"jti":"d5a91400-0042-4ead-856c-0bb935639284","exp":1799466417,"iat":1798861617},"jwtSecretConfigured":true,"jwtRefreshSecretConfigured":true}
+2027-01-02 11:46:57.094 [32minfo[39m: [Auth/Login] 登录流程成功 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","user":{"id":8,"username":"qa_unknown","realName":"本地测试未知角色","role":"unknown_role","department":"本地测试部","phone":null,"email":null,"avatar":null},"durationMs":79}
+2027-01-02 11:46:57.100 [32minfo[39m: [Auth/Login] 登录流程开始 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","ip":"::ffff:127.0.0.1","db":{"host":"127.0.0.1","port":"55437","user":"postgres","database":"test_gl_accel02_c","passwordConfigured":true,"passwordMasked":"loc***der"},"username":"qa_viewer","passwordProvided":true}
+2027-01-02 11:46:57.100 [34mdebug[39m: [Auth/Login] 开发环境跳过锁定检查 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","username":"qa_viewer"}
+2027-01-02 11:46:57.101 [34mdebug[39m: [Auth/Login] 执行 SQL {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","context":"login.findUser","sql":"SELECT id, username, password_hash, real_name, role, department, phone, email, avatar, is_active FROM users WHERE username = $1","params":["qa_viewer"]}
+2027-01-02 11:46:57.102 [34mdebug[39m: [Auth/Login] 用户查询完成 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","username":"qa_viewer","rowCount":1,"user":{"id":7,"username":"qa_viewer","realName":"本地测试只读","role":"viewer","department":"本地测试部","phone":null,"email":null,"avatar":false,"isActive":true,"passwordHashPresent":true}}
+2027-01-02 11:46:57.102 [34mdebug[39m: [Auth/Login] 账户状态正常 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","userId":7,"username":"qa_viewer"}
+2027-01-02 11:46:57.172 [34mdebug[39m: [Auth/Login] 密码校验完成 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","username":"qa_viewer","validPassword":true}
+2027-01-02 11:46:57.173 [34mdebug[39m: [Auth/Login] 执行 SQL {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","context":"recordLoginAttempt","sql":"INSERT INTO login_attempts (username, ip_address, success) VALUES ($1, $2, $3)","params":["qa_viewer","::ffff:127.0.0.1",true]}
+2027-01-02 11:46:57.175 [34mdebug[39m: [Auth/Login] 登录尝试已记录 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","username":"qa_viewer","ipAddress":"::ffff:127.0.0.1","success":true}
+2027-01-02 11:46:57.175 [34mdebug[39m: [Auth/Login] 执行 SQL {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","context":"cleanupLoginAttempts","sql":"DELETE FROM login_attempts WHERE attempt_time < NOW() - INTERVAL '1 day'","params":[]}
+2027-01-02 11:46:57.175 [34mdebug[39m: [Auth/Login] 过期登录记录清理完成 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","rowCount":0}
+2027-01-02 11:46:57.176 [34mdebug[39m: [Auth/Login] 执行 SQL {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","context":"login.updateLastLogin","sql":"UPDATE users SET last_login_at = NOW() WHERE id = $1","params":[7]}
+2027-01-02 11:46:57.177 [34mdebug[39m: [Auth/Login] 最后登录时间已更新 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","userId":7}
+2027-01-02 11:46:57.177 [34mdebug[39m: [Auth/Login] Token Payload 已准备 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","id":7,"username":"qa_viewer","role":"viewer","realName":"本地测试只读"}
+2027-01-02 11:46:57.178 [32minfo[39m: [Auth/Login] Token 生成完成 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","accessToken":{"type":"access","generated":true,"length":313,"jti":"61cc3631-eaa9-4d82-bd73-e789c9f5c629","exp":1798904817,"iat":1798861617},"refreshToken":{"type":"refresh","generated":true,"length":315,"jti":"d37196d1-a9a2-4566-831e-64a198c9112b","exp":1799466417,"iat":1798861617},"jwtSecretConfigured":true,"jwtRefreshSecretConfigured":true}
+2027-01-02 11:46:57.180 [32minfo[39m: [Auth/Login] 登录流程成功 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","user":{"id":7,"username":"qa_viewer","realName":"本地测试只读","role":"viewer","department":"本地测试部","phone":null,"email":null,"avatar":null},"durationMs":80}
+2027-01-02 11:46:57.186 [32minfo[39m: [Auth/Login] 登录流程开始 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","ip":"::ffff:127.0.0.1","db":{"host":"127.0.0.1","port":"55437","user":"postgres","database":"test_gl_accel02_c","passwordConfigured":true,"passwordMasked":"loc***der"},"username":"qa_grid","passwordProvided":true}
+2027-01-02 11:46:57.187 [34mdebug[39m: [Auth/Login] 开发环境跳过锁定检查 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","username":"qa_grid"}
+2027-01-02 11:46:57.187 [34mdebug[39m: [Auth/Login] 执行 SQL {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","context":"login.findUser","sql":"SELECT id, username, password_hash, real_name, role, department, phone, email, avatar, is_active FROM users WHERE username = $1","params":["qa_grid"]}
+2027-01-02 11:46:57.188 [34mdebug[39m: [Auth/Login] 用户查询完成 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","username":"qa_grid","rowCount":1,"user":{"id":6,"username":"qa_grid","realName":"本地测试网格员","role":"grid_inspector","department":"本地测试部","phone":null,"email":null,"avatar":false,"isActive":true,"passwordHashPresent":true}}
+2027-01-02 11:46:57.188 [34mdebug[39m: [Auth/Login] 账户状态正常 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","userId":6,"username":"qa_grid"}
+2027-01-02 11:46:57.259 [34mdebug[39m: [Auth/Login] 密码校验完成 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","username":"qa_grid","validPassword":true}
+2027-01-02 11:46:57.259 [34mdebug[39m: [Auth/Login] 执行 SQL {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","context":"recordLoginAttempt","sql":"INSERT INTO login_attempts (username, ip_address, success) VALUES ($1, $2, $3)","params":["qa_grid","::ffff:127.0.0.1",true]}
+2027-01-02 11:46:57.260 [34mdebug[39m: [Auth/Login] 登录尝试已记录 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","username":"qa_grid","ipAddress":"::ffff:127.0.0.1","success":true}
+2027-01-02 11:46:57.261 [34mdebug[39m: [Auth/Login] 执行 SQL {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","context":"cleanupLoginAttempts","sql":"DELETE FROM login_attempts WHERE attempt_time < NOW() - INTERVAL '1 day'","params":[]}
+2027-01-02 11:46:57.261 [34mdebug[39m: [Auth/Login] 过期登录记录清理完成 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","rowCount":0}
+2027-01-02 11:46:57.261 [34mdebug[39m: [Auth/Login] 执行 SQL {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","context":"login.updateLastLogin","sql":"UPDATE users SET last_login_at = NOW() WHERE id = $1","params":[6]}
+2027-01-02 11:46:57.263 [34mdebug[39m: [Auth/Login] 最后登录时间已更新 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","userId":6}
+2027-01-02 11:46:57.263 [34mdebug[39m: [Auth/Login] Token Payload 已准备 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","id":6,"username":"qa_grid","role":"grid_inspector","realName":"本地测试网格员"}
+2027-01-02 11:46:57.264 [32minfo[39m: [Auth/Login] Token 生成完成 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","accessToken":{"type":"access","generated":true,"length":325,"jti":"ba4eb2d9-3f9c-448e-8605-8fbd4e145f55","exp":1798904817,"iat":1798861617},"refreshToken":{"type":"refresh","generated":true,"length":327,"jti":"66cb09b5-13ea-4c03-b4ab-61643a03bc0b","exp":1799466417,"iat":1798861617},"jwtSecretConfigured":true,"jwtRefreshSecretConfigured":true}
+2027-01-02 11:46:57.265 [32minfo[39m: [Auth/Login] 登录流程成功 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","user":{"id":6,"username":"qa_grid","realName":"本地测试网格员","role":"grid_inspector","department":"本地测试部","phone":null,"email":null,"avatar":null},"durationMs":79}
+2027-01-02 11:46:57.272 [32minfo[39m: [Auth/Login] 登录流程开始 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","ip":"::ffff:127.0.0.1","db":{"host":"127.0.0.1","port":"55437","user":"postgres","database":"test_gl_accel02_c","passwordConfigured":true,"passwordMasked":"loc***der"},"username":"qa_glc02_proda_1798861616051","passwordProvided":true}
+2027-01-02 11:46:57.272 [34mdebug[39m: [Auth/Login] 开发环境跳过锁定检查 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","username":"qa_glc02_proda_1798861616051"}
+2027-01-02 11:46:57.272 [34mdebug[39m: [Auth/Login] 执行 SQL {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","context":"login.findUser","sql":"SELECT id, username, password_hash, real_name, role, department, phone, email, avatar, is_active FROM users WHERE username = $1","params":["qa_glc02_proda_1798861616051"]}
+2027-01-02 11:46:57.273 [34mdebug[39m: [Auth/Login] 用户查询完成 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","username":"qa_glc02_proda_1798861616051","rowCount":1,"user":{"id":10,"username":"qa_glc02_proda_1798861616051","realName":"GLC02-账号proda","role":"production","department":null,"phone":null,"email":null,"avatar":false,"isActive":true,"passwordHashPresent":true}}
+2027-01-02 11:46:57.273 [34mdebug[39m: [Auth/Login] 账户状态正常 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","userId":10,"username":"qa_glc02_proda_1798861616051"}
+2027-01-02 11:46:57.341 [34mdebug[39m: [Auth/Login] 密码校验完成 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","username":"qa_glc02_proda_1798861616051","validPassword":true}
+2027-01-02 11:46:57.341 [34mdebug[39m: [Auth/Login] 执行 SQL {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","context":"recordLoginAttempt","sql":"INSERT INTO login_attempts (username, ip_address, success) VALUES ($1, $2, $3)","params":["qa_glc02_proda_1798861616051","::ffff:127.0.0.1",true]}
+2027-01-02 11:46:57.342 [34mdebug[39m: [Auth/Login] 登录尝试已记录 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","username":"qa_glc02_proda_1798861616051","ipAddress":"::ffff:127.0.0.1","success":true}
+2027-01-02 11:46:57.343 [34mdebug[39m: [Auth/Login] 执行 SQL {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","context":"cleanupLoginAttempts","sql":"DELETE FROM login_attempts WHERE attempt_time < NOW() - INTERVAL '1 day'","params":[]}
+2027-01-02 11:46:57.343 [34mdebug[39m: [Auth/Login] 过期登录记录清理完成 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","rowCount":0}
+2027-01-02 11:46:57.343 [34mdebug[39m: [Auth/Login] 执行 SQL {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","context":"login.updateLastLogin","sql":"UPDATE users SET last_login_at = NOW() WHERE id = $1","params":[10]}
+2027-01-02 11:46:57.345 [34mdebug[39m: [Auth/Login] 最后登录时间已更新 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","userId":10}
+2027-01-02 11:46:57.345 [34mdebug[39m: [Auth/Login] Token Payload 已准备 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","id":10,"username":"qa_glc02_proda_1798861616051","role":"production","realName":"GLC02-账号proda"}
+2027-01-02 11:46:57.346 [32minfo[39m: [Auth/Login] Token 生成完成 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","accessToken":{"type":"access","generated":true,"length":344,"jti":"eccd9dbd-f752-4cf5-9c07-6f3bf2fa6489","exp":1798904817,"iat":1798861617},"refreshToken":{"type":"refresh","generated":true,"length":345,"jti":"b10d2d88-5404-406f-84f8-b71fe9ede3f4","exp":1799466417,"iat":1798861617},"jwtSecretConfigured":true,"jwtRefreshSecretConfigured":true}
+2027-01-02 11:46:57.347 [32minfo[39m: [Auth/Login] 登录流程成功 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","user":{"id":10,"username":"qa_glc02_proda_1798861616051","realName":"GLC02-账号proda","role":"production","department":null,"phone":null,"email":null,"avatar":null},"durationMs":75}
+2027-01-02 11:46:57.353 [32minfo[39m: [Auth/Login] 登录流程开始 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","ip":"::ffff:127.0.0.1","db":{"host":"127.0.0.1","port":"55437","user":"postgres","database":"test_gl_accel02_c","passwordConfigured":true,"passwordMasked":"loc***der"},"username":"qa_glc02_prodb_1798861616051","passwordProvided":true}
+2027-01-02 11:46:57.353 [34mdebug[39m: [Auth/Login] 开发环境跳过锁定检查 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","username":"qa_glc02_prodb_1798861616051"}
+2027-01-02 11:46:57.353 [34mdebug[39m: [Auth/Login] 执行 SQL {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","context":"login.findUser","sql":"SELECT id, username, password_hash, real_name, role, department, phone, email, avatar, is_active FROM users WHERE username = $1","params":["qa_glc02_prodb_1798861616051"]}
+2027-01-02 11:46:57.354 [34mdebug[39m: [Auth/Login] 用户查询完成 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","username":"qa_glc02_prodb_1798861616051","rowCount":1,"user":{"id":11,"username":"qa_glc02_prodb_1798861616051","realName":"GLC02-账号prodb","role":"production","department":null,"phone":null,"email":null,"avatar":false,"isActive":true,"passwordHashPresent":true}}
+2027-01-02 11:46:57.354 [34mdebug[39m: [Auth/Login] 账户状态正常 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","userId":11,"username":"qa_glc02_prodb_1798861616051"}
+2027-01-02 11:46:57.422 [34mdebug[39m: [Auth/Login] 密码校验完成 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","username":"qa_glc02_prodb_1798861616051","validPassword":true}
+2027-01-02 11:46:57.423 [34mdebug[39m: [Auth/Login] 执行 SQL {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","context":"recordLoginAttempt","sql":"INSERT INTO login_attempts (username, ip_address, success) VALUES ($1, $2, $3)","params":["qa_glc02_prodb_1798861616051","::ffff:127.0.0.1",true]}
+2027-01-02 11:46:57.424 [34mdebug[39m: [Auth/Login] 登录尝试已记录 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","username":"qa_glc02_prodb_1798861616051","ipAddress":"::ffff:127.0.0.1","success":true}
+2027-01-02 11:46:57.424 [34mdebug[39m: [Auth/Login] 执行 SQL {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","context":"cleanupLoginAttempts","sql":"DELETE FROM login_attempts WHERE attempt_time < NOW() - INTERVAL '1 day'","params":[]}
+2027-01-02 11:46:57.424 [34mdebug[39m: [Auth/Login] 过期登录记录清理完成 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","rowCount":0}
+2027-01-02 11:46:57.424 [34mdebug[39m: [Auth/Login] 执行 SQL {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","context":"login.updateLastLogin","sql":"UPDATE users SET last_login_at = NOW() WHERE id = $1","params":[11]}
+2027-01-02 11:46:57.425 [34mdebug[39m: [Auth/Login] 最后登录时间已更新 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","userId":11}
+2027-01-02 11:46:57.425 [34mdebug[39m: [Auth/Login] Token Payload 已准备 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","id":11,"username":"qa_glc02_prodb_1798861616051","role":"production","realName":"GLC02-账号prodb"}
+2027-01-02 11:46:57.426 [32minfo[39m: [Auth/Login] Token 生成完成 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","accessToken":{"type":"access","generated":true,"length":344,"jti":"31934185-541e-484c-8882-53bd51fc43a9","exp":1798904817,"iat":1798861617},"refreshToken":{"type":"refresh","generated":true,"length":345,"jti":"538ea9c8-633d-40b0-b78f-ace5d7fc67da","exp":1799466417,"iat":1798861617},"jwtSecretConfigured":true,"jwtRefreshSecretConfigured":true}
+2027-01-02 11:46:57.427 [32minfo[39m: [Auth/Login] 登录流程成功 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","user":{"id":11,"username":"qa_glc02_prodb_1798861616051","realName":"GLC02-账号prodb","role":"production","department":null,"phone":null,"email":null,"avatar":null},"durationMs":74}
+2027-01-02 11:46:57.432 [32minfo[39m: [Auth/Login] 登录流程开始 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","ip":"::ffff:127.0.0.1","db":{"host":"127.0.0.1","port":"55437","user":"postgres","database":"test_gl_accel02_c","passwordConfigured":true,"passwordMasked":"loc***der"},"username":"qa_glc02_townb_1798861616051","passwordProvided":true}
+2027-01-02 11:46:57.432 [34mdebug[39m: [Auth/Login] 开发环境跳过锁定检查 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","username":"qa_glc02_townb_1798861616051"}
+2027-01-02 11:46:57.432 [34mdebug[39m: [Auth/Login] 执行 SQL {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","context":"login.findUser","sql":"SELECT id, username, password_hash, real_name, role, department, phone, email, avatar, is_active FROM users WHERE username = $1","params":["qa_glc02_townb_1798861616051"]}
+2027-01-02 11:46:57.433 [34mdebug[39m: [Auth/Login] 用户查询完成 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","username":"qa_glc02_townb_1798861616051","rowCount":1,"user":{"id":12,"username":"qa_glc02_townb_1798861616051","realName":"GLC02-账号townb","role":"township_manager","department":null,"phone":null,"email":null,"avatar":false,"isActive":true,"passwordHashPresent":true}}
+2027-01-02 11:46:57.433 [34mdebug[39m: [Auth/Login] 账户状态正常 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","userId":12,"username":"qa_glc02_townb_1798861616051"}
+2027-01-02 11:46:57.509 [34mdebug[39m: [Auth/Login] 密码校验完成 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","username":"qa_glc02_townb_1798861616051","validPassword":true}
+2027-01-02 11:46:57.509 [34mdebug[39m: [Auth/Login] 执行 SQL {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","context":"recordLoginAttempt","sql":"INSERT INTO login_attempts (username, ip_address, success) VALUES ($1, $2, $3)","params":["qa_glc02_townb_1798861616051","::ffff:127.0.0.1",true]}
+2027-01-02 11:46:57.618 [34mdebug[39m: [Auth/Login] 登录尝试已记录 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","username":"qa_glc02_townb_1798861616051","ipAddress":"::ffff:127.0.0.1","success":true}
+2027-01-02 11:46:57.619 [34mdebug[39m: [Auth/Login] 执行 SQL {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","context":"cleanupLoginAttempts","sql":"DELETE FROM login_attempts WHERE attempt_time < NOW() - INTERVAL '1 day'","params":[]}
+2027-01-02 11:46:57.619 [34mdebug[39m: [Auth/Login] 过期登录记录清理完成 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","rowCount":0}
+2027-01-02 11:46:57.620 [34mdebug[39m: [Auth/Login] 执行 SQL {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","context":"login.updateLastLogin","sql":"UPDATE users SET last_login_at = NOW() WHERE id = $1","params":[12]}
+2027-01-02 11:46:57.621 [34mdebug[39m: [Auth/Login] 最后登录时间已更新 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","userId":12}
+2027-01-02 11:46:57.621 [34mdebug[39m: [Auth/Login] Token Payload 已准备 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","id":12,"username":"qa_glc02_townb_1798861616051","role":"township_manager","realName":"GLC02-账号townb"}
+2027-01-02 11:46:57.622 [32minfo[39m: [Auth/Login] Token 生成完成 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","accessToken":{"type":"access","generated":true,"length":352,"jti":"9a792dee-1ae7-468f-a8a3-7c06ea1c59a6","exp":1798904817,"iat":1798861617},"refreshToken":{"type":"refresh","generated":true,"length":353,"jti":"703fa6c5-f647-4ea2-a23f-d6cc4d6ea53c","exp":1799466417,"iat":1798861617},"jwtSecretConfigured":true,"jwtRefreshSecretConfigured":true}
+2027-01-02 11:46:57.623 [32minfo[39m: [Auth/Login] 登录流程成功 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","user":{"id":12,"username":"qa_glc02_townb_1798861616051","realName":"GLC02-账号townb","role":"township_manager","department":null,"phone":null,"email":null,"avatar":null},"durationMs":191}
+PASS __tests__/goLive02RoleScope.integration.test.js
+  1. 列表行级范围
+    √ production-A 只看到本单位 A 隐患；B / 无归属均不可见 (21 ms)
+    √ production-B 只看到本单位 B 隐患；A 不可见（跨组织隔离） (11 ms)
+    √ township-manager-B 身份链收敛到 B，看不到 A (9 ms)
+    √ 未配置角色 unknown_role：列表 403（fail-closed） (6 ms)
+    √ grid_inspector 无隐患查看码：列表 403 (6 ms)
+    √ viewer 既有只读回归：列表 200（服务层不追加组织条件；写/统计/导出由权限码兜底） (8 ms)
+    √ hse_manager 公司级回归：列表可见 A / B / 无归属（不被误伤） (10 ms)
+    √ admin 回归：列表可见全部（含无组织归属） (8 ms)
+  2. 详情越权
+    √ production-A：本单位详情 200；他单位/无归属详情 403 (27 ms)
+    √ production-B：他单位 A 详情 403 (7 ms)
+    √ unknown_role：详情 403 (6 ms)
+    √ hse_manager：跨单位 B 详情 200（公司级合法访问，不被误伤） (6 ms)
+  3. 统计行级范围（/api/hazards/stats）
+    √ production-A 统计 total=本单位 3 条（A1/A2/待复查） (188 ms)
+    √ production-B 统计 total=本单位 2 条 (21 ms)
+    √ viewer 无统计码：统计 403（既有行为回归） (6 ms)
+    √ unknown_role：统计 403 (6 ms)
+    √ hse_manager 统计可见全部 6 条（公司级不被误伤） (34 ms)
+  4. 导出 CSV
+    √ production-A 导出只含本单位隐患，不含 B / 无归属 (17 ms)
+    √ viewer 无导出码：403；unknown_role：403 (18 ms)
+    √ hse_manager 导出含 A 与 B（公司级合法访问，不被误伤） (8 ms)
+  5. 更新 / 整改 / 提交复查 越权
+    √ 更新：production-A 他单位 403 且数据不变；本单位 200 (28 ms)
+    √ 整改：production-A 他单位 403 状态不变；本单位 200 (23 ms)
+    √ 提交复查：production-A 他单位 403 状态不变；本单位 200 (16 ms)
+    √ unknown_role：更新/整改/提交复查均 403 (14 ms)
+  6. 复查 / 关闭 越权
+    √ production 无复查/关闭码：本单位复查、关闭均路由层 403，记录仍在 (12 ms)
+    √ unknown_role：复查 / 关闭 403 (9 ms)
+    √ hse_manager 合法链路：复查合格 → 正式关闭 200（公司级角色不被误伤） (19 ms)
+  7. 统计域服务层（statisticsTrustService，真实库跨组织口径）
+    √ production-A 身份链口径 total=本单位 3；production-B total=本单位 2 (6 ms)
+    √ hse_manager 公司级 total=全部 6 (1 ms)
+    √ unknown_role 统计不可用（unavailable，fail-closed，不查业务台账放行） (1 ms)
+
+Test Suites: 1 passed, 1 total
+Tests:       30 passed, 30 total
+Snapshots:   0 total
+Time:        3.191 s
+Ran all test suites within paths "__tests__/goLive02RoleScope.integration.test.js".

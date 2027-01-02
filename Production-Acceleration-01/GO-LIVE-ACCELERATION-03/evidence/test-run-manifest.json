@@ -1,0 +1,446 @@
+{
+  "task": "HSE-GO-LIVE-ACCELERATION-03",
+  "generatedAt": "2027-01-02T03:51:46.327Z",
+  "repository": "ljt8825-hash/HSE",
+  "branch": "integration/hse-go-live-acceleration-03",
+  "head": "a622f43a5c79b543365ce56ffa913827f7ab2fd4",
+  "tree": "86ac4ce9fc7daa02ba92c77740d551c8db274f39",
+  "parent": "3b8e90b1c14f04ca7e279561bba5ae20341f3e2d",
+  "worktreeClean": true,
+  "worktreePath": "F:\\hse-production-acceleration-03\\worktrees\\go-live-acceleration-03",
+  "commitCountNew": 1,
+  "changedFiles": [
+    {
+      "status": "M",
+      "path": ".env.example"
+    },
+    {
+      "status": "M",
+      "path": "deploy/.env.production.example"
+    },
+    {
+      "status": "M",
+      "path": "deploy/README.md"
+    },
+    {
+      "status": "M",
+      "path": "deploy/native/env/hse-api.env.example"
+    },
+    {
+      "status": "M",
+      "path": "deploy/native/env/hse-outbox-worker.env.example"
+    },
+    {
+      "status": "M",
+      "path": "server/__tests__/e2e/hazardBusinessLoop.e2e.test.js"
+    },
+    {
+      "status": "A",
+      "path": "server/__tests__/fixtures/goLive03Tls/bad-ca.crt"
+    },
+    {
+      "status": "A",
+      "path": "server/__tests__/fixtures/goLive03Tls/empty-ca.pem"
+    },
+    {
+      "status": "A",
+      "path": "server/__tests__/fixtures/goLive03Tls/good-ca.crt"
+    },
+    {
+      "status": "A",
+      "path": "server/__tests__/fixtures/goLive03Tls/invalid-ca.pem"
+    },
+    {
+      "status": "A",
+      "path": "server/__tests__/fixtures/goLive03Tls/malformed-ca.pem"
+    },
+    {
+      "status": "A",
+      "path": "server/__tests__/fixtures/goLive03Tls/server-good.crt"
+    },
+    {
+      "status": "A",
+      "path": "server/__tests__/fixtures/goLive03Tls/server-wronghost.crt"
+    },
+    {
+      "status": "A",
+      "path": "server/__tests__/goLive03DbTls.pg.integration.test.js"
+    },
+    {
+      "status": "A",
+      "path": "server/__tests__/goLive03DbTls.unit.test.js"
+    },
+    {
+      "status": "M",
+      "path": "server/__tests__/test-governance-config.unit.test.js"
+    },
+    {
+      "status": "M",
+      "path": "server/config/db.js"
+    },
+    {
+      "status": "A",
+      "path": "server/config/dbTls.js"
+    },
+    {
+      "status": "M",
+      "path": "server/db/audit/t3-schema-compat-audit.json"
+    }
+  ],
+  "changedFileTotals": {
+    "files": 19,
+    "additions": 889,
+    "deletions": 13
+  },
+  "baselineJestReferenceOnly": {
+    "suites": {
+      "total": 176,
+      "passed": 176,
+      "failed": 0
+    },
+    "tests": {
+      "total": 2906,
+      "passed": 2906,
+      "failed": 0
+    },
+    "source": "F:\\HSE-GO-LIVE-ACCELERATION-02\\TEST-LOGS\\final-jest-full.log (PRIOR_ROUND_EVIDENCE only, not third-round result)"
+  },
+  "fullJest": {
+    "suites": {
+      "failed": 2,
+      "passed": 175,
+      "total": 177
+    },
+    "tests": {
+      "failed": 13,
+      "passed": 2920,
+      "total": 2933
+    },
+    "rawStatus": "Test Suites: 2 failed, 175 passed, 177 total",
+    "rawTests": "Tests:       13 failed, 2920 passed, 2933 total",
+    "failedSuites": [
+      "__tests__/personnel-insurance.unit.test.js",
+      "__tests__/import-personnel-behavior.unit.test.js"
+    ],
+    "log": "TEST-LOGS/final-jest-full.log",
+    "command": "NODE_ENV=test node node_modules/jest/bin/jest.js --runInBand --ci (cwd server)",
+    "status": "FAIL",
+    "failureTitles": [
+      "人员保险稳定 ID 联动 › generate-from-pending 写入 employee_id 且重复当前险种被拒绝",
+      "直接导入严格校验（任务7） › 重复当前保单（同员工同险种已有当前有效）→ 行失败 duplicate_active_policy",
+      "任务11：严格布尔事实与空 employee 隔离 + 事务补强（提示词11） › 批量续保 DB：SELECT 使用 FOR UPDATE（合并依据在本事务中稳定）",
+      "通用导入 personnel 真实闭环（任务8：列白名单 + PG 护栏） › 不同保单号（P2）也不能绕过重复当前保单检查 → duplicate_active_policy，不 INSERT",
+      "通用导入 personnel 真实闭环（任务8：列白名单 + PG 护栏） › 查重异常 → fail-closed（duplicate_check_failed），该行不写库",
+      "通用导入同目标 UPDATE 可达（任务9） › 同一当前保单：目标行存在（同 employee+type+policy）且排除目标后无其他冲突 → UPDATE 成功",
+      "通用导入同目标 UPDATE 可达（任务9） › 目标存在 + 另一张当前有效保单 → duplicate_active_policy 拒绝，不 UPDATE",
+      "通用导入批内冲突（任务10） › 同批两张不同保单号同 employee/type active → 第二张 duplicate_active_policy_in_batch（含原始行号）",
+      "批内接受集时序与导入结果状态（任务11） › 第1行 INSERT 因 DB active 冲突被拒 → 第2行 UPDATE 该目标以 excludeId 查无其他冲突允许 UPDATE",
+      "批内接受集时序与导入结果状态（任务11） › 第1行 UPDATE、第2行 INSERT 最终同 key active → 按源行顺序接受 UPDATE、拒绝 INSERT",
+      "批内接受集时序与导入结果状态（任务11） › 同一 UPDATE 目标：第1行外部冲突失败不占位，第2行独立校验成功",
+      "批内接受集时序与导入结果状态（任务11） › 冲突查询异常行不占 accepted key：后行独立校验成功，响应用安全 reason",
+      "批内接受集时序与导入结果状态（任务11） › 一成功一失败：outcome=partial、file status partial、文案含部分入库完成、rowErrors 保留"
+    ],
+    "failureCause": "13 个失败全部位于 2 个与第三轮改动无关的既有套件，测试夹具保险到期日硬编码为 2027-01-01；运行日为 2027-01-02，按业务日期判定这些保单已过期，重复当前有效保单校验因此未触发。第二轮于 2027-01-01 运行该基线时通过；第三轮 diff 未改 personnel-insurance / import-personnel-behavior 业务代码或测试日期。",
+    "notLoweredStandard": "未修改上述 2 个失败套件，也未跳过/排除它们；如实记录失败。"
+  },
+  "apiE2e": {
+    "suites": {
+      "failed": 0,
+      "passed": 1,
+      "total": 1
+    },
+    "tests": {
+      "failed": 0,
+      "passed": 3,
+      "total": 3
+    },
+    "rawStatus": "Test Suites: 1 passed, 1 total",
+    "rawTests": "Tests:       3 passed, 3 total",
+    "failedSuites": [],
+    "log": "TEST-LOGS/final-api-e2e.log",
+    "command": "NODE_ENV=test ALLOW_INTEGRATION_TESTS=true DB_* test_bif_02_browser_e2e jest.integration.config.js --runTestsByPath __tests__/e2e/hazardBusinessLoop.e2e.test.js",
+    "status": "PASS"
+  },
+  "browserE2e": {
+    "log": "TEST-LOGS/final-browser-e2e.log",
+    "passed": 4,
+    "duration": "1.6m",
+    "total": 4,
+    "status": "PASS",
+    "screenshots": 20,
+    "command": "node node_modules/playwright/cli.js test -c playwright.hazards.config.ts (cwd 安全看板vben; E2E_WEB_NAIVE_URL=http://127.0.0.1:5174, E2E_API_BASE=http://127.0.0.1:5800, E2E_DB_NAME=test_bif_02_browser_e2e)"
+  },
+  "roleScopeIntegration": {
+    "suites": {
+      "failed": 0,
+      "passed": 1,
+      "total": 1
+    },
+    "tests": {
+      "failed": 0,
+      "passed": 30,
+      "total": 30
+    },
+    "rawStatus": "Test Suites: 1 passed, 1 total",
+    "rawTests": "Tests:       30 passed, 30 total",
+    "failedSuites": [],
+    "log": "TEST-LOGS/final-role-scope-integration.log",
+    "database": "test_gl_accel02_c",
+    "status": "PASS"
+  },
+  "mobileWriteAndIdempotencyIntegration": {
+    "suites": {
+      "failed": 0,
+      "passed": 1,
+      "total": 1
+    },
+    "tests": {
+      "failed": 0,
+      "passed": 7,
+      "total": 7
+    },
+    "rawStatus": "Test Suites: 1 passed, 1 total",
+    "rawTests": "Tests:       7 passed, 7 total",
+    "failedSuites": [],
+    "log": "TEST-LOGS/final-mobile-idempotency-integration.log",
+    "database": "test_gl_accel02_ab",
+    "status": "PASS"
+  },
+  "ts": {
+    "generatedAt": "2027-01-02T03:50:22.375Z",
+    "baselineLog": "F:\\HSE-GO-LIVE-ACCELERATION-01\\TEST-LOGS\\ts-typecheck-current.log",
+    "currentLog": "F:\\HSE-GO-LIVE-ACCELERATION-03\\TEST-LOGS\\final-ts-typecheck.log",
+    "normalization": "replace F:<accel-worktree-path>...apps/web-naive with <REPO>/安全看板vben/apps/web-naive (covers escaped unicode path), unify slashes",
+    "baselineErrors": 229,
+    "currentErrors": 229,
+    "newErrorsInRound03": 0,
+    "removedErrors": 0,
+    "normalizedEqual": true,
+    "currentByCode": {
+      "TS2304": 8,
+      "TS2339": 3,
+      "TS2345": 7,
+      "TS18048": 107,
+      "TS6133": 14,
+      "TS2561": 1,
+      "TS2694": 3,
+      "TS2322": 61,
+      "TS7053": 4,
+      "TS2551": 4,
+      "TS2367": 1,
+      "TS7006": 3,
+      "TS2532": 5,
+      "TS18047": 1,
+      "TS18046": 3,
+      "TS2769": 1,
+      "TS2353": 1,
+      "TS2739": 1,
+      "TS7031": 1
+    },
+    "baselineByCode": {
+      "TS2304": 8,
+      "TS2339": 3,
+      "TS2345": 7,
+      "TS18048": 107,
+      "TS6133": 14,
+      "TS2561": 1,
+      "TS2694": 3,
+      "TS2322": 61,
+      "TS7053": 4,
+      "TS2551": 4,
+      "TS2367": 1,
+      "TS7006": 3,
+      "TS2532": 5,
+      "TS18047": 1,
+      "TS18046": 3,
+      "TS2769": 1,
+      "TS2353": 1,
+      "TS2739": 1,
+      "TS7031": 1
+    },
+    "onlyInCurrent": [],
+    "onlyInBaseline": []
+  },
+  "dbMigration": {
+    "logs": [
+      "TEST-LOGS/final-d-verify.log",
+      "TEST-LOGS/final-d-idempotent-2.log"
+    ],
+    "fresh": {
+      "exitCode": 0,
+      "applied": [
+        "001",
+        "005",
+        "006",
+        "007",
+        "008",
+        "009",
+        "010",
+        "011",
+        "012",
+        "013",
+        "014"
+      ],
+      "ledgerCount": 11,
+      "shaAllMatch": true,
+      "shaCheck": [
+        {
+          "version": "001",
+          "match": true,
+          "ledgerSha": "f983bad5ba1cba249d4efa0bdeeae576eaca5d6fd51753b14ee94fbfc3639c01",
+          "fileSha": "f983bad5ba1cba249d4efa0bdeeae576eaca5d6fd51753b14ee94fbfc3639c01"
+        },
+        {
+          "version": "005",
+          "match": true,
+          "ledgerSha": "5d3812e5655c5fa4e90478aab4b3e729de7c4120cf80e2a04e792917806daf63",
+          "fileSha": "5d3812e5655c5fa4e90478aab4b3e729de7c4120cf80e2a04e792917806daf63"
+        },
+        {
+          "version": "006",
+          "match": true,
+          "ledgerSha": "c445f4cbfa697eace58190bdf75f6873380a88819fa3de35e40a043050bfeb90",
+          "fileSha": "c445f4cbfa697eace58190bdf75f6873380a88819fa3de35e40a043050bfeb90"
+        },
+        {
+          "version": "007",
+          "match": true,
+          "ledgerSha": "a81289efdfab25062fda9ac6b8ac630900998f789beb782ad283000fa4fe4431",
+          "fileSha": "a81289efdfab25062fda9ac6b8ac630900998f789beb782ad283000fa4fe4431"
+        },
+        {
+          "version": "008",
+          "match": true,
+          "ledgerSha": "ba7da4ea825056e7d20608ac0abc1655b36d9a4d095943fe5dac563795f82f5f",
+          "fileSha": "ba7da4ea825056e7d20608ac0abc1655b36d9a4d095943fe5dac563795f82f5f"
+        },
+        {
+          "version": "009",
+          "match": true,
+          "ledgerSha": "f8031813aefa5e8a9d15ffe93ca46cd43b9882bc688d5647b01c4f1b9e7eef04",
+          "fileSha": "f8031813aefa5e8a9d15ffe93ca46cd43b9882bc688d5647b01c4f1b9e7eef04"
+        },
+        {
+          "version": "010",
+          "match": true,
+          "ledgerSha": "e081c317b0e6dbec66dc86d8c57e917b1d50c1d306c30c10cc182e2c52218c4b",
+          "fileSha": "e081c317b0e6dbec66dc86d8c57e917b1d50c1d306c30c10cc182e2c52218c4b"
+        },
+        {
+          "version": "011",
+          "match": true,
+          "ledgerSha": "e741437ac271526f3ba857928a3c2726e519b997f6ee4f6eb1cb29714cf011fa",
+          "fileSha": "e741437ac271526f3ba857928a3c2726e519b997f6ee4f6eb1cb29714cf011fa"
+        },
+        {
+          "version": "012",
+          "match": true,
+          "ledgerSha": "286258ed1943a327ed669981fcef8a6b2b43db70826551e4b3661fe74a7ffcc6",
+          "fileSha": "286258ed1943a327ed669981fcef8a6b2b43db70826551e4b3661fe74a7ffcc6"
+        },
+        {
+          "version": "013",
+          "match": true,
+          "ledgerSha": "0829c7da36fa67e7daed275cbdc284a02bdba8e6660f944d37d4a33a99d29131",
+          "fileSha": "0829c7da36fa67e7daed275cbdc284a02bdba8e6660f944d37d4a33a99d29131"
+        },
+        {
+          "version": "014",
+          "match": true,
+          "ledgerSha": "7243e9994dc2ddb5925de223a0442c5ea7ed306ba88d49c6294e5e3ece62dae5",
+          "fileSha": "7243e9994dc2ddb5925de223a0442c5ea7ed306ba88d49c6294e5e3ece62dae5"
+        }
+      ],
+      "counts": {
+        "tables": 204,
+        "views": 12,
+        "indexes": 950,
+        "foreignKeys": 57,
+        "checkConstraints": 1390,
+        "triggers": 21,
+        "sequences": 187
+      }
+    },
+    "fail": {
+      "exitCode": 0,
+      "failureMessage": "relation \"public.__no_such_table_xyz\" does not exist",
+      "rolledBack": true,
+      "dirtyTablePersisted": false,
+      "ledgerCount": 0
+    },
+    "rollback": {
+      "exitCode": 0,
+      "ledgerCountBefore": 11,
+      "downResult": {
+        "version": "006",
+        "status": "rolled_back"
+      },
+      "ledgerCountAfterDown": 10,
+      "auditTableKept": true,
+      "reapplyVersions": [
+        "006"
+      ],
+      "ledgerCountAfterReapply": 11
+    },
+    "idempotentFirstApplyInDVerifyLog": {
+      "exitCode": 0,
+      "appliedCount": 11,
+      "ledgerCount": 11,
+      "appliedVersions": [
+        "001",
+        "005",
+        "006",
+        "007",
+        "008",
+        "009",
+        "010",
+        "011",
+        "012",
+        "013",
+        "014"
+      ]
+    },
+    "idempotentSecondRun": {
+      "scenario": "idempotent_second_run",
+      "database": "test_gl_accel03_d2",
+      "appliedCount": 0,
+      "appliedVersions": [],
+      "ledgerCount": 11,
+      "versions": [
+        "001",
+        "005",
+        "006",
+        "007",
+        "008",
+        "009",
+        "010",
+        "011",
+        "012",
+        "013",
+        "014"
+      ]
+    },
+    "note": "final-d-verify.log 中 idempotent 参数连接的 d2 仅完成 stage1 基线、尚未执行正式迁移，因此该次为首次应用（11 条入账）；随后对同一 d2 再次执行正式迁移链，final-d-idempotent-2.log 记录 appliedCount=0、账本保持 11 条，作为幂等真相。",
+    "isolatedDatabases": [
+      "test_gl_accel03_d1 (fresh)",
+      "test_gl_accel03_d2 (idempotent second run)",
+      "test_gl_accel03_d3 (fail rollback)",
+      "test_gl_accel03_d4 (down 006 + reapply)"
+    ],
+    "sqlCatalogStaticAudit": {
+      "filesScanned": 190,
+      "formalMigrations": 11,
+      "formalShaMatch": "11/11",
+      "problems": []
+    }
+  },
+  "productionRuntimeStatus": {
+    "tencentPgTls": "NOT_VERIFIED",
+    "tencentPgReadonlyAuditSql": "NOT_RUN",
+    "backupAndPitr": "NOT_VERIFIED / NOT_RUN",
+    "restoreDrill": "NOT_RUN",
+    "nginxTlsAndSystemdRuntime": "NOT_VERIFIED",
+    "productionHealthAndLedger": "NOT_VERIFIED",
+    "linuxRuntimeAuditScript": "NOT_RUN (only bash -n PASS with Git Bash 5.3.9; WSL has no distro)"
+  }
+}
