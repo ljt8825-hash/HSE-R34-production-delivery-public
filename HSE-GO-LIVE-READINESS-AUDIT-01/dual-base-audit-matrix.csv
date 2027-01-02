@@ -1,0 +1,15 @@
+﻿check_id,scope,requirement,evidence,status,blocking,remediation
+DB-01,architecture,PostgreSQL 是唯一正式业务数据源,目标链路为 Express->PG；但旧H5/Cloudflare Worker无PG引用，直接以飞书Bitable为主台账；部分PC页为纯前端内存,FAIL,旧H5与Worker绕过PG；物资价格/年度预算等页面无PG持久化,冻结旧H5写路径；预算两页补PG表/API或下线；统一所有正式写入到PG
+DB-02,architecture,HSE Express 是统一业务 API,PC web-naive 与当前根 miniprogram 使用Express；旧H5调用Cloudflare Worker /api/mobile/*；Express保留旧兼容路由/410,FAIL,旧H5未收口到Express；/api/demo-data仍无条件挂载,旧H5切换v1/只读；Nginx按模板先v1/auth/wechat再api且legacy注释；生产移除demo-data
+DB-03,architecture,业务数据与 Outbox 事件在 PG 事务内保存,hazardService/activityService/mobileV1OpsService/inductionLedgerService 使用同一事务client入队；但只覆盖 hazard/activity/induction；巡查 publisher 未调用，其它业务域无Outbox,FAIL,仅3类聚合入Outbox；巡查、事故、三违、检查、应急、保险、人员等未覆盖,按业务域补齐事务内Outbox或明确不复制飞书的只读范围；禁止无事务双写
+DB-04,architecture,Worker 异步、幂等同步飞书,syncOutboxService 使用 SKIP LOCKED、租约、重试/死信、upsert幂等键；但生产env FEISHU_SYNC_ENABLED/OUTBOX_WORKER_ENABLED 默认false，真实飞书未测,PASS_WITH_GAPS,机制存在但默认关闭，无生产真实飞书端到端证据,配置独立Worker systemd/飞书凭证后，在隔离/预发环境完成真实飞书幂等重试验收
+DB-05,architecture,飞书只是展示和协作副本，不得直接写正式业务数据,新链路仅Worker经Outbox写飞书；旧Worker storage/feishuAdapter 以飞书Bitable为主存储，3处createRecords/8处updateRecord/1处uploadMedia,FAIL,旧H5/Worker把飞书当主台账；飞书侧人工修改无PG对账保护,旧H5只读或下线；Worker写接口冻结；历史飞书数据按迁移/回填方案回填PG并建立映射
+DB-06,architecture,支持重试、死信、审计和对账,pg_sync_outbox状态含retry_wait/dead，outboxAdmin有管理接口，feishuOutboxWorker写sys_operation_log，outboxReconciliationService/Scheduler提供对账,PASS_WITH_GAPS,未运行真实飞书对账；生产Worker禁用；无本轮DB级运行证据,生产前在隔离环境执行死信重试/人工重放/对账差异报告验收
+DB-07,architecture,小程序不得直连 PG 或直写飞书,当前根 miniprogram 代码未检出 postgres/pg/open.feishu/bitable 引用；client.ts 仅放行 /api/mobile/v1 与微信认证，主动拒绝旧 /api/mobile/*；pre02快照仍含58处旧API,PASS_WITH_GAPS,当前客户端静态符合，但真机未验证；pre02快照危旧API仍存在,以根 miniprogram 为唯一提交源；隔离/归档pre02快照；真机验收后封版
+DB-08,architecture,历史数据必须有迁移和回填方案,存在 wpsGridMigrationService / wpsGridPullEngine / 007_r04_legacy_migration_ledger；但旧H5飞书台账迁移/回填未在本轮执行，无生产对账报告,FAIL,缺少经审批的历史数据回填执行与对账证据,编制旧H5/飞书台账->PG字段映射、批次回填、双读对账、回滚方案并预发演练
+DB-09,coverage,Outbox覆盖：hazard,hazardService 创建/更新/软删/状态流转同事务 enqueueOutboxNextRevision；mobileV1 hazard submit/rectify/review 也同事务,PASS_WITH_GAPS,真实飞书同步未验证,隔离环境对接Feishu沙箱/测试表完成端到端
+DB-10,coverage,Outbox覆盖：activity（培训活动）,activityService create/review/void + mobileV1 training outbox 同事务写 activity 聚合,PASS_WITH_GAPS,仅 activity 聚合，培训计划/普通记录/考试/证书未覆盖,补齐其余培训实体或明确副本范围
+DB-11,coverage,Outbox覆盖：induction_ledger,inductionLedgerService 完成/作废写 induction_ledger 聚合；mobileV1 onboarding 调用,PASS_WITH_GAPS,真实飞书未验证,同DB-09
+DB-12,coverage,Outbox覆盖：patrol（网格巡查）,outboxPublishers 定义 enqueuePatrolOutbox，但全仓服务未调用；mobileV1OpsService patrol submit 仅写 grid_inspection_records，无 enqueueOutbox,FAIL,巡查数据不会同步飞书副本，且缺事务Outbox,在巡查提交/补附件/派发完成事务内入队并按revision幂等
+DB-13,coverage,Outbox覆盖：事故/三违/检查/应急/保险/人员等,相关服务未发现 enqueueOutbox；这些模块仅写PG或未复制飞书,FAIL,双底座复制范围不完整，无法声称全系统双底座闭环,建立全业务域副本范围清单；需要飞书展示的域逐个接入Outbox与映射；无需副本的明确不复制
+DB-14,config,生产开关与外部目标配置完备,"deploy/fix07/env.production.example: FEISHU_SYNC_ENABLED=false, OUTBOX_IN_PROCESS_WORKER_ENABLED=false, OUTBOX_WORKER_ENABLED=false, FEISHU_APP_ID/SECRET/TOKEN/ALLOWED_TARGETS为空",FAIL,模板默认关闭且飞书目标为空，上线前未配置/审批,按环境注入密钥与目标，审批后开启独立Worker与FEISHU_SYNC_ENABLED

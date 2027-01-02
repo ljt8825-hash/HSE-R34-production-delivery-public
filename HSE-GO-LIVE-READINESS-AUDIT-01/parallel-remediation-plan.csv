@@ -1,0 +1,17 @@
+﻿task_id,priority,task,owner,parallel_group,depends_on,problem_refs,fix_plan,acceptance,completed_existing
+REM-P0-01,P0,生产环境禁用/移除 /api/demo-data 并清除运行时DDL,Backend,A-本地代码并行,无,PB-01,app.js按NODE_ENV=production不挂载；保留开发入口时加requireRole(admin)+禁DDL；补负向测试,生产构建404/403；路由静态扫描无demo-data；回归测试通过,不重复FIX02扫描器修复
+REM-P0-02,P0,补齐全业务域双底座范围清单并接入缺失Outbox（优先patrol巡查）,Backend,A-本地代码并行,PB-02范围确认（业务/架构）,"PB-02,DB-03,DB-12,DB-13",在巡查提交/整改/派发事务内入队patrol；按域列复制范围；为事故/三违/检查/应急/保险/人员等需展示域设计映射和事务Outbox,代码事务测试覆盖每个域；无事务外写飞书；架构矩阵每域有明确结论/映射,复用已有hazard/activity/induction机制，不重写
+REM-P0-03,P0,旧H5/Cloudflare Worker写入口冻结与收敛,Platform/Backend,B-旧链路并行,REM-P0-02 API范围；REM-P0-07 Nginx/V1入口,"PB-03,DB-01,DB-02,DB-05",旧H5写操作切到只读提示或跳转新小程序；Worker create/update/upload接口停用或反向代理v1；保留读能力过渡需审批,旧H5写API 410/停用；Worker无飞书写入代码路径；用户通知/回滚方案就绪,历史旧H5不动代码则通过入口收敛；禁止混入PC/小程序发布
+REM-P0-04,P0,生产PG只读Schema/账本核验与pending-approval DDL审批,DBA/Backend,C-数据库/外部并行,生产只读账号授权,PB-04,腾讯云PG只读指纹对比000 baseline；逐项核对012-014与pending-approval DDL；出审批记录/差异清单,DBA签字：schema/账本一致或差异已修复；空库初始化可重复；无未分类pending-approval变更,FIX02已完成的不重开
+REM-P0-05,P0,腾讯云PG备份/PITR/恢复演练,DBA,C-数据库/外部并行,REM-P0-04,PB-05,确认自动备份/WAL/PITR与保留期；隔离实例执行恢复验证；记录RTO/RPO/校验SQL,恢复演练报告通过；备份告警/权限/保留策略生效,—
+REM-P0-06,P0,飞书测试租户真实同步闭环验收,Integration,D-外部授权并行,飞书应用/测试表授权；REM-P0-02,"PB-06,DB-04,DB-06",配置测试APP_ID/SECRET/TOKEN/表；启Worker；验证新增/更新/作废/重试/死信/人工重放/对账,真实飞书端到端日志通过；幂等/重试/死信/对账报告齐备；不回写正式业务表,—
+REM-P0-07,P0,生产Nginx/TLS/域名/systemd/密钥/COS配置与部署审批,Platform/SRE,D-外部授权并行,PB-09/PB-10/REM-P0-01；生产变更窗口,"PB-09,PB-10,PB-11",按模板填充域名/证书/静态目录；启用Nginx路由顺序和legacy注释；准备systemd独立服务与Worker；密钥审批注入；COS私有桶验证,模板校验+生产只读配置审查通过；审批发布窗口；回滚路径确认,44项部署模板静态校验已通过，不重做模板基础修复
+REM-P0-08,P0,PC前端占位/内存/演示页面关闭或补齐,Frontend/Backend,A-本地代码并行,业务确认首发菜单范围,"PB-08,PB-14",IoT/供应链首发隐藏或标未上线；物资价格/年度预算补PG API或隐藏；网格三违抽屉接真实API；移除/禁生产模板demo路由,所有可见菜单页面真实API+持久化；无mock/in-memory；浏览器E2E回归通过,—
+REM-P0-09,P0,微信小程序真机全量验收与提审准备,Miniprogram/QA,D-外部授权并行,微信测试号/真机；REM-P0-02巡查/隐患同步范围,"PB-07,PB-13",以根miniprogram唯一源构建；真机测试30页+微信登录绑定/解绑/上传/弱网/角色隔离/附件；归档pre02；配置合法域名/隐私协议,真机验收报告与录屏/日志；pre02不进入构建；提审材料齐备,当前根客户端静态v1路径/0旧请求已符合，不重做客户端迁移
+REM-P1-01,P1,关闭辅助前端缺口（导出/AI分析/周期详情/规则维度/违章字段/报告落库）,Frontend/Backend,E-业务完善并行,业务确定是否首发,PB-14,逐项补API/持久化或从首发隐藏并记录范围,每项有通过测试或明确不纳入首发审批,—
+REM-P1-02,P1,历史飞书/WPS台账迁移回填与对账,Backend/Data,C-数据库/外部并行,REM-P0-03停止旧写；REM-P0-04目标Schema,DB-08,字段映射、批次号、幂等回填、双读对账、异常清单、回滚,预发演练通过；生产回填需单独审批并留对账报告,复用wpsGridMigrationService/PullEngine已有框架
+REM-P1-03,P1,监控日志/告警/值班与故障演练,SRE,D-外部授权并行,生产监控平台授权,PB-12,配置健康/DB/Outbox积压/死信/磁盘/证书告警与日志轮转,告警测试/值班表/故障演练记录,—
+REM-P1-04,P1,隔离发布/回滚与真实预发演练（非生产）,SRE/QA,E-业务完善并行,REM-P0-01/07,PB-11,WSL/独立预发按生产模板演练部署、健康检查、备份、回滚,部署/回滚日志真实退出码；失败回滚验证,FIX02已做WSL冒烟，本轮需覆盖新构建
+REM-P1-05,P1,生产发布后只读冒烟与对账观察窗,SRE/QA,F-上线后门禁,正式发布批准,"PB-02,DB-06",上线后执行健康、登录、核心闭环只读/受控写入冒烟；Outbox积压/对账观察,Go/No-Go复核记录；异常回滚触发条件明确,—
+REM-P2-01,P2,路由白名单与死代码/演示页清理,Frontend,E-业务完善并行,REM-P0-08,PB-15,生产路由白名单；移除dashboard/demos/vben示例与未用views；归档旧文档/临时脚本,生产路由仅业务+核心页；构建扫描无demo；维护文档更新,—
+REM-P2-02,P2,证据与运行手册版本化收口,Release,F-上线后门禁,全部P0/P1关闭,交付治理,更新Runbook、回滚/应急联系人、外部审批清单、生产变更单归档,发布包/审批单/回滚手册可追溯,—

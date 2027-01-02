@@ -1,0 +1,138 @@
+{
+  "baseline": {
+    "head": "541b79197f7231414fac35b9912f5ed94093c964",
+    "tree": "24690aa7f48caaaeceebdd52dea24482f71c2c00",
+    "parent": "532f8ae43379481d3922f254c93a61e8a6f8b6de",
+    "clean": true,
+    "treeMatchesExpected": true
+  },
+  "pc": {
+    "moduleFiles": 21,
+    "componentRoutes": 123,
+    "effectiveMenuVisible": 65,
+    "hiddenOrNonMenu": 58,
+    "withApiExtraction": 106,
+    "withoutApiExtraction": 17,
+    "placeholderPageCount": 5,
+    "mockPageCount": 4,
+    "explicitGapHitCount": 19,
+    "publicRoutesNoAuthority": 0
+  },
+  "miniprogram": {
+    "currentPages": 30,
+    "currentV1Refs": 56,
+    "currentLegacyRefs": 2,
+    "currentDirectFeishu": 0,
+    "currentDirectPg": 0,
+    "pre02Pages": 30,
+    "pre02LegacyRefs": 58,
+    "pre02LegacyRefFiles": 28,
+    "pre02DirectFeishu": 0
+  },
+  "outbox": {
+    "aggregateTypes": [
+      "training_activity_records",
+      "employee_induction_records",
+      "wechat_user_bindings",
+      "biz_attachments",
+      "pg_sync_outbox",
+      "external_record_map",
+      "pending",
+      "processing",
+      "retry_wait",
+      "done",
+      "dead",
+      "upsert",
+      "void",
+      "pending",
+      "synced",
+      "error",
+      "manual_review",
+      "patrol",
+      "activity",
+      "hazard",
+      "induction_ledger",
+      "patrol",
+      "hazard",
+      "training_activity",
+      "employee_induction"
+    ],
+    "publishers": [
+      {
+        "fn": "enqueueActivityOutbox",
+        "aggregate": "ACTIVITY"
+      },
+      {
+        "fn": "enqueueInductionLedgerOutbox",
+        "aggregate": "INDUCTION_LEDGER"
+      },
+      {
+        "fn": "enqueuePatrolOutbox",
+        "aggregate": "PATROL"
+      },
+      {
+        "fn": "enqueueHazardOutbox",
+        "aggregate": "HAZARD"
+      }
+    ],
+    "usedPublishers": [
+      {
+        "fn": "enqueueActivityOutbox",
+        "aggregate": "ACTIVITY",
+        "calledOutsidePublisherFile": false
+      },
+      {
+        "fn": "enqueueInductionLedgerOutbox",
+        "aggregate": "INDUCTION_LEDGER",
+        "calledOutsidePublisherFile": false
+      },
+      {
+        "fn": "enqueuePatrolOutbox",
+        "aggregate": "PATROL",
+        "calledOutsidePublisherFile": false
+      },
+      {
+        "fn": "enqueueHazardOutbox",
+        "aggregate": "HAZARD",
+        "calledOutsidePublisherFile": false
+      }
+    ],
+    "productionEnvFlags": {
+      "FEISHU_SYNC_ENABLED": "false",
+      "OUTBOX_IN_PROCESS_WORKER_ENABLED": "false",
+      "OUTBOX_WORKER_ENABLED": "false",
+      "SCHEDULER_ENABLED": "false",
+      "HEALTH_CHECK_ENABLED": "false",
+      "WPS_GRID_SYNC": "false"
+    },
+    "feishuTargetsBlankInTemplate": false
+  },
+  "legacy": {
+    "storageBackendPinnedToFeishu": true,
+    "createRecordCalls": 3,
+    "updateRecordCalls": 8,
+    "workerPostgresRefs": 0,
+    "legacyH5ApiPathCount": 28
+  },
+  "production": {
+    "demoDataMount": [
+      "app.use('/api/demo-data', demoDataRoutes);"
+    ],
+    "demoDataRouteHasRoleGuard": false,
+    "demoDataRuntimeDdl": true,
+    "demoDataUsesPool": true,
+    "pitrOrWalArchiveScripts": 2,
+    "migrationFiles": [
+      "000_baseline_schema.sql",
+      "001_r03_core_tables.sql",
+      "005_r04_t0b_pkg4_attachment_gc.sql",
+      "006_r04_dual_deploy_audit_table.sql",
+      "007_r04_legacy_migration_ledger.sql",
+      "008_r04_legacy_batch_partial_status.sql",
+      "009_r04_legacy_batch_status_width.sql",
+      "010_r04_mobile_v1_operations.sql",
+      "011_r04_hazard_versions_audit.sql"
+    ],
+    "baselineCreateTableCount": 193
+  }
+}

@@ -1,0 +1,149 @@
+{
+  "schema": "hse.go-live-readiness-audit-01.v1",
+  "generatedAt": "2027-01-02T12:33:52.034Z",
+  "audit_type": "READ_ONLY_GO_LIVE_READINESS_AUDIT",
+  "repository": "ljt8825-hash/HSE",
+  "baseline": {
+    "remote_branch": "integration/hse-fix07-security-fix02",
+    "remote_commit": "e912b04bcc5e2feb767af83577d74eeb3f6f979d",
+    "local_worktree": "F:/hse-preproduction-fix07/worktrees/security-fix02",
+    "local_head": "541b79197f7231414fac35b9912f5ed94093c964",
+    "tree": "24690aa7f48caaaeceebdd52dea24482f71c2c00",
+    "parent": "532f8ae43379481d3922f254c93a61e8a6f8b6de",
+    "tree_matches_remote": true,
+    "worktree_clean": true,
+    "audit_modified_source_files": "NONE (read-only audit; outputs written outside source worktree)"
+  },
+  "public_evidence_repository": {
+    "repo": "ljt8825-hash/HSE-R34-production-delivery-public",
+    "directory": "HSE-GO-LIVE-READINESS-AUDIT-01/",
+    "pre_upload_main": "ebccf4d18bdb8c059638407460c22eab2552ade6",
+    "pre_upload_tree": "607e201d8e182af887d4908bdf9df239ffbb3123",
+    "upload_commit_tree_parent_and_verification": "见 REMOTE_VERIFY.json（上传后生成，自引用文件不纳入 ZIP）"
+  },
+  "statuses": {
+    "TECHNICAL_STATUS": "FAIL",
+    "FRONTEND_STATUS": "FAIL",
+    "MODULE_INTERACTION_STATUS": "FAIL",
+    "MINIPROGRAM_STATUS": "NOT_TESTED",
+    "DUAL_BASE_STATUS": "FAIL",
+    "LEGACY_H5_STATUS": "FAIL",
+    "PRODUCTION_STATUS": "FAIL",
+    "GO_LIVE_DECISION": "NO_GO",
+    "FINAL_STATE": "COMPLETED — WAITING FOR CHATGPT INDEPENDENT ACCEPTANCE"
+  },
+  "answers": {
+    "frontend_all_complete": false,
+    "every_module_interaction_complete": false,
+    "frontend_summary": "web-naive生产应用21个路由模块、123个路由组件（65个有效菜单可见，58个隐藏/非菜单）；106个页面可提取到API调用，但存在5个明确占位/内存页及Vben demo模板路由；无页面在本轮获得PASS（未执行浏览器E2E）。",
+    "technical_summary": "核心架构与多个业务模块具备真实Express+PG实现，FIX02安全修复和44项部署模板校验通过；但存在PB-01 demo-data无守卫运行DDL、PB-03旧H5/Worker直写飞书、PB-02双底座Outbox仅覆盖3类聚合、生产Schema/PITR/外部授权未验证等P0阻断，故技术/生产/上线判定为FAIL/NO_GO。",
+    "miniprogram_summary": "当前根miniprogram 30页静态接入Express v1/微信认证/登出API（扫描到56个v1请求字面量，矩阵另包含包装调用），非v1旧API请求引用0，飞书直写0，PG直连0；preproduction-02快照仍有58处旧API/28文件；真实微信设备、登录绑定、上传与页面交互NOT_TESTED。",
+    "dual_base_summary": "目标8条中：Worker幂等/重试/死信/对账机制代码存在但默认关闭且真实飞书未测（PASS_WITH_GAPS）；小程序不直连PG/飞书静态符合（PASS_WITH_GAPS）；PG唯一源、Express统一API、全量事务Outbox、飞书仅副本、历史迁移回填均FAIL。Outbox实际仅hazard/activity/induction入队，patrol publisher定义未使用。",
+    "legacy_h5_summary": "旧H5/Cloudflare Worker无PG引用，Storage backend固定feishu；worker有3处createRecords、8处updateRecord、1处uploadMedia调用，旧H5暴露28个/api/mobile/*路径；必须冻结写入口并收敛到Express v1或下线。"
+  },
+  "scan_counts": {
+    "pc": {
+      "moduleFiles": 21,
+      "componentRoutes": 123,
+      "effectiveMenuVisible": 65,
+      "hiddenOrNonMenu": 58,
+      "statusCounts": {
+        "PASS_WITH_GAPS": 110,
+        "FAIL": 13
+      }
+    },
+    "miniprogram": {
+      "currentPages": 30,
+      "currentV1RefCount": 56,
+      "currentLegacyRequestRefs": 0,
+      "currentDirectFeishuFiles": 0,
+      "currentDirectPgFiles": 0,
+      "pre02Pages": 30,
+      "pre02LegacyRefs": 58,
+      "statusCountsCurrent": {
+        "NOT_TESTED": 30
+      },
+      "statusCountsPre02": {
+        "FAIL": 27,
+        "NOT_TESTED": 3
+      }
+    },
+    "outbox": {
+      "aggregateTypes": [
+        "patrol",
+        "activity",
+        "hazard",
+        "induction_ledger"
+      ],
+      "enqueuedAggregates": [
+        "hazard",
+        "activity",
+        "induction_ledger"
+      ],
+      "productionEnvFlags": {
+        "FEISHU_SYNC_ENABLED": "false",
+        "OUTBOX_IN_PROCESS_WORKER_ENABLED": "false",
+        "OUTBOX_WORKER_ENABLED": "false",
+        "SCHEDULER_ENABLED": "false",
+        "HEALTH_CHECK_ENABLED": "false",
+        "WPS_GRID_SYNC": "false"
+      },
+      "feishuTargetsBlankInTemplate": true
+    },
+    "legacy": {
+      "workerPostgresRefs": 0,
+      "workerCreateRecordCalls": 3,
+      "workerUpdateRecordCalls": 8,
+      "legacyH5ApiPathCount": 28
+    },
+    "production": {
+      "demoDataMount": [
+        "app.use('/api/demo-data', demoDataRoutes);"
+      ],
+      "demoDataRouteHasRoleGuard": false,
+      "demoDataRuntimeDdl": true,
+      "migrationFiles": [
+        "000_baseline_schema.sql",
+        "001_r03_core_tables.sql",
+        "005_r04_t0b_pkg4_attachment_gc.sql",
+        "006_r04_dual_deploy_audit_table.sql",
+        "007_r04_legacy_migration_ledger.sql",
+        "008_r04_legacy_batch_partial_status.sql",
+        "009_r04_legacy_batch_status_width.sql",
+        "010_r04_mobile_v1_operations.sql",
+        "011_r04_hazard_versions_audit.sql"
+      ],
+      "baselineCreateTableCount": 193
+    }
+  },
+  "counts": {
+    "frontend_rows": 123,
+    "dataflow_rows": 22,
+    "miniprogram_rows": 60,
+    "dual_base_rows": 14,
+    "production_blockers": 15,
+    "p0_blockers": 10,
+    "p1_blockers": 4,
+    "p2_blockers": 1,
+    "remediation_tasks": 16
+  },
+  "raw_logs": [
+    "evidence/raw/00-baseline-check.log",
+    "evidence/raw/00-baseline-check.exit",
+    "evidence/raw/01-pc-route-inventory.log",
+    "evidence/raw/01-pc-route-inventory.exit",
+    "evidence/raw/02-architecture-scan.log",
+    "evidence/raw/02-architecture-scan.exit",
+    "evidence/raw/03-deploy-template-validation.log",
+    "evidence/raw/03-deploy-template-validation.exit",
+    "evidence/raw/04-deliverable-verification.log",
+    "evidence/raw/04-deliverable-verification.exit"
+  ],
+  "boundary_statement": "严格只读审计：未连接生产PostgreSQL执行写入/DDL，未部署/重启/切流生产，未修改生产Nginx/TLS/systemd/环境变量/密钥/权限，未合并main，未改旧H5/Cloudflare Worker代码，未覆盖D盘小程序，未删除分支/worktree/历史证据，不把腾讯云生产服务器当预发。",
+  "fix02_completed_not_reopened": [
+    "JSON/带引号敏感属性扫描绕过修复与41项测试",
+    "findings脱敏",
+    "RELEASE_ID/previous_release路径校验与环境/readiness/curl临时配置权限修复",
+    "部署树敏感文件/软链接/分块大文件扫描与权限矩阵加固"
+  ]
+}
