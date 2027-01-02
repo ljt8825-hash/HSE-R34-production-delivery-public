@@ -1,0 +1,158 @@
+{
+  "runId": "RECHECKC-1798882869308",
+  "db": "test_recheck_c_01",
+  "expect": {
+    "total": 6,
+    "open": 5,
+    "closed": 1,
+    "overdue": 1,
+    "orgAttributed": 4,
+    "orgUnattributed": 2,
+    "byStatus": {
+      "discovered": 2,
+      "processing": 2,
+      "pendingReview": 1,
+      "closed": 1
+    },
+    "byReviewResult": {
+      "pass": 2,
+      "fail": 1
+    },
+    "byLevel": {
+      "一般": 4,
+      "较大": 1,
+      "重大": 1
+    },
+    "period2027": 2
+  },
+  "summary": "24/24",
+  "results": [
+    {
+      "name": "隔离库断言 current_database()",
+      "pass": true,
+      "detail": "db=test_recheck_c_01"
+    },
+    {
+      "name": "未鉴权请求 401",
+      "pass": true,
+      "detail": "status=401"
+    },
+    {
+      "name": "grid_inspector 登录成功",
+      "pass": true,
+      "detail": "status=200"
+    },
+    {
+      "name": "grid_inspector 无权限 403",
+      "pass": true,
+      "detail": "status=403 body={\"success\":false,\"code\":403,\"message\":\"权限不足，缺少权限: hse:overview:view\"}"
+    },
+    {
+      "name": "admin 登录成功",
+      "pass": true,
+      "detail": "status=200"
+    },
+    {
+      "name": "summary HTTP 200 / code 0",
+      "pass": true,
+      "detail": "status=200 code=0"
+    },
+    {
+      "name": "隐患域 status=ok",
+      "pass": true,
+      "detail": "status=ok source=public.hazards（PC 首发隐患唯一权威台账）"
+    },
+    {
+      "name": "source 明确 public.hazards 唯一权威台账",
+      "pass": true,
+      "detail": "source=public.hazards（PC 首发隐患唯一权威台账）"
+    },
+    {
+      "name": "隐患总量=权威 hazards 6",
+      "pass": true,
+      "detail": "total=6 expected=6"
+    },
+    {
+      "name": "待闭环=5",
+      "pass": true,
+      "detail": "open=5"
+    },
+    {
+      "name": "已闭环=1",
+      "pass": true,
+      "detail": "closed=1"
+    },
+    {
+      "name": "逾期未闭环=1",
+      "pass": true,
+      "detail": "overdue=1"
+    },
+    {
+      "name": "已归属=4",
+      "pass": true,
+      "detail": "orgAttributed=4"
+    },
+    {
+      "name": "未归属=2",
+      "pass": true,
+      "detail": "orgUnattributed=2"
+    },
+    {
+      "name": "byStatus 四态派生正确",
+      "pass": true,
+      "detail": "byStatus={\"discovered\":2,\"processing\":2,\"pendingReview\":1,\"closed\":1}"
+    },
+    {
+      "name": "byReviewResult 派生正确",
+      "pass": true,
+      "detail": "byReviewResult={\"pass\":2,\"fail\":1}"
+    },
+    {
+      "name": "byLevel 分级分布正确",
+      "pass": true,
+      "detail": "byLevel={\"一般\":4,\"重大\":1,\"较大\":1}"
+    },
+    {
+      "name": "本期(2027)新增=2",
+      "pass": true,
+      "detail": "period=2"
+    },
+    {
+      "name": "无 hazardRecord 当前统计域",
+      "pass": true,
+      "detail": "keys=hazard,inspection,violation,training,accident,targets,org"
+    },
+    {
+      "name": "无 rectification 当前统计域",
+      "pass": true,
+      "detail": "keys=hazard,inspection,violation,training,accident,targets,org"
+    },
+    {
+      "name": "响应不含 hazardRecord 域键",
+      "pass": true,
+      "detail": "body 扫描 hazardRecord"
+    },
+    {
+      "name": "响应不含 rectification 域键",
+      "pass": true,
+      "detail": "body 扫描 rectification 域"
+    },
+    {
+      "name": "库内实测 hazards 总数一致",
+      "pass": true,
+      "detail": "dbTotal=6"
+    },
+    {
+      "name": "测试后残留=0",
+      "pass": true,
+      "detail": "{\"hazards\":0,\"hazardRecord\":0,\"rectification\":0,\"reviewRecord\":0,\"users\":0}"
+    }
+  ],
+  "residual": {
+    "hazards": 0,
+    "hazardRecord": 0,
+    "rectification": 0,
+    "reviewRecord": 0,
+    "users": 0
+  }
+}

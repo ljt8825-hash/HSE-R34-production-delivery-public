@@ -1,0 +1,129 @@
+FAIL __tests__/inspectionHazardBridge03.unit.test.js
+  ● Test suite failed to run
+
+    ENOENT: no such file or directory, open 'F:\HSE-GO-LIVE-FINAL-ACCEPTANCE-RECHECK-01\worktrees\wt-b\server\__tests__\inspectionHazardBridge03.unit.test.js'
+
+      at runTestInternal (../../../../hse-fix07-test/worktrees/fix07/server/node_modules/jest-runner/build/testWorker.js:133:27)
+
+FAIL __tests__/riskControlGenerateHazard.unit.test.js
+  ● Test suite failed to run
+
+    ENOENT: no such file or directory, open 'F:\HSE-GO-LIVE-FINAL-ACCEPTANCE-RECHECK-01\worktrees\wt-b\server\__tests__\riskControlGenerateHazard.unit.test.js'
+
+      at runTestInternal (../../../../hse-fix07-test/worktrees/fix07/server/node_modules/jest-runner/build/testWorker.js:133:27)
+
+PASS __tests__/w4-inspection-hazard-bridge.unit.test.js
+  W4 检查隐患统一管理桥接
+    √ 无迁移列时使用 hazard_source 持久标记关联，且不写 status (220 ms)
+    √ 已关联时幂等返回，不重复调用 hazardService.create (4 ms)
+    √ 迁移列存在时写入关联列，且绝不写 hazards.status (4 ms)
+    √ 缺归属单位的检查隐患拒绝同步（fail-closed） (3 ms)
+    √ 正式状态机拒绝时原样透出，不伪造成功 (4 ms)
+    √ 隐患管理可追溯来源检查记录（marker 模式） (6 ms)
+    √ 查询同步状态返回 linkMode 与正式隐患摘要 (3 ms)
+  FINAL-FIX-02 advisory lock 异常释放与连接池安全
+    √ 解锁成功：连接正常回池（release 不带错误参数） (3 ms)
+    √ 业务回调抛错：仍尝试解锁并正常回池，再把异常向上抛出 (56 ms)
+    √ 解锁 SQL 抛错：连接以 release(Error) 销毁，不回收到连接池 (4 ms)
+    √ 解锁返回非 true：视为未释放，连接被销毁 (2 ms)
+    √ 获取锁 SQL 抛错：异常连接被销毁，请求返回 503 且不创建隐患 (3 ms)
+    √ 连接释放后，对同一检查隐患再次请求仍能获取新的锁连接 (4 ms)
+    √ 解锁失败销毁连接后，后续请求使用新连接即时获锁，不永久等待 (6 ms)
+
+PASS __tests__/inspectionCenterService.unit.test.js
+  B线修复：VALID_INSPECTION_FREQUENCIES 声明
+    √ 常量已导出且取值与 generateInspectionTasks 频率分支对齐 (7 ms)
+    √ createInspectionPlan 不再抛 ReferenceError，非法 frequency 返回业务错误 -3 (2 ms)
+  B线修复：countInspectionItems 安全计数
+    √ 数组直接计数（jsonb 经 node-pg 解析后形态） (1 ms)
+    √ 字符串 JSON 解析计数 (1 ms)
+    √ null/undefined/非数组/非法 JSON 一律 0，不抛错 (2 ms)
+  B线修复：generateInspectionTasks 双重解析
+    √ plan.inspection_items 为已解析 jsonb 数组时不再 500，任务以真实条目数创建 (2 ms)
+  B线修复：createInspectionRecord 事务化
+    √ 任务不存在 → -2 且不开事务（表无外键的 fail-closed 校验） (2 ms)
+    √ 走 pool.connect + BEGIN/COMMIT，合格记录不建隐患 (2 ms)
+    √ 不合格+发现问题：事务内自动建隐患、回填 hazard_record_id、累计任务计数 (2 ms)
+    √ 中途失败：ROLLBACK 并抛出，不留下中间态 (53 ms)
+    √ 业务校验前置：缺必填字段返回 -3 且不开事务 (2 ms)
+  既有能力回归：updateInspectionPlan frequency 校验不再 ReferenceError
+    √ 合法 frequency 更新成功 (1 ms)
+
+PASS __tests__/inspectionHazardClosure03.unit.test.js
+  整改提交 completeHazardRecord 状态守卫
+    √ 已关闭隐患再次提交整改 → error -5 且提示已关闭 (9 ms)
+    √ 待复核隐患重复提交整改 → error -5 (1 ms)
+    √ 未整改隐患提交整改 → 成功进入 pending_review (1 ms)
+  复核 reviewHazardRecord 状态守卫
+    √ 未整改（open）直接复核 → error -5 且说明尚未提交整改 (2 ms)
+    √ 待复核隐患复核通过 → 关闭 (1 ms)
+    √ 复核不通过 → 状态退回整改中（in_progress），不停留 pending_review (1 ms)
+    √ 已关闭隐患再次复核 → error -5 (4 ms)
+  关闭 closeHazardRecord 状态守卫
+    √ 未通过复核 → error -5，不执行关闭 (1 ms)
+    √ 已关闭 → error -5，不重复关闭 (1 ms)
+  手工关联隐患与任务计数一致
+    √ 创建关联隐患后同步 inspection_task.hazards_found_count (1 ms)
+    √ 重复关联同一记录 → error -4，不新增隐患、不重复计数 (1 ms)
+  回读字段：脏关联与来源检查
+    √ 按任务查询检查记录返回 linked_hazard_missing 标记 (2 ms)
+    √ 按任务查询隐患返回来源检查记录字段 (1 ms)
+  USABILITY-03-FIX-01：按任务查询隐患的 production 行级范围
+    √ production scope 在 SQL 层追加 responsible_id 过滤 (2 ms)
+    √ 无 scope（admin/hse_manager）保持任务下全量隐患 (2 ms)
+
+PASS __tests__/inspectionHazardLink02.unit.test.js
+  createHazardRecordFromInspection 防重复创建
+    √ 记录已关联隐患 → error -4，且不执行 INSERT (13 ms)
+    √ 首次创建 → 事务内建隐患并回填 hazard_record_id (4 ms)
+    √ 检查记录不存在 → error -2 (2 ms)
+  updateInspectionRecord 隐患标记一致性
+    √ 已关联隐患时禁止取消 is_hazard_detected (1 ms)
+    √ 未关联隐患时禁止直接标记为发现隐患 (2 ms)
+  检查记录查询携带关联隐患状态
+    √ 列表 SQL JOIN hazard_record，返回 linked_hazard_code/status (1 ms)
+    √ 详情 SQL JOIN hazard_record (1 ms)
+
+PASS __tests__/w2-hazard-single-path.unit.test.js
+  W2 隐患状态唯一入口
+    √ routes/services 中除 hazardService.js 外不存在直接 UPDATE hazards ... status (119 ms)
+    √ 旧告警状态端点返回 410 且不执行任何 SQL (439 ms)
+
+PASS __tests__/ac01-c-legacy-write-closure.unit.test.js
+  任务C 旧整改闭环模块写入口收口（410，零业务写入）
+    √ POST /confirm 返回 410 且未进入业务层 (52 ms)
+    √ POST /tasks 返回 410 且未进入业务层 (10 ms)
+    √ PUT /tasks/1 返回 410 且未进入业务层 (7 ms)
+    √ DELETE /tasks/1 返回 410 且未进入业务层 (8 ms)
+    √ POST /tasks/1/actions 返回 410 且未进入业务层 (8 ms)
+    √ PUT /actions/1 返回 410 且未进入业务层 (7 ms)
+    √ DELETE /actions/1 返回 410 且未进入业务层 (6 ms)
+    √ POST /reviews 返回 410 且未进入业务层 (6 ms)
+    √ DELETE /reviews/1 返回 410 且未进入业务层 (8 ms)
+    √ 旧台账只读入口保持可达（GET /tasks、/reviews 进入 controller） (11 ms)
+  任务C 检查中心 hazard_record 状态流转写入口收口（410，零业务写入）
+    √ POST /hazard-records 返回 410 且未进入业务层 (10 ms)
+    √ PUT /hazard-records/1 返回 410 且未进入业务层 (10 ms)
+    √ PUT /hazard-records/1/assign 返回 410 且未进入业务层 (11 ms)
+    √ PUT /hazard-records/1/complete 返回 410 且未进入业务层 (7 ms)
+    √ PUT /hazard-records/1/review 返回 410 且未进入业务层 (8 ms)
+    √ PUT /hazard-records/1/close 返回 410 且未进入业务层 (7 ms)
+    √ DELETE /hazard-records/1 返回 410 且未进入业务层 (6 ms)
+    √ PUT /hazard-records/1/confirm 返回 410 且未进入业务层 (10 ms)
+    √ 旧台账只读入口保持可达（GET /hazard-records 进入 controller） (6 ms)
+  任务C 权威台账复查/关闭人身份来源（fail-closed，拒绝请求体冒用）
+    √ 复查：req.user 缺失 → fail-closed（未识别复查人身份） (1 ms)
+    √ 复查：请求体携带他人 reviewerId 与登录态不一致 → 拒绝（身份冒用）
+    √ 关闭：req.user 缺失 → fail-closed（未识别关闭操作人身份） (1 ms)
+  任务 C GAP-1：risk-control generateHazard 服务层 fail-closed（零 DB 写入）
+    √ 直接调用 service.generateHazard 返回 410 描述符，不触达 pool、不带旧中文状态 (1 ms)
+    √ 请求体指定的 changedBy/createdBy 不生效，服务层不产生 payload/半成品 (1 ms)
+  任务C 静态结构核验（旧写路由绑定 LEGACY_CLOSED 守卫）
+    √ 检查中心路由源码：被收口的 hazard_record 写入口使用 LEGACY_HAZARD_CLOSED (2 ms)
+    √ 整改模块路由源码：被收口写入口使用 LEGACY_CLOSED
+
+Test Suites: 2 failed, 6 passed, 8 total
+Tests:       76 passed, 76 total
+Snapshots:   0 total
+Time:        3.951 s
+Ran all test suites within paths "__tests__/ac01-c-legacy-write-closure.unit.test.js", "__tests__/inspectionHazardLink02.unit.test.js", "__tests__/inspectionHazardBridge03.unit.test.js", "__tests__/w4-inspection-hazard-bridge.unit.test.js", "__tests__/inspectionCenterService.unit.test.js", "__tests__/inspectionHazardClosure03.unit.test.js", "__tests__/w2-hazard-single-path.unit.test.js", "__tests__/riskControlGenerateHazard.unit.test.js".

@@ -1,0 +1,226 @@
+PASS __tests__/recheck-b-legacy-closure-controller.unit.test.js
+  任务 B 旧台账写旁路 controller 层 410 映射
+    √ createInspectionRecord：service 410 描述符 → HTTP 410 + LEGACY_HAZARD_WRITE_DISABLED (10 ms)
+    √ createHazardRecordFromInspection：service 410 描述符 → HTTP 410 + LEGACY_HAZARD_WRITE_DISABLED (1 ms)
+    √ 静态核验：两条收口路由在鉴权之前挂旧台账关闭守卫 (2 ms)
+    √ 静态核验：两个收口服务函数在 DB 访问前返回 legacyWriteDisabled 描述符 (2 ms)
+
+PASS __tests__/lineB-special-inspection-hazard-chain.unit.test.js
+  √ 不合格+标记隐患：旧台账自动建隐患分支 410 收口，零 pool 访问、零 SQL、零回填 (9 ms)
+  √ 不合格但未标记隐患：正常事务写 inspection_record 与任务计数，不建旧台账隐患 (2 ms)
+  √ 任务不存在时 fail-closed，且不开启事务 (1 ms)
+  √ 写库异常回滚，不留下“有记录无隐患”中间态 (14 ms)
+
+PASS __tests__/inspectionHazardClosure03.unit.test.js
+  整改提交 completeHazardRecord 状态守卫
+    √ 已关闭隐患再次提交整改 → error -5 且提示已关闭 (9 ms)
+    √ 待复核隐患重复提交整改 → error -5 (5 ms)
+    √ 未整改隐患提交整改 → 成功进入 pending_review (3 ms)
+  复核 reviewHazardRecord 状态守卫
+    √ 未整改（open）直接复核 → error -5 且说明尚未提交整改 (1 ms)
+    √ 待复核隐患复核通过 → 关闭 (2 ms)
+    √ 复核不通过 → 状态退回整改中（in_progress），不停留 pending_review (1 ms)
+    √ 已关闭隐患再次复核 → error -5
+  关闭 closeHazardRecord 状态守卫
+    √ 未通过复核 → error -5，不执行关闭 (1 ms)
+    √ 已关闭 → error -5，不重复关闭 (1 ms)
+  从检查记录创建隐患入口已 410 收口
+    √ 任何入参 → 410 LEGACY_HAZARD_WRITE_DISABLED，零 pool.connect / 零 SQL / 零计数写入 (2 ms)
+  回读字段：脏关联与来源检查
+    √ 按任务查询检查记录返回 linked_hazard_missing 标记 (1 ms)
+    √ 按任务查询隐患返回来源检查记录字段 (1 ms)
+  USABILITY-03-FIX-01：按任务查询隐患的 production 行级范围
+    √ production scope 在 SQL 层追加 responsible_id 过滤 (4 ms)
+    √ 无 scope（admin/hse_manager）保持任务下全量隐患 (1 ms)
+
+PASS __tests__/w4-inspection-hazard-bridge.unit.test.js
+  W4 检查隐患统一管理桥接
+    √ 无迁移列时使用 hazard_source 持久标记关联，且不写 status (54 ms)
+    √ 已关联时幂等返回，不重复调用 hazardService.create (5 ms)
+    √ 迁移列存在时写入关联列，且绝不写 hazards.status (4 ms)
+    √ 缺归属单位的检查隐患拒绝同步（fail-closed） (2 ms)
+    √ 正式状态机拒绝时原样透出，不伪造成功 (3 ms)
+    √ 隐患管理可追溯来源检查记录（marker 模式） (3 ms)
+    √ 查询同步状态返回 linkMode 与正式隐患摘要 (3 ms)
+  FINAL-FIX-02 advisory lock 异常释放与连接池安全
+    √ 解锁成功：连接正常回池（release 不带错误参数） (5 ms)
+    √ 业务回调抛错：仍尝试解锁并正常回池，再把异常向上抛出 (50 ms)
+    √ 解锁 SQL 抛错：连接以 release(Error) 销毁，不回收到连接池 (14 ms)
+    √ 解锁返回非 true：视为未释放，连接被销毁 (3 ms)
+    √ 获取锁 SQL 抛错：异常连接被销毁，请求返回 503 且不创建隐患 (3 ms)
+    √ 连接释放后，对同一检查隐患再次请求仍能获取新的锁连接 (31 ms)
+    √ 解锁失败销毁连接后，后续请求使用新连接即时获锁，不永久等待 (5 ms)
+
+PASS __tests__/inspectionCenterService.unit.test.js
+  B线修复：VALID_INSPECTION_FREQUENCIES 声明
+    √ 常量已导出且取值与 generateInspectionTasks 频率分支对齐 (9 ms)
+    √ createInspectionPlan 不再抛 ReferenceError，非法 frequency 返回业务错误 -3 (4 ms)
+  B线修复：countInspectionItems 安全计数
+    √ 数组直接计数（jsonb 经 node-pg 解析后形态） (1 ms)
+    √ 字符串 JSON 解析计数 (1 ms)
+    √ null/undefined/非数组/非法 JSON 一律 0，不抛错 (2 ms)
+  B线修复：generateInspectionTasks 双重解析
+    √ plan.inspection_items 为已解析 jsonb 数组时不再 500，任务以真实条目数创建 (3 ms)
+  B线修复：createInspectionRecord 事务化
+    √ 任务不存在 → -2 且不开事务（表无外键的 fail-closed 校验） (2 ms)
+    √ 走 pool.connect + BEGIN/COMMIT，合格记录不建隐患 (3 ms)
+    √ 不合格但未标记隐患：仍走事务写入 inspection_record 与任务计数，不建旧台账隐患 (3 ms)
+    √ 不合格+标记发现隐患：410 LEGACY_HAZARD_WRITE_DISABLED，零 DB 访问、不开事务 (1 ms)
+    √ 中途失败（正常 fail 未标记隐患）：ROLLBACK 并抛出，不留下中间态 (69 ms)
+    √ 业务校验前置：缺必填字段返回 -3 且不开事务
+  既有能力回归：updateInspectionPlan frequency 校验不再 ReferenceError
+    √ 合法 frequency 更新成功 (1 ms)
+
+PASS __tests__/inspectionHazardLink02.unit.test.js
+  createHazardRecordFromInspection 旧台账创建入口已 410 收口
+    √ 任何入参 → 410 LEGACY_HAZARD_WRITE_DISABLED，零 pool.connect / 零 SQL / 零业务表写入 (22 ms)
+    √ 缺少必填字段也先走收口守卫，不做旧台账业务校验 (2 ms)
+  updateInspectionRecord 隐患标记一致性
+    √ 已关联隐患时禁止取消 is_hazard_detected (2 ms)
+    √ 未关联隐患时禁止直接标记为发现隐患 (3 ms)
+  检查记录查询携带关联隐患状态
+    √ 列表 SQL JOIN hazard_record，返回 linked_hazard_code/status (2 ms)
+    √ 详情 SQL JOIN hazard_record (2 ms)
+
+PASS __tests__/recheck-b-legacy-ledger-write-audit.unit.test.js
+  任务 B 旧台账写路径静态收口审计
+    √ 除两个既有收口服务外，生产代码不存在旧台账写语句 (242 ms)
+    √ 受控桥接 inspectionHazardBridgeService 不对旧台账执行写操作 (1 ms)
+    √ 权威 hazardService 不直接写旧台账表 (2 ms)
+    √ 既有收口路由源码：状态流转写入口绑定 LEGACY_CLOSED 守卫 (3 ms)
+
+PASS __tests__/inspectionCenterService.fix03.unit.test.js
+  FIX-03-1 枚举声明唯一（静态 + require 不抛）
+    √ 源码全文只有一处 const VALID_INSPECTION_FREQUENCIES 声明 (13 ms)
+    √ require 模块不抛 SyntaxError（G 重复 const 未合并） (1 ms)
+    √ 权威枚举取值与 B 线频率分支一致 (5 ms)
+  FIX-03-2 jsonb 归一化（字符串/数组/对象/空/非法）
+    √ 字符串 JSON 解析为数组 (1 ms)
+    √ 数组原样保留 (1 ms)
+    √ 对象原样保留（不抛双重解析异常） (1 ms)
+    √ null / undefined / 空串 / 非法串 → null，不抛 (2 ms)
+  FIX-03-3 generateInspectionTasks jsonb 契约与计数正确
+    √ 字符串 jsonb：写回规范 JSON 字符串，计数 = 数组长度 (7 ms)
+    √ 数组 jsonb：写回规范 JSON 字符串，计数 = 数组长度 (10 ms)
+    √ 对象 jsonb：计数为 0（非 undefined/NaN），不抛 SyntaxError (5 ms)
+    √ null jsonb：写回 null，计数 0 (2 ms)
+    √ countInspectionItems 三种形态计数正确，非法输入不抛 (4 ms)
+  FIX-03-4 createInspectionRecord 事务 COMMIT / ROLLBACK
+    √ 成功路径：BEGIN → INSERT → COMMIT，client 释放 (10 ms)
+    √ 写入失败：BEGIN → ROLLBACK，不 COMMIT，client 释放 (66 ms)
+    √ 任务不存在 fail-closed：-2，不开事务 (1 ms)
+  FIX-03-5/6 普通检查、专项检查与数据隔离
+    √ 普通检查：plan_type=routine 创建成功并落库 routine (2 ms)
+    √ 专项检查：plan_type=special 创建成功（G 创建链路修复保留） (1 ms)
+    √ 统计隔离：routine 严格等于 plan_type=routine，special 单列，互不混入 (2 ms)
+    √ 列表隔离：按 plan_type 过滤时 SQL 带精确等值条件且参数独立 (1 ms)
+    √ G 专项统计边界（只读静态核实）：specialInspectionService 全量限定 plan_type=special (227 ms)
+  FIX-03-7 B/G 共享端点契约（module.exports）
+    √ 导出符号 listInspectionPlans 存在 (1 ms)
+    √ 导出符号 getInspectionPlanStats 存在
+    √ 导出符号 getInspectionPlan 存在 (1 ms)
+    √ 导出符号 createInspectionPlan 存在
+    √ 导出符号 updateInspectionPlan 存在 (1 ms)
+    √ 导出符号 deleteInspectionPlan 存在
+    √ 导出符号 generateInspectionTasks 存在
+    √ 导出符号 batchGenerateInspectionTasks 存在
+    √ 导出符号 createInspectionTask 存在
+    √ 导出符号 createInspectionRecord 存在 (1 ms)
+    √ 导出符号 getInspectionRecordStats 存在
+    √ 导出符号 getInspectionPlanStats 存在 (1 ms)
+    √ 导出符号 updateInspectionRecord 存在 (1 ms)
+    √ 导出符号 deleteInspectionRecord 存在
+    √ 导出符号 getHazardRecordStats 存在 (1 ms)
+    √ 导出符号 VALID_PLAN_TYPES 存在
+    √ 导出符号 VALID_INSPECTION_FREQUENCIES 存在
+    √ 导出符号 countInspectionItems 存在 (1 ms)
+    √ 导出符号 normalizeInspectionItemsJsonb 存在
+    √ 控制器引用在静态源码中存在（B/G 控制器逐字节相同） (1 ms)
+  FIX-03-8 测试标记数据清理（纯 mock，零真实写入）
+    √ 本单测套件未产生任何含 FIX03-E2E- 标记的 SQL
+
+PASS __tests__/specialHazardStatus.unit.test.js
+  buildHazardStatusSummary 分类守恒
+    √ 整改中/已整改/已驳回/未分类之和 = 分类总数 (2 ms)
+    √ 空数据全部为 0 (1 ms)
+
+  console.log
+    [Hazards] 数据库表 attachments/versions/related_risk/finder/responsible/corrector/hazard_type/location/grid/rectification/reviewer 已就绪
+
+      at log (services/hazardService.js:151:13)
+
+PASS __tests__/w2-hazard-single-path.unit.test.js
+  W2 隐患状态唯一入口
+    √ routes/services 中除 hazardService.js 外不存在直接 UPDATE hazards ... status (129 ms)
+    √ 旧告警状态端点返回 410 且不执行任何 SQL (483 ms)
+
+  console.log
+    [Hazards] 数据库表 attachments/versions/related_risk/finder/responsible/corrector/hazard_type/location/grid/rectification/reviewer 已就绪
+
+      at log (services/hazardService.js:151:13)
+
+PASS __tests__/hazard-create-idempotency.unit.test.js
+  createHazardSchema clientRequestId 校验
+    √ 接受合法 8-64 位幂等键并 trim (17 ms)
+    √ 未传或空串时不生成幂等键（保持既有创建路径） (4 ms)
+    √ 拒绝非法幂等键 short (2 ms)
+    √ 拒绝非法幂等键 bad space key (2 ms)
+    √ 拒绝非法幂等键 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx (3 ms)
+  hazardService.create 幂等冲突分支（不新增重复记录）
+    √ 相同 clientRequestId 冲突返回已存在记录，不重复插入/审计/同步 (513 ms)
+    √ 未传幂等键时保持原 INSERT 语句，不附加 ON CONFLICT (26 ms)
+
+PASS __tests__/hazard-ac-integration-contract.unit.test.js
+  C 页面真实 URL → A 服务端保护（经 express 路由与 controller 的真实 HTTP 调用）
+    √ 1. discovered：PUT /api/hazards/9/rectify 成功，hazard 真实推进到 processing (51 ms)
+    √ 2. processing：PUT /api/hazards/9/submit-review 成功，推进到 pending_review (7 ms)
+    √ 3. discovered 直接提交复查：业务 -3，零 UPDATE，ROLLBACK，零审计/通知 (7 ms)
+    √ 4. pending_review 再次整改：业务 -3，零 UPDATE（C 页面此时也无按钮） (7 ms)
+    √ 5. closed 整改与提交复查均拒绝：业务 -3，零 UPDATE (16 ms)
+    √ 6. 未知状态 fail-closed：既不能整改也不能提交复查 (12 ms)
+    √ 7. pending_review 调用 review 写入口：业务 -3，零连接、零 SQL、零审计 (8 ms)
+    √ 8. 任意状态调用 close 写入口：业务 -3，零连接、零 SQL (4 ms)
+    √ 9. 数据库不可用（内存降级）：状态写入 fail-closed，不伪造成功 (10 ms)
+    √ 10. 事务中途失败：HTTP 返回 -1，hazard 状态无部分提交，已 ROLLBACK (4 ms)
+    √ 11. 通用编辑接口夹带 status / 复查字段被拒绝（页面普通表单无法越权改状态） (4 ms)
+    √ 12. A+C 集成候选未引入标准整改域路由（B 未合入的运行时证明） (4 ms)
+    √ 13. C 页面所需四个旧域端点均真实存在（review/close 存在但恒 -3） (14 ms)
+
+PASS __tests__/ac01-c-legacy-write-closure.unit.test.js
+  任务C 旧整改闭环模块写入口收口（410，零业务写入）
+    √ POST /confirm 返回 410 且未进入业务层 (55 ms)
+    √ POST /tasks 返回 410 且未进入业务层 (9 ms)
+    √ PUT /tasks/1 返回 410 且未进入业务层 (7 ms)
+    √ DELETE /tasks/1 返回 410 且未进入业务层 (6 ms)
+    √ POST /tasks/1/actions 返回 410 且未进入业务层 (6 ms)
+    √ PUT /actions/1 返回 410 且未进入业务层 (5 ms)
+    √ DELETE /actions/1 返回 410 且未进入业务层 (7 ms)
+    √ POST /reviews 返回 410 且未进入业务层 (7 ms)
+    √ DELETE /reviews/1 返回 410 且未进入业务层 (9 ms)
+    √ 旧台账只读入口保持可达（GET /tasks、/reviews 进入 controller） (12 ms)
+  任务C 检查中心 hazard_record 状态流转写入口收口（410，零业务写入）
+    √ POST /hazard-records 返回 410 且未进入业务层 (9 ms)
+    √ PUT /hazard-records/1 返回 410 且未进入业务层 (6 ms)
+    √ PUT /hazard-records/1/assign 返回 410 且未进入业务层 (7 ms)
+    √ PUT /hazard-records/1/complete 返回 410 且未进入业务层 (6 ms)
+    √ PUT /hazard-records/1/review 返回 410 且未进入业务层 (7 ms)
+    √ PUT /hazard-records/1/close 返回 410 且未进入业务层 (6 ms)
+    √ DELETE /hazard-records/1 返回 410 且未进入业务层 (7 ms)
+    √ PUT /hazard-records/1/confirm 返回 410 且未进入业务层 (7 ms)
+    √ 旧台账只读入口保持可达（GET /hazard-records 进入 controller） (4 ms)
+  任务C 权威台账复查/关闭人身份来源（fail-closed，拒绝请求体冒用）
+    √ 复查：req.user 缺失 → fail-closed（未识别复查人身份） (1 ms)
+    √ 复查：请求体携带他人 reviewerId 与登录态不一致 → 拒绝（身份冒用）
+    √ 关闭：req.user 缺失 → fail-closed（未识别关闭操作人身份） (1 ms)
+  任务 C GAP-1：risk-control generateHazard 服务层 fail-closed（零 DB 写入）
+    √ 直接调用 service.generateHazard 返回 410 描述符，不触达 pool、不带旧中文状态 (1 ms)
+    √ 请求体指定的 changedBy/createdBy 不生效，服务层不产生 payload/半成品 (1 ms)
+  任务C 静态结构核验（旧写路由绑定 LEGACY_CLOSED 守卫）
+    √ 检查中心路由源码：被收口的 hazard_record 写入口使用 LEGACY_HAZARD_CLOSED (2 ms)
+    √ 整改模块路由源码：被收口写入口使用 LEGACY_CLOSED (1 ms)
+
+Test Suites: 13 passed, 13 total
+Tests:       150 passed, 150 total
+Snapshots:   0 total
+Time:        3.619 s
+Ran all test suites within paths "__tests__/inspectionCenterService.unit.test.js", "__tests__/w4-inspection-hazard-bridge.unit.test.js", "__tests__/lineB-special-inspection-hazard-chain.unit.test.js", "__tests__/recheck-b-legacy-closure-controller.unit.test.js", "__tests__/inspectionHazardLink02.unit.test.js", "__tests__/recheck-b-legacy-ledger-write-audit.unit.test.js", "__tests__/inspectionHazardClosure03.unit.test.js", "__tests__/inspectionCenterService.fix03.unit.test.js", "__tests__/specialHazardStatus.unit.test.js", "__tests__/hazard-create-idempotency.unit.test.js", "__tests__/hazard-ac-integration-contract.unit.test.js", "__tests__/w2-hazard-single-path.unit.test.js", "__tests__/ac01-c-legacy-write-closure.unit.test.js".

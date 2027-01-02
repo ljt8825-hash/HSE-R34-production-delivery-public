@@ -1,0 +1,58 @@
+{
+  "task": "HSE-GO-LIVE-FINAL-ACCEPTANCE-RECHECK-01",
+  "generatedAt": "2027-01-02T17:50:00+08:00",
+  "deliveryStatus": "COMPLETED — WAITING FOR CHATGPT INDEPENDENT ACCEPTANCE",
+  "technicalStatus": "TECHNICAL_CANDIDATE_READY",
+  "productionStatus": "PRODUCTION_NOT_READY",
+  "productionItems": "NOT_RUN / NOT_VERIFIED",
+  "finalHead": "6a8889649e1d0484aa800010bfd473417ada8596",
+  "finalTree": "75ae5b66c65ed1cd53a1af283094761b604ee0b4",
+  "finalParent": "f1517b8996484d9effd83282116a7981562f5d5e",
+  "results": {
+    "A": {
+      "name": "权威隐患闭环真实 PG 正向验证",
+      "status": "PASS",
+      "taskCommit": "a21638df703207aba47139605fb67d9ad5ee1707",
+      "taskTree": "f532ac8e97ca5fe6b0591077189f547395000dd7",
+      "report": "AUTHORITATIVE-HAZARD-PG-E2E.md",
+      "finalHeadRun": "12/12 passed; dedicated RUN_ID reviewer(admin)/closer(hse_manager)/production accounts; login real JWT; version/audit consistent; forged reviewerId/operatorId rejected; cross-org 403; rollback on audit trigger failure; residual 0",
+      "productionSourceChanged": false
+    },
+    "B": {
+      "name": "全 server 旧台账写路径审计并关闭旁路",
+      "status": "PASS",
+      "taskCommits": ["5be23e53211973aab1417e1713fa1d127f6dde63", "6057d8e52f90913b4c208a2b635e20d2d34bd423"],
+      "taskTree": "4c1ac523486934a423b4c18d7b0ae031f05dcb76",
+      "report": "LEGACY-LEDGER-WRITE-AUDIT.md",
+      "inventory": "TASK-EVIDENCE/B/legacy-ledger-write-inventory.json",
+      "finding": "Runtime unauthorized legacy hazard_record write bypass = 0 after closing POST /inspection-records (fail+is_hazard_detected branch) and POST /hazard-records/from-inspection with route+service fail-closed 410; normal pass/non-hazard inspection entry unchanged; formal-hazard bridge still only via hazardService.create",
+      "staticScan": "25 files, WRITE 27 / READ 326; hazard_record write hits reduced from 19 to 17",
+      "finalHeadRun": "ac01-c integration 22/22 passed, before/after authoritative+legacy tables snapshot unchanged",
+      "separateObservation": "services/mobileV1OpsService.js directly writes public.hazards without the hazard state machine (not a legacy-ledger write; follow-up item, not modified in this task)"
+    },
+    "C": {
+      "name": "PC 首页隐患统计统一到 public.hazards",
+      "status": "PASS",
+      "taskCommit": "b81af36d5e4a842fb2a97ad5058a05b9bf55a6fe",
+      "taskTree": "0957eee03cac6b9e62677e40ccd6e40f3758e36f",
+      "report": "SAFETY-OVERVIEW-DATA-CONTRACT.md",
+      "contract": "Public hazard stats query only public.hazards (COALESCE(is_deleted,false)=false); legacy hazard_record/rectification_task/review_record domains removed; derived byStatus/byReviewResult/byLevel/cumulative/period added; integrity domains = hazard,inspection,violation,training,accident,targets,org",
+      "finalHeadRun": "Backend safetyOverview unit 20/20 and frontend overview-authority 3/3 within full Jest/vitest; API E2E 24/24; browser E2E 19/19; old-table sentinel rows not counted"
+    },
+    "D": {
+      "name": "最终集成 + 全套回归 + 源码推送 + 证据打包",
+      "status": "PASS_WITH_GAPS",
+      "integratedCommit": "6a8889649e1d0484aa800010bfd473417ada8596",
+      "integratedTree": "75ae5b66c65ed1cd53a1af283094761b604ee0b4",
+      "integratedParent": "f1517b8996484d9effd83282116a7981562f5d5e",
+      "diffStat": "17 files changed, 1663 insertions(+), 437 deletions(-)",
+      "fullJest": "182/182 suites, 3004/3004 tests passed, exit 0",
+      "gaps": [
+        "Production PostgreSQL/TLS/backup-restore/Linux/systemd/Nginx/deployment/traffic switch NOT_RUN/NOT_VERIFIED",
+        "vue-tsc still reports the same 229 historical baseline errors (0 new, 0 removed); not a clean typecheck",
+        "mobileV1OpsService direct hazards write bypasses hazardService state machine — follow-up observation outside legacy-ledger scope",
+        "Real Feishu sync not exercised against production"
+      ]
+    }
+  }
+}

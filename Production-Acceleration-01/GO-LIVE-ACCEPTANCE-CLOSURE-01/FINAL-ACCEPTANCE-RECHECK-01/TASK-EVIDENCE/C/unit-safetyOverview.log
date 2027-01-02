@@ -1,0 +1,34 @@
+PASS __tests__/safetyOverview.unit.test.js (21.892 s)
+  safetyOverviewService.summary — 正常聚合
+    √ 各域 status=ok 且 BIGINT 字符串转 Number、累计/本期分离；隐患仅来自 hazards (8 ms)
+    √ periodRange 口径：全年 / 单月 / 闰年2月 (1 ms)
+    √ month 非法 → err(-2)，不返回数据 (1 ms)
+  safetyOverviewService.summary — 隐患域只查 hazards（RECHECK-C）
+    √ 所有 SQL 不命中历史链表；隐患域 SQL 只引用 hazards (3 ms)
+  safetyOverviewService.summary — 降级与异常语义（WP-05）
+    √ 单域缺表 42P01 → schema_missing，其余域仍 ok（非全 0） (1 ms)
+    √ 单域缺列 42703 → schema_missing/COLUMN_MISSING (1 ms)
+    √ 单域非预期异常 → status=error 上浮（不伪装成正常零数据） (2 ms)
+    √ 探针失败（DB 离线）→ 整体 err(-1) reason=DATABASE_UNAVAILABLE，绝不返回全 0 假正常 (1 ms)
+    √ FIX-01 WP-02：isConnected()=false（静态标志不可靠）但探针通过 → 正常返回（不依赖静态态） (1 ms)
+    √ FIX-01 WP-02：运行时断连（探针通过后域查询命中连接类错误）→ 整体 DATABASE_UNAVAILABLE，非逐域 error 伪正常 (2 ms)
+    √ FIX-01 WP-02：数据库恢复（探针首轮失败→次轮通过）→ 正常聚合 (1 ms)
+    √ isConnectionClassError 识别矩阵：PG 08xxx/57P01/53300 + 驱动错误命中，业务错误不误判 (1 ms)
+    √ classifyDomainError 分类锚点 (1 ms)
+  safetyOverviewService.summary — targets 域（复用 FIX-01 契约）
+    √ 无生效版本（getConfirmedTargetsForYear→null）→ unconfigured，不伪造目标值 (2 ms)
+    √ 有生效版本 → configured，指标含 targetValue（来自配置值，非默认值） (2 ms)
+  safetyOverviewService.summary — org 域（分层展示）
+    √ org_type 分层 + parentId Number 转换 + 空值防御 (1 ms)
+  safetyOverviewService.summary — hazards 归属字段 schema 回归（Task E / RECHECK-C）
+    √ hazards 归属口径使用 responsible_dept_id；不得引用 hazards 上不存在的 org_unit_id (2 ms)
+  safetyOverviewController — respond 契约（先 await 再解释）
+    √ service 描述符 → success envelope（code 0） (1 ms)
+    √ service 抛错 → controller catch → error(-1)（不落 success(null) 假成功） (2 ms)
+    √ FIX-01 WP-02：整体断连描述符 → 透传 reason/probe/affectedDomains（稳定可识别语义） (1 ms)
+
+Test Suites: 1 passed, 1 total
+Tests:       20 passed, 20 total
+Snapshots:   0 total
+Time:        30.006 s
+Ran all test suites within paths "__tests__/safetyOverview.unit.test.js".

@@ -1,0 +1,111 @@
+[integration-gate] OK: 数据库门控通过
+  console.log
+    [DB] PostgreSQL 连接池初始化成功
+
+      at Object.log [as testConnection] (config/db.js:64:13)
+
+  console.warn
+    [CONFIG] 以下推荐变量未设置，将使用默认值: PORT, CORS_ORIGINS
+
+    [0m [90m 89 |[39m   [36mconst[39m missingRecommended [33m=[39m [33mRECOMMENDED_ENV_VARS[39m[33m.[39mfilter(key [33m=>[39m [33m![39mprocess[33m.[39menv[key])[33m;[39m
+     [90m 90 |[39m   [36mif[39m (missingRecommended[33m.[39mlength [33m>[39m [35m0[39m) {
+    [31m[1m>[22m[39m[90m 91 |[39m     console[33m.[39mwarn([32m`[CONFIG] 以下推荐变量未设置，将使用默认值: ${missingRecommended.join(', ')}`[39m)[33m;[39m
+     [90m    |[39m             [31m[1m^[22m[39m
+     [90m 92 |[39m   }
+     [90m 93 |[39m
+     [90m 94 |[39m   [90m// 4. 校验密钥强度[39m[0m
+
+      at warn (utils/validateEnv.js:91:13)
+      at Object.validateEnv (routes/auth.js:19:1)
+      at require (__tests__/final-recheck-authoritative-hazard-loop.integration.test.js:49:29)
+      at Object.buildApp (__tests__/final-recheck-authoritative-hazard-loop.integration.test.js:152:9)
+
+2027-01-02 17:35:47.492 [32minfo[39m: [Auth/Login] 登录流程开始 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","ip":"::ffff:127.0.0.1","db":{"host":"127.0.0.1","port":"55437","user":"postgres","database":"test_recheck_a_01","passwordConfigured":true,"passwordMasked":"loc***der"},"username":"RCA-A-1798882546975-reviewer","passwordProvided":true}
+2027-01-02 17:35:47.494 [34mdebug[39m: [Auth/Login] 开发环境跳过锁定检查 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","username":"RCA-A-1798882546975-reviewer"}
+2027-01-02 17:35:47.494 [34mdebug[39m: [Auth/Login] 执行 SQL {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","context":"login.findUser","sql":"SELECT id, username, password_hash, real_name, role, department, phone, email, avatar, is_active FROM users WHERE username = $1","params":["RCA-A-1798882546975-reviewer"]}
+2027-01-02 17:35:47.502 [34mdebug[39m: [Auth/Login] 用户查询完成 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","username":"RCA-A-1798882546975-reviewer","rowCount":1,"user":{"id":36,"username":"RCA-A-1798882546975-reviewer","realName":"RCA-A-1798882546975测试账号","role":"admin","department":"RCA-A-1798882546975部","phone":null,"email":null,"avatar":false,"isActive":true,"passwordHashPresent":true}}
+2027-01-02 17:35:47.502 [34mdebug[39m: [Auth/Login] 账户状态正常 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","userId":36,"username":"RCA-A-1798882546975-reviewer"}
+2027-01-02 17:35:47.565 [34mdebug[39m: [Auth/Login] 密码校验完成 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","username":"RCA-A-1798882546975-reviewer","validPassword":true}
+2027-01-02 17:35:47.565 [34mdebug[39m: [Auth/Login] 执行 SQL {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","context":"recordLoginAttempt","sql":"INSERT INTO login_attempts (username, ip_address, success) VALUES ($1, $2, $3)","params":["RCA-A-1798882546975-reviewer","::ffff:127.0.0.1",true]}
+2027-01-02 17:35:47.568 [34mdebug[39m: [Auth/Login] 登录尝试已记录 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","username":"RCA-A-1798882546975-reviewer","ipAddress":"::ffff:127.0.0.1","success":true}
+2027-01-02 17:35:47.568 [34mdebug[39m: [Auth/Login] 执行 SQL {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","context":"cleanupLoginAttempts","sql":"DELETE FROM login_attempts WHERE attempt_time < NOW() - INTERVAL '1 day'","params":[]}
+2027-01-02 17:35:47.571 [34mdebug[39m: [Auth/Login] 过期登录记录清理完成 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","rowCount":0}
+2027-01-02 17:35:47.571 [34mdebug[39m: [Auth/Login] 执行 SQL {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","context":"login.updateLastLogin","sql":"UPDATE users SET last_login_at = NOW() WHERE id = $1","params":[36]}
+2027-01-02 17:35:47.572 [34mdebug[39m: [Auth/Login] 最后登录时间已更新 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","userId":36}
+2027-01-02 17:35:47.573 [34mdebug[39m: [Auth/Login] Token Payload 已准备 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","id":36,"username":"RCA-A-1798882546975-reviewer","role":"admin","realName":"RCA-A-1798882546975测试账号"}
+2027-01-02 17:35:47.575 [32minfo[39m: [Auth/Login] Token 生成完成 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","accessToken":{"type":"access","generated":true,"length":356,"jti":"2d1097f8-4dd8-45ef-a49a-82d1399dc5e4","exp":1798925747,"iat":1798882547},"refreshToken":{"type":"refresh","generated":true,"length":357,"jti":"f5c435a1-2386-4f3f-9706-d2cfc61677de","exp":1799487347,"iat":1798882547},"jwtSecretConfigured":true,"jwtRefreshSecretConfigured":true}
+2027-01-02 17:35:47.578 [32minfo[39m: [Auth/Login] 登录流程成功 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","user":{"id":36,"username":"RCA-A-1798882546975-reviewer","realName":"RCA-A-1798882546975测试账号","role":"admin","department":"RCA-A-1798882546975部","phone":null,"email":null,"avatar":null},"durationMs":87}
+2027-01-02 17:35:47.589 [32minfo[39m: [Auth/Login] 登录流程开始 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","ip":"::ffff:127.0.0.1","db":{"host":"127.0.0.1","port":"55437","user":"postgres","database":"test_recheck_a_01","passwordConfigured":true,"passwordMasked":"loc***der"},"username":"RCA-A-1798882546975-closer","passwordProvided":true}
+2027-01-02 17:35:47.589 [34mdebug[39m: [Auth/Login] 开发环境跳过锁定检查 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","username":"RCA-A-1798882546975-closer"}
+2027-01-02 17:35:47.590 [34mdebug[39m: [Auth/Login] 执行 SQL {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","context":"login.findUser","sql":"SELECT id, username, password_hash, real_name, role, department, phone, email, avatar, is_active FROM users WHERE username = $1","params":["RCA-A-1798882546975-closer"]}
+2027-01-02 17:35:47.590 [34mdebug[39m: [Auth/Login] 用户查询完成 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","username":"RCA-A-1798882546975-closer","rowCount":1,"user":{"id":37,"username":"RCA-A-1798882546975-closer","realName":"RCA-A-1798882546975测试账号","role":"hse_manager","department":"RCA-A-1798882546975部","phone":null,"email":null,"avatar":false,"isActive":true,"passwordHashPresent":true}}
+2027-01-02 17:35:47.590 [34mdebug[39m: [Auth/Login] 账户状态正常 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","userId":37,"username":"RCA-A-1798882546975-closer"}
+2027-01-02 17:35:47.651 [34mdebug[39m: [Auth/Login] 密码校验完成 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","username":"RCA-A-1798882546975-closer","validPassword":true}
+2027-01-02 17:35:47.651 [34mdebug[39m: [Auth/Login] 执行 SQL {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","context":"recordLoginAttempt","sql":"INSERT INTO login_attempts (username, ip_address, success) VALUES ($1, $2, $3)","params":["RCA-A-1798882546975-closer","::ffff:127.0.0.1",true]}
+2027-01-02 17:35:47.652 [34mdebug[39m: [Auth/Login] 登录尝试已记录 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","username":"RCA-A-1798882546975-closer","ipAddress":"::ffff:127.0.0.1","success":true}
+2027-01-02 17:35:47.652 [34mdebug[39m: [Auth/Login] 执行 SQL {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","context":"cleanupLoginAttempts","sql":"DELETE FROM login_attempts WHERE attempt_time < NOW() - INTERVAL '1 day'","params":[]}
+2027-01-02 17:35:47.653 [34mdebug[39m: [Auth/Login] 过期登录记录清理完成 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","rowCount":0}
+2027-01-02 17:35:47.653 [34mdebug[39m: [Auth/Login] 执行 SQL {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","context":"login.updateLastLogin","sql":"UPDATE users SET last_login_at = NOW() WHERE id = $1","params":[37]}
+2027-01-02 17:35:47.653 [34mdebug[39m: [Auth/Login] 最后登录时间已更新 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","userId":37}
+2027-01-02 17:35:47.654 [34mdebug[39m: [Auth/Login] Token Payload 已准备 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","id":37,"username":"RCA-A-1798882546975-closer","role":"hse_manager","realName":"RCA-A-1798882546975测试账号"}
+2027-01-02 17:35:47.654 [32minfo[39m: [Auth/Login] Token 生成完成 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","accessToken":{"type":"access","generated":true,"length":361,"jti":"061c8daf-e489-45cd-b5aa-f983d5c10219","exp":1798925747,"iat":1798882547},"refreshToken":{"type":"refresh","generated":true,"length":363,"jti":"8d0b0b58-2495-48df-80d8-160e2e795eed","exp":1799487347,"iat":1798882547},"jwtSecretConfigured":true,"jwtRefreshSecretConfigured":true}
+2027-01-02 17:35:47.655 [32minfo[39m: [Auth/Login] 登录流程成功 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","user":{"id":37,"username":"RCA-A-1798882546975-closer","realName":"RCA-A-1798882546975测试账号","role":"hse_manager","department":"RCA-A-1798882546975部","phone":null,"email":null,"avatar":null},"durationMs":66}
+2027-01-02 17:35:47.660 [32minfo[39m: [Auth/Login] 登录流程开始 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","ip":"::ffff:127.0.0.1","db":{"host":"127.0.0.1","port":"55437","user":"postgres","database":"test_recheck_a_01","passwordConfigured":true,"passwordMasked":"loc***der"},"username":"RCA-A-1798882546975-prod-a","passwordProvided":true}
+2027-01-02 17:35:47.661 [34mdebug[39m: [Auth/Login] 开发环境跳过锁定检查 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","username":"RCA-A-1798882546975-prod-a"}
+2027-01-02 17:35:47.661 [34mdebug[39m: [Auth/Login] 执行 SQL {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","context":"login.findUser","sql":"SELECT id, username, password_hash, real_name, role, department, phone, email, avatar, is_active FROM users WHERE username = $1","params":["RCA-A-1798882546975-prod-a"]}
+2027-01-02 17:35:47.661 [34mdebug[39m: [Auth/Login] 用户查询完成 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","username":"RCA-A-1798882546975-prod-a","rowCount":1,"user":{"id":34,"username":"RCA-A-1798882546975-prod-a","realName":"RCA-A-1798882546975测试账号","role":"production","department":"RCA-A-1798882546975部","phone":null,"email":null,"avatar":false,"isActive":true,"passwordHashPresent":true}}
+2027-01-02 17:35:47.661 [34mdebug[39m: [Auth/Login] 账户状态正常 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","userId":34,"username":"RCA-A-1798882546975-prod-a"}
+2027-01-02 17:35:47.721 [34mdebug[39m: [Auth/Login] 密码校验完成 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","username":"RCA-A-1798882546975-prod-a","validPassword":true}
+2027-01-02 17:35:47.722 [34mdebug[39m: [Auth/Login] 执行 SQL {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","context":"recordLoginAttempt","sql":"INSERT INTO login_attempts (username, ip_address, success) VALUES ($1, $2, $3)","params":["RCA-A-1798882546975-prod-a","::ffff:127.0.0.1",true]}
+2027-01-02 17:35:47.723 [34mdebug[39m: [Auth/Login] 登录尝试已记录 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","username":"RCA-A-1798882546975-prod-a","ipAddress":"::ffff:127.0.0.1","success":true}
+2027-01-02 17:35:47.723 [34mdebug[39m: [Auth/Login] 执行 SQL {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","context":"cleanupLoginAttempts","sql":"DELETE FROM login_attempts WHERE attempt_time < NOW() - INTERVAL '1 day'","params":[]}
+2027-01-02 17:35:47.724 [34mdebug[39m: [Auth/Login] 过期登录记录清理完成 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","rowCount":0}
+2027-01-02 17:35:47.724 [34mdebug[39m: [Auth/Login] 执行 SQL {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","context":"login.updateLastLogin","sql":"UPDATE users SET last_login_at = NOW() WHERE id = $1","params":[34]}
+2027-01-02 17:35:47.725 [34mdebug[39m: [Auth/Login] 最后登录时间已更新 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","userId":34}
+2027-01-02 17:35:47.725 [34mdebug[39m: [Auth/Login] Token Payload 已准备 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","id":34,"username":"RCA-A-1798882546975-prod-a","role":"production","realName":"RCA-A-1798882546975测试账号"}
+2027-01-02 17:35:47.725 [32minfo[39m: [Auth/Login] Token 生成完成 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","accessToken":{"type":"access","generated":true,"length":360,"jti":"7cfc852c-e7ab-4678-ab2f-d695f90b3749","exp":1798925747,"iat":1798882547},"refreshToken":{"type":"refresh","generated":true,"length":361,"jti":"d4704265-204f-4387-9938-607606b7c075","exp":1799487347,"iat":1798882547},"jwtSecretConfigured":true,"jwtRefreshSecretConfigured":true}
+2027-01-02 17:35:47.726 [32minfo[39m: [Auth/Login] 登录流程成功 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","user":{"id":34,"username":"RCA-A-1798882546975-prod-a","realName":"RCA-A-1798882546975测试账号","role":"production","department":"RCA-A-1798882546975部","phone":null,"email":null,"avatar":null},"durationMs":66}
+2027-01-02 17:35:47.731 [32minfo[39m: [Auth/Login] 登录流程开始 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","ip":"::ffff:127.0.0.1","db":{"host":"127.0.0.1","port":"55437","user":"postgres","database":"test_recheck_a_01","passwordConfigured":true,"passwordMasked":"loc***der"},"username":"RCA-A-1798882546975-prod-b","passwordProvided":true}
+2027-01-02 17:35:47.731 [34mdebug[39m: [Auth/Login] 开发环境跳过锁定检查 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","username":"RCA-A-1798882546975-prod-b"}
+2027-01-02 17:35:47.731 [34mdebug[39m: [Auth/Login] 执行 SQL {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","context":"login.findUser","sql":"SELECT id, username, password_hash, real_name, role, department, phone, email, avatar, is_active FROM users WHERE username = $1","params":["RCA-A-1798882546975-prod-b"]}
+2027-01-02 17:35:47.732 [34mdebug[39m: [Auth/Login] 用户查询完成 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","username":"RCA-A-1798882546975-prod-b","rowCount":1,"user":{"id":35,"username":"RCA-A-1798882546975-prod-b","realName":"RCA-A-1798882546975测试账号","role":"production","department":"RCA-A-1798882546975部","phone":null,"email":null,"avatar":false,"isActive":true,"passwordHashPresent":true}}
+2027-01-02 17:35:47.732 [34mdebug[39m: [Auth/Login] 账户状态正常 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","userId":35,"username":"RCA-A-1798882546975-prod-b"}
+2027-01-02 17:35:47.792 [34mdebug[39m: [Auth/Login] 密码校验完成 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","username":"RCA-A-1798882546975-prod-b","validPassword":true}
+2027-01-02 17:35:47.792 [34mdebug[39m: [Auth/Login] 执行 SQL {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","context":"recordLoginAttempt","sql":"INSERT INTO login_attempts (username, ip_address, success) VALUES ($1, $2, $3)","params":["RCA-A-1798882546975-prod-b","::ffff:127.0.0.1",true]}
+2027-01-02 17:35:47.793 [34mdebug[39m: [Auth/Login] 登录尝试已记录 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","username":"RCA-A-1798882546975-prod-b","ipAddress":"::ffff:127.0.0.1","success":true}
+2027-01-02 17:35:47.793 [34mdebug[39m: [Auth/Login] 执行 SQL {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","context":"cleanupLoginAttempts","sql":"DELETE FROM login_attempts WHERE attempt_time < NOW() - INTERVAL '1 day'","params":[]}
+2027-01-02 17:35:47.793 [34mdebug[39m: [Auth/Login] 过期登录记录清理完成 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","rowCount":0}
+2027-01-02 17:35:47.793 [34mdebug[39m: [Auth/Login] 执行 SQL {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","context":"login.updateLastLogin","sql":"UPDATE users SET last_login_at = NOW() WHERE id = $1","params":[35]}
+2027-01-02 17:35:47.794 [34mdebug[39m: [Auth/Login] 最后登录时间已更新 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","userId":35}
+2027-01-02 17:35:47.794 [34mdebug[39m: [Auth/Login] Token Payload 已准备 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","id":35,"username":"RCA-A-1798882546975-prod-b","role":"production","realName":"RCA-A-1798882546975测试账号"}
+2027-01-02 17:35:47.795 [32minfo[39m: [Auth/Login] Token 生成完成 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","accessToken":{"type":"access","generated":true,"length":360,"jti":"3841ac30-3fc6-4058-bd3a-feb638c41739","exp":1798925747,"iat":1798882547},"refreshToken":{"type":"refresh","generated":true,"length":361,"jti":"d6117e6f-1f0c-4ebc-8fec-2aa6008c50f1","exp":1799487347,"iat":1798882547},"jwtSecretConfigured":true,"jwtRefreshSecretConfigured":true}
+2027-01-02 17:35:47.796 [32minfo[39m: [Auth/Login] 登录流程成功 {"module":"auth","service":"safety-dashboard-server","version":"4.1","env":"test","user":{"id":35,"username":"RCA-A-1798882546975-prod-b","realName":"RCA-A-1798882546975测试账号","role":"production","department":"RCA-A-1798882546975部","phone":null,"email":null,"avatar":null},"durationMs":66}
+  console.log
+    [Hazards] 数据库表 attachments/versions/related_risk/finder/responsible/corrector/hazard_type/location/grid/rectification/reviewer 已就绪
+
+      at log (services/hazardService.js:151:13)
+
+2027-01-02 17:35:47.850 [32minfo[39m: HSE event created from hazard {"service":"safety-dashboard-server","version":"4.1","env":"test","hazardId":"29","eventId":"29","eventCode":"SE-20270101-00001"}
+2027-01-02 17:35:48.089 [32minfo[39m: HSE event created from hazard {"service":"safety-dashboard-server","version":"4.1","env":"test","hazardId":"30","eventId":"30","eventCode":"SE-20270101-00002"}
+2027-01-02 17:35:48.184 [32minfo[39m: HSE event created from hazard {"service":"safety-dashboard-server","version":"4.1","env":"test","hazardId":"31","eventId":"31","eventCode":"SE-20270101-00003"}
+2027-01-02 17:35:48.225 [32minfo[39m: HSE event created from hazard {"service":"safety-dashboard-server","version":"4.1","env":"test","hazardId":"32","eventId":"32","eventCode":"SE-20270101-00004"}
+PASS __tests__/final-recheck-authoritative-hazard-loop.integration.test.js
+  隐患权威闭环真实 PG E2E
+    √ 1. production A 创建隐患：服务端落定归属 A，状态 discovered (142 ms)
+    √ 2. rectify：discovered → processing，同事务写入履历与审计（操作人=prodA） (55 ms)
+    √ 3. submit-review：processing → pending_review，清空上一轮复查痕迹 (17 ms)
+    √ 4. 复查冒用 reviewerId（填他人 id）必须拒绝，且 hazards/version/audit 零变化 (10 ms)
+    √ 5. 缺失认证身份复查：路由层 401；service 层无 req.user 同样 fail-closed 且无写入 (8 ms)
+    √ 6. RUN_ID 专用复查用户（admin）真实复查 pass：落库 reviewer_id / review_result=pass / review_date=今天 (10 ms)
+    √ 7. 跨组织：production B 对组织 A 的隐患 detail/rectify/submit-review 必须 403 且零变化 (20 ms)
+    √ 8. RUN_ID 专用关闭用户（hse_manager）正式关闭 closed；审计身份=实际登录人，伪造 operatorId/closerId/username 不生效 (9 ms)
+    √ 9. 非法状态守卫：discovered 直接 close/review、未复查 pass close、重复 close、重复 review 均拒绝 (95 ms)
+    √ 10. 异常注入回滚：close 审计 INSERT 抛错 → 事务整体回滚，无半成品；移除触发器后重试成功 (51 ms)
+    √ 11. 异常注入回滚：review 审计 INSERT 抛错 → 回滚，复查痕迹保持空；移除触发器后复查成功 (43 ms)
+    √ 12. H1 终态一致性：版本履历与审计记录与业务状态逐项对齐 (3 ms)
+
+Test Suites: 1 passed, 1 total
+Tests:       12 passed, 12 total
+Snapshots:   0 total
+Time:        2.081 s, estimated 4 s
+Ran all test suites within paths "__tests__\final-recheck-authoritative-hazard-loop.integration.test.js".

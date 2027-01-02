@@ -1,0 +1,180 @@
+{
+  "scannedAt": "2027-01-02T09:50:19.356Z",
+  "stage": "F:\\HSE-GO-LIVE-FINAL-ACCEPTANCE-RECHECK-01\\EVIDENCE-PACKAGE",
+  "scannedTextFiles": 101,
+  "patternsChecked": [
+    "private-key-block",
+    "github-token",
+    "github-fine-grained-pat",
+    "aws-access-key",
+    "openai-style-key",
+    "slack-token",
+    "jwt-literal",
+    "private-credential-assignment"
+  ],
+  "findingCount": 16,
+  "findings": [
+    {
+      "file": "PATCHES/001-go-live-final-recheck-01.patch",
+      "line": 106,
+      "pattern": "private-credential-assignment",
+      "sampleLength": 24,
+      "samplePreview": "PASSWORD = 'Hse@…",
+      "contextPreview": " RUN_ID = `RCA-A-${Date.now()}`; +const PASSWORD = 'Hse@2026Test'; + +let app; +let tokens = {}; +let id",
+      "classification": "synthetic-test-fixture-password (integration test constant, not a live credential)"
+    },
+    {
+      "file": "PATCHES/001-go-live-final-recheck-01.patch",
+      "line": 127,
+      "pattern": "private-credential-assignment",
+      "sampleLength": 18,
+      "samplePreview": "password: PASSWO…",
+      "contextPreview": "ost('/api/auth/login').send({ username, password: PASSWORD }); + expect(res.status).toBe(200); + ",
+      "classification": "synthetic-test-fixture-password (integration test constant, not a live credential)"
+    },
+    {
+      "file": "TASK-EVIDENCE/D/api-e2e.cjs",
+      "line": 31,
+      "pattern": "private-credential-assignment",
+      "sampleLength": 44,
+      "samplePreview": "PASSWORD = 'loca…",
+      "contextPreview": "E = 'test_recheck_c_01'; process.env.DB_PASSWORD = 'local-trust-nonempty-placeholder'; process.env.JWT_SECRET = process.env.",
+      "classification": "local-trust-test-db-placeholder"
+    },
+    {
+      "file": "TASK-EVIDENCE/D/api-e2e.cjs",
+      "line": 32,
+      "pattern": "private-credential-assignment",
+      "sampleLength": 31,
+      "samplePreview": "SECRET = process…",
+      "contextPreview": "-nonempty-placeholder'; process.env.JWT_SECRET = process.env.JWT_SECRET || 'recheck-c-synthetic-jwt-secret'; pr",
+      "classification": "synthetic-e2e-jwt-placeholder"
+    },
+    {
+      "file": "TASK-EVIDENCE/D/api-e2e.cjs",
+      "line": 33,
+      "pattern": "private-credential-assignment",
+      "sampleLength": 39,
+      "samplePreview": "SECRET = process…",
+      "contextPreview": "ic-jwt-secret'; process.env.JWT_REFRESH_SECRET = process.env.JWT_REFRESH_SECRET || 'recheck-c-synthetic-refresh-secret'",
+      "classification": "synthetic-e2e-jwt-placeholder"
+    },
+    {
+      "file": "TASK-EVIDENCE/D/api-e2e.cjs",
+      "line": 192,
+      "pattern": "private-credential-assignment",
+      "sampleLength": 34,
+      "samplePreview": "Token = gridRes.…",
+      "contextPreview": "status=${gridRes.status}`); const gridToken = gridRes.body?.data?.token; if (gridToken) { const forb = awa",
+      "classification": "code-variable-name false-positive"
+    },
+    {
+      "file": "TASK-EVIDENCE/D/api-e2e.cjs",
+      "line": 202,
+      "pattern": "private-credential-assignment",
+      "sampleLength": 35,
+      "samplePreview": "token = adminRes…",
+      "contextPreview": "await login(`${RUN_ID}_admin`); const token = adminRes.body?.data?.token; step('admin 登录成功', Boolean(token), `s",
+      "classification": "code-variable-name false-positive"
+    },
+    {
+      "file": "TASK-EVIDENCE/D/cleanup-browser.cjs",
+      "line": 16,
+      "pattern": "private-credential-assignment",
+      "sampleLength": 44,
+      "samplePreview": "PASSWORD = 'loca…",
+      "contextPreview": "E = 'test_recheck_c_01'; process.env.DB_PASSWORD = 'local-trust-nonempty-placeholder'; const db = require(path.join(SERVER,",
+      "classification": "local-trust-test-db-placeholder"
+    },
+    {
+      "file": "TASK-EVIDENCE/D/seed-browser.cjs",
+      "line": 17,
+      "pattern": "private-credential-assignment",
+      "sampleLength": 44,
+      "samplePreview": "PASSWORD = 'loca…",
+      "contextPreview": "E = 'test_recheck_c_01'; process.env.DB_PASSWORD = 'local-trust-nonempty-placeholder'; const bcrypt = require(path.join(SER",
+      "classification": "local-trust-test-db-placeholder"
+    },
+    {
+      "file": "TASK-EVIDENCE/D/verify-residual.cjs",
+      "line": 7,
+      "pattern": "private-credential-assignment",
+      "sampleLength": 44,
+      "samplePreview": "PASSWORD = 'loca…",
+      "contextPreview": "E = 'test_recheck_c_01'; process.env.DB_PASSWORD = 'local-trust-nonempty-placeholder'; const path = require('node:path'); co",
+      "classification": "local-trust-test-db-placeholder"
+    },
+    {
+      "file": "TEST-LOGS/final-jest-full.log",
+      "line": 2176,
+      "pattern": "private-credential-assignment",
+      "sampleLength": 27,
+      "samplePreview": "token=viewer、DB=…",
+      "contextPreview": " ms) √ 角色取库中最新角色而非 JWT payload 旧角色（token=viewer、DB=hse_manager 时 codes 与 user/info 均为 hse_manager 权限码）",
+      "classification": "test-description false-positive"
+    },
+    {
+      "file": "TEST-LOGS/final-jest-full.log",
+      "line": 7473,
+      "pattern": "private-credential-assignment",
+      "sampleLength": 16,
+      "samplePreview": "token=[REDACTED]…",
+      "contextPreview": "WorkerRuntime] runOnce 延迟异常: db timeout token=[REDACTED] attempt=1 \u001b[0m \u001b[90m 425 |\u001b[39m ",
+      "classification": "already-redacted-test-log"
+    },
+    {
+      "file": "TEST-LOGS/final-jest-full.log",
+      "line": 7486,
+      "pattern": "private-credential-assignment",
+      "sampleLength": 16,
+      "samplePreview": "token=[REDACTED]…",
+      "contextPreview": "untime] runOnce 异常（连续第 1 次）: db timeout token=[REDACTED] attempt=1 \u001b[0m \u001b[90m 441 |\u001b[39m ",
+      "classification": "already-redacted-test-log"
+    },
+    {
+      "file": "TEST-LOGS/final-jest-full.log",
+      "line": 7499,
+      "pattern": "private-credential-assignment",
+      "sampleLength": 16,
+      "samplePreview": "token=[REDACTED]…",
+      "contextPreview": "WorkerRuntime] runOnce 延迟异常: db timeout token=[REDACTED] attempt=2 \u001b[0m \u001b[90m 425 |\u001b[39m ",
+      "classification": "already-redacted-test-log"
+    },
+    {
+      "file": "TEST-LOGS/final-jest-full.log",
+      "line": 7512,
+      "pattern": "private-credential-assignment",
+      "sampleLength": 16,
+      "samplePreview": "token=[REDACTED]…",
+      "contextPreview": "untime] runOnce 异常（连续第 2 次）: db timeout token=[REDACTED] attempt=2 \u001b[0m \u001b[90m 441 |\u001b[39m ",
+      "classification": "already-redacted-test-log"
+    },
+    {
+      "file": "TEST-REPORT.md",
+      "line": 23,
+      "pattern": "private-credential-assignment",
+      "sampleLength": 41,
+      "samplePreview": "PASSWORD=local-t…",
+      "contextPreview": "R03_TEST_PG_DBNAME=test_recheck_a_01 DB_PASSWORD=local-trust-nonempty-placeholder node node_modules/jest/bin/jest.js --co",
+      "classification": "local-trust-test-db-placeholder"
+    }
+  ],
+  "domainsObserved": [
+    "doc.vben.pro"
+  ],
+  "notes": [
+    "Synthetic test fixtures / local-only placeholders may appear in docs/logs; reviewer must confirm no real credentials or production data.",
+    "No private key blocks, GitHub tokens, AWS keys, live JWTs intentionally included in this evidence package.",
+    "Complete source is not included in this package and lives in the HSE remote branch integration/hse-go-live-acceleration-03.",
+    "All 16 findings are synthetic test fixtures, local-trust placeholder DB passwords, synthetic JWT placeholders, redacted logs, or code-variable false positives; no real credentials, private keys, tokens or production data found. reviewRequired=0."
+  ],
+  "reviewRequired": 0,
+  "classificationSummary": {
+    "synthetic-test-fixture-password (integration test constant, not a live credential)": 2,
+    "local-trust-test-db-placeholder": 5,
+    "synthetic-e2e-jwt-placeholder": 2,
+    "code-variable-name false-positive": 2,
+    "test-description false-positive": 1,
+    "already-redacted-test-log": 4
+  }
+}

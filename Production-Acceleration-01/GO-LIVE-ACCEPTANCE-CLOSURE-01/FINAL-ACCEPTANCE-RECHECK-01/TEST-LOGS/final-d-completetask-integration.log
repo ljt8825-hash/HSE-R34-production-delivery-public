@@ -1,0 +1,17 @@
+HEAD=6a8889649e1d0484aa800010bfd473417ada8596
+DB_NAME=test_ac01_d_01 TLS=False COMMAND=jest.integration.config.js __tests__/gl-closure01-completetask.integration.test.js
+[integration-gate] OK: 数据库门控通过
+PASS __tests__/gl-closure01-completetask.integration.test.js (11.912 s)
+  任务 D：completeTask 成功路径与幂等
+    √ 正常完成：任务/巡查记录置 done，产生一条 complete_task 审计；重复请求幂等且不重复写审计 (2008 ms)
+  任务 D：completeTask 越权与跨组织拒绝
+    √ 非接收人（跨组织陌生人）完成 → 403 TASK_FORBIDDEN，不写状态/审计 (24 ms)
+    √ 接收人但跨组织（任务归属外部门）完成 → 403 ORG_FORBIDDEN (25 ms)
+  任务 D：completeTask 同任务并发完成
+    √ 8 个并发请求仅一次非幂等成功，其余确定性幂等；任务 done，审计仅一条 (217 ms)
+
+Test Suites: 1 passed, 1 total
+Tests:       4 passed, 4 total
+Snapshots:   0 total
+Time:        11.975 s
+Ran all test suites within paths "__tests__\gl-closure01-completetask.integration.test.js".

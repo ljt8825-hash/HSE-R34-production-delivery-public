@@ -1,0 +1,141 @@
+{
+  "task": "HSE-GO-LIVE-FINAL-ACCEPTANCE-RECHECK-01",
+  "generatedAt": "2027-01-02T17:50:00+08:00",
+  "finalHead": "6a8889649e1d0484aa800010bfd473417ada8596",
+  "finalTree": "75ae5b66c65ed1cd53a1af283094761b604ee0b4",
+  "finalParent": "f1517b8996484d9effd83282116a7981562f5d5e",
+  "baseline": {
+    "head": "f1517b8996484d9effd83282116a7981562f5d5e",
+    "tree": "69b27da1382cf8d293670369d9e6658b9858dd98",
+    "parent": "a622f43a5c79b543365ce56ffa913827f7ab2fd4"
+  },
+  "changedFiles": 17,
+  "diffStat": "17 files changed, 1663 insertions(+), 437 deletions(-)",
+  "environment": {
+    "os": "Windows 11 (local)",
+    "node": "C:\\Program Files\\nodejs\\node.exe",
+    "postgres": "127.0.0.1:55437 isolated local test cluster (postgres trust)",
+    "productionTouched": false
+  },
+  "runs": [
+    {
+      "id": "full-jest",
+      "boundHead": "6a8889649e1d0484aa800010bfd473417ada8596",
+      "cwd": "server",
+      "command": "node node_modules/jest/bin/jest.js --runInBand --ci",
+      "log": "TEST-LOGS/final-jest-full.log",
+      "exitFile": "TEST-LOGS/final-jest-full.exit.txt",
+      "exitCode": 0,
+      "result": "182 suites passed / 182 total; 3004 tests passed / 3004 total; 0 failed; 0 skipped",
+      "duration": "153.18 s"
+    },
+    {
+      "id": "authoritative-hazard-pg-e2e",
+      "boundHead": "6a8889649e1d0484aa800010bfd473417ada8596",
+      "cwd": "server",
+      "env": "NODE_ENV=test ALLOW_INTEGRATION_TESTS=true DB_HOST=127.0.0.1 DB_PORT=55437 DB_USER=postgres DB_NAME=test_recheck_a_01 DB_PASSWORD=<local placeholder>",
+      "command": "node node_modules/jest/bin/jest.js --config jest.integration.config.js --runInBand --ci --runTestsByPath __tests__/final-recheck-authoritative-hazard-loop.integration.test.js",
+      "log": "TEST-LOGS/final-hazard-authoritative-pg-e2e.log",
+      "exitCode": 0,
+      "result": "12 tests passed / 12 total; dedicated RUN_ID accounts; residual 0 in A task inventory"
+    },
+    {
+      "id": "legacy-write-410-integration",
+      "boundHead": "6a8889649e1d0484aa800010bfd473417ada8596",
+      "cwd": "server",
+      "command": "node node_modules/jest/bin/jest.js --config jest.integration.config.js --runInBand --ci --runTestsByPath __tests__/ac01-c-legacy-write-closure.integration.test.js",
+      "log": "TEST-LOGS/final-legacy-write-410-integration.log",
+      "exitCode": 0,
+      "result": "22 tests passed / 22 total; 20 legacy/unsafe write routes 410 LEGACY_HAZARD_WRITE_DISABLED; before/after table snapshot unchanged"
+    },
+    {
+      "id": "safety-overview-api-e2e",
+      "boundHead": "6a8889649e1d0484aa800010bfd473417ada8596",
+      "command": "node scripts/api-e2e.cjs (working/final-c)",
+      "database": "test_recheck_c_01",
+      "log": "TASK-EVIDENCE/D/api-e2e.log",
+      "resultJson": "TASK-EVIDENCE/D/api-e2e-result.json",
+      "exitCode": 0,
+      "result": "24/24 PASS; residual {hazards:0,hazardRecord:0,rectification:0,reviewRecord:0,users:0}; stats total=6,open=5,closed=1,overdue=1,orgAttributed=4,orgUnattributed=2; byStatus 2/2/1/1; byReviewResult pass=2,fail=1; byLevel 一般4/较大1/重大1; period=2"
+    },
+    {
+      "id": "safety-overview-browser-e2e",
+      "boundHead": "6a8889649e1d0484aa800010bfd473417ada8596",
+      "command": "Express 5800 (test_recheck_c_01) + Vite 5299 -> node scripts/seed-browser.cjs -> browser-e2e.cjs -> cleanup-browser.cjs -> verify-residual.cjs",
+      "log": "TASK-EVIDENCE/D/browser-e2e.log",
+      "resultJson": "TASK-EVIDENCE/D/browser-e2e-result.json",
+      "screenshots": ["SCREENSHOTS/01-overview-top.png", "SCREENSHOTS/02-overview-stats.png", "SCREENSHOTS/03-overview-after-refresh.png"],
+      "exitCode": 0,
+      "result": "19/19 PASS; Console errors 0; PageErrors 0; network failures/4xx 0; residual all 0; self-started Express/Vite stopped and ports 5800/5299 released"
+    },
+    {
+      "id": "completetask-concurrency-integration",
+      "boundHead": "6a8889649e1d0484aa800010bfd473417ada8596",
+      "database": "test_ac01_d_01",
+      "command": "node node_modules/jest/bin/jest.js --config jest.integration.config.js --runInBand --ci --runTestsByPath __tests__/gl-closure01-completetask.integration.test.js",
+      "log": "TEST-LOGS/final-d-completetask-integration.log",
+      "exitCode": 0,
+      "result": "4 tests passed / 4 total (success/idempotency, cross-org forbidden, 8-way concurrency single audit)"
+    },
+    {
+      "id": "mobile-idempotency-integration",
+      "boundHead": "6a8889649e1d0484aa800010bfd473417ada8596",
+      "database": "test_gl_accel02_ab",
+      "command": "node node_modules/jest/bin/jest.js --config jest.integration.config.js --runInBand --ci --runTestsByPath __tests__/gl-accel02-mobile-write.idempotency.integration.test.js",
+      "log": "TEST-LOGS/final-mobile-idempotency-integration.log",
+      "exitCode": 0,
+      "result": "7 tests passed / 7 total (default-disabled four write paths + cross-user idempotency concurrency)"
+    },
+    {
+      "id": "role-scope-integration",
+      "boundHead": "6a8889649e1d0484aa800010bfd473417ada8596",
+      "database": "test_gl_accel02_c",
+      "command": "node node_modules/jest/bin/jest.js --config jest.integration.config.js --runInBand --ci --runTestsByPath __tests__/goLive02RoleScope.integration.test.js",
+      "log": "TEST-LOGS/final-role-scope-integration.log",
+      "exitCode": 0,
+      "result": "30 tests passed / 30 total"
+    },
+    {
+      "id": "tls-pg-integration",
+      "boundHead": "6a8889649e1d0484aa800010bfd473417ada8596",
+      "database": "test_gl_accel02_c",
+      "command": "GO_LIVE03_TLS_PG=1 ... jest.integration.config.js --runTestsByPath __tests__/goLive03DbTls.pg.integration.test.js",
+      "log": "TEST-LOGS/final-tls-pg-integration.log",
+      "exitCode": 0,
+      "result": "9 tests passed / 9 total (TLS verify-full/verify-ca/require TLSv1.2+, no plaintext fallback)"
+    },
+    {
+      "id": "migration-fresh-idempotent-rollback",
+      "boundHead": "6a8889649e1d0484aa800010bfd473417ada8596",
+      "command": "official server/scripts/local-test-bootstrap.ps1 -Reset on empty test_recheck_d_fresh; node working/final-d-verify2.cjs",
+      "log": "TEST-LOGS/final-d-migrations.json",
+      "bootstrapLog": "TEST-LOGS/final-d-bootstrap-fresh.log",
+      "exitCode": 0,
+      "result": "fresh official bootstrap 70 steps OK, ledger 11 versions SHA all match, tables 212 (199 base + 13 bootstrap training/pending objects), views 13; second run formal chain applied 0, ledger/counts unchanged; failing transaction rolled back with no dirty table; down 006 -> ledger 10, audit table kept, reapply 006 -> ledger 11 and counts match"
+    },
+    {
+      "id": "typescript-typecheck",
+      "boundHead": "6a8889649e1d0484aa800010bfd473417ada8596",
+      "cwd": "安全看板vben/apps/web-naive",
+      "command": "vue-tsc --noEmit --skipLibCheck",
+      "log": "TEST-LOGS/final-ts-typecheck.log",
+      "compare": "TEST-LOGS/final-ts-compare.json",
+      "exitCode": 2,
+      "result": "229 historical errors equal to baseline 229; new errors ignoring line/column = 0; removed = 0; substantiveEqual=true"
+    },
+    {
+      "id": "source-push-and-remote-verify",
+      "command": "gh api Git Data API (blobs -> tree -> commit -> PATCH ref fast-forward); node working/verify-hse-source-remote.cjs",
+      "logs": ["TEST-LOGS/final-push-hse-source-gh-api.log", "TEST-LOGS/final-source-remote-verify.json"],
+      "exitCode": 0,
+      "result": "remote branch ref = local HEAD 6a888964; tree 75ae5b66 match; parent f1517b89 match; 17/17 changed files full blob bytes equal; HSE main unchanged dfb6b9c0"
+    }
+  ],
+  "notRun": [
+    "production PostgreSQL connection / production backup-restore drill",
+    "production Linux/systemd deployment, Nginx, TLS production certs",
+    "production release approval, deployment and traffic switch",
+    "real Feishu sync in production",
+    "full vue-tsc clean (historical baseline still 229 errors; 0 new)"
+  ]
+}

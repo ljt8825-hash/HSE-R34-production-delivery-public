@@ -1,0 +1,80 @@
+{
+  "startedAt": "2027-01-02T09:37:22.150Z",
+  "head": "6a8889649e1d0484aa800010bfd473417ada8596",
+  "repo": "F:\\hse-production-acceleration-03\\worktrees\\go-live-acceleration-03",
+  "port": 55437,
+  "databases": {
+    "fresh": "test_recheck_d_fresh",
+    "idem": "test_recheck_d_idem",
+    "fail": "test_recheck_d_fail",
+    "rollback": "test_recheck_d_rollback"
+  },
+  "scenarios": {
+    "fresh": {
+      "description": "official local-test-bootstrap.ps1 -Reset on empty isolated database",
+      "ledgerCount": 11,
+      "versions": [
+        "001",
+        "005",
+        "006",
+        "007",
+        "008",
+        "009",
+        "010",
+        "011",
+        "012",
+        "013",
+        "014"
+      ],
+      "shaAllMatch": true,
+      "counts": {
+        "tables": 212,
+        "views": 13,
+        "indexes": 979,
+        "foreignKeys": 58,
+        "checkConstraints": 1442,
+        "triggers": 22,
+        "sequences": 194
+      }
+    },
+    "idempotent": {
+      "secondRunApplied": [],
+      "secondRunAppliedCount": 0,
+      "noOp": true,
+      "ledgerUnchanged": true,
+      "countsUnchanged": true,
+      "ledgerCount": 11
+    },
+    "failRollback": {
+      "failureMessage": "relation \"public.__no_such_table_xyz\" does not exist",
+      "rolledBack": true,
+      "dirtyTablePersisted": false,
+      "countsUnchanged": true,
+      "ledgerCount": 11
+    },
+    "down006AndReapply": {
+      "ledgerBefore": 11,
+      "downResult": {
+        "version": "006",
+        "status": "rolled_back"
+      },
+      "ledgerAfterDown": 10,
+      "auditTableKept": true,
+      "reapplyVersions": [
+        "006"
+      ],
+      "ledgerAfterReapply": 11,
+      "countsAfter": {
+        "tables": 212,
+        "views": 13,
+        "indexes": 979,
+        "foreignKeys": 58,
+        "checkConstraints": 1442,
+        "triggers": 22,
+        "sequences": 194
+      },
+      "countsMatchBefore": true
+    }
+  },
+  "finishedAt": "2027-01-02T09:37:45.797Z"
+}

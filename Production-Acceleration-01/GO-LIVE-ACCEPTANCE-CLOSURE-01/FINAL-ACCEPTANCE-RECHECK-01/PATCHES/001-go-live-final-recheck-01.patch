@@ -1,0 +1,3097 @@
+diff --git a/server/__tests__/ac01-c-legacy-write-closure.integration.test.js b/server/__tests__/ac01-c-legacy-write-closure.integration.test.js
+index 9e13e5f2..9d85e26a 100644
+--- a/server/__tests__/ac01-c-legacy-write-closure.integration.test.js
++++ b/server/__tests__/ac01-c-legacy-write-closure.integration.test.js
+@@ -80,15 +80,24 @@ const RECT_WRITES = [
+   ['delete', '/api/hse/hazard-rectification/reviews/1'],
+ ];
+ 
++const CLOSED_BRANCH_BODY = {
++  task_id: 1, employee_id: 2, item_name: 'recheck-b-closed-branch',
++  inspection_time: '2026-12-01T08:00:00Z', result: 'fail', is_hazard_detected: true,
++};
++
+ const INSP_WRITES = [
+-  ['post', '/api/hse/employee/inspection-center/hazard-records'],
+-  ['put', '/api/hse/employee/inspection-center/hazard-records/1'],
+-  ['put', '/api/hse/employee/inspection-center/hazard-records/1/assign'],
+-  ['put', '/api/hse/employee/inspection-center/hazard-records/1/complete'],
+-  ['put', '/api/hse/employee/inspection-center/hazard-records/1/review'],
+-  ['put', '/api/hse/employee/inspection-center/hazard-records/1/close'],
+-  ['delete', '/api/hse/employee/inspection-center/hazard-records/1'],
+-  ['put', '/api/hse/employee/inspection-center/hazard-records/1/confirm'],
++  ['post', '/api/hse/employee/inspection-center/hazard-records', {}],
++  ['put', '/api/hse/employee/inspection-center/hazard-records/1', {}],
++  ['put', '/api/hse/employee/inspection-center/hazard-records/1/assign', {}],
++  ['put', '/api/hse/employee/inspection-center/hazard-records/1/complete', {}],
++  ['put', '/api/hse/employee/inspection-center/hazard-records/1/review', {}],
++  ['put', '/api/hse/employee/inspection-center/hazard-records/1/close', {}],
++  ['delete', '/api/hse/employee/inspection-center/hazard-records/1', {}],
++  ['put', '/api/hse/employee/inspection-center/hazard-records/1/confirm', {}],
++  // 任务 B 收口：旧台账创建/自动建隐患两条旁路（带触发 410 守卫的旧隐患标记入参）
++  ['post', '/api/hse/employee/inspection-center/hazard-records/from-inspection',
++    { record_id: 101, description: 'recheck-b', responsible_id: 9001, deadline_date: '2026-12-31' }],
++  ['post', '/api/hse/employee/inspection-center/inspection-records', CLOSED_BRANCH_BODY],
+ ];
+ 
+ // 任务 C GAP-1：风险点→隐患自动生成联动收口（risk-control 直写 hazards 旁路）
+@@ -96,12 +105,13 @@ const GH_WRITES = [
+   ['post', '/api/risk-control/R0001/generate-hazard'],
+ ];
+ 
+-const ALL_WRITES = [...RECT_WRITES, ...INSP_WRITES, ...GH_WRITES];
++// 统一为三元组，避免 Jest test.each 对二元组把第三参解释为 done 回调（导致 .send(done) 挂起）。
++const ALL_WRITES = [...RECT_WRITES, ...INSP_WRITES, ...GH_WRITES].map(([method, route, body]) => [method, route, body || {}]);
+ 
+ describe('任务C 旧写入口收口（真实 PG，业务表零变化）', () => {
+-  test.each(ALL_WRITES)('%s %s → 410 LEGACY_HAZARD_WRITE_DISABLED', async (method, route) => {
++  test.each(ALL_WRITES)('%s %s → 410 LEGACY_HAZARD_WRITE_DISABLED', async (method, route, body) => {
+     const before = await snapshotCounts(client);
+-    const res = await request(app)[method](route).send({});
++    const res = await request(app)[method](route).send(body || {});
+     expect(res.status).toBe(410);
+     expect(res.body).toMatchObject({ success: false, code: 'LEGACY_HAZARD_WRITE_DISABLED' });
+     const after = await snapshotCounts(client);
+@@ -110,8 +120,8 @@ describe('任务C 旧写入口收口（真实 PG，业务表零变化）', () =>
+ 
+   test('调用前后权威表与全部旧台账行数快照一致', async () => {
+     const before = await snapshotCounts(client);
+-    for (const [method, route] of ALL_WRITES) {
+-      await request(app)[method](route).send({});
++    for (const [method, route, body] of ALL_WRITES) {
++      await request(app)[method](route).send(body || {});
+     }
+     const after = await snapshotCounts(client);
+     expect(after).toEqual(before);
+diff --git a/server/__tests__/final-recheck-authoritative-hazard-loop.integration.test.js b/server/__tests__/final-recheck-authoritative-hazard-loop.integration.test.js
+new file mode 100644
+index 00000000..430c87aa
+--- /dev/null
++++ b/server/__tests__/final-recheck-authoritative-hazard-loop.integration.test.js
+@@ -0,0 +1,691 @@
++/**
++ * 隐患权威闭环 —— 真实 PostgreSQL 正向 E2E 集成测试（HSE-GO-LIVE-FINAL-ACCEPTANCE-RECHECK-01 / WP-A）
++ *
++ * 仅由 jest.integration.config.js 收集（ALLOW_INTEGRATION_TESTS=true、NODE_ENV=test、隔离 test_* 库门控）。
++ * 目标库固定 test_recheck_a_01（127.0.0.1:55437，trust，postgres），禁止连接任何生产库。
++ *
++ * 覆盖（全部走真实 Express app：express.json() + /api/auth 真实登录 + authMiddleware +
++ * /api/hazards 真实路由 + hazardService；不 mock hazardService，不 mock DB）：
++ *   1. production A 通过真实 POST /api/hazards 创建隐患，服务端落定 responsible_dept_id=A，状态 discovered；
++ *   2. 真实 rectify（discovered → processing）、submit-review（processing → pending_review）；
++ *   3. 本轮 RUN_ID 专用复查用户（role admin）真实 review（pass），落库 reviewer_id / review_result / review_date；
++ *      - 请求体冒用 reviewerId 必须拒绝，且 hazards 无变化、无新增 audit/version；
++ *      - 缺失认证身份必须拒绝（401；service 直接无 req.user 同样 fail-closed 拒绝且无写入）；
++ *   4. 本轮 RUN_ID 专用关闭用户（role hse_manager）真实 close，status=closed；审计 user_id/username 与实际登录人一致，
++ *      请求体伪造 operatorId/closerId/userId/username 不得影响真实审计身份；
++ *   5. 非法状态关闭/复查、未复查 pass 关闭、重复关闭、重复复查必须拒绝，无额外状态/审计/版本；
++ *   6. 跨组织：production B 对组织 A 的隐患 detail/rectify/submit-review 必须 403 且表零变化；
++ *   7. 事务一致性：同一 hazard 的 hazards 当前行、hazard_versions 各 change_type 行数与 changed_by、
++ *      sys_operation_log 各 action 行数/user_id/username/detail 同事务一致，无重复/缺失；
++ *   8. 异常注入回滚：触发器在 close/review 审计 INSERT 时抛错，请求失败后状态/复查字段保持操作前值，
++ *      无半成品 version/audit；移除触发器后重试成功。测试结束清理触发器/函数与全部 RUN_ID 数据。
++ *
++ * 测试用户/组织/员工/隐患/审计均带唯一 RUN_ID；afterAll 按 RUN_ID 精确清理并核验残留为 0。
++ */
++const request = require('supertest');
++const express = require('express');
++const bcrypt = require('bcryptjs');
++const db = require('../config/db');
++const { pool } = db;
++const { authMiddleware } = require('../middleware/auth');
++const hazardService = require('../services/hazardService');
++
++const EXPECTED_DB = 'test_recheck_a_01';
++const RUN_ID = `RCA-A-${Date.now()}`;
++const PASSWORD = 'Hse@2026Test';
++
++let app;
++let tokens = {};
++let ids = {
++  users: {},
++  employees: [],
++  org: {},
++  hazards: {},
++};
++
++function buildApp() {
++  const instance = express();
++  instance.use(express.json());
++  instance.use('/api/auth', require('../routes/auth'));
++  instance.use('/api', authMiddleware);
++  instance.use('/api/hazards', require('../routes/hazards'));
++  return instance;
++}
++
++async function login(username) {
++  const res = await request(app).post('/api/auth/login').send({ username, password: PASSWORD });
++  expect(res.status).toBe(200);
++  expect(res.body.success).toBe(true);
++  return `Bearer ${res.body.data.token}`;
++}
++
++async function todayDate() {
++  const r = await pool.query('SELECT CURRENT_DATE::text AS d');
++  return String(r.rows[0].d).slice(0, 10);
++}
++
++async function rowOf(hazardId) {
++  const r = await pool.query(
++    `SELECT *, hazard_date::text AS hazard_date_text, review_date::text AS review_date_text,
++            rectify_date::text AS rectify_date_text, deadline_date::text AS deadline_date_text
++     FROM hazards WHERE id = $1 AND is_deleted = false`,
++    [hazardId]
++  );
++  return r.rows[0] || null;
++}
++
++async function versionCounts(hazardId) {
++  const r = await pool.query(
++    `SELECT change_type, count(*)::int AS n, array_agg(DISTINCT changed_by) AS changed_by
++     FROM hazard_versions WHERE hazard_id = $1 GROUP BY change_type`,
++    [hazardId]
++  );
++  const out = {};
++  for (const row of r.rows) out[row.change_type] = { n: row.n, changed_by: row.changed_by };
++  return out;
++}
++
++async function auditRows(hazardId) {
++  const r = await pool.query(
++    `SELECT id, user_id, username, action, module, status_code, detail, description
++     FROM sys_operation_log WHERE module = 'hazards' AND detail->>'hazardId' = $1
++     ORDER BY id`,
++    [String(hazardId)]
++  );
++  return r.rows;
++}
++
++async function auditCountByAction(hazardId, action) {
++  const r = await pool.query(
++    `SELECT count(*)::int AS n FROM sys_operation_log
++     WHERE module = 'hazards' AND action = $2 AND detail->>'hazardId' = $1`,
++    [hazardId, action]
++  );
++  return r.rows[0].n;
++}
++
++async function createOrgUnit(suffix) {
++  const r = await pool.query(
++    `INSERT INTO hse_org_unit (org_name, org_type, org_code, org_path, level, status, is_deleted)
++     VALUES ($1, 'town_center', $2, $3, 3, 'active', false) RETURNING id`,
++    [`${RUN_ID}-单位${suffix}`, `${RUN_ID}-${suffix}`, `/${RUN_ID}/${suffix}`]
++  );
++  return Number(r.rows[0].id);
++}
++
++async function createEmployeeWithOrg(suffix, orgUnitId) {
++  const e = await pool.query(
++    'INSERT INTO employee (employee_code, name, is_deleted) VALUES ($1, $2, false) RETURNING id',
++    [`${RUN_ID}-${suffix}`, `${RUN_ID}员工${suffix}`]
++  );
++  const employeeId = Number(e.rows[0].id);
++  await pool.query(
++    `INSERT INTO employee_assignment (employee_id, org_unit_id, position_id, is_current, status, is_primary, start_date, is_deleted)
++     VALUES ($1, $2, (SELECT id FROM position WHERE COALESCE(is_deleted,false) = false ORDER BY id LIMIT 1), TRUE, 'active', TRUE, CURRENT_DATE, false)`,
++    [employeeId, orgUnitId]
++  );
++  return employeeId;
++}
++
++async function createUser(username, role, employeeId) {
++  const passwordHash = await bcrypt.hash(PASSWORD, 10);
++  const r = await pool.query(
++    `INSERT INTO users (username, password_hash, real_name, role, department, is_active, is_deleted, employee_id)
++     VALUES ($1, $2, $3, $4, $5, true, false, $6) RETURNING id, username, role`,
++    [username, passwordHash, `${RUN_ID}测试账号`, role, `${RUN_ID}部`, employeeId || null]
++  );
++  return r.rows[0];
++}
++
++async function createHazardAs(token, body) {
++  return request(app)
++    .post('/api/hazards')
++    .set({ Authorization: token })
++    .send(body);
++}
++
++beforeAll(async () => {
++  await db.testConnection();
++  const dbName = await pool.query('SELECT current_database() AS name');
++  expect(dbName.rows[0].name).toBe(EXPECTED_DB);
++
++  app = buildApp();
++
++  // 先清理历史 RUN_ID 残留（防御性）
++  await cleanup();
++
++  // 两个独立组织与 production 账号
++  ids.org.A = await createOrgUnit('A');
++  ids.org.B = await createOrgUnit('B');
++  ids.empA = await createEmployeeWithOrg('A', ids.org.A);
++  ids.empB = await createEmployeeWithOrg('B', ids.org.B);
++  ids.employees = [ids.empA, ids.empB];
++
++  const userA = await createUser(`${RUN_ID}-prod-a`, 'production', ids.empA);
++  const userB = await createUser(`${RUN_ID}-prod-b`, 'production', ids.empB);
++  ids.users.A = userA;
++  ids.users.B = userB;
++
++  // 本轮 RUN_ID 专用复查用户（admin）与关闭用户（hse_manager），均 bcrypt 真实密码 + 真实登录
++  const reviewer = await createUser(`${RUN_ID}-reviewer`, 'admin', null);
++  const closer = await createUser(`${RUN_ID}-closer`, 'hse_manager', null);
++  ids.users.Reviewer = reviewer;
++  ids.users.Closer = closer;
++
++  // 真实登录（全部为本轮 RUN_ID 专用账号，不依赖 stage1 种子账号）
++  tokens.reviewer = await login(reviewer.username);
++  tokens.closer = await login(closer.username);
++  tokens.prodA = await login(userA.username);
++  tokens.prodB = await login(userB.username);
++});
++
++afterAll(async () => {
++  await cleanup();
++  // 残留核验
++  const leftHaz = await pool.query('SELECT count(*)::int AS n FROM hazards WHERE description LIKE $1', [`${RUN_ID}%`]);
++  expect(leftHaz.rows[0].n).toBe(0);
++  const leftUsers = await pool.query('SELECT count(*)::int AS n FROM users WHERE username LIKE $1', [`${RUN_ID}%`]);
++  expect(leftUsers.rows[0].n).toBe(0);
++  const leftEmp = await pool.query('SELECT count(*)::int AS n FROM employee WHERE name LIKE $1', [`${RUN_ID}%`]);
++  expect(leftEmp.rows[0].n).toBe(0);
++  const leftLogs = await pool.query(
++    "SELECT count(*)::int AS n FROM sys_operation_log WHERE module = 'hazards' AND (username LIKE $1 OR description LIKE $1)",
++    [`${RUN_ID}%`]
++  );
++  expect(leftLogs.rows[0].n).toBe(0);
++  const leftEvents = await pool.query("SELECT count(*)::int AS n FROM hse_events WHERE title LIKE $1", [`${RUN_ID}%`]);
++  expect(leftEvents.rows[0].n).toBe(0);
++  const leftAttempts = await pool.query("SELECT count(*)::int AS n FROM login_attempts WHERE username LIKE $1", [`${RUN_ID}%`]);
++  expect(leftAttempts.rows[0].n).toBe(0);
++  await pool.end();
++});
++
++async function cleanup() {
++  // 触发器/函数先清理（幂等）
++  await pool.query('DROP TRIGGER IF EXISTS trg_rca_a_close_fail ON sys_operation_log').catch(() => {});
++  await pool.query('DROP TRIGGER IF EXISTS trg_rca_a_review_fail ON sys_operation_log').catch(() => {});
++  await pool.query('DROP FUNCTION IF EXISTS rca_a_force_fail_close()').catch(() => {});
++  await pool.query('DROP FUNCTION IF EXISTS rca_a_force_fail_review()').catch(() => {});
++
++  const hazardIds = Object.values(ids.hazards).filter(Boolean);
++  const usernames = [
++    ids.users.A && ids.users.A.username,
++    ids.users.B && ids.users.B.username,
++    ids.users.Reviewer && ids.users.Reviewer.username,
++    ids.users.Closer && ids.users.Closer.username,
++  ].filter(Boolean);
++  if (hazardIds.length) {
++    await pool.query('DELETE FROM hazard_versions WHERE hazard_id = ANY($1::bigint[])', [hazardIds]);
++    await pool.query('DELETE FROM hazard_attachments WHERE hazard_id = ANY($1::bigint[])', [hazardIds]);
++    await pool.query("DELETE FROM sys_operation_log WHERE module = 'hazards' AND detail->>'hazardId' = ANY($1::text[])", [hazardIds.map(String)]);
++    await pool.query("DELETE FROM hse_events WHERE source_table = 'hazards' AND source_id = ANY($1::bigint[])", [hazardIds]);
++    await pool.query('DELETE FROM hazards WHERE id = ANY($1::bigint[])', [hazardIds]);
++  }
++  // hse_events 异步同步兜底：标题携带 RUN_ID 前缀
++  await pool.query("DELETE FROM hse_events WHERE title LIKE $1", [`${RUN_ID}%`]).catch(() => {});
++  // create 审计 detail 不带 hazardId，按本 RUN_ID 登录账号兜底清理
++  if (usernames.length) {
++    await pool.query("DELETE FROM sys_operation_log WHERE module = 'hazards' AND username = ANY($1::text[])", [usernames]);
++  }
++  if (ids.employees && ids.employees.length) {
++    await pool.query('DELETE FROM employee_assignment WHERE employee_id = ANY($1::bigint[])', [ids.employees]);
++    await pool.query('DELETE FROM employee WHERE id = ANY($1::bigint[])', [ids.employees]);
++  }
++  if (usernames.length) {
++    await pool.query('DELETE FROM login_attempts WHERE username = ANY($1::text[])', [usernames]);
++    await pool.query('DELETE FROM users WHERE username = ANY($1::text[])', [usernames]);
++  }
++}
++
++describe('隐患权威闭环真实 PG E2E', () => {
++  test('1. production A 创建隐患：服务端落定归属 A，状态 discovered', async () => {
++    const res = await createHazardAs(tokens.prodA, {
++      description: `${RUN_ID}-正向闭环隐患`,
++      measure: '更换破损井盖并设置警示',
++      checkDate: '2027-01-02',
++      // 请求体伪造归属，服务端必须忽略
++      responsible_dept_id: ids.org.B,
++      responsibleDeptId: ids.org.B,
++    });
++    expect(res.status).toBe(200);
++    expect(res.body.success).toBe(true);
++    const hazardId = res.body.data.id;
++    ids.hazards.H1 = hazardId;
++
++    const row = await rowOf(hazardId);
++    expect(Number(row.responsible_dept_id)).toBe(ids.org.A);
++    expect(row.status).toBe('discovered');
++    expect(row.hazard_date_text).toBe('2027-01-02');
++    expect(row.description).toBe(`${RUN_ID}-正向闭环隐患`);
++  });
++
++  test('2. rectify：discovered → processing，同事务写入履历与审计（操作人=prodA）', async () => {
++    const H1 = ids.hazards.H1;
++    const res = await request(app)
++      .put(`/api/hazards/${H1}/rectify`)
++      .set({ Authorization: tokens.prodA })
++      .send({ rectification: `${RUN_ID}已完成整改`, correctorId: ids.empA });
++    expect(res.status).toBe(200);
++    expect(res.body.success).toBe(true);
++
++    const row = await rowOf(H1);
++    expect(row.status).toBe('processing');
++    expect(row.rectification).toBe(`${RUN_ID}已完成整改`);
++    expect(Number(row.corrector_id)).toBe(ids.empA);
++
++    const versions = await versionCounts(H1);
++    expect(versions.rectify.n).toBe(1);
++    expect(versions.rectify.changed_by).toContain(ids.users.A.username);
++    expect(versions.status_change.n).toBe(1);
++
++    const audits = await auditRows(H1);
++    const rectifyAudit = audits.find((a) => a.action === 'rectify');
++    expect(rectifyAudit).toBeDefined();
++    expect(Number(rectifyAudit.user_id)).toBe(ids.users.A.id);
++    expect(rectifyAudit.username).toBe(ids.users.A.username);
++    expect(rectifyAudit.module).toBe('hazards');
++    expect(rectifyAudit.status_code).toBe(200);
++    expect(rectifyAudit.detail.previousStatus).toBe('discovered');
++    expect(rectifyAudit.detail.nextStatus).toBe('processing');
++  });
++
++  test('3. submit-review：processing → pending_review，清空上一轮复查痕迹', async () => {
++    const H1 = ids.hazards.H1;
++    const res = await request(app)
++      .put(`/api/hazards/${H1}/submit-review`)
++      .set({ Authorization: tokens.prodA })
++      .send({});
++    expect(res.status).toBe(200);
++    expect(res.body.success).toBe(true);
++    expect(res.body.data.status).toBe('pending_review');
++
++    const row = await rowOf(H1);
++    expect(row.status).toBe('pending_review');
++    expect(row.reviewer_id).toBeNull();
++    expect(row.review_result).toBeNull();
++    expect(row.review_date).toBeNull();
++
++    const versions = await versionCounts(H1);
++    expect(versions.submit_review.n).toBe(1);
++    expect(versions.status_change.n).toBe(2);
++    expect(await auditCountByAction(H1, 'submit_review')).toBe(1);
++  });
++
++  test('4. 复查冒用 reviewerId（填他人 id）必须拒绝，且 hazards/version/audit 零变化', async () => {
++    const H1 = ids.hazards.H1;
++    const before = await rowOf(H1);
++    const beforeVersions = await versionCounts(H1);
++    const beforeAudits = await auditRows(H1);
++
++    const res = await request(app)
++      .put(`/api/hazards/${H1}/review`)
++      .set({ Authorization: tokens.reviewer })
++      .send({ reviewResult: 'pass', reviewerId: ids.users.Closer.id });
++    expect(res.status).toBe(200);
++    expect(res.body.success).toBe(false);
++    expect(res.body.code).toBe(-3);
++
++    const after = await rowOf(H1);
++    expect(Number(after.responsible_dept_id)).toBe(Number(before.responsible_dept_id));
++    expect(after.status).toBe(before.status);
++    expect(after.reviewer_id).toBeNull();
++    expect(after.review_result).toBeNull();
++    expect(after.review_date).toBeNull();
++
++    const afterVersions = await versionCounts(H1);
++    expect(JSON.stringify(afterVersions)).toBe(JSON.stringify(beforeVersions));
++    const afterAudits = await auditRows(H1);
++    expect(afterAudits.length).toBe(beforeAudits.length);
++  });
++
++  test('5. 缺失认证身份复查：路由层 401；service 层无 req.user 同样 fail-closed 且无写入', async () => {
++    const H1 = ids.hazards.H1;
++    // 5a. 无 Authorization 头 → authMiddleware 401
++    const noAuth = await request(app)
++      .put(`/api/hazards/${H1}/review`)
++      .send({ reviewResult: 'pass' });
++    expect(noAuth.status).toBe(401);
++    expect(noAuth.body.code).toBe(401);
++
++    const before = await rowOf(H1);
++    const beforeVersions = await versionCounts(H1);
++    const beforeAuditN = (await auditRows(H1)).length;
++
++    // 5b. service 直接调用，req 无 user（fail-closed）
++    const direct = await hazardService.review({ id: H1 }, { reviewResult: 'pass' }, {});
++    expect(direct.__t).toBe('json');
++    expect(direct.error).toBeDefined();
++    expect(direct.error.code).toBe(-3);
++
++    const after = await rowOf(H1);
++    expect(after.status).toBe(before.status);
++    expect(after.reviewer_id).toBeNull();
++    expect(after.review_result).toBeNull();
++    expect(after.review_date).toBeNull();
++    expect(JSON.stringify(await versionCounts(H1))).toBe(JSON.stringify(beforeVersions));
++    expect((await auditRows(H1)).length).toBe(beforeAuditN);
++  });
++
++  test('6. RUN_ID 专用复查用户（admin）真实复查 pass：落库 reviewer_id / review_result=pass / review_date=今天', async () => {
++    const H1 = ids.hazards.H1;
++    const res = await request(app)
++      .put(`/api/hazards/${H1}/review`)
++      .set({ Authorization: tokens.reviewer })
++      .send({ reviewResult: 'pass', reviewNote: `${RUN_ID}复查合格` });
++    expect(res.status).toBe(200);
++    expect(res.body.success).toBe(true);
++
++    const row = await rowOf(H1);
++    expect(Number(row.reviewer_id)).toBe(ids.users.Reviewer.id);
++    expect(row.review_result).toBe('pass');
++    expect(row.status).toBe('pending_review');
++    expect(row.review_date_text).toBe(await todayDate());
++
++    const versions = await versionCounts(H1);
++    expect(versions.review.n).toBe(1);
++    expect(versions.review.changed_by).toContain(ids.users.Reviewer.username);
++    expect(versions.status_change.n).toBe(3);
++
++    const audits = await auditRows(H1);
++    const reviewAudit = audits.find((a) => a.action === 'review');
++    expect(reviewAudit).toBeDefined();
++    expect(Number(reviewAudit.user_id)).toBe(ids.users.Reviewer.id);
++    expect(reviewAudit.username).toBe(ids.users.Reviewer.username);
++    expect(reviewAudit.status_code).toBe(200);
++    expect(reviewAudit.detail.reviewResult).toBe('pass');
++    expect(Number(reviewAudit.detail.reviewerId)).toBe(ids.users.Reviewer.id);
++  });
++
++  test('7. 跨组织：production B 对组织 A 的隐患 detail/rectify/submit-review 必须 403 且零变化', async () => {
++    const H1 = ids.hazards.H1;
++    const before = await rowOf(H1);
++
++    const detail = await request(app).get(`/api/hazards/${H1}`).set({ Authorization: tokens.prodB });
++    expect(detail.status).toBe(403);
++
++    const rectify = await request(app)
++      .put(`/api/hazards/${H1}/rectify`)
++      .set({ Authorization: tokens.prodB })
++      .send({ rectification: `${RUN_ID}越权整改` });
++    expect(rectify.status).toBe(403);
++
++    const submit = await request(app)
++      .put(`/api/hazards/${H1}/submit-review`)
++      .set({ Authorization: tokens.prodB })
++      .send({});
++    expect(submit.status).toBe(403);
++
++    const after = await rowOf(H1);
++    expect(after.status).toBe(before.status);
++    expect(Number(after.responsible_dept_id)).toBe(Number(before.responsible_dept_id));
++    expect(Number(after.reviewer_id)).toBe(Number(before.reviewer_id));
++    expect(after.review_result).toBe(before.review_result);
++    // 跨组织操作不得新增审计/版本
++    expect(await auditCountByAction(H1, 'rectify')).toBe(1);
++    expect(await auditCountByAction(H1, 'submit_review')).toBe(1);
++  });
++
++  test('8. RUN_ID 专用关闭用户（hse_manager）正式关闭 closed；审计身份=实际登录人，伪造 operatorId/closerId/username 不生效', async () => {
++    const H1 = ids.hazards.H1;
++    const res = await request(app)
++      .put(`/api/hazards/${H1}/close`)
++      .set({ Authorization: tokens.closer })
++      .send({
++        closeNote: `${RUN_ID}正式关闭`,
++        // 请求体伪造身份字段，服务端必须全部忽略
++        operatorId: ids.users.Reviewer.id,
++        closerId: ids.users.Reviewer.id,
++        userId: ids.users.Reviewer.id,
++        username: ids.users.Reviewer.username,
++      });
++    expect(res.status).toBe(200);
++    expect(res.body.success).toBe(true);
++
++    const row = await rowOf(H1);
++    expect(row.status).toBe('closed');
++
++    const versions = await versionCounts(H1);
++    expect(versions.close.n).toBe(1);
++    expect(versions.close.changed_by).toContain(ids.users.Closer.username);
++    expect(versions.status_change.n).toBe(4);
++
++    const audits = await auditRows(H1);
++    const closeAudit = audits.find((a) => a.action === 'close');
++    expect(closeAudit).toBeDefined();
++    expect(Number(closeAudit.user_id)).toBe(ids.users.Closer.id);
++    expect(closeAudit.username).toBe(ids.users.Closer.username);
++    expect(closeAudit.module).toBe('hazards');
++    expect(closeAudit.status_code).toBe(200);
++    expect(closeAudit.detail.nextStatus).toBe('closed');
++    expect(Number(closeAudit.detail.reviewerId)).toBe(ids.users.Reviewer.id);
++    // 伪造身份不得落到审计
++    expect(closeAudit.username).not.toBe(ids.users.Reviewer.username);
++  });
++
++  test('9. 非法状态守卫：discovered 直接 close/review、未复查 pass close、重复 close、重复 review 均拒绝', async () => {
++    // 9a. 新建 H2（discovered）：close / review 必须拒绝
++    const created2 = await createHazardAs(tokens.prodA, {
++      description: `${RUN_ID}-非法状态守卫隐患`,
++      measure: '状态机守卫用例',
++      checkDate: '2027-01-02',
++    });
++    expect(created2.status).toBe(200);
++    expect(created2.body.success).toBe(true);
++    const H2 = created2.body.data.id;
++    ids.hazards.H2 = H2;
++
++    const closeDiscovered = await request(app)
++      .put(`/api/hazards/${H2}/close`)
++      .set({ Authorization: tokens.closer })
++      .send({});
++    expect(closeDiscovered.body.success).toBe(false);
++    expect(closeDiscovered.body.code).toBe(-3);
++
++    const reviewDiscovered = await request(app)
++      .put(`/api/hazards/${H2}/review`)
++      .set({ Authorization: tokens.reviewer })
++      .send({ reviewResult: 'pass' });
++    expect(reviewDiscovered.body.success).toBe(false);
++    expect(reviewDiscovered.body.code).toBe(-3);
++
++    // rectify → processing
++    const rectify2 = await request(app)
++      .put(`/api/hazards/${H2}/rectify`)
++      .set({ Authorization: tokens.prodA })
++      .send({ rectification: `${RUN_ID}守卫用例整改` });
++    expect(rectify2.body.success).toBe(true);
++
++    // processing 状态 close（未复查 pass）必须拒绝
++    const closeProcessing = await request(app)
++      .put(`/api/hazards/${H2}/close`)
++      .set({ Authorization: tokens.closer })
++      .send({});
++    expect(closeProcessing.body.success).toBe(false);
++    expect(closeProcessing.body.code).toBe(-3);
++
++    // processing 状态 review 必须拒绝
++    const reviewProcessing = await request(app)
++      .put(`/api/hazards/${H2}/review`)
++      .set({ Authorization: tokens.reviewer })
++      .send({ reviewResult: 'pass' });
++    expect(reviewProcessing.body.success).toBe(false);
++    expect(reviewProcessing.body.code).toBe(-3);
++
++    const row2 = await rowOf(H2);
++    expect(row2.status).toBe('processing');
++    expect(await auditCountByAction(H2, 'close')).toBe(0);
++    expect(await auditCountByAction(H2, 'review')).toBe(0);
++
++    // 9b. H1 已 closed：重复 close、重复 review 必须拒绝
++    const H1 = ids.hazards.H1;
++    const dupClose = await request(app)
++      .put(`/api/hazards/${H1}/close`)
++      .set({ Authorization: tokens.closer })
++      .send({});
++    expect(dupClose.body.success).toBe(false);
++    expect(dupClose.body.code).toBe(-3);
++
++    const dupReview = await request(app)
++      .put(`/api/hazards/${H1}/review`)
++      .set({ Authorization: tokens.reviewer })
++      .send({ reviewResult: 'pass' });
++    expect(dupReview.body.success).toBe(false);
++    expect(dupReview.body.code).toBe(-3);
++
++    expect(await auditCountByAction(H1, 'close')).toBe(1);
++    expect(await auditCountByAction(H1, 'review')).toBe(1);
++    const v1 = await versionCounts(H1);
++    expect(v1.close.n).toBe(1);
++    expect(v1.review.n).toBe(1);
++  });
++
++  test('10. 异常注入回滚：close 审计 INSERT 抛错 → 事务整体回滚，无半成品；移除触发器后重试成功', async () => {
++    // 10a. 准备 H3：创建 → 整改 → 提交复查 → 复查 pass（待关闭）
++    const created3 = await createHazardAs(tokens.prodA, {
++      description: `${RUN_ID}-关闭回滚隐患`,
++      measure: '回滚注入用例',
++      checkDate: '2027-01-02',
++    });
++    const H3 = created3.body.data.id;
++    ids.hazards.H3 = H3;
++    await request(app).put(`/api/hazards/${H3}/rectify`).set({ Authorization: tokens.prodA }).send({ rectification: `${RUN_ID}回滚用例整改` });
++    await request(app).put(`/api/hazards/${H3}/submit-review`).set({ Authorization: tokens.prodA }).send({});
++    await request(app)
++      .put(`/api/hazards/${H3}/review`)
++      .set({ Authorization: tokens.reviewer })
++      .send({ reviewResult: 'pass' });
++
++    const eligible = await rowOf(H3);
++    expect(eligible.status).toBe('pending_review');
++    expect(eligible.review_result).toBe('pass');
++    expect(Number(eligible.reviewer_id)).toBe(ids.users.Reviewer.id);
++
++    // 10b. 安装触发器：close 审计命中本隐患时抛错（DDL 不支持绑定参数，H3 为库内自增整数，安全内联）
++    await pool.query(`
++      CREATE OR REPLACE FUNCTION rca_a_force_fail_close() RETURNS trigger
++      LANGUAGE plpgsql AS $$
++      BEGIN
++        IF NEW.action = 'close' AND NEW.detail->>'hazardId' = '${H3}' THEN
++          RAISE EXCEPTION 'RCA-A injected close failure for hazard %', NEW.detail->>'hazardId';
++        END IF;
++        RETURN NEW;
++      END $$;
++    `);
++    await pool.query('CREATE TRIGGER trg_rca_a_close_fail BEFORE INSERT ON sys_operation_log FOR EACH ROW EXECUTE FUNCTION rca_a_force_fail_close()');
++
++    const before = await rowOf(H3);
++    const closeInjected = await request(app)
++      .put(`/api/hazards/${H3}/close`)
++      .set({ Authorization: tokens.closer })
++      .send({ closeNote: `${RUN_ID}将回滚的关闭` });
++    // 事务内抛错由 controller 归一为 error(-1)，HTTP 200；不允许出现半成品提交
++    expect(closeInjected.body.success).toBe(false);
++
++    const after = await rowOf(H3);
++    expect(after.status).toBe('pending_review');
++    expect(after.review_result).toBe('pass');
++    expect(Number(after.reviewer_id)).toBe(Number(before.reviewer_id));
++    expect(after.review_date_text).toBe(before.review_date_text);
++    expect(await auditCountByAction(H3, 'close')).toBe(0);
++    const v3 = await versionCounts(H3);
++    expect(v3.close).toBeUndefined();
++
++    // 10c. 移除触发器后重试关闭成功
++    await pool.query('DROP TRIGGER trg_rca_a_close_fail ON sys_operation_log');
++    const retry = await request(app)
++      .put(`/api/hazards/${H3}/close`)
++      .set({ Authorization: tokens.closer })
++      .send({ closeNote: `${RUN_ID}移除触发器后正式关闭` });
++    expect(retry.status).toBe(200);
++    expect(retry.body.success).toBe(true);
++    const closed = await rowOf(H3);
++    expect(closed.status).toBe('closed');
++    expect(await auditCountByAction(H3, 'close')).toBe(1);
++  });
++
++  test('11. 异常注入回滚：review 审计 INSERT 抛错 → 回滚，复查痕迹保持空；移除触发器后复查成功', async () => {
++    const created4 = await createHazardAs(tokens.prodA, {
++      description: `${RUN_ID}-复查回滚隐患`,
++      measure: '复查回滚用例',
++      checkDate: '2027-01-02',
++    });
++    const H4 = created4.body.data.id;
++    ids.hazards.H4 = H4;
++    await request(app).put(`/api/hazards/${H4}/rectify`).set({ Authorization: tokens.prodA }).send({ rectification: `${RUN_ID}复查回滚整改` });
++    await request(app).put(`/api/hazards/${H4}/submit-review`).set({ Authorization: tokens.prodA }).send({});
++
++    const pending = await rowOf(H4);
++    expect(pending.status).toBe('pending_review');
++    expect(pending.reviewer_id).toBeNull();
++    expect(pending.review_result).toBeNull();
++
++    await pool.query(`
++      CREATE OR REPLACE FUNCTION rca_a_force_fail_review() RETURNS trigger
++      LANGUAGE plpgsql AS $$
++      BEGIN
++        IF NEW.action = 'review' AND NEW.detail->>'hazardId' = '${H4}' THEN
++          RAISE EXCEPTION 'RCA-A injected review failure for hazard %', NEW.detail->>'hazardId';
++        END IF;
++        RETURN NEW;
++      END $$;
++    `);
++    await pool.query('CREATE TRIGGER trg_rca_a_review_fail BEFORE INSERT ON sys_operation_log FOR EACH ROW EXECUTE FUNCTION rca_a_force_fail_review()');
++
++    const reviewInjected = await request(app)
++      .put(`/api/hazards/${H4}/review`)
++      .set({ Authorization: tokens.reviewer })
++      .send({ reviewResult: 'pass' });
++    expect(reviewInjected.body.success).toBe(false);
++
++    const after = await rowOf(H4);
++    expect(after.status).toBe('pending_review');
++    expect(after.reviewer_id).toBeNull();
++    expect(after.review_result).toBeNull();
++    expect(after.review_date).toBeNull();
++    expect(await auditCountByAction(H4, 'review')).toBe(0);
++    const v4 = await versionCounts(H4);
++    expect(v4.review).toBeUndefined();
++
++    await pool.query('DROP TRIGGER trg_rca_a_review_fail ON sys_operation_log');
++    const retry = await request(app)
++      .put(`/api/hazards/${H4}/review`)
++      .set({ Authorization: tokens.reviewer })
++      .send({ reviewResult: 'pass' });
++    expect(retry.body.success).toBe(true);
++    const reviewed = await rowOf(H4);
++    expect(reviewed.review_result).toBe('pass');
++    expect(Number(reviewed.reviewer_id)).toBe(ids.users.Reviewer.id);
++    expect(await auditCountByAction(H4, 'review')).toBe(1);
++  });
++
++  test('12. H1 终态一致性：版本履历与审计记录与业务状态逐项对齐', async () => {
++    const H1 = ids.hazards.H1;
++    const row = await rowOf(H1);
++    expect(row.status).toBe('closed');
++
++    const versions = await versionCounts(H1);
++    expect(versions.rectify.n).toBe(1);
++    expect(versions.submit_review.n).toBe(1);
++    expect(versions.review.n).toBe(1);
++    expect(versions.close.n).toBe(1);
++    expect(versions.status_change.n).toBe(4);
++    expect(versions.rectify.changed_by).toContain(ids.users.A.username);
++    expect(versions.submit_review.changed_by).toContain(ids.users.A.username);
++    expect(versions.review.changed_by).toContain(ids.users.Reviewer.username);
++    expect(versions.close.changed_by).toContain(ids.users.Closer.username);
++
++    const audits = await auditRows(H1);
++    const byAction = {};
++    for (const a of audits) byAction[a.action] = a;
++    expect(Object.keys(byAction).sort()).toEqual(['close', 'rectify', 'review', 'submit_review']);
++    expect(byAction.rectify.username).toBe(ids.users.A.username);
++    expect(byAction.submit_review.username).toBe(ids.users.A.username);
++    expect(byAction.review.username).toBe(ids.users.Reviewer.username);
++    expect(byAction.close.username).toBe(ids.users.Closer.username);
++    for (const a of audits) {
++      expect(a.module).toBe('hazards');
++      expect(a.status_code).toBe(200);
++      expect(a.detail.hazardId).toBe(String(H1));
++    }
++  });
++});
+diff --git a/server/__tests__/inspectionCenterService.unit.test.js b/server/__tests__/inspectionCenterService.unit.test.js
+index f46680a4..abd716e9 100644
+--- a/server/__tests__/inspectionCenterService.unit.test.js
++++ b/server/__tests__/inspectionCenterService.unit.test.js
+@@ -4,8 +4,9 @@
+  * 覆盖（均在 main 基线上的真实缺陷，本分支最小修复）：
+  * 1. VALID_INSPECTION_FREQUENCIES 未声明 → createInspectionPlan 必 ReferenceError 500（基线缺陷）；
+  * 2. generateInspectionTasks 对 jsonb 已解析数组再 JSON.parse → SyntaxError（基线缺陷）；
+- * 3. createInspectionRecord 三段写无事务（红线：数据写操作必须有事务保护）→ 现须走
+- *    pool.connect + BEGIN/COMMIT，且不合格+发现问题时自动建隐患并回填 hazard_record_id；
++ * 3. createInspectionRecord 事务化（pool.connect + BEGIN/COMMIT）；任务 B 收口后，
++ *    不合格+发现隐患的旧台账自动建隐患分支 fail-closed（410，零 DB 访问），正常检查记录
++ *    （pass / fail 且未标记隐患）仍走事务写入 inspection_record 与任务计数；
+  * 4. countInspectionItems 安全计数（数组/字符串/非法串/null）。
+  *
+  * mock 约定：jest.mock('../config/db')（与 leaderDashboard.unit.test.js 同款），mockReset 于 beforeEach。
+@@ -152,37 +153,42 @@ describe('B线修复：createInspectionRecord 事务化', () => {
+     expect(c.release).toHaveBeenCalledTimes(1);
+   });
+ 
+-  test('不合格+发现问题：事务内自动建隐患、回填 hazard_record_id、累计任务计数', async () => {
++  test('不合格但未标记隐患：仍走事务写入 inspection_record 与任务计数，不建旧台账隐患', async () => {
+     pool.query.mockImplementation(withTaskExists((sql) => {
+       if (/INSERT INTO inspection_record/i.test(sql)) {
+         return Promise.resolve({ rows: [{ id: 501, result: 'fail' }], rowCount: 1 });
+       }
+-      if (/INSERT INTO hazard_record/i.test(sql)) {
+-        return Promise.resolve({ rows: [{ id: 9001 }], rowCount: 1 });
+-      }
+       return Promise.resolve({ rows: [], rowCount: 0 });
+     }));
+     const r = await svc.createInspectionRecord(
+-      { ...baseBody, result: 'fail', is_hazard_detected: true, comment: '灭火器失效' }, 1);
+-    // 返回行回填隐患 id（原实现只回填 DB，返回行不带）
+-    expect(r.row.hazard_record_id).toBe(9001);
++      { ...baseBody, result: 'fail', is_hazard_detected: false, comment: '灭火器待复核' }, 1);
++    expect(r.row.id).toBe(501);
+     const sqls = pool.query.mock.calls.map(([s]) => s);
+     expect(sqls.some((s) => /BEGIN/i.test(s))).toBe(true);
+-    expect(sqls.some((s) => /INSERT INTO hazard_record/i.test(s))).toBe(true);
+-    expect(sqls.some((s) => /UPDATE inspection_record SET hazard_record_id/i.test(s))).toBe(true);
+-    expect(sqls.filter((s) => /UPDATE inspection_task SET/i.test(s)).length).toBe(2);
++    expect(sqls.some((s) => /INSERT INTO hazard_record/i.test(s))).toBe(false);
++    expect(sqls.some((s) => /UPDATE inspection_record SET hazard_record_id/i.test(s))).toBe(false);
+     expect(sqls.some((s) => /COMMIT/i.test(s))).toBe(true);
+-    expect(sqls.some((s) => /ROLLBACK/i.test(s))).toBe(false);
++    const c = await client();
++    expect(c.release).toHaveBeenCalledTimes(1);
++  });
++
++  test('不合格+标记发现隐患：410 LEGACY_HAZARD_WRITE_DISABLED，零 DB 访问、不开事务', async () => {
++    const r = await svc.createInspectionRecord(
++      { ...baseBody, result: 'fail', is_hazard_detected: true, comment: '灭火器失效' }, 1);
++    expect(r.error).toBe(410);
++    expect(r.code).toBe('LEGACY_HAZARD_WRITE_DISABLED');
++    expect(pool.connect).not.toHaveBeenCalled();
++    expect(pool.query).not.toHaveBeenCalled();
+   });
+ 
+-  test('中途失败：ROLLBACK 并抛出，不留下中间态', async () => {
++  test('中途失败（正常 fail 未标记隐患）：ROLLBACK 并抛出，不留下中间态', async () => {
+     pool.query.mockImplementation(withTaskExists((sql) => {
+       if (/INSERT INTO inspection_record/i.test(sql)) {
+         return Promise.reject(new Error('insert boom'));
+       }
+       return Promise.resolve({ rows: [], rowCount: 0 });
+     }));
+-    await expect(svc.createInspectionRecord({ ...baseBody, result: 'fail', is_hazard_detected: true }, 1))
++    await expect(svc.createInspectionRecord({ ...baseBody, result: 'fail', is_hazard_detected: false }, 1))
+       .rejects.toThrow('insert boom');
+     const sqls = pool.query.mock.calls.map(([s]) => s);
+     expect(sqls.some((s) => /ROLLBACK/i.test(s))).toBe(true);
+diff --git a/server/__tests__/inspectionHazardClosure03.unit.test.js b/server/__tests__/inspectionHazardClosure03.unit.test.js
+index ce1b5c59..14d180e9 100644
+--- a/server/__tests__/inspectionHazardClosure03.unit.test.js
++++ b/server/__tests__/inspectionHazardClosure03.unit.test.js
+@@ -5,7 +5,7 @@
+  *  1. 整改提交状态守卫（已关闭/待复核/非法状态拒绝，且提示真实业务原因）
+  *  2. 复核状态守卫（未整改直接复核被拒绝；复核不通过退回整改中）
+  *  3. 关闭守卫（未通过复核/已关闭拒绝）
+- *  4. 手工“从检查记录创建隐患”同步任务发现问题计数（列表/详情/统计一致）
++ *  4. 任务 B 收口：“从检查记录创建隐患”旧台账入口 410 fail-closed，零 pool/零计数写入
+  *  5. 检查记录回读携带 linked_hazard_missing（关联隐患已删除的脏数据标记）
+  *  6. 任务隐患列表回读来源检查记录（JOIN inspection_record）
+  */
+@@ -156,7 +156,7 @@ describe('关闭 closeHazardRecord 状态守卫', () => {
+   });
+ });
+ 
+-describe('手工关联隐患与任务计数一致', () => {
++describe('从检查记录创建隐患入口已 410 收口', () => {
+   const baseBody = {
+     record_id: 101,
+     description: '灭火器压力不足',
+@@ -164,36 +164,13 @@ describe('手工关联隐患与任务计数一致', () => {
+     deadline_date: '2026-12-31',
+   };
+ 
+-  test('创建关联隐患后同步 inspection_task.hazards_found_count', async () => {
+-    pool.query.mockImplementation((sql) => {
+-      if (/FROM inspection_record[\s\S]*FOR UPDATE/i.test(sql)) {
+-        return Promise.resolve({
+-          rows: [{ id: 101, hazard_record_id: null, task_id: 7, employee_id: 2, position_id: 3, item_name: '灭火器', item_category: 'fire', inspection_location: '仓库' }],
+-        });
+-      }
+-      if (/INSERT INTO hazard_record/i.test(sql)) return Promise.resolve({ rows: [{ id: 77, hazard_code: 'HD-NEW' }] });
+-      return Promise.resolve({ rows: [] });
+-    });
+-    const r = await svc.createHazardRecordFromInspection(baseBody, 9);
+-    expect(r.error).toBeUndefined();
+-    const sqls = pool.query.mock.calls.map(([sql]) => sql);
+-    expect(sqls.some((s) => /UPDATE inspection_task SET hazards_found_count = COALESCE\(hazards_found_count, 0\) \+ 1/i.test(s))).toBe(true);
+-  });
+-
+-  test('重复关联同一记录 → error -4，不新增隐患、不重复计数', async () => {
+-    pool.query.mockImplementation((sql) => {
+-      if (/FROM inspection_record[\s\S]*FOR UPDATE/i.test(sql)) {
+-        return Promise.resolve({ rows: [{ id: 101, hazard_record_id: 55, task_id: 7 }] });
+-      }
+-      if (/FROM hazard_record/i.test(sql)) return Promise.resolve({ rows: [{ id: 55, hazard_code: 'HD-055' }] });
+-      return Promise.resolve({ rows: [] });
+-    });
++  test('任何入参 → 410 LEGACY_HAZARD_WRITE_DISABLED，零 pool.connect / 零 SQL / 零计数写入', async () => {
+     const r = await svc.createHazardRecordFromInspection(baseBody, 9);
+-    expect(r.error).toBe(-4);
+-    expect(r.message).toContain('HD-055');
+-    const sqls = pool.query.mock.calls.map(([sql]) => sql);
+-    expect(sqls.some((s) => /INSERT INTO hazard_record/i.test(s))).toBe(false);
+-    expect(sqls.some((s) => /UPDATE inspection_task SET hazards_found_count/i.test(s))).toBe(false);
++    expect(r.error).toBe(410);
++    expect(r.code).toBe('LEGACY_HAZARD_WRITE_DISABLED');
++    expect(r.message).toContain('/api/hazards');
++    expect(pool.connect).not.toHaveBeenCalled();
++    expect(pool.query).not.toHaveBeenCalled();
+   });
+ });
+ 
+diff --git a/server/__tests__/inspectionHazardLink02.unit.test.js b/server/__tests__/inspectionHazardLink02.unit.test.js
+index 0474193f..28c5723d 100644
+--- a/server/__tests__/inspectionHazardLink02.unit.test.js
++++ b/server/__tests__/inspectionHazardLink02.unit.test.js
+@@ -2,11 +2,11 @@
+  * 专项检查 → 隐患关联 — 单元测试（C线 · SPECIAL-HAZARD-02）
+  *
+  * 覆盖：
+- *  1. 同一检查记录已关联隐患时，createHazardRecordFromInspection 拒绝重复创建（error -4）
+- *  2. 首次创建隐患：事务内 INSERT hazard_record + 回填 inspection_record.hazard_record_id
+- *  3. 已关联隐患的记录不得通过 updateInspectionRecord 取消“发现隐患”标记
+- *  4. 未关联隐患的记录不得直接把 is_hazard_detected 改为 true（必须先建立关联）
+- *  5. 检查记录列表/详情 JOIN hazard_record，返回关联隐患编号与整改状态
++ *  1. 任务 B 收口：createHazardRecordFromInspection 旧台账创建入口 410 fail-closed，
++ *     零 pool 访问、零业务表写入，引导改走 /api/hazards 权威台账；
++ *  2. 已关联隐患的记录不得通过 updateInspectionRecord 取消“发现隐患”标记
++ *  3. 未关联隐患的记录不得直接把 is_hazard_detected 改为 true（必须先建立关联）
++ *  4. 检查记录列表/详情 JOIN hazard_record（只读），返回关联隐患编号与整改状态
+  */
+ jest.mock('../config/db', () => {
+   const mockQuery = jest.fn().mockResolvedValue({ rows: [], rowCount: 0 });
+@@ -28,7 +28,7 @@ beforeEach(() => {
+   pool.connect.mockResolvedValue({ query: pool.query, release: jest.fn() });
+ });
+ 
+-describe('createHazardRecordFromInspection 防重复创建', () => {
++describe('createHazardRecordFromInspection 旧台账创建入口已 410 收口', () => {
+   const baseBody = {
+     record_id: 101,
+     description: '灭火器压力不足',
+@@ -36,49 +36,21 @@ describe('createHazardRecordFromInspection 防重复创建', () => {
+     deadline_date: '2026-12-31',
+   };
+ 
+-  test('记录已关联隐患 → error -4，且不执行 INSERT', async () => {
+-    pool.query.mockImplementation((sql) => {
+-      if (/FROM inspection_record[\s\S]*FOR UPDATE/i.test(sql)) {
+-        return Promise.resolve({ rows: [{ id: 101, hazard_record_id: 55, task_id: 1, employee_id: 2 }] });
+-      }
+-      if (/FROM hazard_record/i.test(sql)) {
+-        return Promise.resolve({ rows: [{ id: 55, hazard_code: 'HD-055' }] });
+-      }
+-      return Promise.resolve({ rows: [] });
+-    });
++  test('任何入参 → 410 LEGACY_HAZARD_WRITE_DISABLED，零 pool.connect / 零 SQL / 零业务表写入', async () => {
+     const r = await svc.createHazardRecordFromInspection(baseBody, 1);
+-    expect(r.error).toBe(-4);
+-    expect(r.message).toContain('HD-055');
+-    expect(r.hazard_record_id).toBe(55);
+-    expect(pool.query.mock.calls.some(([sql]) => /INSERT INTO hazard_record/i.test(sql))).toBe(false);
+-  });
+-
+-  test('首次创建 → 事务内建隐患并回填 hazard_record_id', async () => {
+-    pool.query.mockImplementation((sql) => {
+-      if (/FROM inspection_record[\s\S]*FOR UPDATE/i.test(sql)) {
+-        return Promise.resolve({ rows: [{ id: 101, hazard_record_id: null, task_id: 1, employee_id: 2, position_id: 3, item_name: '灭火器', item_category: 'fire', inspection_location: '仓库' }] });
+-      }
+-      if (/INSERT INTO hazard_record/i.test(sql)) {
+-        return Promise.resolve({ rows: [{ id: 77, hazard_code: 'HD-NEW' }] });
+-      }
+-      return Promise.resolve({ rows: [] });
+-    });
+-    const r = await svc.createHazardRecordFromInspection(baseBody, 9);
+-    expect(r.error).toBeUndefined();
+-    expect(r.row.id).toBe(77);
+-    const sqls = pool.query.mock.calls.map(([sql]) => sql);
+-    expect(sqls.some((s) => /UPDATE inspection_record SET is_hazard_detected = true, hazard_record_id/i.test(s))).toBe(true);
+-    expect(sqls).toContain('BEGIN');
+-    expect(sqls).toContain('COMMIT');
++    expect(r.error).toBe(410);
++    expect(r.code).toBe('LEGACY_HAZARD_WRITE_DISABLED');
++    expect(r.message).toContain('/api/hazards');
++    expect(pool.connect).not.toHaveBeenCalled();
++    expect(pool.query).not.toHaveBeenCalled();
+   });
+ 
+-  test('检查记录不存在 → error -2', async () => {
+-    pool.query.mockImplementation((sql) => {
+-      if (/FROM inspection_record[\s\S]*FOR UPDATE/i.test(sql)) return Promise.resolve({ rows: [] });
+-      return Promise.resolve({ rows: [] });
+-    });
+-    const r = await svc.createHazardRecordFromInspection(baseBody, 1);
+-    expect(r.error).toBe(-2);
++  test('缺少必填字段也先走收口守卫，不做旧台账业务校验', async () => {
++    const r = await svc.createHazardRecordFromInspection({ record_id: 101 }, 1);
++    expect(r.error).toBe(410);
++    expect(r.code).toBe('LEGACY_HAZARD_WRITE_DISABLED');
++    expect(pool.connect).not.toHaveBeenCalled();
++    expect(pool.query).not.toHaveBeenCalled();
+   });
+ });
+ 
+diff --git a/server/__tests__/lineB-special-inspection-hazard-chain.unit.test.js b/server/__tests__/lineB-special-inspection-hazard-chain.unit.test.js
+index f6b5578b..25ddcf66 100644
+--- a/server/__tests__/lineB-special-inspection-hazard-chain.unit.test.js
++++ b/server/__tests__/lineB-special-inspection-hazard-chain.unit.test.js
+@@ -1,12 +1,11 @@
+ /**
+- * LINE B · 专项检查问题→既有隐患链单测（inspectionCenterService）
++ * LINE B · 专项检查问题→隐患链单测（inspectionCenterService）
+  *
+- * 断言真实 SQL 契约：
+- *  - 检查记录写入 inspection_record；不合格且 is_hazard_detected 时写入 hazard_record
+- *  - 隐患走既有 hazard_record 状态机（status='open'），未新建第二张问题表/第二套状态机
+- *  - 三段写在同一个 BEGIN/COMMIT 事务中，失败 ROLLBACK，不留下中间态
+- *  - 非法 task_id 在写库前 fail-closed
+- * 全部 mock config/db，零真实连接。
++ * 任务 B 收口后断言：
++ *  - 不合格且 is_hazard_detected 的旧台账自动建隐患分支 410 fail-closed，零 pool/零 SQL；
++ *  - 正常检查记录（pass / fail 且未标记隐患）仍走 BEGIN/COMMIT 事务写 inspection_record 与计数；
++ *  - 未新建第二张问题表/第二套状态机；非法 task_id 在写库前 fail-closed；
++ *  - 写库失败 ROLLBACK，不留下中间态。全部 mock config/db，零真实连接。
+  */
+ jest.mock('../config/db', () => {
+   const mockQuery = jest.fn().mockResolvedValue({ rows: [], rowCount: 0 });
+@@ -35,50 +34,58 @@ beforeEach(() => {
+   pool.connect.mockClear();
+ });
+ 
+-test('不合格检查记录走既有 hazard_record 链路，且三段写在同一事务', async () => {
++test('不合格+标记隐患：旧台账自动建隐患分支 410 收口，零 pool 访问、零 SQL、零回填', async () => {
++  const r = await svc.createInspectionRecord({
++    task_id: 321,
++    plan_id: 41,
++    employee_id: 1001,
++    inspection_time: '2026-12-03 10:00:00',
++    item_name: 'B-灭火器压力检查',
++    item_category: 'fire',
++    result: 'fail',
++    is_hazard_detected: true,
++    comment: 'B-压力不足',
++  }, 9);
++
++  expect(r.error).toBe(410);
++  expect(r.code).toBe('LEGACY_HAZARD_WRITE_DISABLED');
++  expect(r.message).toContain('/api/hazards');
++  expect(pool.connect).not.toHaveBeenCalled();
++  expect(pool.query).not.toHaveBeenCalled();
++  expect(client.query).not.toHaveBeenCalled();
++  // 不存在第二套问题状态机：不写自定义问题表
++  expect(client.query.mock.calls.length).toBe(0);
++});
++
++test('不合格但未标记隐患：正常事务写 inspection_record 与任务计数，不建旧台账隐患', async () => {
+   pool.query.mockResolvedValueOnce({ rows: [{ id: 321 }] }); // 任务存在校验
+   client.query.mockImplementation(async (sql) => {
+     const s = String(sql);
+     if (s.includes('INSERT INTO inspection_record')) {
+       return { rows: [{ id: 801, task_id: 321, result: 'fail' }] };
+     }
+-    if (s.includes('INSERT INTO hazard_record')) {
+-      return { rows: [{ id: 901 }] };
+-    }
+     return { rows: [], rowCount: 0 };
+   });
+ 
+   const r = await svc.createInspectionRecord({
+     task_id: 321,
+-    plan_id: 41,
+     employee_id: 1001,
+     inspection_time: '2026-12-03 10:00:00',
+     item_name: 'B-灭火器压力检查',
+-    item_category: 'fire',
+     result: 'fail',
+-    is_hazard_detected: true,
+-    hazard_level: 'medium',
+-    hazard_department_id: 5,
+-    hazard_responsible_id: 1002,
+-    hazard_deadline: '2026-12-10',
+-    comment: 'B-压力不足',
++    is_hazard_detected: false,
++    comment: 'B-待复核',
+   }, 9);
+ 
+   expect(r.error).toBeUndefined();
+-  expect(r.row.hazard_record_id).toBe(901);
++  expect(r.row.id).toBe(801);
+   const sqls = client.query.mock.calls.map((c) => String(c[0]));
+   expect(sqls[0]).toContain('BEGIN');
+   expect(sqls.some((s) => s.includes('INSERT INTO inspection_record'))).toBe(true);
+-  expect(sqls.some((s) => s.includes('INSERT INTO hazard_record'))).toBe(true);
+-  // status 走参数化绑定，断言参数中存在既有隐患初始状态 'open'
+-  const hazardCall = client.query.mock.calls.find((c) => String(c[0]).includes('INSERT INTO hazard_record'));
+-  expect(hazardCall[1]).toContain('open');
+-  expect(sqls.some((s) => s.includes('SET hazard_record_id'))).toBe(true); // 回填关联
+-  expect(sqls.some((s) => s.includes('hazards_found_count'))).toBe(true);
++  expect(sqls.some((s) => s.includes('INSERT INTO hazard_record'))).toBe(false);
++  expect(sqls.some((s) => s.includes('SET hazard_record_id'))).toBe(false);
+   expect(sqls[sqls.length - 1]).toContain('COMMIT');
+   expect(client.release).toHaveBeenCalled();
+-  // 不存在第二套问题状态机：只写既有 hazard_record，不写自定义问题表
+-  expect(sqls.some((s) => /INSERT INTO (inspection_problem|special_problem|issue)/i.test(s))).toBe(false);
+ });
+ 
+ test('任务不存在时 fail-closed，且不开启事务', async () => {
+diff --git a/server/__tests__/recheck-b-legacy-closure-controller.unit.test.js b/server/__tests__/recheck-b-legacy-closure-controller.unit.test.js
+new file mode 100644
+index 00000000..89e6d086
+--- /dev/null
++++ b/server/__tests__/recheck-b-legacy-closure-controller.unit.test.js
+@@ -0,0 +1,98 @@
++'use strict';
++
++/**
++ * 任务 B（FINAL-ACCEPTANCE-RECHECK-01）：两条旧台账写旁路 controller 层 410 收口契约
++ *
++ * 覆盖（纯 mock，零真实连接）：
++ *  1. POST /inspection-records —— 不合格+标记隐患的旧台账自动建隐患分支：
++ *     service 返回 410 描述符后，controller 必须返回真实 HTTP 410 + LEGACY_HAZARD_WRITE_DISABLED；
++ *  2. POST /hazard-records/from-inspection —— 旧台账创建入口：同样映射 HTTP 410；
++ *  3. 静态源码核验：from-inspection 路由在鉴权/权限之前绑定 LEGACY_HAZARD_CLOSED 守卫；
++ *     两个收口服务函数在任何 pool.connect/pool.query 之前返回 legacyWriteDisabled 描述符。
++ */
++const fs = require('fs');
++const path = require('path');
++
++jest.mock('../config/db', () => ({ isConnected: jest.fn(() => true), pool: { query: jest.fn(), connect: jest.fn() } }));
++jest.mock('../routes/audit', () => ({ auditLog: jest.fn() }));
++const mockService = {
++  createInspectionRecord: jest.fn(),
++  createHazardRecordFromInspection: jest.fn(),
++};
++jest.mock('../services/inspectionCenterService', () => mockService);
++
++const controller = require('../controllers/hse-inspection-center');
++
++function makeRes() {
++  const res = { statusCode: 200, body: null };
++  res.status = jest.fn((code) => { res.statusCode = code; return res; });
++  res.json = jest.fn((payload) => { res.body = payload; return res; });
++  return res;
++}
++
++describe('任务 B 旧台账写旁路 controller 层 410 映射', () => {
++  test('createInspectionRecord：service 410 描述符 → HTTP 410 + LEGACY_HAZARD_WRITE_DISABLED', async () => {
++    mockService.createInspectionRecord.mockResolvedValue({
++      error: 410,
++      code: 'LEGACY_HAZARD_WRITE_DISABLED',
++      message: '检查发现转旧台账隐患已收口，请在 /api/hazards 上报正式隐患。',
++    });
++    const req = { body: { task_id: 1, result: 'fail', is_hazard_detected: true }, user: { id: 9 } };
++    const res = makeRes();
++    await controller.createInspectionRecord(req, res);
++    expect(mockService.createInspectionRecord).toHaveBeenCalledTimes(1);
++    expect(res.status).toHaveBeenCalledWith(410);
++    expect(res.body.code).toBe('LEGACY_HAZARD_WRITE_DISABLED');
++    expect(res.body.success).toBe(false);
++    expect(res.body.message).toContain('/api/hazards');
++  });
++
++  test('createHazardRecordFromInspection：service 410 描述符 → HTTP 410 + LEGACY_HAZARD_WRITE_DISABLED', async () => {
++    mockService.createHazardRecordFromInspection.mockResolvedValue({
++      error: 410,
++      code: 'LEGACY_HAZARD_WRITE_DISABLED',
++      message: '从检查记录创建旧台账隐患已收口，请在 /api/hazards 上报正式隐患。',
++    });
++    const req = { body: { record_id: 101 }, user: { id: 9 } };
++    const res = makeRes();
++    await controller.createHazardRecordFromInspection(req, res);
++    expect(mockService.createHazardRecordFromInspection).toHaveBeenCalledTimes(1);
++    expect(res.status).toHaveBeenCalledWith(410);
++    expect(res.body.code).toBe('LEGACY_HAZARD_WRITE_DISABLED');
++    expect(res.body.success).toBe(false);
++  });
++
++  test('静态核验：两条收口路由在鉴权之前挂旧台账关闭守卫', () => {
++    const route = fs.readFileSync(
++      path.join(__dirname, '..', 'routes', 'hse-employee', 'inspection-center.js'), 'utf8');
++
++    const fromInspection = route
++      .split(/\r?\n/)
++      .find((l) => l.trim().startsWith('router.post') && l.includes('/hazard-records/from-inspection'));
++    expect(fromInspection).toBeDefined();
++    expect(fromInspection).toMatch(/LEGACY_HAZARD_CLOSED/);
++    expect(fromInspection.indexOf('LEGACY_HAZARD_CLOSED')).toBeLessThan(fromInspection.indexOf('requireRole'));
++
++    const records = route
++      .split(/\r?\n/)
++      .find((l) => l.trim().startsWith('router.post') && l.includes('/inspection-records'));
++    expect(records).toBeDefined();
++    expect(records).toMatch(/LEGACY_INSPECTION_HAZARD_CLOSED/);
++    expect(records.indexOf('LEGACY_INSPECTION_HAZARD_CLOSED')).toBeLessThan(records.indexOf('requireRole'));
++  });
++
++  test('静态核验：两个收口服务函数在 DB 访问前返回 legacyWriteDisabled 描述符', () => {
++    const svc = fs.readFileSync(
++      path.join(__dirname, '..', 'services', 'inspectionCenterService.js'), 'utf8');
++
++    const fromInspection = svc.match(/async function createHazardRecordFromInspection[\s\S]*?\n}/)[0];
++    expect(fromInspection).toMatch(/return legacyWriteDisabled\(/);
++    expect(fromInspection).not.toMatch(/pool\.connect\(|pool\.query\(/);
++
++    // createInspectionRecord 的 410 守卫必须位于 taskExists 查询之前
++    const guardLine = svc.split(/\r?\n/).findIndex((l) => l.includes('is_hazard_detected && result === \'fail\''));
++    const taskQueryLine = svc.split(/\r?\n/).findIndex((l) => l.includes('FROM inspection_task WHERE id = $1'));
++    expect(guardLine).toBeGreaterThanOrEqual(0);
++    expect(taskQueryLine).toBeGreaterThan(guardLine);
++  });
++});
+diff --git a/server/__tests__/recheck-b-legacy-ledger-write-audit.unit.test.js b/server/__tests__/recheck-b-legacy-ledger-write-audit.unit.test.js
+new file mode 100644
+index 00000000..1483cd40
+--- /dev/null
++++ b/server/__tests__/recheck-b-legacy-ledger-write-audit.unit.test.js
+@@ -0,0 +1,99 @@
++'use strict';
++
++/**
++ * 任务 B（FINAL-ACCEPTANCE-RECHECK-01）：隐患旧台账写路径静态收口审计
++ *
++ * 边界（基线 HEAD f1517b8996484d9effd83282116a7981562f5d5e）：
++ *  - 权威台账 hazards 的写入只允许走 services/hazardService.js 与受控桥接
++ *    services/inspectionHazardBridgeService.js（桥接仅写 hazards，旧表只读）；
++ *  - 旧台账 hazard_record / rectification_task / rectification_action / review_record
++ *    的写动词只允许出现在两个既有收口服务中，且其 HTTP 入口已被 legacyHazardWriteClosure
++ *    410 守卫拦截：
++ *      · services/hazardRectificationService.js
++ *      · services/inspectionCenterService.js（状态流转写入口；保留的检查→隐患暂存创建另见审计报告）
++ *  - 其余 routes / services / controllers / workers 不得出现旧台账写语句。
++ *
++ * 说明：本套件为静态结构审计，不连接数据库；真实 PG 零变化断言由 ac01-c 集成套件覆盖。
++ */
++const fs = require('fs');
++const path = require('path');
++
++const SERVER_ROOT = path.join(__dirname, '..');
++const SCAN_DIRS = ['routes', 'services', 'controllers', 'workers'];
++const LEGACY = ['hazard_record', 'rectification_task', 'rectification_action', 'review_record'];
++const WRITE_VERB = /\b(INSERT\s+INTO|UPDATE|DELETE\s+FROM|TRUNCATE|ON\s+CONFLICT)\b/i;
++
++// 允许出现旧台账写语句的既有收口服务（其路由层已挂 LEGACY_CLOSED 410 守卫）
++const ALLOWED_WRITE_FILES = new Set([
++  path.join(SERVER_ROOT, 'services', 'hazardRectificationService.js'),
++  path.join(SERVER_ROOT, 'services', 'inspectionCenterService.js'),
++]);
++
++function walk(dir, out = []) {
++  if (!fs.existsSync(dir)) return out;
++  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
++    const full = path.join(dir, e.name);
++    if (e.isDirectory()) {
++      if (['node_modules', '__tests__', 'test', 'tests', 'audit'].includes(e.name)) continue;
++      walk(full, out);
++    } else if (/\.js$/.test(e.name) && !/\.bak/i.test(e.name)) {
++      out.push(full);
++    }
++  }
++  return out;
++}
++
++function stripComments(src) {
++  return src
++    .replace(/\/\*[\s\S]*?\*\//g, '')
++    .replace(/(^|[^:])\/\/.*$/gm, '$1');
++}
++
++function legacyWriteLines(src) {
++  const lines = stripComments(src).split(/\r?\n/);
++  const hits = [];
++  lines.forEach((line, idx) => {
++    if (!WRITE_VERB.test(line)) return;
++    const tables = LEGACY.filter((t) => new RegExp(`\\b${t}\\b`, 'i').test(line));
++    if (tables.length) hits.push({ line: idx + 1, tables });
++  });
++  return hits;
++}
++
++describe('任务 B 旧台账写路径静态收口审计', () => {
++  test('除两个既有收口服务外，生产代码不存在旧台账写语句', () => {
++    const offenders = [];
++    for (const dir of SCAN_DIRS) {
++      for (const file of walk(path.join(SERVER_ROOT, dir))) {
++        if (ALLOWED_WRITE_FILES.has(file)) continue;
++        const hits = legacyWriteLines(fs.readFileSync(file, 'utf8'));
++        if (hits.length) {
++          offenders.push({ file: path.relative(SERVER_ROOT, file), hits });
++        }
++      }
++    }
++    expect(offenders).toEqual([]);
++  });
++
++  test('受控桥接 inspectionHazardBridgeService 不对旧台账执行写操作', () => {
++    const bridge = path.join(SERVER_ROOT, 'services', 'inspectionHazardBridgeService.js');
++    const hits = legacyWriteLines(fs.readFileSync(bridge, 'utf8'));
++    expect(hits).toEqual([]);
++  });
++
++  test('权威 hazardService 不直接写旧台账表', () => {
++    const hazard = path.join(SERVER_ROOT, 'services', 'hazardService.js');
++    const hits = legacyWriteLines(fs.readFileSync(hazard, 'utf8'));
++    expect(hits).toEqual([]);
++  });
++
++  test('既有收口路由源码：状态流转写入口绑定 LEGACY_CLOSED 守卫', () => {
++    const inspectionCenter = path.join(SERVER_ROOT, 'routes', 'hse-employee', 'inspection-center.js');
++    const rectification = path.join(SERVER_ROOT, 'routes', 'hse-hazard-rectification', 'main.js');
++    const riskControl = path.join(SERVER_ROOT, 'routes', 'risk-control', 'main.js');
++    for (const f of [inspectionCenter, rectification, riskControl]) {
++      const src = fs.readFileSync(f, 'utf8');
++      expect(src).toMatch(/legacyHazardWriteClosedMiddleware|LEGACY_CLOSED/);
++    }
++  });
++});
+diff --git a/server/__tests__/safetyOverview.unit.test.js b/server/__tests__/safetyOverview.unit.test.js
+index b88b3be7..5e0c59fa 100644
+--- a/server/__tests__/safetyOverview.unit.test.js
++++ b/server/__tests__/safetyOverview.unit.test.js
+@@ -1,7 +1,11 @@
+ /**
+- * 安全总览聚合服务 — 单元测试（HSE-SAFETY-OVERVIEW-REAL-IMPLEMENTATION-01）
++ * 安全总览聚合服务 — 单元测试（HSE-SAFETY-OVERVIEW-REAL-IMPLEMENTATION-01 / RECHECK-C 口径收口）
+  * 全部 mock 数据库（pool.query 按 SQL 精确分派），不接触真实库。覆盖：
+  *   - 正常聚合（各域 status=ok、BIGINT 字符串→Number、累计/本期分离）；
++ *   - 隐患域仅查询 public.hazards，绝不查询 hazard_record / rectification_task /
++ *     review_record；不输出 hazardRecord / rectification 当前统计域；
++ *   - 隐患 byStatus（discovered/processing/pending_review/closed）与 byReviewResult
++ *     （pass/fail）均由 hazards 当前行状态与 review_result 真实派生；
+  *   - 单域缺表(42P01)/缺列(42703) → schema_missing（可识别降级，非 0 伪装）；
+  *   - 单域非预期异常 → status=error（真实故障上浮，不吞错）；
+  *   - DB 离线 → 整体 error(-1)，绝不返回全 0 假正常；
+@@ -46,15 +50,9 @@ function mockQuery(dispatch) {
+ // 各域查询特征（与 safetyOverviewService.js 中 SQL 一一对应）
+ const P = {
+   probe: /^\s*SELECT 1\s*;?\s*$/, // FIX-01 WP-02 整体可用性探针
+-  hazardBase: /org_attributed/, // hazards 基数查询（含 org 归属计数）
++  hazardBase: /org_attributed/, // hazards 基数查询（含 org 归属/状态/复查结论计数）
+   hazardPeriod: /MIN\(hazard_date\)/,
+-  hazardLevel: /COALESCE\(hazard_level/, // hazards 分级分组
+-  recordBase: /review_pending/, // hazard_record 基数
+-  recordPeriod: /AS n FROM hazard_record/,
+-  rectBase: /overdue_cnt/, // rectification_task 基数
+-  rectStatus: /COALESCE\(status, '未定'\) AS k, COUNT\(\*\) AS v FROM rectification_task/,
+-  rectPeriod: /AS n FROM rectification_task/,
+-  reviewCount: /FROM review_record/,
++  hazardLevel: /risk_level/, // hazards 分级分组（risk_level）
+   inspBase: /need_rectification = '是'/,
+   inspPeriod: /MIN\(inspection_date\)/,
+   violBase: /AS total FROM violation_records/,
+@@ -74,17 +72,19 @@ const P = {
+   tIndicators: /FROM hse_target_contract_indicators/, // 已确认指标
+ };
+ 
++// 历史链表（RECHECK-C 收口后隐患域禁止再查）
++const LEGACY_TABLE_RE = /hazard_record|rectification_task|review_record/i;
++
+ const okRows = [
+   [P.probe, { rows: [{ '?column?': 1 }] }], // 探针默认通过
+-  [P.hazardBase, { rows: [{ total: '119', open_cnt: '59', closed_cnt: '60', overdue_cnt: '3', org_attributed: '17', org_unattributed: '102' }] }],
++  [P.hazardBase, { rows: [{
++    total: '119', open_cnt: '59', closed_cnt: '60', overdue_cnt: '3',
++    org_attributed: '17', org_unattributed: '102',
++    discovered_cnt: '20', processing_cnt: '18', pending_review_cnt: '21',
++    review_pass_cnt: '40', review_fail_cnt: '5',
++  }] }],
+   [P.hazardPeriod, { rows: [{ n: '12', first_date: '2026-03-05', last_date: '2026-03-20' }] }],
+   [P.hazardLevel, { rows: [{ k: '一般', v: '80' }, { k: '未定级', v: '39' }] }],
+-  [P.recordBase, { rows: [{ total: '13', open_cnt: '9', processing_cnt: '2', review_pending: '11', review_rejected: '2', closed_cnt: '0' }] }],
+-  [P.recordPeriod, { rows: [{ n: '3' }] }],
+-  [P.rectBase, { rows: [{ total: '7', overdue_cnt: '1', completed_cnt: '4' }] }],
+-  [P.rectStatus, { rows: [{ k: 'rejected', v: '2' }] }],
+-  [P.rectPeriod, { rows: [{ n: '1' }] }],
+-  [P.reviewCount, { rows: [{ n: '6' }] }],
+   [P.inspBase, { rows: [{ total: '2081', need_rectification: '19', no_rectification: '19' }] }],
+   [P.inspPeriod, { rows: [{ n: '12', first_date: '2026-11-01', last_date: '2026-11-21' }] }],
+   [P.violBase, { rows: [{ total: '2534' }] }],
+@@ -123,7 +123,7 @@ beforeEach(() => {
+ });
+ 
+ describe('safetyOverviewService.summary — 正常聚合', () => {
+-  test('各域 status=ok 且 BIGINT 字符串转 Number、累计/本期分离', async () => {
++  test('各域 status=ok 且 BIGINT 字符串转 Number、累计/本期分离；隐患仅来自 hazards', async () => {
+     mockQuery(defaultDispatch());
+     const r = await svc.summary({ year: 2026, month: 3 });
+     expect(r.__t).toBe('json');
+@@ -139,8 +139,15 @@ describe('safetyOverviewService.summary — 正常聚合', () => {
+     expect(payload.domains.hazard.cumulative.overdue).toBe(3);
+     expect(payload.domains.hazard.cumulative.orgUnattributed).toBe(102);
+     expect(payload.domains.hazard.period.count).toBe(12);
+-    expect(payload.domains.hazardRecord.cumulative.reviewPending).toBe(11);
+-    expect(payload.domains.rectification.cumulative.overdue).toBe(1);
++    // 状态机四态 + 复查结论均由 hazards 当前行派生
++    expect(payload.domains.hazard.byStatus).toEqual({
++      discovered: 20, processing: 18, pendingReview: 21, closed: 60,
++    });
++    expect(payload.domains.hazard.byReviewResult).toEqual({ pass: 40, fail: 5 });
++    expect(payload.domains.hazard.byLevel['一般']).toBe(80);
++    // 历史链统计域已移除：payload 中不得出现 hazardRecord / rectification
++    expect(payload.domains.hazardRecord).toBeUndefined();
++    expect(payload.domains.rectification).toBeUndefined();
+     expect(payload.domains.inspection.cumulative.total).toBe(2081);
+     expect(payload.domains.violation.cumulative.total).toBe(2534);
+     expect(payload.domains.violation.period.count).toBe(120);
+@@ -149,7 +156,8 @@ describe('safetyOverviewService.summary — 正常聚合', () => {
+     expect(payload.domains.training.period.count).toBe(2);
+     expect(payload.domains.accident.period.count).toBe(5);
+     expect(payload.domains.accident.statusBreakdown['已结案']).toBe(52);
+-    expect(payload.integrity).toEqual({ domainsOk: 9, domainsSchemaMissing: 0, domainsError: 0 });
++    // 收口后共 7 个业务域：hazard / inspection / violation / training / accident / targets / org
++    expect(payload.integrity).toEqual({ domainsOk: 7, domainsSchemaMissing: 0, domainsError: 0 });
+   });
+ 
+   test('periodRange 口径：全年 / 单月 / 闰年2月', () => {
+@@ -169,6 +177,38 @@ describe('safetyOverviewService.summary — 正常聚合', () => {
+   });
+ });
+ 
++describe('safetyOverviewService.summary — 隐患域只查 hazards（RECHECK-C）', () => {
++  test('所有 SQL 不命中历史链表；隐患域 SQL 只引用 hazards', async () => {
++    const sqls = [];
++    pool.query.mockImplementation(async (sql) => {
++      sqls.push(sql);
++      if (/org_attributed/.test(sql)) {
++        return { rows: [{
++          total: '2', open_cnt: '1', closed_cnt: '1', overdue_cnt: '1',
++          org_attributed: '2', org_unattributed: '0',
++          discovered_cnt: '1', processing_cnt: '0', pending_review_cnt: '0',
++          review_pass_cnt: '1', review_fail_cnt: '0',
++        }] };
++      }
++      if (/MIN\(hazard_date\)/.test(sql)) return { rows: [{ n: '2', first_date: '2026-01-10', last_date: '2026-02-11' }] };
++      if (/risk_level/.test(sql)) return { rows: [{ k: '一般', v: '1' }, { k: '较大', v: '1' }] };
++      return { rows: [] };
++    });
++    const r = await svc.summary({ year: 2026 });
++    expect(r.error).toBeUndefined();
++    // 回归：禁止查询 hazard_record / rectification_task / review_record
++    expect(sqls.some((s) => LEGACY_TABLE_RE.test(s))).toBe(false);
++    const hazardSql = sqls.find((s) => /org_attributed/.test(s));
++    expect(hazardSql).toBeDefined();
++    expect(hazardSql).toMatch(/FROM hazards/i);
++    // 归属字段必须为 responsible_dept_id，不得引用不存在的 org_unit_id
++    expect(hazardSql).toMatch(/responsible_dept_id/);
++    expect(sqls.some((s) => /hazards/i.test(s) && /org_unit_id/i.test(s))).toBe(false);
++    expect(r.payload.domains.hazard.cumulative.orgAttributed).toBe(2);
++    expect(r.payload.domains.hazard.cumulative.orgUnattributed).toBe(0);
++  });
++});
++
+ describe('safetyOverviewService.summary — 降级与异常语义（WP-05）', () => {
+   test('单域缺表 42P01 → schema_missing，其余域仍 ok（非全 0）', async () => {
+     const dispatch = defaultDispatch().map(([p, v]) => (p === P.hazardBase ? [p, thrower('relation "hazards" does not exist', '42P01')] : [p, v]));
+@@ -179,15 +219,15 @@ describe('safetyOverviewService.summary — 降级与异常语义（WP-05）', (
+     expect(payload.domains.hazard.reason).toBe('TABLE_MISSING');
+     expect(payload.domains.violation.status).toBe('ok');
+     expect(payload.domains.violation.cumulative.total).toBe(2534);
+-    expect(payload.integrity).toEqual({ domainsOk: 8, domainsSchemaMissing: 1, domainsError: 0 });
++    expect(payload.integrity).toEqual({ domainsOk: 6, domainsSchemaMissing: 1, domainsError: 0 });
+   });
+ 
+   test('单域缺列 42703 → schema_missing/COLUMN_MISSING', async () => {
+-    const dispatch = defaultDispatch().map(([p, v]) => (p === P.rectBase ? [p, thrower('column "deadline_date" does not exist', '42703')] : [p, v]));
++    const dispatch = defaultDispatch().map(([p, v]) => (p === P.inspBase ? [p, thrower('column "need_rectification" does not exist', '42703')] : [p, v]));
+     mockQuery(dispatch);
+     const r = await svc.summary({ year: 2026 });
+-    expect(r.payload.domains.rectification.status).toBe('schema_missing');
+-    expect(r.payload.domains.rectification.reason).toBe('COLUMN_MISSING');
++    expect(r.payload.domains.inspection.status).toBe('schema_missing');
++    expect(r.payload.domains.inspection.reason).toBe('COLUMN_MISSING');
+     expect(r.payload.domains.hazard.status).toBe('ok');
+     expect(r.payload.integrity.domainsSchemaMissing).toBe(1);
+     expect(r.payload.integrity.domainsError).toBe(0);
+@@ -203,7 +243,7 @@ describe('safetyOverviewService.summary — 降级与异常语义（WP-05）', (
+     expect(d.reason).toBe('UNEXPECTED_DB_ERROR');
+     expect(d.message).toContain('query planner');
+     expect(r.payload.integrity.domainsError).toBe(1);
+-    expect(r.payload.integrity.domainsOk).toBe(8);
++    expect(r.payload.integrity.domainsOk).toBe(6);
+     // 其他域不受影响
+     expect(r.payload.domains.violation.status).toBe('ok');
+   });
+@@ -306,7 +346,7 @@ describe('safetyOverviewService.summary — targets 域（复用 FIX-01 契约
+     expect(t.targetStatus).toBe('unconfigured');
+     expect(t.version).toBeNull();
+     expect(t.indicators).toEqual([]);
+-    expect(r.payload.integrity.domainsOk).toBe(9);
++    expect(r.payload.integrity.domainsOk).toBe(7);
+   });
+ 
+   test('有生效版本 → configured，指标含 targetValue（来自配置值，非默认值）', async () => {
+@@ -349,16 +389,21 @@ describe('safetyOverviewService.summary — org 域（分层展示）', () => {
+   });
+ });
+ 
+-describe('safetyOverviewService.summary — hazards 归属字段 schema 回归（Task E）', () => {
++describe('safetyOverviewService.summary — hazards 归属字段 schema 回归（Task E / RECHECK-C）', () => {
+   test('hazards 归属口径使用 responsible_dept_id；不得引用 hazards 上不存在的 org_unit_id', async () => {
+     const sqls = [];
+     pool.query.mockImplementation(async (sql) => {
+       sqls.push(sql);
+       if (/org_attributed/.test(sql)) {
+-        return { rows: [{ total: '2', open_cnt: '1', closed_cnt: '1', overdue_cnt: '1', org_attributed: '2', org_unattributed: '0' }] };
++        return { rows: [{
++          total: '2', open_cnt: '1', closed_cnt: '1', overdue_cnt: '1',
++          org_attributed: '2', org_unattributed: '0',
++          discovered_cnt: '1', processing_cnt: '0', pending_review_cnt: '0',
++          review_pass_cnt: '1', review_fail_cnt: '0',
++        }] };
+       }
+       if (/MIN\(hazard_date\)/.test(sql)) return { rows: [{ n: '2', first_date: '2026-01-10', last_date: '2026-02-11' }] };
+-      if (/COALESCE\(hazard_level/.test(sql)) return { rows: [{ k: '一般', v: '1' }, { k: '较大', v: '1' }] };
++      if (/risk_level/.test(sql)) return { rows: [{ k: '一般', v: '1' }, { k: '较大', v: '1' }] };
+       return { rows: [] };
+     });
+     const r = await svc.summary({ year: 2026 });
+diff --git a/server/controllers/hse-inspection-center.js b/server/controllers/hse-inspection-center.js
+index abbac35d..ab23025f 100644
+--- a/server/controllers/hse-inspection-center.js
++++ b/server/controllers/hse-inspection-center.js
+@@ -256,12 +256,19 @@ async function listInspectionRecordsByEmployee(req, res) {
+   } catch (err) { res.json(error(-1, err.message)); }
+ }
+ 
++// 任务 B：旧台账写入口 fail-closed 描述符 → 真实 HTTP 410
++const LEGACY_DISABLED_CODE = 'LEGACY_HAZARD_WRITE_DISABLED';
++function respondLegacyDisabled(res, r) {
++  return res.status(410).json(error(LEGACY_DISABLED_CODE, (r && r.message) || '旧隐患台账写入口已下线'));
++}
++
+ // POST /inspection-records
+ async function createInspectionRecord(req, res) {
+   try {
+     if (denyHseManagerExecution(req, res)) return;
+     if (!isConnected()) return res.json(error(-2, '数据库未连接'));
+     const r = await inspectionCenterService.createInspectionRecord(req.body, req.user?.id || null);
++    if (r.code === LEGACY_DISABLED_CODE) return respondLegacyDisabled(res, r);
+     if (r.error) return res.json(error(r.error, r.message));
+     buildDetailResponse(res, r.row, '新增成功', { camelCase: true });
+   } catch (err) { res.json(error(-1, err.message)); }
+@@ -573,6 +580,7 @@ async function createHazardRecordFromInspection(req, res) {
+   try {
+     if (!isConnected()) return res.json(error(-2, '数据库未连接'));
+     const r = await inspectionCenterService.createHazardRecordFromInspection(req.body, req.user?.id || null);
++    if (r.code === LEGACY_DISABLED_CODE) return respondLegacyDisabled(res, r);
+     if (r.error) return res.json(error(r.error, r.message));
+     buildDetailResponse(res, r.row, '隐患创建成功', { camelCase: true });
+   } catch (err) { res.json(error(-1, err.message)); }
+diff --git a/server/db/audit/t3-schema-compat-audit.json b/server/db/audit/t3-schema-compat-audit.json
+index 23e583b2..c3b0bd5a 100644
+--- a/server/db/audit/t3-schema-compat-audit.json
++++ b/server/db/audit/t3-schema-compat-audit.json
+@@ -66,9 +66,9 @@
+     ]
+   },
+   "summary": {
+-    "scannedJsFiles": 1144,
++    "scannedJsFiles": 1147,
+     "scannedSqlSourceFiles": 212,
+-    "totalOccurrences": 3665,
++    "totalOccurrences": 3692,
+     "distinctTargetTablesWithReferences": [
+       "employee",
+       "employee_assignment",
+@@ -82,13 +82,13 @@
+     ],
+     "tables": {
+       "employee": {
+-        "totalOccurrences": 671,
++        "totalOccurrences": 674,
+         "columnReferences": 98,
+-        "tableReferences": 307,
++        "tableReferences": 310,
+         "joinReferences": 266,
+         "runtimeStaticOccurrences": 402,
+         "runtimeDynamicOccurrences": 46,
+-        "testOnlyOccurrences": 223,
++        "testOnlyOccurrences": 226,
+         "distinctColumnsReferenced": [
+           "department",
+           "employee_code",
+@@ -107,13 +107,13 @@
+         ]
+       },
+       "employee_assignment": {
+-        "totalOccurrences": 1420,
+-        "columnReferences": 1165,
+-        "tableReferences": 165,
++        "totalOccurrences": 1431,
++        "columnReferences": 1174,
++        "tableReferences": 167,
+         "joinReferences": 90,
+         "runtimeStaticOccurrences": 1123,
+         "runtimeDynamicOccurrences": 17,
+-        "testOnlyOccurrences": 280,
++        "testOnlyOccurrences": 291,
+         "distinctColumnsReferenced": [
+           "created_at",
+           "created_by",
+@@ -175,13 +175,13 @@
+         ]
+       },
+       "hse_org_unit": {
+-        "totalOccurrences": 1199,
+-        "columnReferences": 940,
+-        "tableReferences": 190,
++        "totalOccurrences": 1208,
++        "columnReferences": 948,
++        "tableReferences": 191,
+         "joinReferences": 69,
+         "runtimeStaticOccurrences": 991,
+         "runtimeDynamicOccurrences": 18,
+-        "testOnlyOccurrences": 190,
++        "testOnlyOccurrences": 199,
+         "distinctColumnsReferenced": [
+           "DO",
+           "NOTHING",
+@@ -236,13 +236,13 @@
+         ]
+       },
+       "users": {
+-        "totalOccurrences": 361,
+-        "columnReferences": 85,
+-        "tableReferences": 272,
++        "totalOccurrences": 365,
++        "columnReferences": 86,
++        "tableReferences": 275,
+         "joinReferences": 4,
+         "runtimeStaticOccurrences": 164,
+         "runtimeDynamicOccurrences": 15,
+-        "testOnlyOccurrences": 182,
++        "testOnlyOccurrences": 186,
+         "distinctColumnsReferenced": [
+           "department",
+           "id"
+@@ -290,6 +290,45 @@
+       "area": "other",
+       "clause": "FROM"
+     },
++    {
++      "table": "employee",
++      "column": null,
++      "file": "server/__tests__/final-recheck-authoritative-hazard-loop.integration.test.js",
++      "line": 118,
++      "refType": "table",
++      "codeCategory": "test-only",
++      "attribution": "explicit-qualified",
++      "sqlSnippet": "INSERT INTO employee (employee_code, name, is_deleted) VALUES ($1, $2, false) RETURNING id",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "INSERT"
++    },
++    {
++      "table": "employee",
++      "column": null,
++      "file": "server/__tests__/final-recheck-authoritative-hazard-loop.integration.test.js",
++      "line": 189,
++      "refType": "table",
++      "codeCategory": "test-only",
++      "attribution": "explicit-qualified",
++      "sqlSnippet": "SELECT count(*)::int AS n FROM employee WHERE name LIKE $1",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "FROM"
++    },
++    {
++      "table": "employee",
++      "column": null,
++      "file": "server/__tests__/final-recheck-authoritative-hazard-loop.integration.test.js",
++      "line": 232,
++      "refType": "table",
++      "codeCategory": "test-only",
++      "attribution": "explicit-qualified",
++      "sqlSnippet": "DELETE FROM employee WHERE id = ANY($1::bigint[])",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "FROM"
++    },
+     {
+       "table": "employee",
+       "column": null,
+@@ -6169,7 +6208,7 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/services/inspectionCenterService.js",
+-      "line": 89,
++      "line": 103,
+       "refType": "join",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -6182,7 +6221,7 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/services/inspectionCenterService.js",
+-      "line": 91,
++      "line": 105,
+       "refType": "column",
+       "codeCategory": "runtime-dynamic",
+       "attribution": "single-table-unqualified",
+@@ -6196,7 +6235,7 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/services/inspectionCenterService.js",
+-      "line": 121,
++      "line": 135,
+       "refType": "join",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -6209,7 +6248,7 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/services/inspectionCenterService.js",
+-      "line": 268,
++      "line": 282,
+       "refType": "join",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -6222,7 +6261,7 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/services/inspectionCenterService.js",
+-      "line": 269,
++      "line": 283,
+       "refType": "column",
+       "codeCategory": "runtime-dynamic",
+       "attribution": "single-table-unqualified",
+@@ -6236,7 +6275,7 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/services/inspectionCenterService.js",
+-      "line": 300,
++      "line": 314,
+       "refType": "join",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -6249,7 +6288,7 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/services/inspectionCenterService.js",
+-      "line": 429,
++      "line": 443,
+       "refType": "join",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -6262,7 +6301,7 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/services/inspectionCenterService.js",
+-      "line": 432,
++      "line": 446,
+       "refType": "column",
+       "codeCategory": "runtime-dynamic",
+       "attribution": "single-table-unqualified",
+@@ -6276,7 +6315,7 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/services/inspectionCenterService.js",
+-      "line": 459,
++      "line": 473,
+       "refType": "join",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -6289,7 +6328,7 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/services/inspectionCenterService.js",
+-      "line": 474,
++      "line": 488,
+       "refType": "join",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -6302,7 +6341,7 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/services/inspectionCenterService.js",
+-      "line": 653,
++      "line": 648,
+       "refType": "join",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -6315,7 +6354,7 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/services/inspectionCenterService.js",
+-      "line": 654,
++      "line": 649,
+       "refType": "join",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -6328,7 +6367,7 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/services/inspectionCenterService.js",
+-      "line": 656,
++      "line": 651,
+       "refType": "column",
+       "codeCategory": "runtime-dynamic",
+       "attribution": "single-table-unqualified",
+@@ -6342,7 +6381,7 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/services/inspectionCenterService.js",
+-      "line": 684,
++      "line": 679,
+       "refType": "join",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -6355,7 +6394,7 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/services/inspectionCenterService.js",
+-      "line": 685,
++      "line": 680,
+       "refType": "join",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -6368,7 +6407,7 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/services/inspectionCenterService.js",
+-      "line": 696,
++      "line": 691,
+       "refType": "join",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -6381,7 +6420,7 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/services/inspectionCenterService.js",
+-      "line": 697,
++      "line": 692,
+       "refType": "join",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -6394,7 +6433,7 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/services/inspectionCenterService.js",
+-      "line": 719,
++      "line": 714,
+       "refType": "join",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -6407,7 +6446,7 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/services/inspectionCenterService.js",
+-      "line": 720,
++      "line": 715,
+       "refType": "join",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -6420,7 +6459,7 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/services/inspectionCenterService.js",
+-      "line": 722,
++      "line": 717,
+       "refType": "column",
+       "codeCategory": "runtime-dynamic",
+       "attribution": "single-table-unqualified",
+@@ -6434,7 +6473,7 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/services/inspectionCenterService.js",
+-      "line": 732,
++      "line": 727,
+       "refType": "join",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -6447,7 +6486,7 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/services/inspectionCenterService.js",
+-      "line": 743,
++      "line": 738,
+       "refType": "join",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -6460,7 +6499,7 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/services/inspectionCenterService.js",
+-      "line": 744,
++      "line": 739,
+       "refType": "join",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -6473,7 +6512,7 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/services/inspectionCenterService.js",
+-      "line": 745,
++      "line": 740,
+       "refType": "join",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -6486,7 +6525,7 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/services/inspectionCenterService.js",
+-      "line": 926,
++      "line": 921,
+       "refType": "join",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -6499,7 +6538,7 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/services/inspectionCenterService.js",
+-      "line": 927,
++      "line": 922,
+       "refType": "column",
+       "codeCategory": "runtime-dynamic",
+       "attribution": "single-table-unqualified",
+@@ -6513,7 +6552,7 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/services/inspectionCenterService.js",
+-      "line": 938,
++      "line": 933,
+       "refType": "join",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -6526,7 +6565,7 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/services/inspectionCenterService.js",
+-      "line": 1073,
++      "line": 1068,
+       "refType": "join",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -6539,7 +6578,7 @@
+       "table": "employee",
+       "column": null,
+       "file": "server/services/inspectionCenterService.js",
+-      "line": 1074,
++      "line": 1069,
+       "refType": "join",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -9073,6 +9112,32 @@
+       "area": "services",
+       "clause": "SELECT"
+     },
++    {
++      "table": "employee_assignment",
++      "column": null,
++      "file": "server/__tests__/final-recheck-authoritative-hazard-loop.integration.test.js",
++      "line": 123,
++      "refType": "table",
++      "codeCategory": "test-only",
++      "attribution": "explicit-qualified",
++      "sqlSnippet": "INSERT INTO employee_assignment (employee_id, org_unit_id, position_id, is_current, status, is_primary, start_date, is_deleted) VALUES ($1, $2, (SELECT id FROM position WHERE COALESCE(is_deleted,false) = false ORDER BY id LIMIT 1), TRUE, 'active', TRUE, CURRENT_DATE, false)",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "INSERT"
++    },
++    {
++      "table": "employee_assignment",
++      "column": null,
++      "file": "server/__tests__/final-recheck-authoritative-hazard-loop.integration.test.js",
++      "line": 231,
++      "refType": "table",
++      "codeCategory": "test-only",
++      "attribution": "explicit-qualified",
++      "sqlSnippet": "DELETE FROM employee_assignment WHERE employee_id = ANY($1::bigint[])",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "FROM"
++    },
+     {
+       "table": "employee_assignment",
+       "column": null,
+@@ -13198,6 +13263,32 @@
+       "area": "other",
+       "clause": "WHERE"
+     },
++    {
++      "table": "employee_assignment",
++      "column": "employee_id",
++      "file": "server/__tests__/final-recheck-authoritative-hazard-loop.integration.test.js",
++      "line": 123,
++      "refType": "column",
++      "codeCategory": "test-only",
++      "attribution": "single-table-unqualified",
++      "sqlSnippet": "INSERT INTO employee_assignment (employee_id, org_unit_id, position_id, is_current, status, is_primary, start_date, is_deleted) VALUES ($1, $2, (SELECT id FROM position WHERE COALESCE(is_deleted,false) = false ORDER BY id LIMIT 1), TRUE, 'active', TRUE, CURRENT_DATE, false)",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "INSERT"
++    },
++    {
++      "table": "employee_assignment",
++      "column": "employee_id",
++      "file": "server/__tests__/final-recheck-authoritative-hazard-loop.integration.test.js",
++      "line": 231,
++      "refType": "column",
++      "codeCategory": "test-only",
++      "attribution": "single-table-unqualified",
++      "sqlSnippet": "DELETE FROM employee_assignment WHERE employee_id = ANY($1::bigint[])",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "WHERE"
++    },
+     {
+       "table": "employee_assignment",
+       "column": "employee_id",
+@@ -16552,6 +16643,19 @@
+       "area": "test",
+       "clause": "RETURNING"
+     },
++    {
++      "table": "employee_assignment",
++      "column": "is_current",
++      "file": "server/__tests__/final-recheck-authoritative-hazard-loop.integration.test.js",
++      "line": 123,
++      "refType": "column",
++      "codeCategory": "test-only",
++      "attribution": "single-table-unqualified",
++      "sqlSnippet": "INSERT INTO employee_assignment (employee_id, org_unit_id, position_id, is_current, status, is_primary, start_date, is_deleted) VALUES ($1, $2, (SELECT id FROM position WHERE COALESCE(is_deleted,false) = false ORDER BY id LIMIT 1), TRUE, 'active', TRUE, CURRENT_DATE, false)",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "INSERT"
++    },
+     {
+       "table": "employee_assignment",
+       "column": "is_current",
+@@ -18710,6 +18814,19 @@
+       "area": "other",
+       "clause": "INSERT"
+     },
++    {
++      "table": "employee_assignment",
++      "column": "is_deleted",
++      "file": "server/__tests__/final-recheck-authoritative-hazard-loop.integration.test.js",
++      "line": 123,
++      "refType": "column",
++      "codeCategory": "test-only",
++      "attribution": "single-table-unqualified",
++      "sqlSnippet": "INSERT INTO employee_assignment (employee_id, org_unit_id, position_id, is_current, status, is_primary, start_date, is_deleted) VALUES ($1, $2, (SELECT id FROM position WHERE COALESCE(is_deleted,false) = false ORDER BY id LIMIT 1), TRUE, 'active', TRUE, CURRENT_DATE, false)",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "INSERT"
++    },
+     {
+       "table": "employee_assignment",
+       "column": "is_deleted",
+@@ -20595,6 +20712,19 @@
+       "area": "other",
+       "clause": "WHERE"
+     },
++    {
++      "table": "employee_assignment",
++      "column": "is_primary",
++      "file": "server/__tests__/final-recheck-authoritative-hazard-loop.integration.test.js",
++      "line": 123,
++      "refType": "column",
++      "codeCategory": "test-only",
++      "attribution": "single-table-unqualified",
++      "sqlSnippet": "INSERT INTO employee_assignment (employee_id, org_unit_id, position_id, is_current, status, is_primary, start_date, is_deleted) VALUES ($1, $2, (SELECT id FROM position WHERE COALESCE(is_deleted,false) = false ORDER BY id LIMIT 1), TRUE, 'active', TRUE, CURRENT_DATE, false)",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "INSERT"
++    },
+     {
+       "table": "employee_assignment",
+       "column": "is_primary",
+@@ -21752,6 +21882,19 @@
+       "area": "other",
+       "clause": "JOIN ON"
+     },
++    {
++      "table": "employee_assignment",
++      "column": "org_unit_id",
++      "file": "server/__tests__/final-recheck-authoritative-hazard-loop.integration.test.js",
++      "line": 123,
++      "refType": "column",
++      "codeCategory": "test-only",
++      "attribution": "single-table-unqualified",
++      "sqlSnippet": "INSERT INTO employee_assignment (employee_id, org_unit_id, position_id, is_current, status, is_primary, start_date, is_deleted) VALUES ($1, $2, (SELECT id FROM position WHERE COALESCE(is_deleted,false) = false ORDER BY id LIMIT 1), TRUE, 'active', TRUE, CURRENT_DATE, false)",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "INSERT"
++    },
+     {
+       "table": "employee_assignment",
+       "column": "org_unit_id",
+@@ -23390,6 +23533,19 @@
+       "area": "other",
+       "clause": "INSERT"
+     },
++    {
++      "table": "employee_assignment",
++      "column": "position_id",
++      "file": "server/__tests__/final-recheck-authoritative-hazard-loop.integration.test.js",
++      "line": 123,
++      "refType": "column",
++      "codeCategory": "test-only",
++      "attribution": "single-table-unqualified",
++      "sqlSnippet": "INSERT INTO employee_assignment (employee_id, org_unit_id, position_id, is_current, status, is_primary, start_date, is_deleted) VALUES ($1, $2, (SELECT id FROM position WHERE COALESCE(is_deleted,false) = false ORDER BY id LIMIT 1), TRUE, 'active', TRUE, CURRENT_DATE, false)",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "INSERT"
++    },
+     {
+       "table": "employee_assignment",
+       "column": "position_id",
+@@ -25067,6 +25223,19 @@
+       "area": "other",
+       "clause": "SELECT"
+     },
++    {
++      "table": "employee_assignment",
++      "column": "start_date",
++      "file": "server/__tests__/final-recheck-authoritative-hazard-loop.integration.test.js",
++      "line": 123,
++      "refType": "column",
++      "codeCategory": "test-only",
++      "attribution": "single-table-unqualified",
++      "sqlSnippet": "INSERT INTO employee_assignment (employee_id, org_unit_id, position_id, is_current, status, is_primary, start_date, is_deleted) VALUES ($1, $2, (SELECT id FROM position WHERE COALESCE(is_deleted,false) = false ORDER BY id LIMIT 1), TRUE, 'active', TRUE, CURRENT_DATE, false)",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "INSERT"
++    },
+     {
+       "table": "employee_assignment",
+       "column": "start_date",
+@@ -25691,6 +25860,19 @@
+       "area": "other",
+       "clause": "INSERT"
+     },
++    {
++      "table": "employee_assignment",
++      "column": "status",
++      "file": "server/__tests__/final-recheck-authoritative-hazard-loop.integration.test.js",
++      "line": 123,
++      "refType": "column",
++      "codeCategory": "test-only",
++      "attribution": "single-table-unqualified",
++      "sqlSnippet": "INSERT INTO employee_assignment (employee_id, org_unit_id, position_id, is_current, status, is_primary, start_date, is_deleted) VALUES ($1, $2, (SELECT id FROM position WHERE COALESCE(is_deleted,false) = false ORDER BY id LIMIT 1), TRUE, 'active', TRUE, CURRENT_DATE, false)",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "INSERT"
++    },
+     {
+       "table": "employee_assignment",
+       "column": "status",
+@@ -27589,6 +27771,19 @@
+       "area": "services",
+       "clause": "INSERT"
+     },
++    {
++      "table": "hse_org_unit",
++      "column": null,
++      "file": "server/__tests__/final-recheck-authoritative-hazard-loop.integration.test.js",
++      "line": 109,
++      "refType": "table",
++      "codeCategory": "test-only",
++      "attribution": "explicit-qualified",
++      "sqlSnippet": "INSERT INTO hse_org_unit (org_name, org_type, org_code, org_path, level, status, is_deleted) VALUES ($1, 'town_center', $2, $3, 3, 'active', false) RETURNING id",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "INSERT"
++    },
+     {
+       "table": "hse_org_unit",
+       "column": null,
+@@ -29964,7 +30159,7 @@
+       "table": "hse_org_unit",
+       "column": null,
+       "file": "server/services/safetyOverviewService.js",
+-      "line": 387,
++      "line": 341,
+       "refType": "table",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -29977,7 +30172,7 @@
+       "table": "hse_org_unit",
+       "column": null,
+       "file": "server/services/safetyOverviewService.js",
+-      "line": 390,
++      "line": 344,
+       "refType": "table",
+       "codeCategory": "runtime-static",
+       "attribution": "explicit-qualified",
+@@ -31416,6 +31611,19 @@
+       "area": "services",
+       "clause": "SELECT"
+     },
++    {
++      "table": "hse_org_unit",
++      "column": "id",
++      "file": "server/__tests__/final-recheck-authoritative-hazard-loop.integration.test.js",
++      "line": 110,
++      "refType": "column",
++      "codeCategory": "test-only",
++      "attribution": "single-table-unqualified",
++      "sqlSnippet": "INSERT INTO hse_org_unit (org_name, org_type, org_code, org_path, level, status, is_deleted) VALUES ($1, 'town_center', $2, $3, 3, 'active', false) RETURNING id",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "RETURNING"
++    },
+     {
+       "table": "hse_org_unit",
+       "column": "id",
+@@ -33942,7 +34150,7 @@
+       "table": "hse_org_unit",
+       "column": "id",
+       "file": "server/services/safetyOverviewService.js",
+-      "line": 390,
++      "line": 344,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "single-table-unqualified",
+@@ -34562,6 +34770,19 @@
+       "area": "other",
+       "clause": "RETURNING"
+     },
++    {
++      "table": "hse_org_unit",
++      "column": "is_deleted",
++      "file": "server/__tests__/final-recheck-authoritative-hazard-loop.integration.test.js",
++      "line": 109,
++      "refType": "column",
++      "codeCategory": "test-only",
++      "attribution": "single-table-unqualified",
++      "sqlSnippet": "INSERT INTO hse_org_unit (org_name, org_type, org_code, org_path, level, status, is_deleted) VALUES ($1, 'town_center', $2, $3, 3, 'active', false) RETURNING id",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "INSERT"
++    },
+     {
+       "table": "hse_org_unit",
+       "column": "is_deleted",
+@@ -35944,7 +36165,7 @@
+       "table": "hse_org_unit",
+       "column": "is_deleted",
+       "file": "server/services/safetyOverviewService.js",
+-      "line": 387,
++      "line": 341,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "single-table-unqualified",
+@@ -35957,7 +36178,7 @@
+       "table": "hse_org_unit",
+       "column": "is_deleted",
+       "file": "server/services/safetyOverviewService.js",
+-      "line": 391,
++      "line": 345,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "single-table-unqualified",
+@@ -36122,6 +36343,19 @@
+       "area": "test",
+       "clause": "INSERT"
+     },
++    {
++      "table": "hse_org_unit",
++      "column": "level",
++      "file": "server/__tests__/final-recheck-authoritative-hazard-loop.integration.test.js",
++      "line": 109,
++      "refType": "column",
++      "codeCategory": "test-only",
++      "attribution": "single-table-unqualified",
++      "sqlSnippet": "INSERT INTO hse_org_unit (org_name, org_type, org_code, org_path, level, status, is_deleted) VALUES ($1, 'town_center', $2, $3, 3, 'active', false) RETURNING id",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "INSERT"
++    },
+     {
+       "table": "hse_org_unit",
+       "column": "level",
+@@ -36694,6 +36928,19 @@
+       "area": "services",
+       "clause": "SELECT"
+     },
++    {
++      "table": "hse_org_unit",
++      "column": "org_code",
++      "file": "server/__tests__/final-recheck-authoritative-hazard-loop.integration.test.js",
++      "line": 109,
++      "refType": "column",
++      "codeCategory": "test-only",
++      "attribution": "single-table-unqualified",
++      "sqlSnippet": "INSERT INTO hse_org_unit (org_name, org_type, org_code, org_path, level, status, is_deleted) VALUES ($1, 'town_center', $2, $3, 3, 'active', false) RETURNING id",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "INSERT"
++    },
+     {
+       "table": "hse_org_unit",
+       "column": "org_code",
+@@ -37539,6 +37786,19 @@
+       "area": "other",
+       "clause": "WHERE"
+     },
++    {
++      "table": "hse_org_unit",
++      "column": "org_name",
++      "file": "server/__tests__/final-recheck-authoritative-hazard-loop.integration.test.js",
++      "line": 109,
++      "refType": "column",
++      "codeCategory": "test-only",
++      "attribution": "single-table-unqualified",
++      "sqlSnippet": "INSERT INTO hse_org_unit (org_name, org_type, org_code, org_path, level, status, is_deleted) VALUES ($1, 'town_center', $2, $3, 3, 'active', false) RETURNING id",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "INSERT"
++    },
+     {
+       "table": "hse_org_unit",
+       "column": "org_name",
+@@ -39246,7 +39506,7 @@
+       "table": "hse_org_unit",
+       "column": "org_name",
+       "file": "server/services/safetyOverviewService.js",
+-      "line": 390,
++      "line": 344,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "single-table-unqualified",
+@@ -39259,7 +39519,7 @@
+       "table": "hse_org_unit",
+       "column": "org_name",
+       "file": "server/services/safetyOverviewService.js",
+-      "line": 391,
++      "line": 345,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "single-table-unqualified",
+@@ -39840,6 +40100,19 @@
+       "area": "other",
+       "clause": "INSERT"
+     },
++    {
++      "table": "hse_org_unit",
++      "column": "org_path",
++      "file": "server/__tests__/final-recheck-authoritative-hazard-loop.integration.test.js",
++      "line": 109,
++      "refType": "column",
++      "codeCategory": "test-only",
++      "attribution": "single-table-unqualified",
++      "sqlSnippet": "INSERT INTO hse_org_unit (org_name, org_type, org_code, org_path, level, status, is_deleted) VALUES ($1, 'town_center', $2, $3, 3, 'active', false) RETURNING id",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "INSERT"
++    },
+     {
+       "table": "hse_org_unit",
+       "column": "org_path",
+@@ -40555,6 +40828,19 @@
+       "area": "other",
+       "clause": "INSERT"
+     },
++    {
++      "table": "hse_org_unit",
++      "column": "org_type",
++      "file": "server/__tests__/final-recheck-authoritative-hazard-loop.integration.test.js",
++      "line": 109,
++      "refType": "column",
++      "codeCategory": "test-only",
++      "attribution": "single-table-unqualified",
++      "sqlSnippet": "INSERT INTO hse_org_unit (org_name, org_type, org_code, org_path, level, status, is_deleted) VALUES ($1, 'town_center', $2, $3, 3, 'active', false) RETURNING id",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "INSERT"
++    },
+     {
+       "table": "hse_org_unit",
+       "column": "org_type",
+@@ -41482,7 +41768,7 @@
+       "table": "hse_org_unit",
+       "column": "org_type",
+       "file": "server/services/safetyOverviewService.js",
+-      "line": 387,
++      "line": 341,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "single-table-unqualified",
+@@ -41495,7 +41781,7 @@
+       "table": "hse_org_unit",
+       "column": "org_type",
+       "file": "server/services/safetyOverviewService.js",
+-      "line": 390,
++      "line": 344,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "single-table-unqualified",
+@@ -41508,7 +41794,7 @@
+       "table": "hse_org_unit",
+       "column": "org_type",
+       "file": "server/services/safetyOverviewService.js",
+-      "line": 391,
++      "line": 345,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "single-table-unqualified",
+@@ -42080,7 +42366,7 @@
+       "table": "hse_org_unit",
+       "column": "parent_id",
+       "file": "server/services/safetyOverviewService.js",
+-      "line": 390,
++      "line": 344,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "single-table-unqualified",
+@@ -42431,7 +42717,7 @@
+       "table": "hse_org_unit",
+       "column": "sort_order",
+       "file": "server/services/safetyOverviewService.js",
+-      "line": 390,
++      "line": 344,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "single-table-unqualified",
+@@ -42444,7 +42730,7 @@
+       "table": "hse_org_unit",
+       "column": "sort_order",
+       "file": "server/services/safetyOverviewService.js",
+-      "line": 391,
++      "line": 345,
+       "refType": "column",
+       "codeCategory": "runtime-static",
+       "attribution": "single-table-unqualified",
+@@ -42661,6 +42947,19 @@
+       "area": "other",
+       "clause": "INSERT"
+     },
++    {
++      "table": "hse_org_unit",
++      "column": "status",
++      "file": "server/__tests__/final-recheck-authoritative-hazard-loop.integration.test.js",
++      "line": 109,
++      "refType": "column",
++      "codeCategory": "test-only",
++      "attribution": "single-table-unqualified",
++      "sqlSnippet": "INSERT INTO hse_org_unit (org_name, org_type, org_code, org_path, level, status, is_deleted) VALUES ($1, 'town_center', $2, $3, 3, 'active', false) RETURNING id",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "INSERT"
++    },
+     {
+       "table": "hse_org_unit",
+       "column": "status",
+@@ -43462,6 +43761,45 @@
+       "area": "test",
+       "clause": "FROM"
+     },
++    {
++      "table": "users",
++      "column": null,
++      "file": "server/__tests__/final-recheck-authoritative-hazard-loop.integration.test.js",
++      "line": 133,
++      "refType": "table",
++      "codeCategory": "test-only",
++      "attribution": "explicit-qualified",
++      "sqlSnippet": "INSERT INTO users (username, password_hash, real_name, role, department, is_active, is_deleted, employee_id) VALUES ($1, $2, $3, $4, $5, true, false, $6) RETURNING id, username, role",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "INSERT"
++    },
++    {
++      "table": "users",
++      "column": null,
++      "file": "server/__tests__/final-recheck-authoritative-hazard-loop.integration.test.js",
++      "line": 187,
++      "refType": "table",
++      "codeCategory": "test-only",
++      "attribution": "explicit-qualified",
++      "sqlSnippet": "SELECT count(*)::int AS n FROM users WHERE username LIKE $1",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "FROM"
++    },
++    {
++      "table": "users",
++      "column": null,
++      "file": "server/__tests__/final-recheck-authoritative-hazard-loop.integration.test.js",
++      "line": 236,
++      "refType": "table",
++      "codeCategory": "test-only",
++      "attribution": "explicit-qualified",
++      "sqlSnippet": "DELETE FROM users WHERE username = ANY($1::text[])",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "FROM"
++    },
+     {
+       "table": "users",
+       "column": null,
+@@ -47169,6 +47507,19 @@
+       "area": "test",
+       "clause": "SELECT"
+     },
++    {
++      "table": "users",
++      "column": "department",
++      "file": "server/__tests__/final-recheck-authoritative-hazard-loop.integration.test.js",
++      "line": 133,
++      "refType": "column",
++      "codeCategory": "test-only",
++      "attribution": "single-table-unqualified",
++      "sqlSnippet": "INSERT INTO users (username, password_hash, real_name, role, department, is_active, is_deleted, employee_id) VALUES ($1, $2, $3, $4, $5, true, false, $6) RETURNING id, username, role",
++      "sourceKind": "js-string-literal",
++      "area": "test",
++      "clause": "INSERT"
++    },
+     {
+       "table": "users",
+       "column": "department",
+@@ -52503,9 +52854,9 @@
+       "inferredFromLocalTestDb": false
+     },
+     "usersDepartment": {
+-      "totalOccurrences": 68,
++      "totalOccurrences": 69,
+       "runtimeJsSqlOccurrences": 28,
+-      "testOnlyOccurrences": 40,
++      "testOnlyOccurrences": 41,
+       "guaranteedByVersionedSql": true,
+       "creatingOrAlteringFiles": [
+         "sql/auth_schema.sql"
+diff --git a/server/routes/hse-employee/inspection-center.js b/server/routes/hse-employee/inspection-center.js
+index a20e1592..bb20717f 100644
+--- a/server/routes/hse-employee/inspection-center.js
++++ b/server/routes/hse-employee/inspection-center.js
+@@ -15,7 +15,28 @@ const {
+   requireOwnRectificationHazard,
+   bindRecordEmployee,
+ } = require('../../middleware/inspectionScope');
+-const { legacyHazardWriteClosedMiddleware } = require('../../services/legacyHazardWriteClosure');
++const {
++  legacyHazardWriteClosedMiddleware,
++  LEGACY_HAZARD_WRITE_DISABLED,
++} = require('../../services/legacyHazardWriteClosure');
++
++// 任务 B 收口：检查记录录入中“不合格 + 标记发现隐患”的旧台账自动建隐患分支 fail-closed。
++// 仅拦截该旧台账写分支；普通合格 / 不合格但未标记隐患的检查记录录入保持原行为。
++// 守卫在鉴权/权限/生产范围中间件之前、任何 DB 查询之前返回 410，不写旧台账 / hazards / 审计版本。
++function legacyInspectionHazardClosedMiddleware() {
++  const message = [
++    '检查发现转旧台账隐患已收口：请在 /api/hazards 上报正式隐患或经受控 formal-hazard 桥接；旧 hazard_record 台账仅作只读历史数据。',
++  ].join(' ');
++  return function legacyInspectionHazardClosed(req, res, next) {
++    const body = req.body || {};
++    const detected = body.is_hazard_detected === true || body.is_hazard_detected === 'true';
++    if (body.result === 'fail' && detected) {
++      return res.status(410).json(error(LEGACY_HAZARD_WRITE_DISABLED, message));
++    }
++    return next();
++  };
++}
++const LEGACY_INSPECTION_HAZARD_CLOSED = legacyInspectionHazardClosedMiddleware();
+ const {
+   listInspectionPlans,
+   getInspectionPlanStats,
+@@ -166,7 +187,7 @@ router.get('/inspection-records/employee/:employeeId', requireRole('admin', 'hse
+ // POST /inspection-records（production：任务须为本人 + employee_id 强制本人；专用权限码）
+ // 生产执行边界（MAINLINE-01-FIX-01）：现场检查记录仅由 production 按本人/本单位范围录入，
+ // 或 admin 按系统管理授权录入；hse_manager 负责监督/协调/检查/复核，不得替代生产单位录入执行记录。
+-router.post('/inspection-records', requireRole('admin', 'production'), requirePermission('hse:inspection:record:create'), applyProductionScope, requireOwnInspectionTask((req) => (req.body || {}).task_id), bindRecordEmployee, createInspectionRecord);
++router.post('/inspection-records', LEGACY_INSPECTION_HAZARD_CLOSED, requireRole('admin', 'production'), requirePermission('hse:inspection:record:create'), applyProductionScope, requireOwnInspectionTask((req) => (req.body || {}).task_id), bindRecordEmployee, createInspectionRecord);
+ 
+ // PUT /inspection-records/:id
+ router.put('/inspection-records/:id', requireRole('admin', 'hse_manager'), requirePermission('hse:personnel:update'), updateInspectionRecord);
+@@ -331,8 +352,8 @@ router.post('/checklist-items/batch-create', requireRole('admin', 'hse_manager')
+ // GET /hazard-records/source/:sourceType/:sourceId
+ router.get('/hazard-records/source/:sourceType/:sourceId', requireRole('admin', 'hse_manager'), listHazardRecordsBySource);
+ 
+-// POST /hazard-records/from-inspection — 从检查记录创建隐患（受控旧台账暂存入口，正式隐患由 formal-hazard 桥接同步到 hazards）
+-router.post('/hazard-records/from-inspection', requireRole('admin', 'hse_manager'), requirePermission('hse:personnel:create'), createHazardRecordFromInspection);
++// POST /hazard-records/from-inspection — 从检查记录创建隐患（任务 B 收口：旧台账创建入口已 410 关闭）
++router.post('/hazard-records/from-inspection', LEGACY_HAZARD_CLOSED, requireRole('admin', 'hse_manager'), requirePermission('hse:personnel:create'), createHazardRecordFromInspection);
+ 
+ // PUT /hazard-records/:id/confirm — 确认隐患（旧台账确认状态流转，已收口）
+ router.put('/hazard-records/:id/confirm', LEGACY_HAZARD_CLOSED, requireRole('admin', 'hse_manager'), requirePermission('hse:personnel:update'));
+diff --git a/server/services/inspectionCenterService.js b/server/services/inspectionCenterService.js
+index d334ec9a..c4620c74 100644
+--- a/server/services/inspectionCenterService.js
++++ b/server/services/inspectionCenterService.js
+@@ -16,6 +16,20 @@ const VALID_HAZARD_STATUSES = ['open', 'in_progress', 'pending_review', 'closed'
+ const VALID_REVIEW_STATUSES = ['pending', 'passed', 'failed'];
+ const VALID_SOURCE_TYPES = ['inspection', 'report', 'audit', 'external', 'other'];
+ 
++// 任务 B 收口：旧 hazard_record 台账写入口 fail-closed 描述符。
++// 守卫在任何 pool.connect()/DB 查询/事务之前返回，不触达连接池、不产生业务表写入。
++const LEGACY_HAZARD_WRITE_DISABLED = 'LEGACY_HAZARD_WRITE_DISABLED';
++function legacyWriteDisabled(detail) {
++  return {
++    error: 410,
++    code: LEGACY_HAZARD_WRITE_DISABLED,
++    message: [
++      '旧隐患台账写入口已下线：隐患上报、整改、提交复查、复查与关闭请走 /api/hazards 权威隐患台账（hazardService 状态机）；旧 hazard_record 台账仅作只读历史数据。',
++      detail,
++    ].filter(Boolean).join(' '),
++  };
++}
++
+ // 隐患状态中文名（仅用于“状态不允许该操作”的真实业务提示，不参与状态机判定）
+ const HAZARD_STATUS_CN = {
+   discovered: '待处理',
+@@ -490,25 +504,24 @@ async function listInspectionRecordsByEmployee(employeeId) {
+ }
+ 
+ // POST /inspection-records
+-// B线修复：检查记录插入 + 不合格自动生成隐患 + 任务计数三段写改为事务（原有实现为三段独立
+-// pool.query，中途失败会留下「有记录无隐患/计数错」的中间态），行为语义不变。
++// B线修复：检查记录插入 + 任务计数为事务写入。
++// 任务 B 收口：旧 hazard_record 自动建隐患分支已下线，不再向旧台账新增行。
+ async function createInspectionRecord(body, userId) {
+   const { task_id, plan_id, employee_id, position_id, inspection_time, inspection_location,
+           item_name, item_category, item_code, result = 'pass', comment, photos, attachments,
+-          ai_analysis, ai_suggestion, ai_confidence, is_hazard_detected = false,
+-          // D03：检查发现转隐患时，问题等级/责任单位/责任人/整改期限由业务填写；
+-          // 未提供时责任单位与责任人保持为空，绝不把检查人或安环管理部自动设为整改执行方。
+-          hazard_level, hazard_department_id, hazard_responsible_id, hazard_deadline } = body;
++          ai_analysis, ai_suggestion, ai_confidence, is_hazard_detected = false } = body;
+   if (!task_id || !employee_id || !item_name || !inspection_time) {
+     return { error: -3, message: '缺少必填字段' };
+   }
+-  const HAZARD_LEVELS = ['critical', 'high', 'medium', 'low'];
+-  if (hazard_level && !HAZARD_LEVELS.includes(hazard_level)) {
+-    return { error: -3, message: `hazard_level 必须为: ${HAZARD_LEVELS.join(', ')}` };
+-  }
+   if (!VALID_RECORD_RESULTS.includes(result)) return { error: -3, message: `result 必须为: ${VALID_RECORD_RESULTS.join(', ')}` };
+-  // B线修复（业务校验）：inspection_record.task_id 无外键约束，非法任务 id 会静默写入
+-  // （并连带自动生成隐患）。写入前校验任务存在且未删除，fail-closed。
++  // 任务 B 收口：不合格且标记发现隐患的旧台账自动建隐患分支 fail-closed。
++  // 必须在 taskExists 查询/事务/任何 DB 访问之前返回；不触达连接池，不写 inspection_record /
++  // inspection_task / hazard_record / hazards / 审计版本。正式隐患请经 /api/hazards 或受控桥接建档。
++  if (is_hazard_detected && result === 'fail') {
++    return legacyWriteDisabled('检查发现转旧台账隐患已收口，请在 /api/hazards 上报正式隐患或经受控 formal-hazard 桥接。');
++  }
++  // B线修复（业务校验）：inspection_record.task_id 无外键约束，非法任务 id 会静默写入。
++  // 写入前校验任务存在且未删除，fail-closed。
+   const taskExists = await pool.query(`SELECT id FROM inspection_task WHERE id = $1 AND is_deleted = false`, [task_id]);
+   if (taskExists.rows.length === 0) return { error: -2, message: '检查任务不存在，无法录入记录' };
+   const client = await pool.connect();
+@@ -527,24 +540,6 @@ async function createInspectionRecord(body, userId) {
+     if (result === 'pass' || result === 'fail') {
+       await client.query(`UPDATE inspection_task SET completed_items_count = COALESCE(completed_items_count, 0) + 1 WHERE id = $1`, [task_id]);
+     }
+-    // 如果发现问题，创建隐患记录
+-    if (is_hazard_detected && result === 'fail') {
+-      const hazardCode = `HD-${Date.now()}-${Math.random().toString(36).substr(2, 5).toUpperCase()}`;
+-      const hazardResult = await client.query(
+-        `INSERT INTO hazard_record (hazard_code, task_id, record_id, employee_id, department_id, position_id,
+-          hazard_level, hazard_category, description, location, responsible_id, deadline_date, status,
+-          source_type, source_id, created_by)
+-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING id`,
+-        [hazardCode, task_id, insertResult.rows[0].id, employee_id, hazard_department_id || null, position_id || null,
+-         hazard_level || 'medium', item_category || 'safety', comment || `${item_name}不合格`, inspection_location || null,
+-         hazard_responsible_id || null,
+-         hazard_deadline || new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10), 'open',
+-         'inspection', insertResult.rows[0].id, userId || null]);
+-      await client.query(`UPDATE inspection_record SET hazard_record_id = $1 WHERE id = $2`,
+-        [hazardResult.rows[0].id, insertResult.rows[0].id]);
+-      await client.query(`UPDATE inspection_task SET hazards_found_count = COALESCE(hazards_found_count, 0) + 1 WHERE id = $1`, [task_id]);
+-      insertResult.rows[0].hazard_record_id = hazardResult.rows[0].id;
+-    }
+     await client.query('COMMIT');
+     return { row: insertResult.rows[0] };
+   } catch (e) {
+@@ -1078,58 +1073,10 @@ async function listHazardRecordsBySource(sourceType, sourceId) {
+ }
+ 
+ // POST /hazard-records/from-inspection — 从检查记录创建隐患
+-// C线02：同一检查记录只允许关联一个隐患（防重复创建）；创建+回填在同一事务内完成。
++// 任务 B 收口：旧台账隐患创建入口已 fail-closed，在任何 pool.connect()/DB 访问前返回 410；
++// 不触达连接池、不写 inspection_record / inspection_task / hazard_record / hazards / 审计版本。
+ async function createHazardRecordFromInspection(body, userId) {
+-  const { record_id, hazard_level = 'medium', hazard_category, description, location, responsible_id, deadline_date } = body;
+-  if (!record_id || !description || !responsible_id || !deadline_date) return { error: -3, message: '缺少必填字段' };
+-  const client = await pool.connect();
+-  try {
+-    await client.query('BEGIN');
+-    const recordResult = await client.query(
+-      'SELECT * FROM inspection_record WHERE id = $1 AND is_deleted = false FOR UPDATE', [record_id]);
+-    if (recordResult.rows.length === 0) {
+-      await client.query('ROLLBACK');
+-      return { error: -2, message: '检查记录不存在' };
+-    }
+-    const record = recordResult.rows[0];
+-    if (record.hazard_record_id) {
+-      const linked = await client.query(
+-        'SELECT id, hazard_code FROM hazard_record WHERE id = $1 AND is_deleted = false', [record.hazard_record_id]);
+-      await client.query('ROLLBACK');
+-      const code = linked.rows[0] ? (linked.rows[0].hazard_code || `#${linked.rows[0].id}`) : `#${record.hazard_record_id}`;
+-      return {
+-        error: -4,
+-        message: `该检查记录已关联隐患 ${code}，不能重复创建`,
+-        hazard_record_id: Number(record.hazard_record_id),
+-      };
+-    }
+-    const hazardCode = `HD-${Date.now()}-${Math.random().toString(36).substr(2, 5).toUpperCase()}`;
+-    const hazardResult = await client.query(
+-      `INSERT INTO hazard_record (hazard_code, task_id, record_id, employee_id, department_id, position_id,
+-        hazard_level, hazard_category, hazard_type, description, location, responsible_id, deadline_date, status,
+-        source_type, source_id, created_by)
+-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING *`,
+-      [hazardCode, record.task_id, record.id, record.employee_id, null, record.position_id,
+-       hazard_level, hazard_category || record.item_category || 'safety', record.item_name, description, location || record.inspection_location,
+-       responsible_id, deadline_date, 'open', 'inspection', record.id, userId || null]);
+-    await client.query(
+-      'UPDATE inspection_record SET is_hazard_detected = true, hazard_record_id = $1 WHERE id = $2',
+-      [hazardResult.rows[0].id, record_id]);
+-    // USABILITY-03-B：手工关联隐患与“检查记录自动生成隐患”保持同一计数口径，
+-    // 否则任务列表/详情/统计的“发现问题数”会落后于真实关联数。
+-    if (record.task_id) {
+-      await client.query(
+-        `UPDATE inspection_task SET hazards_found_count = COALESCE(hazards_found_count, 0) + 1, updated_at = NOW()
+-         WHERE id = $1 AND is_deleted = false`, [record.task_id]);
+-    }
+-    await client.query('COMMIT');
+-    return { row: hazardResult.rows[0] };
+-  } catch (e) {
+-    await client.query('ROLLBACK');
+-    throw e;
+-  } finally {
+-    client.release();
+-  }
++  return legacyWriteDisabled('从检查记录创建旧台账隐患已收口，请在 /api/hazards 上报正式隐患或经受控 formal-hazard 桥接。');
+ }
+ 
+ // PUT /hazard-records/:id/confirm — 确认隐患
+diff --git a/server/services/safetyOverviewService.js b/server/services/safetyOverviewService.js
+index afab5182..330fb155 100644
+--- a/server/services/safetyOverviewService.js
++++ b/server/services/safetyOverviewService.js
+@@ -9,16 +9,16 @@
+  *   2. overview.js 的三违统计查 violations 死表（三违活数据在 violation_records）；
+  *   3. 无检查（grid_inspection_records）、目标职责、组织结构域，且无空数据/异常语义区分。
+  *
+- * 统计口径（dev 库只读探针实测 2026-11-29；2027-01-02 按正式迁移链 001/005~014 schema 复核）：
+- *   - 隐患(hazards 旧链)：status 仅 closed/discovered 两态；逾期 = deadline_date <
+- *     CURRENT_DATE 且 status<>'closed'；组织归属按 responsible_dept_id（BIGINT →
++ * 统计口径（dev 库只读探针实测 2026-11-29；2027-01-02 按正式迁移链 001/005~014 schema 复核；
++ * 2027-01-02 RECHECK-C 收口：隐患统计口径统一）：
++ *   - 隐患(public.hazards，PC 首发唯一权威台账)：状态机 discovered/processing/
++ *     pending_review/closed，复查结论 review_result=pass/fail；逾期 = status<>'closed'
++ *     且 hazard_date 非空、hazard_date + COALESCE(deadline_days,30) 天 < CURRENT_DATE
++ *     （与 hazardService 逾期口径同源）；组织归属按 responsible_dept_id（BIGINT →
+  *     hse_org_unit.id，与 hazardScope 同一可信组织链；NULL 记「未归属」，不得随意归入部门）；
+- *     本期按 hazard_date（业务发现日期）计。
+- *   - 隐患新链(hazard_record)：status open/processing/discovered；复查 review_status
+- *     pending/rejected；与旧链互不引用（WP-04-1/2：两域分开统计，不合并）。
+- *   - 整改(rectification_task)：逾期 = deadline_date < CURRENT_DATE 且
+- *     actual_completion_date IS NULL（按业务事实计，不猜测状态枚举语义）；
+- *     复查复核(review_record)只报 is_deleted=false 计数。
++ *     分级按 risk_level；本期按 hazard_date（业务发现日期）计。
++ *   - 本服务不再查询 hazard_record / rectification_task / review_record 等历史链表，
++ *     不输出其当前统计域，也不与 hazards 合并（不制造第二套当前闭环）。
+  *   - 检查(grid_inspection_records)：is_deleted 列存在；本期总览按全量历史记录计数
+  *     （与 leader/bi/completion 域巡查读取口径一致）；need_rectification='是' 计待整改检查。
+  *   - 三违(violation_records 活表)：status 为中文枚举（dev 实测全量「待处理」），
+@@ -153,27 +153,36 @@ function groupRows(rows, keyExpr, valExpr) {
+ async function runHazardDomain(period) {
+   const base = await pool.query(
+     `SELECT COUNT(*) AS total,
+-            COUNT(*) FILTER (WHERE status <> 'closed') AS open_cnt,
++            COUNT(*) FILTER (WHERE COALESCE(status, '') <> 'closed') AS open_cnt,
+             COUNT(*) FILTER (WHERE status = 'closed') AS closed_cnt,
+-            COUNT(*) FILTER (WHERE deadline_date IS NOT NULL AND deadline_date < CURRENT_DATE AND status <> 'closed') AS overdue_cnt,
++            COUNT(*) FILTER (
++              WHERE COALESCE(status, '') <> 'closed'
++                AND hazard_date IS NOT NULL
++                AND hazard_date + COALESCE(deadline_days, 30) * INTERVAL '1 day' < CURRENT_DATE
++            ) AS overdue_cnt,
+             COUNT(*) FILTER (WHERE responsible_dept_id IS NOT NULL) AS org_attributed,
+-            COUNT(*) FILTER (WHERE responsible_dept_id IS NULL) AS org_unattributed
+-     FROM hazards WHERE is_deleted = false`,
++            COUNT(*) FILTER (WHERE responsible_dept_id IS NULL) AS org_unattributed,
++            COUNT(*) FILTER (WHERE status = 'discovered') AS discovered_cnt,
++            COUNT(*) FILTER (WHERE status = 'processing') AS processing_cnt,
++            COUNT(*) FILTER (WHERE status = 'pending_review') AS pending_review_cnt,
++            COUNT(*) FILTER (WHERE review_result = 'pass') AS review_pass_cnt,
++            COUNT(*) FILTER (WHERE review_result = 'fail') AS review_fail_cnt
++     FROM hazards WHERE COALESCE(is_deleted, false) = false`,
+   );
+   const periodR = await pool.query(
+     `SELECT COUNT(*) AS n, MIN(hazard_date) AS first_date, MAX(hazard_date) AS last_date
+-     FROM hazards WHERE is_deleted = false AND hazard_date >= $1 AND hazard_date <= $2`,
++     FROM hazards WHERE COALESCE(is_deleted, false) = false AND hazard_date >= $1 AND hazard_date <= $2`,
+     [period.start, period.end],
+   );
+   const lvl = await pool.query(
+-    `SELECT COALESCE(hazard_level, '未定级') AS k, COUNT(*) AS v FROM hazards
+-     WHERE is_deleted = false GROUP BY 1 ORDER BY v DESC`,
++    `SELECT COALESCE(NULLIF(risk_level, ''), '未定级') AS k, COUNT(*) AS v FROM hazards
++     WHERE COALESCE(is_deleted, false) = false GROUP BY 1 ORDER BY v DESC`,
+   );
+   const b = base.rows[0];
+   return {
+     status: 'ok',
+-    source: 'hazards（旧隐患链）',
+-    sourceNote: '与 hazard_record 新链、整改域互不合并（WP-04）',
++    source: 'public.hazards（PC 首发隐患唯一权威台账）',
++    sourceNote: '隐患统计仅来自 public.hazards；不查询 hazard_record / rectification_task / review_record，不与历史链合并，不构成第二套当前闭环。组织归属口径与 hazardScope 一致（responsible_dept_id）。',
+     cumulative: {
+       total: n(b.total),
+       open: n(b.open_cnt),
+@@ -182,73 +191,18 @@ async function runHazardDomain(period) {
+       orgAttributed: n(b.org_attributed),
+       orgUnattributed: n(b.org_unattributed),
+     },
+-    period: { count: n(periodR.rows[0].n) },
+-    byLevel: groupRows(lvl.rows, 'k', 'v'),
+-  };
+-}
+-
+-async function runHazardRecordDomain(period) {
+-  const base = await pool.query(
+-    `SELECT COUNT(*) AS total,
+-            COUNT(*) FILTER (WHERE status = 'open') AS open_cnt,
+-            COUNT(*) FILTER (WHERE status = 'processing') AS processing_cnt,
+-            COUNT(*) FILTER (WHERE review_status = 'pending') AS review_pending,
+-            COUNT(*) FILTER (WHERE review_status = 'rejected') AS review_rejected,
+-            COUNT(*) FILTER (WHERE is_closed = true) AS closed_cnt
+-     FROM hazard_record WHERE is_deleted = false`,
+-  );
+-  const periodR = await pool.query(
+-    `SELECT COUNT(*) AS n FROM hazard_record
+-     WHERE is_deleted = false AND created_at::date >= $1 AND created_at::date <= $2`,
+-    [period.start, period.end],
+-  );
+-  const b = base.rows[0];
+-  return {
+-    status: 'ok',
+-    source: 'hazard_record（新隐患链）',
+-    sourceNote: '独立于 hazards 旧链统计，不合并',
+-    cumulative: {
+-      total: n(b.total),
+-      open: n(b.open_cnt),
++    byStatus: {
++      discovered: n(b.discovered_cnt),
+       processing: n(b.processing_cnt),
+-      reviewPending: n(b.review_pending),
+-      reviewRejected: n(b.review_rejected),
++      pendingReview: n(b.pending_review_cnt),
+       closed: n(b.closed_cnt),
+     },
+-    period: { count: n(periodR.rows[0].n) },
+-  };
+-}
+-
+-async function runRectificationDomain(period) {
+-  const base = await pool.query(
+-    `SELECT COUNT(*) AS total,
+-            COUNT(*) FILTER (WHERE deadline_date IS NOT NULL AND deadline_date < CURRENT_DATE AND actual_completion_date IS NULL) AS overdue_cnt,
+-            COUNT(*) FILTER (WHERE actual_completion_date IS NOT NULL) AS completed_cnt
+-     FROM rectification_task WHERE is_deleted = false`,
+-  );
+-  const st = await pool.query(
+-    `SELECT COALESCE(status, '未定') AS k, COUNT(*) AS v FROM rectification_task
+-     WHERE is_deleted = false GROUP BY 1 ORDER BY v DESC`,
+-  );
+-  const review = await pool.query(`SELECT COUNT(*) AS n FROM review_record WHERE is_deleted = false`);
+-  const periodR = await pool.query(
+-    `SELECT COUNT(*) AS n FROM rectification_task
+-     WHERE is_deleted = false AND created_at::date >= $1 AND created_at::date <= $2`,
+-    [period.start, period.end],
+-  );
+-  const b = base.rows[0];
+-  return {
+-    status: 'ok',
+-    source: 'rectification_task + review_record（标准整改复查域）',
+-    sourceNote: '逾期按 deadline_date 超期且未实际完成计；不与隐患两链混算',
+-    cumulative: {
+-      total: n(b.total),
+-      overdue: n(b.overdue_cnt),
+-      completed: n(b.completed_cnt),
+-      reviewRecords: n(review.rows[0].n),
++    byReviewResult: {
++      pass: n(b.review_pass_cnt),
++      fail: n(b.review_fail_cnt),
+     },
+     period: { count: n(periodR.rows[0].n) },
+-    byStatus: groupRows(st.rows, 'k', 'v'),
++    byLevel: groupRows(lvl.rows, 'k', 'v'),
+   };
+ }
+ 
+@@ -433,8 +387,6 @@ async function summary(query) {
+ 
+   const runners = [
+     ['hazard', () => runHazardDomain(period)],
+-    ['hazardRecord', () => runHazardRecordDomain(period)],
+-    ['rectification', () => runRectificationDomain(period)],
+     ['inspection', () => runInspectionDomain(period)],
+     ['violation', () => runViolationDomain(period)],
+     ['training', () => runTrainingDomain(period)],
+diff --git a/安全看板vben/apps/web-naive/src/api/hse/safety-overview.ts b/安全看板vben/apps/web-naive/src/api/hse/safety-overview.ts
+index 0aca2c36..ae76da0e 100644
+--- a/安全看板vben/apps/web-naive/src/api/hse/safety-overview.ts
++++ b/安全看板vben/apps/web-naive/src/api/hse/safety-overview.ts
+@@ -1,9 +1,11 @@
+ /**
+- * 安全总览聚合 API（HSE-SAFETY-OVERVIEW-REAL-IMPLEMENTATION-01）
+- * 后端：GET /api/hse/safety-overview/summary（只读，requireRole admin/safety_manager）
++ * 安全总览聚合 API（HSE-SAFETY-OVERVIEW-REAL-IMPLEMENTATION-01 / RECHECK-C 口径收口）
++ * 后端：GET /api/hse/safety-overview/summary（只读，requirePermission hse:overview:view）
+  * 语义契约：
+  *   - 域状态 ok / schema_missing（暂不可用，非 0）/ error（真实故障上浮）；
+  *   - 累计（cumulative）与本期（period）分字段返回，不混用；
++ *   - 隐患统计仅来自 public.hazards 唯一权威台账；不输出 hazardRecord / rectification
++ *     历史链当前统计域；
+  *   - targets 域 configured/unconfigured 语义来自 FIX-01 降级契约，未配置不伪造目标值。
+  */
+ import { requestClient } from '#/api/request';
+@@ -22,6 +24,20 @@ export namespace SafetyOverviewApi {
+     sourceNote?: string;
+   }
+ 
++  /** 隐患状态机四态（与后端 hazards.status 一致） */
++  export interface HazardByStatus {
++    discovered: number;
++    processing: number;
++    pendingReview: number;
++    closed: number;
++  }
++
++  /** 复查结论（hazards.review_result） */
++  export interface HazardByReviewResult {
++    pass: number;
++    fail: number;
++  }
++
+   export interface HazardDomain extends DomainBase {
+     cumulative?: {
+       total: number;
+@@ -31,33 +47,12 @@ export namespace SafetyOverviewApi {
+       orgAttributed: number;
+       orgUnattributed: number;
+     };
++    byStatus?: HazardByStatus;
++    byReviewResult?: HazardByReviewResult;
+     period?: { count: number };
+     byLevel?: Record<string, number>;
+   }
+ 
+-  export interface HazardRecordDomain extends DomainBase {
+-    cumulative?: {
+-      total: number;
+-      open: number;
+-      processing: number;
+-      reviewPending: number;
+-      reviewRejected: number;
+-      closed: number;
+-    };
+-    period?: { count: number };
+-  }
+-
+-  export interface RectificationDomain extends DomainBase {
+-    cumulative?: {
+-      total: number;
+-      overdue: number;
+-      completed: number;
+-      reviewRecords: number;
+-    };
+-    period?: { count: number };
+-    byStatus?: Record<string, number>;
+-  }
+-
+   export interface InspectionDomain extends DomainBase {
+     cumulative?: {
+       total: number;
+@@ -145,8 +140,6 @@ export namespace SafetyOverviewApi {
+     };
+     domains: {
+       hazard: HazardDomain;
+-      hazardRecord: HazardRecordDomain;
+-      rectification: RectificationDomain;
+       inspection: InspectionDomain;
+       violation: ViolationDomain;
+       training: TrainingDomain;
+diff --git a/安全看板vben/apps/web-naive/src/views/hse/__tests__/overview-authority.spec.ts b/安全看板vben/apps/web-naive/src/views/hse/__tests__/overview-authority.spec.ts
+new file mode 100644
+index 00000000..2625eb77
+--- /dev/null
++++ b/安全看板vben/apps/web-naive/src/views/hse/__tests__/overview-authority.spec.ts
+@@ -0,0 +1,47 @@
++/**
++ * RECHECK-C · 安全总览隐患口径收口回归（node 环境，源码级只读断言）
++ *
++ * 口径：PC 首发隐患统计唯一权威台账为 public.hazards。
++ * 断言：
++ *  1. 首页页面源码不出现「旧链/新链」等两套口径冲突表述；
++ *  2. 前端 API 类型不残留 hazardRecord / rectification 旧链当前统计域；
++ *  3. 页面隐患卡片只绑定 hazards 派生字段（cumulative / byStatus / byReviewResult / byLevel / period）。
++ */
++// @vitest-environment node
++import { readFileSync } from 'node:fs';
++import { resolve } from 'node:path';
++import { describe, expect, it } from 'vitest';
++
++const ROOT = resolve(process.cwd(), 'src');
++const OVERVIEW_VUE = readFileSync(
++  resolve(ROOT, 'views/hse/safety-overview/index.vue'),
++  'utf8',
++);
++const OVERVIEW_API = readFileSync(
++  resolve(ROOT, 'api/hse/safety-overview.ts'),
++  'utf8',
++);
++
++describe('RECHECK-C · 安全总览隐患权威口径', () => {
++  it('页面不出现旧链/新链两套口径表述', () => {
++    for (const term of ['旧链', '新链', '旧隐患链', '新隐患链', '旧隐患', '新隐患']) {
++      expect(OVERVIEW_VUE).not.toContain(term);
++    }
++  });
++
++  it('API 类型不残留旧链当前统计域 hazardRecord / rectification', () => {
++    expect(OVERVIEW_API).not.toContain('HazardRecordDomain');
++    expect(OVERVIEW_API).not.toContain('RectificationDomain');
++    expect(OVERVIEW_API).not.toMatch(/hazardRecord\s*:/);
++    expect(OVERVIEW_API).not.toMatch(/rectification\s*:/);
++  });
++
++  it('页面隐患统计绑定权威 hazards 派生字段', () => {
++    expect(OVERVIEW_VUE).toContain('byStatus');
++    expect(OVERVIEW_VUE).toContain('byReviewResult');
++    expect(OVERVIEW_VUE).toContain('cumulative');
++    // 不得回绑历史链表命名空间
++    expect(OVERVIEW_VUE).not.toContain('hazardRecord');
++    expect(OVERVIEW_VUE).not.toContain('rectificationTask');
++  });
++});
+diff --git a/安全看板vben/apps/web-naive/src/views/hse/safety-overview/index.vue b/安全看板vben/apps/web-naive/src/views/hse/safety-overview/index.vue
+index 7d85d048..61879fcc 100644
+--- a/安全看板vben/apps/web-naive/src/views/hse/safety-overview/index.vue
++++ b/安全看板vben/apps/web-naive/src/views/hse/safety-overview/index.vue
+@@ -109,7 +109,7 @@ const statCards = computed<StatCard[]>(() => {
+   return [
+     {
+       key: 'hazardTotal',
+-      title: '隐患总量（旧链）',
++      title: '隐患总量',
+       value: isReady(d.hazard) ? fmt(d.hazard?.cumulative?.total) : '—',
+       icon: 'lucide:shield-alert',
+       color: 'red',
+@@ -130,30 +130,26 @@ const statCards = computed<StatCard[]>(() => {
+       subs: [{ label: '逾期未闭环', value: isReady(d.hazard) ? fmt(d.hazard?.cumulative?.overdue) : '—' }],
+     },
+     {
+-      key: 'reviewPending',
+-      title: '隐患待复查（新链）',
+-      value: isReady(d.hazardRecord) ? fmt(d.hazardRecord?.cumulative?.reviewPending) : '—',
++      key: 'hazardPendingReview',
++      title: '隐患待复查',
++      value: isReady(d.hazard) ? fmt(d.hazard?.byStatus?.pendingReview) : '—',
+       icon: 'lucide:search-check',
+       color: 'purple',
+-      ready: isReady(d.hazardRecord),
+-      tag: domainTag(d.hazardRecord) ?? undefined,
++      ready: isReady(d.hazard),
++      tag: domainTag(d.hazard) ?? undefined,
+       subs: [
+-        { label: '复查驳回', value: isReady(d.hazardRecord) ? fmt(d.hazardRecord?.cumulative?.reviewRejected) : '—' },
+-        { label: '整改中', value: isReady(d.hazardRecord) ? fmt(d.hazardRecord?.cumulative?.processing) : '—' },
++        { label: '复查未通过', value: isReady(d.hazard) ? fmt(d.hazard?.byReviewResult?.fail) : '—' },
++        { label: '复查通过', value: isReady(d.hazard) ? fmt(d.hazard?.byReviewResult?.pass) : '—' },
+       ],
+     },
+     {
+-      key: 'rectOverdue',
+-      title: '整改逾期（未完成）',
+-      value: isReady(d.rectification) ? fmt(d.rectification?.cumulative?.overdue) : '—',
+-      icon: 'lucide:alarm-clock',
+-      color: 'red',
+-      ready: isReady(d.rectification),
+-      tag: domainTag(d.rectification) ?? undefined,
+-      subs: [
+-        { label: '整改任务总量', value: isReady(d.rectification) ? fmt(d.rectification?.cumulative?.total) : '—' },
+-        { label: '已实际完成', value: isReady(d.rectification) ? fmt(d.rectification?.cumulative?.completed) : '—' },
+-      ],
++      key: 'hazardProcessing',
++      title: '整改中隐患',
++      value: isReady(d.hazard) ? fmt(d.hazard?.byStatus?.processing) : '—',
++      icon: 'lucide:hammer',
++      color: 'blue',
++      ready: isReady(d.hazard),
++      subs: [{ label: '待复查', value: isReady(d.hazard) ? fmt(d.hazard?.byStatus?.pendingReview) : '—' }],
+     },
+     {
+       key: 'inspection',
+@@ -369,7 +365,7 @@ onMounted(() => load());
+       <!-- C 区：业务情况 -->
+       <NGrid :cols="2" :x-gap="12" :y-gap="12" responsive="screen" item-responsive class="mb-3">
+         <NGi span="2" m="1">
+-          <NCard title="隐患治理情况（旧链）" size="small">
++          <NCard title="隐患治理情况" size="small">
+             <template v-if="isReady(domains?.hazard)">
+               <div class="flex flex-wrap gap-2">
+                 <NTag
+@@ -381,6 +377,12 @@ onMounted(() => load());
+                 </NTag>
+               </div>
+               <NDivider style="margin: 8px 0" />
++              <div class="text-xs">
++                状态分布：发现 {{ domains?.hazard?.byStatus?.discovered ?? 0 }} 条 /
++                整改中 {{ domains?.hazard?.byStatus?.processing ?? 0 }} 条 /
++                待复查 {{ domains?.hazard?.byStatus?.pendingReview ?? 0 }} 条 /
++                已闭环 {{ domains?.hazard?.byStatus?.closed ?? 0 }} 条
++              </div>
+               <div class="text-xs">
+                 组织归属：
+                 已归属 {{ domains?.hazard?.cumulative?.orgAttributed ?? 0 }} 条 /

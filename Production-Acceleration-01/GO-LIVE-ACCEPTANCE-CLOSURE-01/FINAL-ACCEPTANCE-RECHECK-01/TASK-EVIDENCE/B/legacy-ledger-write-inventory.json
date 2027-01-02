@@ -1,0 +1,2286 @@
+{
+  "scannedAt": "2027-01-02T09:16:44.761Z",
+  "serverRoot": "F:\\HSE-GO-LIVE-FINAL-ACCEPTANCE-RECHECK-01\\worktrees\\wt-b\\server",
+  "legacyTables": [
+    "hazard_record",
+    "rectification_task",
+    "rectification_action",
+    "review_record"
+  ],
+  "excludeDirParts": [
+    "node_modules",
+    "__tests__",
+    "test",
+    "tests",
+    "audit",
+    "_migration_backups"
+  ],
+  "summary": {
+    "filesWithLegacyRef": 25,
+    "writeHits": 27,
+    "readHits": 326,
+    "byTable": {
+      "hazard_record": {
+        "write": 17,
+        "read": 201
+      },
+      "rectification_task": {
+        "write": 5,
+        "read": 65
+      },
+      "rectification_action": {
+        "write": 3,
+        "read": 28
+      },
+      "review_record": {
+        "write": 2,
+        "read": 32
+      }
+    }
+  },
+  "files": [
+    {
+      "file": "routes/hse-employee/inspection-center.js",
+      "refs": [
+        {
+          "line": 2,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "* HSE 检查管理中心 (inspection_plan / inspection_task / inspection_record / hazard_record / 检查模板 表)"
+        },
+        {
+          "line": 28,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "'检查发现转旧台账隐患已收口：请在 /api/hazards 上报正式隐患或经受控 formal-hazard 桥接；旧 hazard_record 台账仅作只读历史数据。',"
+        },
+        {
+          "line": 279,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "const LEGACY_HAZARD_CLOSED = legacyHazardWriteClosedMiddleware('检查中心 hazard_record 状态流转已并入权威隐患台账。');"
+        }
+      ]
+    },
+    {
+      "file": "services/assessmentService.js",
+      "refs": [
+        {
+          "line": 17,
+          "table": "rectification_task",
+          "kind": "READ",
+          "snippet": "* 数据约束：仅读取 accidents/violation_records/training_records/rectification_task/license_demerit_records/"
+        },
+        {
+          "line": 18,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "*  hse_employee_risk_snapshot/employee/employee_assignment/position/hazard_record/hse_org_unit/"
+        },
+        {
+          "line": 280,
+          "table": "rectification_task",
+          "kind": "READ",
+          "snippet": "FROM rectification_task"
+        },
+        {
+          "line": 325,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "LEFT JOIN hazard_record i ON i.employee_id = e.id AND i.is_deleted = false"
+        },
+        {
+          "line": 730,
+          "table": "rectification_task",
+          "kind": "READ",
+          "snippet": "FROM rectification_task"
+        },
+        {
+          "line": 756,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "LEFT JOIN hazard_record i ON i.employee_id = e.id AND i.is_deleted = false"
+        },
+        {
+          "line": 942,
+          "table": "rectification_task",
+          "kind": "READ",
+          "snippet": "FROM rectification_task"
+        },
+        {
+          "line": 989,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "LEFT JOIN hazard_record i ON i.employee_id = e.id AND i.is_deleted = false"
+        },
+        {
+          "line": 1246,
+          "table": "rectification_task",
+          "kind": "READ",
+          "snippet": "FROM rectification_task"
+        },
+        {
+          "line": 1262,
+          "table": "rectification_task",
+          "kind": "READ",
+          "snippet": "dataSources: [{ table: 'rectification_task', recordCount: rectTotal, description: '本年度隐患整改任务' }],"
+        },
+        {
+          "line": 1285,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "LEFT JOIN hazard_record i ON i.employee_id = e.id AND i.is_deleted = false"
+        },
+        {
+          "line": 1299,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "dataSources: [{ table: 'hazard_record', recordCount: gridChiefResult.rows.reduce((s, r) => s + (parseInt(r.inspection_count) || 0), 0), description: '网格长巡查记录' }],"
+        }
+      ]
+    },
+    {
+      "file": "services/executiveCockpitService.js",
+      "refs": [
+        {
+          "line": 178,
+          "table": "rectification_task",
+          "kind": "READ",
+          "snippet": "FROM rectification_task"
+        },
+        {
+          "line": 218,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "LEFT JOIN hazard_record i ON i.inspector_id = e.id AND i.is_deleted = false"
+        },
+        {
+          "line": 605,
+          "table": "rectification_task",
+          "kind": "READ",
+          "snippet": "FROM rectification_task"
+        },
+        {
+          "line": 649,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "LEFT JOIN hazard_record i ON i.inspector_id = e.id AND i.is_deleted = false"
+        },
+        {
+          "line": 661,
+          "table": "rectification_task",
+          "kind": "READ",
+          "snippet": "{ id: 4, name: '隐患整改率', category: '整改目标', targetValue: 98, targetUnit: '%', actualValue: rectRate, actualUnit: '%', isReverse: false, dataSource: 'rectification_task表' },"
+        },
+        {
+          "line": 664,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "{ id: 7, name: '网格长巡查合规率', category: '管理目标', targetValue: 90, targetUnit: '%', actualValue: gridCompliance, actualUnit: '%', isReverse: false, dataSource: 'hazard_record + position表' },"
+        },
+        {
+          "line": 854,
+          "table": "rectification_task",
+          "kind": "READ",
+          "snippet": "FROM rectification_task rt"
+        },
+        {
+          "line": 924,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "LEFT JOIN hazard_record i ON i.inspector_id = e.id AND i.is_deleted = false"
+        },
+        {
+          "line": 958,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "FROM hazard_record"
+        },
+        {
+          "line": 972,
+          "table": "rectification_task",
+          "kind": "READ",
+          "snippet": "FROM rectification_task"
+        },
+        {
+          "line": 994,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "LEFT JOIN hazard_record i ON i.inspector_id = e.id AND i.is_deleted = false AND i.discover_date >= $1"
+        },
+        {
+          "line": 995,
+          "table": "rectification_task",
+          "kind": "READ",
+          "snippet": "LEFT JOIN rectification_task rt ON rt.hazard_id = i.id AND rt.is_deleted = false AND rt.created_at >= $1"
+        }
+      ]
+    },
+    {
+      "file": "services/hazardRectificationService.js",
+      "refs": [
+        {
+          "line": 4,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "*   - 隐患确认（hazard_record.status → confirmed）"
+        },
+        {
+          "line": 5,
+          "table": "rectification_task",
+          "kind": "READ",
+          "snippet": "*   - 整改任务 CRUD（rectification_task，含事件时效/超期通知/审计）"
+        },
+        {
+          "line": 6,
+          "table": "rectification_action",
+          "kind": "READ",
+          "snippet": "*   - 整改措施 CRUD（rectification_action）"
+        },
+        {
+          "line": 7,
+          "table": "review_record",
+          "kind": "READ",
+          "snippet": "*   - 复查记录 CRUD（review_record，事务 + 关闭/回退隐患）"
+        },
+        {
+          "line": 76,
+          "table": "hazard_record",
+          "kind": "WRITE",
+          "snippet": "`UPDATE hazard_record SET status = 'confirmed', confirmed_by = $1, confirmed_at = NOW(), updated_at = NOW()"
+        },
+        {
+          "line": 116,
+          "table": "rectification_task",
+          "kind": "READ",
+          "snippet": "`SELECT COUNT(*)::int AS total FROM rectification_task rt WHERE ${whereClause}`, params"
+        },
+        {
+          "line": 124,
+          "table": "rectification_task",
+          "kind": "READ",
+          "snippet": "FROM rectification_task rt"
+        },
+        {
+          "line": 127,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "LEFT JOIN hazard_record hr ON rt.hazard_id = hr.id AND hr.is_deleted = false"
+        },
+        {
+          "line": 143,
+          "table": "rectification_task",
+          "kind": "READ",
+          "snippet": "FROM rectification_task rt"
+        },
+        {
+          "line": 146,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "LEFT JOIN hazard_record hr ON rt.hazard_id = hr.id AND hr.is_deleted = false"
+        },
+        {
+          "line": 155,
+          "table": "rectification_action",
+          "kind": "READ",
+          "snippet": "FROM rectification_action ra"
+        },
+        {
+          "line": 174,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "`SELECT id, status FROM hazard_record WHERE id = $1 AND is_deleted = false`, [hazard_id]"
+        },
+        {
+          "line": 181,
+          "table": "rectification_task",
+          "kind": "WRITE",
+          "snippet": "`INSERT INTO rectification_task (task_code, hazard_id, task_title, description, responsible_id, department_id, deadline_date, priority, created_by)"
+        },
+        {
+          "line": 189,
+          "table": "hazard_record",
+          "kind": "WRITE",
+          "snippet": "`UPDATE hazard_record SET status = 'processing', updated_at = NOW() WHERE id = $1`, [hazard_id]"
+        },
+        {
+          "line": 226,
+          "table": "rectification_task",
+          "kind": "WRITE",
+          "snippet": "`UPDATE rectification_task SET ${fields.join(', ')} WHERE id = $${paramIdx} AND is_deleted = false RETURNING *`, values"
+        },
+        {
+          "line": 233,
+          "table": "review_record",
+          "kind": "READ",
+          "snippet": "`SELECT COUNT(*)::int AS cnt FROM review_record WHERE hazard_id = $1 AND is_deleted = false`, [updated.hazard_id]"
+        },
+        {
+          "line": 237,
+          "table": "hazard_record",
+          "kind": "WRITE",
+          "snippet": "`UPDATE hazard_record SET status = 'pending_review', updated_at = NOW() WHERE id = $1`, [updated.hazard_id]"
+        },
+        {
+          "line": 256,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "`SELECT hazard_title FROM hazard_record WHERE id = $1 AND is_deleted = false`, [updated.hazard_id]"
+        },
+        {
+          "line": 280,
+          "table": "rectification_task",
+          "kind": "WRITE",
+          "snippet": "`UPDATE rectification_task SET is_deleted = true, updated_at = NOW() WHERE id = $1 AND is_deleted = false RETURNING id, task_title`,"
+        },
+        {
+          "line": 300,
+          "table": "rectification_action",
+          "kind": "READ",
+          "snippet": "FROM rectification_action ra"
+        },
+        {
+          "line": 315,
+          "table": "rectification_task",
+          "kind": "READ",
+          "snippet": "`SELECT id FROM rectification_task WHERE id = $1 AND is_deleted = false`, [req.params.taskId]"
+        },
+        {
+          "line": 321,
+          "table": "rectification_action",
+          "kind": "WRITE",
+          "snippet": "`INSERT INTO rectification_action (task_id, action_code, action_description, action_type, responsible_id, resource_required, estimated_cost, planned_start_date, planned_end_date, created_by)"
+        },
+        {
+          "line": 355,
+          "table": "rectification_action",
+          "kind": "WRITE",
+          "snippet": "`UPDATE rectification_action SET ${fields.join(', ')} WHERE id = $${paramIdx} AND is_deleted = false RETURNING *`, values"
+        },
+        {
+          "line": 364,
+          "table": "rectification_action",
+          "kind": "WRITE",
+          "snippet": "`UPDATE rectification_action SET is_deleted = true, updated_at = NOW() WHERE id = $1 AND is_deleted = false RETURNING id`, [params.id]"
+        },
+        {
+          "line": 390,
+          "table": "review_record",
+          "kind": "READ",
+          "snippet": "`SELECT COUNT(*)::int AS total FROM review_record rr WHERE ${whereClause}`, params"
+        },
+        {
+          "line": 397,
+          "table": "review_record",
+          "kind": "READ",
+          "snippet": "FROM review_record rr"
+        },
+        {
+          "line": 399,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "LEFT JOIN hazard_record hr ON rr.hazard_id = hr.id AND hr.is_deleted = false"
+        },
+        {
+          "line": 400,
+          "table": "rectification_task",
+          "kind": "READ",
+          "snippet": "LEFT JOIN rectification_task rt ON rr.task_id = rt.id AND rt.is_deleted = false"
+        },
+        {
+          "line": 413,
+          "table": "review_record",
+          "kind": "READ",
+          "snippet": "FROM review_record rr"
+        },
+        {
+          "line": 415,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "LEFT JOIN hazard_record hr ON rr.hazard_id = hr.id AND hr.is_deleted = false"
+        },
+        {
+          "line": 416,
+          "table": "rectification_task",
+          "kind": "READ",
+          "snippet": "LEFT JOIN rectification_task rt ON rr.task_id = rt.id AND rt.is_deleted = false"
+        },
+        {
+          "line": 432,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "`SELECT id, status FROM hazard_record WHERE id = $1 AND is_deleted = false`, [hazard_id]"
+        },
+        {
+          "line": 444,
+          "table": "review_record",
+          "kind": "WRITE",
+          "snippet": "`INSERT INTO review_record (review_code, hazard_id, task_id, reviewer_id, review_date, review_result, review_score, review_note, is_final, created_by)"
+        },
+        {
+          "line": 453,
+          "table": "hazard_record",
+          "kind": "WRITE",
+          "snippet": "await client.query(`UPDATE hazard_record SET status = 'closed', updated_at = NOW() WHERE id = $1`, [hazard_id]);"
+        },
+        {
+          "line": 456,
+          "table": "rectification_task",
+          "kind": "WRITE",
+          "snippet": "`UPDATE rectification_task SET status = 'completed', actual_completion_date = $2, updated_at = NOW() WHERE id = $1`,"
+        },
+        {
+          "line": 462,
+          "table": "rectification_task",
+          "kind": "WRITE",
+          "snippet": "await client.query(`UPDATE rectification_task SET status = 'processing', progress = 0, updated_at = NOW() WHERE id = $1`, [task_id]);"
+        },
+        {
+          "line": 464,
+          "table": "hazard_record",
+          "kind": "WRITE",
+          "snippet": "await client.query(`UPDATE hazard_record SET status = 'processing', updated_at = NOW() WHERE id = $1`, [hazard_id]);"
+        },
+        {
+          "line": 473,
+          "table": "rectification_task",
+          "kind": "READ",
+          "snippet": "`SELECT id, hazard_id, responsible_id, deadline_date FROM rectification_task WHERE id = $1 AND is_deleted = false`, [task_id]"
+        },
+        {
+          "line": 504,
+          "table": "review_record",
+          "kind": "WRITE",
+          "snippet": "`UPDATE review_record SET is_deleted = true, updated_at = NOW() WHERE id = $1 AND is_deleted = false RETURNING id`, [params.id]"
+        },
+        {
+          "line": 517,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "pool.query(`SELECT COUNT(*)::int AS total FROM hazard_record WHERE is_deleted = false`),"
+        },
+        {
+          "line": 518,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "pool.query(`SELECT COUNT(*)::int AS total FROM hazard_record WHERE is_deleted = false AND status = 'confirmed'`),"
+        },
+        {
+          "line": 519,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "pool.query(`SELECT COUNT(*)::int AS total FROM hazard_record WHERE is_deleted = false AND status = 'processing'`),"
+        },
+        {
+          "line": 520,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "pool.query(`SELECT COUNT(*)::int AS total FROM hazard_record WHERE is_deleted = false AND status = 'closed'`),"
+        },
+        {
+          "line": 521,
+          "table": "rectification_task",
+          "kind": "READ",
+          "snippet": "pool.query(`SELECT COUNT(*)::int AS total FROM rectification_task WHERE is_deleted = false AND deadline_date < CURRENT_DATE AND status NOT IN ('completed', 'cancelled')`),"
+        },
+        {
+          "line": 535,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "FROM hazard_record hr"
+        },
+        {
+          "line": 546,
+          "table": "rectification_task",
+          "kind": "READ",
+          "snippet": "FROM rectification_task rt"
+        },
+        {
+          "line": 556,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "FROM hazard_record hr"
+        },
+        {
+          "line": 574,
+          "table": "rectification_task",
+          "kind": "READ",
+          "snippet": "FROM rectification_task rt"
+        },
+        {
+          "line": 576,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "LEFT JOIN hazard_record hr ON rt.hazard_id = hr.id AND hr.is_deleted = false"
+        },
+        {
+          "line": 583,
+          "table": "rectification_task",
+          "kind": "READ",
+          "snippet": "FROM rectification_task rt"
+        },
+        {
+          "line": 585,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "LEFT JOIN hazard_record hr ON rt.hazard_id = hr.id AND hr.is_deleted = false"
+        },
+        {
+          "line": 612,
+          "table": "rectification_task",
+          "kind": "READ",
+          "snippet": "FROM rectification_task"
+        },
+        {
+          "line": 618,
+          "table": "rectification_task",
+          "kind": "READ",
+          "snippet": "FROM rectification_task rt"
+        },
+        {
+          "line": 619,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "LEFT JOIN hazard_record hr ON rt.hazard_id = hr.id AND hr.is_deleted = false"
+        },
+        {
+          "line": 642,
+          "table": "rectification_task",
+          "kind": "READ",
+          "snippet": "FROM rectification_task rt"
+        },
+        {
+          "line": 643,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "LEFT JOIN hazard_record hr ON rt.hazard_id = hr.id AND hr.is_deleted = false"
+        }
+      ]
+    },
+    {
+      "file": "services/hseAssessmentAnalysisService.js",
+      "refs": [
+        {
+          "line": 211,
+          "table": "rectification_task",
+          "kind": "READ",
+          "snippet": "FROM rectification_task"
+        },
+        {
+          "line": 266,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "LEFT JOIN hazard_record i ON i.employee_id = e.id AND i.is_deleted = false"
+        },
+        {
+          "line": 479,
+          "table": "rectification_task",
+          "kind": "READ",
+          "snippet": "LEFT JOIN rectification_task rt ON rt.responsible_id = e.id AND rt.is_deleted = false"
+        },
+        {
+          "line": 497,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "LEFT JOIN hazard_record hr ON hr.employee_id = e.id AND hr.is_deleted = false"
+        },
+        {
+          "line": 845,
+          "table": "rectification_task",
+          "kind": "READ",
+          "snippet": "`SELECT COUNT(*) as total, COUNT(*) FILTER (WHERE status = 'completed') as completed FROM rectification_task WHERE is_deleted = false AND created_at >= $1 AND created_at <= $2`,"
+        }
+      ]
+    },
+    {
+      "file": "services/hseRiskProfileService.js",
+      "refs": [
+        {
+          "line": 97,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "SELECT COUNT(*) as responsible_count FROM hazard_record WHERE is_deleted = false AND employee_id::bigint = e.id"
+        },
+        {
+          "line": 170,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "FROM hazard_record hr"
+        },
+        {
+          "line": 241,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "FROM hazard_record hr"
+        }
+      ]
+    },
+    {
+      "file": "services/inspectionCenterService.js",
+      "refs": [
+        {
+          "line": 2,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "* HSE 员工域 · 检查管理中心服务（inspection_plan / inspection_task / inspection_record / hazard_record / 检查模板 表）"
+        },
+        {
+          "line": 27,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "'旧隐患台账写入口已下线：隐患上报、整改、提交复查、复查与关闭请走 /api/hazards 权威隐患台账（hazardService 状态机）；旧 hazard_record 台账仅作只读历史数据。',"
+        },
+        {
+          "line": 445,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "LEFT JOIN hazard_record hr ON ir.hazard_record_id = hr.id AND hr.is_deleted = false"
+        },
+        {
+          "line": 475,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "LEFT JOIN hazard_record hr ON ir.hazard_record_id = hr.id AND hr.is_deleted = false"
+        },
+        {
+          "line": 489,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "LEFT JOIN hazard_record hr ON ir.hazard_record_id = hr.id AND hr.is_deleted = false"
+        },
+        {
+          "line": 640,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "const count = await pool.query(`SELECT COUNT(*) AS total FROM hazard_record hr WHERE ${where}`, params);"
+        },
+        {
+          "line": 647,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "FROM hazard_record hr"
+        },
+        {
+          "line": 666,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "FROM hazard_record WHERE is_deleted = false`);"
+        },
+        {
+          "line": 668,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "`SELECT hazard_level, COUNT(*) AS count FROM hazard_record WHERE is_deleted = false GROUP BY hazard_level ORDER BY count DESC`);"
+        },
+        {
+          "line": 670,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "`SELECT hazard_category, COUNT(*) AS count FROM hazard_record WHERE is_deleted = false GROUP BY hazard_category ORDER BY count DESC`);"
+        },
+        {
+          "line": 678,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "FROM hazard_record hr"
+        },
+        {
+          "line": 690,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "FROM hazard_record hr"
+        },
+        {
+          "line": 713,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "FROM hazard_record hr"
+        },
+        {
+          "line": 726,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "FROM hazard_record hr"
+        },
+        {
+          "line": 737,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "FROM hazard_record hr"
+        },
+        {
+          "line": 758,
+          "table": "hazard_record",
+          "kind": "WRITE",
+          "snippet": "`INSERT INTO hazard_record (hazard_code, task_id, record_id, employee_id, department_id, position_id,"
+        },
+        {
+          "line": 794,
+          "table": "hazard_record",
+          "kind": "WRITE",
+          "snippet": "const result = await pool.query(`UPDATE hazard_record SET ${fields.join(', ')} WHERE id = $${idx} AND is_deleted = false RETURNING *`, params);"
+        },
+        {
+          "line": 804,
+          "table": "hazard_record",
+          "kind": "WRITE",
+          "snippet": "`UPDATE hazard_record SET responsible_id = $1, deadline_date = COALESCE($2, deadline_date), updated_at = NOW()"
+        },
+        {
+          "line": 815,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "'SELECT id, status, is_closed FROM hazard_record WHERE id = $1 AND is_deleted = false', [id]);"
+        },
+        {
+          "line": 828,
+          "table": "hazard_record",
+          "kind": "WRITE",
+          "snippet": "`UPDATE hazard_record SET"
+        },
+        {
+          "line": 848,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "'SELECT id, status, review_status, is_closed FROM hazard_record WHERE id = $1 AND is_deleted = false', [id]);"
+        },
+        {
+          "line": 859,
+          "table": "hazard_record",
+          "kind": "WRITE",
+          "snippet": "`UPDATE hazard_record SET"
+        },
+        {
+          "line": 877,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "'SELECT id, status, review_status, is_closed FROM hazard_record WHERE id = $1 AND is_deleted = false', [id]);"
+        },
+        {
+          "line": 887,
+          "table": "hazard_record",
+          "kind": "WRITE",
+          "snippet": "`UPDATE hazard_record SET is_closed = true, status = 'closed', updated_at = NOW()"
+        },
+        {
+          "line": 895,
+          "table": "hazard_record",
+          "kind": "WRITE",
+          "snippet": "const result = await pool.query(`UPDATE hazard_record SET is_deleted = true, updated_at = NOW() WHERE id = $1 AND is_deleted = false RETURNING *`, [id]);"
+        },
+        {
+          "line": 1067,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "FROM hazard_record hr"
+        },
+        {
+          "line": 1085,
+          "table": "hazard_record",
+          "kind": "WRITE",
+          "snippet": "`UPDATE hazard_record SET confirmed_by = $1, confirmed_at = NOW(), updated_at = NOW()"
+        }
+      ]
+    },
+    {
+      "file": "services/inspectionHazardBridgeService.js",
+      "refs": [
+        {
+          "line": 9,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "*  - 检查侧 `hazard_record` 保持“统一隐患主数据目标方向”的既有链路，"
+        },
+        {
+          "line": 194,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "FROM hazard_record hr"
+        },
+        {
+          "line": 373,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "FROM hazard_record hr"
+        },
+        {
+          "line": 405,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "LEFT JOIN hazard_record hr ON hr.id = h.hazard_record_id"
+        }
+      ]
+    },
+    {
+      "file": "services/legacyHazardWriteClosure.js",
+      "refs": [
+        {
+          "line": 7,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "*   `hazard_record / rectification_task / rectification_action / review_record`"
+        },
+        {
+          "line": 7,
+          "table": "rectification_task",
+          "kind": "READ",
+          "snippet": "*   `hazard_record / rectification_task / rectification_action / review_record`"
+        },
+        {
+          "line": 7,
+          "table": "rectification_action",
+          "kind": "READ",
+          "snippet": "*   `hazard_record / rectification_task / rectification_action / review_record`"
+        },
+        {
+          "line": 7,
+          "table": "review_record",
+          "kind": "READ",
+          "snippet": "*   `hazard_record / rectification_task / rectification_action / review_record`"
+        },
+        {
+          "line": 19,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "*   - `routes/hse-employee/inspection-center.js`（检查中心 hazard_record 状态流转写入口）"
+        },
+        {
+          "line": 35,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "'旧隐患台账写入口已下线：隐患上报、整改、提交复查、复查与关闭请走 /api/hazards 权威隐患台账（hazardService 状态机）；旧 hazard_record 台账仅作只读历史数据。',"
+        }
+      ]
+    },
+    {
+      "file": "services/riskControlService.js",
+      "refs": [
+        {
+          "line": 1286,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "'风险点→隐患自动生成联动已下线：隐患上报、整改、复查与关闭请走 /api/hazards 权威隐患台账（hazardService 状态机）；旧 hazard_record 台账仅作只读历史数据。',"
+        }
+      ]
+    },
+    {
+      "file": "services/riskSnapshotService.js",
+      "refs": [
+        {
+          "line": 11,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "*   隐患15%→hazard_record；培训20%→employee_training_status(空时按100)；网格10%→grid_areas(grid_leader)"
+        },
+        {
+          "line": 49,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "const haz = await q('hazard_record', `SELECT employee_id, responsible_id FROM hazard_record WHERE is_deleted=false`);"
+        }
+      ]
+    },
+    {
+      "file": "services/safetyOverviewService.js",
+      "refs": [
+        {
+          "line": 17,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "*   - 隐患新链(hazard_record)：status open/processing/discovered；复查 review_status"
+        },
+        {
+          "line": 19,
+          "table": "rectification_task",
+          "kind": "READ",
+          "snippet": "*   - 整改(rectification_task)：逾期 = deadline_date < CURRENT_DATE 且"
+        },
+        {
+          "line": 21,
+          "table": "review_record",
+          "kind": "READ",
+          "snippet": "*     复查复核(review_record)只报 is_deleted=false 计数。"
+        },
+        {
+          "line": 176,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "sourceNote: '与 hazard_record 新链、整改域互不合并（WP-04）',"
+        },
+        {
+          "line": 198,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "FROM hazard_record WHERE is_deleted = false`,"
+        },
+        {
+          "line": 201,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "`SELECT COUNT(*) AS n FROM hazard_record"
+        },
+        {
+          "line": 208,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "source: 'hazard_record（新隐患链）',"
+        },
+        {
+          "line": 227,
+          "table": "rectification_task",
+          "kind": "READ",
+          "snippet": "FROM rectification_task WHERE is_deleted = false`,"
+        },
+        {
+          "line": 230,
+          "table": "rectification_task",
+          "kind": "READ",
+          "snippet": "`SELECT COALESCE(status, '未定') AS k, COUNT(*) AS v FROM rectification_task"
+        },
+        {
+          "line": 233,
+          "table": "review_record",
+          "kind": "READ",
+          "snippet": "const review = await pool.query(`SELECT COUNT(*) AS n FROM review_record WHERE is_deleted = false`);"
+        },
+        {
+          "line": 235,
+          "table": "rectification_task",
+          "kind": "READ",
+          "snippet": "`SELECT COUNT(*) AS n FROM rectification_task"
+        },
+        {
+          "line": 242,
+          "table": "rectification_task",
+          "kind": "READ",
+          "snippet": "source: 'rectification_task + review_record（标准整改复查域）',"
+        },
+        {
+          "line": 242,
+          "table": "review_record",
+          "kind": "READ",
+          "snippet": "source: 'rectification_task + review_record（标准整改复查域）',"
+        }
+      ]
+    },
+    {
+      "file": "services/specialInspectionService.js",
+      "refs": [
+        {
+          "line": 10,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "*   inspection_plan(plan_type='special') / inspection_task / inspection_record / hazard_record"
+        },
+        {
+          "line": 116,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "JOIN hazard_record hr ON hr.id = linked.hazard_id"
+        },
+        {
+          "line": 223,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "LEFT JOIN hazard_record hr ON ir.hazard_record_id = hr.id"
+        }
+      ]
+    },
+    {
+      "file": "services/violationService.js",
+      "refs": [
+        {
+          "line": 1619,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "* 严禁把三违记录与隐患记录（hazard_record）混为一体；不新增任何跨表关联字段，"
+        },
+        {
+          "line": 1625,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "excludedTables: Object.freeze(['hazard_record']),"
+        }
+      ]
+    },
+    {
+      "file": "services/warningCenterService.js",
+      "refs": [
+        {
+          "line": 300,
+          "table": "rectification_task",
+          "kind": "READ",
+          "snippet": "FROM rectification_task rt"
+        },
+        {
+          "line": 383,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "LEFT JOIN hazard_record h ON h.inspector_id = r.employee_id"
+        },
+        {
+          "line": 419,
+          "table": "rectification_task",
+          "kind": "READ",
+          "snippet": "FROM rectification_task rt"
+        }
+      ]
+    },
+    {
+      "file": "scripts/overview_fix01_cleanup.js",
+      "refs": [
+        {
+          "line": 104,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "['hazard_record.department_id', `SELECT COUNT(*) n FROM hazard_record WHERE department_id IN ${ORG_LIST}`],"
+        }
+      ]
+    },
+    {
+      "file": "scripts/overview_fix01_inventory.js",
+      "refs": [
+        {
+          "line": 84,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "['hazard_record (org_unit_id)', `SELECT COUNT(*) n FROM hazard_record WHERE org_unit_id IN ${idList}`],"
+        },
+        {
+          "line": 85,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "['hazard_record (attributed org col 探测)', `SELECT COUNT(*) n FROM information_schema.columns WHERE table_name='hazard_record' AND column_name LIKE '%org%'`],"
+        },
+        {
+          "line": 107,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "['hazard_record', 'attributed_org_unit_id'],"
+        },
+        {
+          "line": 108,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "['hazard_record', 'org_unit_id'],"
+        },
+        {
+          "line": 139,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": ".filter((x) => x.count && !x.label.includes('探测') && !x.label.startsWith('hazard_record (attr') || (x.count && x.label.includes('.org_unit_id') && x.count > 0));"
+        }
+      ]
+    },
+    {
+      "file": "scripts/overview_impl_01_probe.js",
+      "refs": [
+        {
+          "line": 67,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "'hazard_record',"
+        },
+        {
+          "line": 70,
+          "table": "rectification_task",
+          "kind": "READ",
+          "snippet": "'rectification_task',"
+        },
+        {
+          "line": 71,
+          "table": "review_record",
+          "kind": "READ",
+          "snippet": "'review_record',"
+        },
+        {
+          "line": 92,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "for (const t of ['hazards', 'hazard_record', 'grid_inspection_records', 'violation_records']) {"
+        },
+        {
+          "line": 107,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "if (await exists('hazard_record')) {"
+        },
+        {
+          "line": 108,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "console.log(`hazard_record.total=${await count('hazard_record')}`);"
+        },
+        {
+          "line": 109,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "console.log(`hazard_record.status: ${await dist('hazard_record', 'status')}`);"
+        },
+        {
+          "line": 110,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "console.log(`hazard_record.hazard_level: ${await dist('hazard_record', 'hazard_level')}`);"
+        }
+      ]
+    },
+    {
+      "file": "scripts/verify-inspection-hazard-concurrency.js",
+      "refs": [
+        {
+          "line": 74,
+          "table": "hazard_record",
+          "kind": "WRITE",
+          "snippet": "`INSERT INTO hazard_record"
+        },
+        {
+          "line": 197,
+          "table": "hazard_record",
+          "kind": "WRITE",
+          "snippet": "if (hazardRecordId) await pool.query('DELETE FROM hazard_record WHERE id = $1', [hazardRecordId]);"
+        }
+      ]
+    },
+    {
+      "file": "scripts/verify-inspection-hazard-persistence.js",
+      "refs": [
+        {
+          "line": 78,
+          "table": "hazard_record",
+          "kind": "WRITE",
+          "snippet": "`INSERT INTO hazard_record"
+        },
+        {
+          "line": 175,
+          "table": "hazard_record",
+          "kind": "WRITE",
+          "snippet": "if (hazardRecordId) await pool.query('DELETE FROM hazard_record WHERE id = $1', [hazardRecordId]);"
+        }
+      ]
+    },
+    {
+      "file": "sql/hse_employee_master_v64_extension.sql",
+      "refs": [
+        {
+          "line": 4,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "-- 内容: inspection_plan + inspection_task + inspection_record + hazard_record"
+        },
+        {
+          "line": 266,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "-- 四、hazard_record — 隐患记录表"
+        },
+        {
+          "line": 269,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "CREATE TABLE IF NOT EXISTS hazard_record ("
+        },
+        {
+          "line": 306,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "ON hazard_record (hazard_code) WHERE is_deleted = false;"
+        },
+        {
+          "line": 309,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "ON hazard_record (task_id) WHERE is_deleted = false;"
+        },
+        {
+          "line": 312,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "ON hazard_record (record_id) WHERE record_id IS NOT NULL AND is_deleted = false;"
+        },
+        {
+          "line": 315,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "ON hazard_record (employee_id) WHERE is_deleted = false;"
+        },
+        {
+          "line": 318,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "ON hazard_record (department_id) WHERE department_id IS NOT NULL AND is_deleted = false;"
+        },
+        {
+          "line": 321,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "ON hazard_record (position_id) WHERE position_id IS NOT NULL AND is_deleted = false;"
+        },
+        {
+          "line": 324,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "ON hazard_record (hazard_level) WHERE is_deleted = false;"
+        },
+        {
+          "line": 327,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "ON hazard_record (hazard_category) WHERE is_deleted = false;"
+        },
+        {
+          "line": 330,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "ON hazard_record (responsible_id) WHERE is_deleted = false;"
+        },
+        {
+          "line": 333,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "ON hazard_record (status) WHERE is_deleted = false;"
+        },
+        {
+          "line": 336,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "ON hazard_record (review_status) WHERE review_status IS NOT NULL AND is_deleted = false;"
+        },
+        {
+          "line": 339,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "ON hazard_record (deadline_date) WHERE deadline_date IS NOT NULL AND is_deleted = false;"
+        },
+        {
+          "line": 342,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "ON hazard_record (is_closed) WHERE is_closed = false AND is_deleted = false;"
+        },
+        {
+          "line": 345,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "COMMENT ON TABLE hazard_record IS 'HSE隐患记录表（Sprint5.4 v64）';"
+        },
+        {
+          "line": 346,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "COMMENT ON COLUMN hazard_record.hazard_code IS '隐患编号（唯一）';"
+        },
+        {
+          "line": 347,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "COMMENT ON COLUMN hazard_record.task_id IS '关联检查任务ID';"
+        },
+        {
+          "line": 348,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "COMMENT ON COLUMN hazard_record.record_id IS '关联检查记录ID';"
+        },
+        {
+          "line": 349,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "COMMENT ON COLUMN hazard_record.employee_id IS '发现人ID（关联employee.id）';"
+        },
+        {
+          "line": 350,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "COMMENT ON COLUMN hazard_record.department_id IS '所属部门';"
+        },
+        {
+          "line": 351,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "COMMENT ON COLUMN hazard_record.position_id IS '发现人岗位';"
+        },
+        {
+          "line": 352,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "COMMENT ON COLUMN hazard_record.hazard_level IS '隐患等级：critical/high/medium/low';"
+        },
+        {
+          "line": 353,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "COMMENT ON COLUMN hazard_record.hazard_category IS '隐患分类：safety/health/environment/fire/equipment/process/behavior';"
+        },
+        {
+          "line": 354,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "COMMENT ON COLUMN hazard_record.hazard_type IS '隐患类型';"
+        },
+        {
+          "line": 355,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "COMMENT ON COLUMN hazard_record.description IS '隐患描述';"
+        },
+        {
+          "line": 356,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "COMMENT ON COLUMN hazard_record.location IS '隐患位置';"
+        },
+        {
+          "line": 357,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "COMMENT ON COLUMN hazard_record.photos IS '隐患照片（JSONB）';"
+        },
+        {
+          "line": 358,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "COMMENT ON COLUMN hazard_record.evidence IS '证据材料（JSONB）';"
+        },
+        {
+          "line": 359,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "COMMENT ON COLUMN hazard_record.root_cause IS '根本原因';"
+        },
+        {
+          "line": 360,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "COMMENT ON COLUMN hazard_record.ai_root_cause_analysis IS 'AI根因分析（仅参考）';"
+        },
+        {
+          "line": 361,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "COMMENT ON COLUMN hazard_record.ai_suggestion IS 'AI整改建议（仅参考）';"
+        },
+        {
+          "line": 362,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "COMMENT ON COLUMN hazard_record.ai_confidence IS 'AI置信度';"
+        },
+        {
+          "line": 363,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "COMMENT ON COLUMN hazard_record.responsible_id IS '整改责任人ID（关联employee.id）';"
+        },
+        {
+          "line": 364,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "COMMENT ON COLUMN hazard_record.corrective_actions IS '整改措施（JSONB）';"
+        },
+        {
+          "line": 365,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "COMMENT ON COLUMN hazard_record.deadline_date IS '整改期限';"
+        },
+        {
+          "line": 366,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "COMMENT ON COLUMN hazard_record.actual_completion_date IS '实际完成日期';"
+        },
+        {
+          "line": 367,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "COMMENT ON COLUMN hazard_record.status IS '隐患状态：open/in_progress/pending_review/closed/rejected';"
+        },
+        {
+          "line": 368,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "COMMENT ON COLUMN hazard_record.review_status IS '复查状态：pending/passed/failed';"
+        },
+        {
+          "line": 369,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "COMMENT ON COLUMN hazard_record.review_comment IS '复查意见';"
+        },
+        {
+          "line": 370,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "COMMENT ON COLUMN hazard_record.reviewer_id IS '复查人ID';"
+        },
+        {
+          "line": 371,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "COMMENT ON COLUMN hazard_record.review_date IS '复查日期';"
+        },
+        {
+          "line": 372,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "COMMENT ON COLUMN hazard_record.is_closed IS '是否已关闭';"
+        },
+        {
+          "line": 373,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "COMMENT ON COLUMN hazard_record.is_deleted IS '软删除标识';"
+        },
+        {
+          "line": 384,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "WHERE table_name IN ('inspection_plan', 'inspection_task', 'inspection_record', 'hazard_record');"
+        }
+      ]
+    },
+    {
+      "file": "sql/hse_employee_master_v65_extension.sql",
+      "refs": [
+        {
+          "line": 4,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "-- 内容: 检查模板表 + hazard_record来源追踪字段"
+        },
+        {
+          "line": 12,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "-- 一、hazard_record 表扩展 - 增加来源追踪字段"
+        },
+        {
+          "line": 19,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "WHERE table_name = 'hazard_record' AND column_name = 'source_type') THEN"
+        },
+        {
+          "line": 20,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "ALTER TABLE hazard_record ADD COLUMN source_type VARCHAR(32);"
+        },
+        {
+          "line": 21,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "RAISE NOTICE 'Added source_type column to hazard_record';"
+        },
+        {
+          "line": 29,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "WHERE table_name = 'hazard_record' AND column_name = 'source_id') THEN"
+        },
+        {
+          "line": 30,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "ALTER TABLE hazard_record ADD COLUMN source_id BIGINT;"
+        },
+        {
+          "line": 31,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "RAISE NOTICE 'Added source_id column to hazard_record';"
+        },
+        {
+          "line": 39,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "WHERE table_name = 'hazard_record' AND column_name = 'confirmed_by') THEN"
+        },
+        {
+          "line": 40,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "ALTER TABLE hazard_record ADD COLUMN confirmed_by BIGINT;"
+        },
+        {
+          "line": 41,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "RAISE NOTICE 'Added confirmed_by column to hazard_record';"
+        },
+        {
+          "line": 49,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "WHERE table_name = 'hazard_record' AND column_name = 'confirmed_at') THEN"
+        },
+        {
+          "line": 50,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "ALTER TABLE hazard_record ADD COLUMN confirmed_at TIMESTAMP;"
+        },
+        {
+          "line": 51,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "RAISE NOTICE 'Added confirmed_at column to hazard_record';"
+        },
+        {
+          "line": 57,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "ON hazard_record (source_type) WHERE source_type IS NOT NULL AND is_deleted = false;"
+        },
+        {
+          "line": 60,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "ON hazard_record (source_id) WHERE source_id IS NOT NULL AND is_deleted = false;"
+        },
+        {
+          "line": 63,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "ON hazard_record (confirmed_by) WHERE confirmed_by IS NOT NULL AND is_deleted = false;"
+        },
+        {
+          "line": 66,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "COMMENT ON COLUMN hazard_record.source_type IS '来源类型：inspection/report/audit/external/other';"
+        },
+        {
+          "line": 67,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "COMMENT ON COLUMN hazard_record.source_id IS '来源记录ID';"
+        },
+        {
+          "line": 68,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "COMMENT ON COLUMN hazard_record.confirmed_by IS '确认人ID（关联employee.id）';"
+        },
+        {
+          "line": 69,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "COMMENT ON COLUMN hazard_record.confirmed_at IS '确认时间';"
+        },
+        {
+          "line": 194,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "WHERE table_name = 'hazard_record' AND column_name IN ('source_type', 'source_id', 'confirmed_by', 'confirmed_at');"
+        },
+        {
+          "line": 195,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "RAISE NOTICE 'v65迁移验证：hazard_record新增字段 % 个', v_count;"
+        }
+      ]
+    },
+    {
+      "file": "sql/hse_employee_master_v66_extension.sql",
+      "refs": [
+        {
+          "line": 4,
+          "table": "rectification_task",
+          "kind": "READ",
+          "snippet": "-- 内容: 新增 rectification_task、rectification_action、review_record 三张表"
+        },
+        {
+          "line": 4,
+          "table": "rectification_action",
+          "kind": "READ",
+          "snippet": "-- 内容: 新增 rectification_task、rectification_action、review_record 三张表"
+        },
+        {
+          "line": 4,
+          "table": "review_record",
+          "kind": "READ",
+          "snippet": "-- 内容: 新增 rectification_task、rectification_action、review_record 三张表"
+        },
+        {
+          "line": 5,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "--       扩展 hazard_record 表新增 AI 建议字段"
+        },
+        {
+          "line": 13,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "-- 一、扩展 hazard_record 表 - 新增 AI 建议字段"
+        },
+        {
+          "line": 19,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "WHERE table_name = 'hazard_record' AND column_name = 'ai_suggestions') THEN"
+        },
+        {
+          "line": 20,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "ALTER TABLE hazard_record ADD COLUMN ai_suggestions TEXT;"
+        },
+        {
+          "line": 21,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "RAISE NOTICE 'Added ai_suggestions column to hazard_record';"
+        },
+        {
+          "line": 28,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "WHERE table_name = 'hazard_record' AND column_name = 'ai_risk_hint') THEN"
+        },
+        {
+          "line": 29,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "ALTER TABLE hazard_record ADD COLUMN ai_risk_hint TEXT;"
+        },
+        {
+          "line": 30,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "RAISE NOTICE 'Added ai_risk_hint column to hazard_record';"
+        },
+        {
+          "line": 37,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "WHERE table_name = 'hazard_record' AND column_name = 'report_date') THEN"
+        },
+        {
+          "line": 38,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "ALTER TABLE hazard_record ADD COLUMN report_date TIMESTAMP;"
+        },
+        {
+          "line": 39,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "RAISE NOTICE 'Added report_date column to hazard_record';"
+        },
+        {
+          "line": 46,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "WHERE table_name = 'hazard_record' AND column_name = 'reported_by') THEN"
+        },
+        {
+          "line": 47,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "ALTER TABLE hazard_record ADD COLUMN reported_by BIGINT;"
+        },
+        {
+          "line": 48,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "RAISE NOTICE 'Added reported_by column to hazard_record';"
+        },
+        {
+          "line": 55,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "WHERE table_name = 'hazard_record' AND column_name = 'hazard_level') THEN"
+        },
+        {
+          "line": 56,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "ALTER TABLE hazard_record ADD COLUMN hazard_level VARCHAR(20);"
+        },
+        {
+          "line": 57,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "RAISE NOTICE 'Added hazard_level column to hazard_record';"
+        },
+        {
+          "line": 64,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "WHERE table_name = 'hazard_record' AND column_name = 'hazard_type') THEN"
+        },
+        {
+          "line": 65,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "ALTER TABLE hazard_record ADD COLUMN hazard_type VARCHAR(32);"
+        },
+        {
+          "line": 66,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "RAISE NOTICE 'Added hazard_type column to hazard_record';"
+        },
+        {
+          "line": 73,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "WHERE table_name = 'hazard_record' AND column_name = 'location') THEN"
+        },
+        {
+          "line": 74,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "ALTER TABLE hazard_record ADD COLUMN location VARCHAR(128);"
+        },
+        {
+          "line": 75,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "RAISE NOTICE 'Added location column to hazard_record';"
+        },
+        {
+          "line": 82,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "WHERE table_name = 'hazard_record' AND column_name = 'hazard_title') THEN"
+        },
+        {
+          "line": 83,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "ALTER TABLE hazard_record ADD COLUMN hazard_title VARCHAR(256);"
+        },
+        {
+          "line": 84,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "RAISE NOTICE 'Added hazard_title column to hazard_record';"
+        },
+        {
+          "line": 91,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "WHERE table_name = 'hazard_record' AND column_name = 'hazard_description') THEN"
+        },
+        {
+          "line": 92,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "ALTER TABLE hazard_record ADD COLUMN hazard_description TEXT;"
+        },
+        {
+          "line": 93,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "RAISE NOTICE 'Added hazard_description column to hazard_record';"
+        },
+        {
+          "line": 100,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "WHERE table_name = 'hazard_record' AND column_name = 'hazard_code') THEN"
+        },
+        {
+          "line": 101,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "ALTER TABLE hazard_record ADD COLUMN hazard_code VARCHAR(64);"
+        },
+        {
+          "line": 102,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "RAISE NOTICE 'Added hazard_code column to hazard_record';"
+        },
+        {
+          "line": 109,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'hazard_record' AND column_name = 'hazard_code') THEN"
+        },
+        {
+          "line": 110,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "IF NOT EXISTS (SELECT 1 FROM pg_indexes WHERE tablename = 'hazard_record' AND indexname = 'uk_hazard_record_code') THEN"
+        },
+        {
+          "line": 111,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "CREATE UNIQUE INDEX uk_hazard_record_code ON hazard_record(hazard_code) WHERE is_deleted = false;"
+        },
+        {
+          "line": 118,
+          "table": "rectification_task",
+          "kind": "READ",
+          "snippet": "-- 二、rectification_task — 整改任务表"
+        },
+        {
+          "line": 121,
+          "table": "rectification_task",
+          "kind": "READ",
+          "snippet": "CREATE TABLE IF NOT EXISTS rectification_task ("
+        },
+        {
+          "line": 142,
+          "table": "rectification_task",
+          "kind": "READ",
+          "snippet": "ON rectification_task (task_code) WHERE is_deleted = false;"
+        },
+        {
+          "line": 145,
+          "table": "rectification_task",
+          "kind": "READ",
+          "snippet": "ON rectification_task (hazard_id) WHERE is_deleted = false;"
+        },
+        {
+          "line": 148,
+          "table": "rectification_task",
+          "kind": "READ",
+          "snippet": "ON rectification_task (responsible_id) WHERE is_deleted = false;"
+        },
+        {
+          "line": 151,
+          "table": "rectification_task",
+          "kind": "READ",
+          "snippet": "ON rectification_task (status) WHERE is_deleted = false;"
+        },
+        {
+          "line": 154,
+          "table": "rectification_task",
+          "kind": "READ",
+          "snippet": "ON rectification_task (deadline_date) WHERE is_deleted = false;"
+        },
+        {
+          "line": 157,
+          "table": "rectification_task",
+          "kind": "READ",
+          "snippet": "ON rectification_task (department_id) WHERE department_id IS NOT NULL AND is_deleted = false;"
+        },
+        {
+          "line": 160,
+          "table": "rectification_task",
+          "kind": "READ",
+          "snippet": "COMMENT ON TABLE rectification_task IS 'HSE隐患整改任务表（Sprint5.5 v66）';"
+        },
+        {
+          "line": 161,
+          "table": "rectification_task",
+          "kind": "READ",
+          "snippet": "COMMENT ON COLUMN rectification_task.task_code IS '任务编号（唯一）';"
+        },
+        {
+          "line": 162,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "COMMENT ON COLUMN rectification_task.hazard_id IS '关联隐患ID（hazard_record.id）';"
+        },
+        {
+          "line": 162,
+          "table": "rectification_task",
+          "kind": "READ",
+          "snippet": "COMMENT ON COLUMN rectification_task.hazard_id IS '关联隐患ID（hazard_record.id）';"
+        },
+        {
+          "line": 163,
+          "table": "rectification_task",
+          "kind": "READ",
+          "snippet": "COMMENT ON COLUMN rectification_task.task_title IS '任务标题';"
+        },
+        {
+          "line": 164,
+          "table": "rectification_task",
+          "kind": "READ",
+          "snippet": "COMMENT ON COLUMN rectification_task.description IS '任务描述';"
+        },
+        {
+          "line": 165,
+          "table": "rectification_task",
+          "kind": "READ",
+          "snippet": "COMMENT ON COLUMN rectification_task.responsible_id IS '责任人ID（关联employee.id）';"
+        },
+        {
+          "line": 166,
+          "table": "rectification_task",
+          "kind": "READ",
+          "snippet": "COMMENT ON COLUMN rectification_task.department_id IS '责任部门ID';"
+        },
+        {
+          "line": 167,
+          "table": "rectification_task",
+          "kind": "READ",
+          "snippet": "COMMENT ON COLUMN rectification_task.deadline_date IS '整改期限';"
+        },
+        {
+          "line": 168,
+          "table": "rectification_task",
+          "kind": "READ",
+          "snippet": "COMMENT ON COLUMN rectification_task.actual_completion_date IS '实际完成日期';"
+        },
+        {
+          "line": 169,
+          "table": "rectification_task",
+          "kind": "READ",
+          "snippet": "COMMENT ON COLUMN rectification_task.status IS '任务状态：pending/processing/completed/cancelled';"
+        },
+        {
+          "line": 170,
+          "table": "rectification_task",
+          "kind": "READ",
+          "snippet": "COMMENT ON COLUMN rectification_task.progress IS '进度百分比（0-100）';"
+        },
+        {
+          "line": 171,
+          "table": "rectification_task",
+          "kind": "READ",
+          "snippet": "COMMENT ON COLUMN rectification_task.priority IS '优先级：low/normal/high/urgent';"
+        },
+        {
+          "line": 172,
+          "table": "rectification_task",
+          "kind": "READ",
+          "snippet": "COMMENT ON COLUMN rectification_task.created_by IS '创建人ID（关联employee.id）';"
+        },
+        {
+          "line": 173,
+          "table": "rectification_task",
+          "kind": "READ",
+          "snippet": "COMMENT ON COLUMN rectification_task.is_deleted IS '软删除标识';"
+        },
+        {
+          "line": 176,
+          "table": "rectification_action",
+          "kind": "READ",
+          "snippet": "-- 三、rectification_action — 整改措施表"
+        },
+        {
+          "line": 179,
+          "table": "rectification_action",
+          "kind": "READ",
+          "snippet": "CREATE TABLE IF NOT EXISTS rectification_action ("
+        },
+        {
+          "line": 202,
+          "table": "rectification_action",
+          "kind": "READ",
+          "snippet": "ON rectification_action (task_id) WHERE is_deleted = false;"
+        },
+        {
+          "line": 205,
+          "table": "rectification_action",
+          "kind": "READ",
+          "snippet": "ON rectification_action (responsible_id) WHERE responsible_id IS NOT NULL AND is_deleted = false;"
+        },
+        {
+          "line": 208,
+          "table": "rectification_action",
+          "kind": "READ",
+          "snippet": "ON rectification_action (status) WHERE is_deleted = false;"
+        },
+        {
+          "line": 211,
+          "table": "rectification_action",
+          "kind": "READ",
+          "snippet": "ON rectification_action (action_code) WHERE action_code IS NOT NULL AND is_deleted = false;"
+        },
+        {
+          "line": 214,
+          "table": "rectification_action",
+          "kind": "READ",
+          "snippet": "COMMENT ON TABLE rectification_action IS 'HSE隐患整改措施表（Sprint5.5 v66）';"
+        },
+        {
+          "line": 215,
+          "table": "rectification_task",
+          "kind": "READ",
+          "snippet": "COMMENT ON COLUMN rectification_action.task_id IS '关联整改任务ID（rectification_task.id）';"
+        },
+        {
+          "line": 215,
+          "table": "rectification_action",
+          "kind": "READ",
+          "snippet": "COMMENT ON COLUMN rectification_action.task_id IS '关联整改任务ID（rectification_task.id）';"
+        },
+        {
+          "line": 216,
+          "table": "rectification_action",
+          "kind": "READ",
+          "snippet": "COMMENT ON COLUMN rectification_action.action_code IS '措施编号';"
+        },
+        {
+          "line": 217,
+          "table": "rectification_action",
+          "kind": "READ",
+          "snippet": "COMMENT ON COLUMN rectification_action.action_description IS '措施描述';"
+        },
+        {
+          "line": 218,
+          "table": "rectification_action",
+          "kind": "READ",
+          "snippet": "COMMENT ON COLUMN rectification_action.action_type IS '措施类型：engineering/administrative/personal/emergency';"
+        },
+        {
+          "line": 219,
+          "table": "rectification_action",
+          "kind": "READ",
+          "snippet": "COMMENT ON COLUMN rectification_action.responsible_id IS '措施责任人ID（关联employee.id）';"
+        },
+        {
+          "line": 220,
+          "table": "rectification_action",
+          "kind": "READ",
+          "snippet": "COMMENT ON COLUMN rectification_action.resource_required IS '所需资源';"
+        },
+        {
+          "line": 221,
+          "table": "rectification_action",
+          "kind": "READ",
+          "snippet": "COMMENT ON COLUMN rectification_action.estimated_cost IS '预估费用';"
+        },
+        {
+          "line": 222,
+          "table": "rectification_action",
+          "kind": "READ",
+          "snippet": "COMMENT ON COLUMN rectification_action.planned_start_date IS '计划开始日期';"
+        },
+        {
+          "line": 223,
+          "table": "rectification_action",
+          "kind": "READ",
+          "snippet": "COMMENT ON COLUMN rectification_action.planned_end_date IS '计划结束日期';"
+        },
+        {
+          "line": 224,
+          "table": "rectification_action",
+          "kind": "READ",
+          "snippet": "COMMENT ON COLUMN rectification_action.actual_start_date IS '实际开始日期';"
+        },
+        {
+          "line": 225,
+          "table": "rectification_action",
+          "kind": "READ",
+          "snippet": "COMMENT ON COLUMN rectification_action.actual_end_date IS '实际结束日期';"
+        },
+        {
+          "line": 226,
+          "table": "rectification_action",
+          "kind": "READ",
+          "snippet": "COMMENT ON COLUMN rectification_action.status IS '措施状态：pending/in_progress/completed/cancelled';"
+        },
+        {
+          "line": 227,
+          "table": "rectification_action",
+          "kind": "READ",
+          "snippet": "COMMENT ON COLUMN rectification_action.completion_note IS '完成说明';"
+        },
+        {
+          "line": 228,
+          "table": "rectification_action",
+          "kind": "READ",
+          "snippet": "COMMENT ON COLUMN rectification_action.created_by IS '创建人ID（关联employee.id）';"
+        },
+        {
+          "line": 229,
+          "table": "rectification_action",
+          "kind": "READ",
+          "snippet": "COMMENT ON COLUMN rectification_action.is_deleted IS '软删除标识';"
+        },
+        {
+          "line": 232,
+          "table": "review_record",
+          "kind": "READ",
+          "snippet": "-- 四、review_record — 复查记录表"
+        },
+        {
+          "line": 235,
+          "table": "review_record",
+          "kind": "READ",
+          "snippet": "CREATE TABLE IF NOT EXISTS review_record ("
+        },
+        {
+          "line": 255,
+          "table": "review_record",
+          "kind": "READ",
+          "snippet": "ON review_record (review_code) WHERE is_deleted = false;"
+        },
+        {
+          "line": 258,
+          "table": "review_record",
+          "kind": "READ",
+          "snippet": "ON review_record (hazard_id) WHERE is_deleted = false;"
+        },
+        {
+          "line": 261,
+          "table": "review_record",
+          "kind": "READ",
+          "snippet": "ON review_record (task_id) WHERE task_id IS NOT NULL AND is_deleted = false;"
+        },
+        {
+          "line": 264,
+          "table": "review_record",
+          "kind": "READ",
+          "snippet": "ON review_record (reviewer_id) WHERE is_deleted = false;"
+        },
+        {
+          "line": 267,
+          "table": "review_record",
+          "kind": "READ",
+          "snippet": "ON review_record (review_result) WHERE is_deleted = false;"
+        },
+        {
+          "line": 270,
+          "table": "review_record",
+          "kind": "READ",
+          "snippet": "COMMENT ON TABLE review_record IS 'HSE隐患复查记录表（Sprint5.5 v66）';"
+        },
+        {
+          "line": 271,
+          "table": "review_record",
+          "kind": "READ",
+          "snippet": "COMMENT ON COLUMN review_record.review_code IS '复查编号（唯一）';"
+        },
+        {
+          "line": 272,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "COMMENT ON COLUMN review_record.hazard_id IS '关联隐患ID（hazard_record.id）';"
+        },
+        {
+          "line": 272,
+          "table": "review_record",
+          "kind": "READ",
+          "snippet": "COMMENT ON COLUMN review_record.hazard_id IS '关联隐患ID（hazard_record.id）';"
+        },
+        {
+          "line": 273,
+          "table": "rectification_task",
+          "kind": "READ",
+          "snippet": "COMMENT ON COLUMN review_record.task_id IS '关联整改任务ID（rectification_task.id）';"
+        },
+        {
+          "line": 273,
+          "table": "review_record",
+          "kind": "READ",
+          "snippet": "COMMENT ON COLUMN review_record.task_id IS '关联整改任务ID（rectification_task.id）';"
+        },
+        {
+          "line": 274,
+          "table": "review_record",
+          "kind": "READ",
+          "snippet": "COMMENT ON COLUMN review_record.reviewer_id IS '复查人ID（关联employee.id）';"
+        },
+        {
+          "line": 275,
+          "table": "review_record",
+          "kind": "READ",
+          "snippet": "COMMENT ON COLUMN review_record.review_date IS '复查日期';"
+        },
+        {
+          "line": 276,
+          "table": "review_record",
+          "kind": "READ",
+          "snippet": "COMMENT ON COLUMN review_record.review_result IS '复查结果：pass/fail/partial';"
+        },
+        {
+          "line": 277,
+          "table": "review_record",
+          "kind": "READ",
+          "snippet": "COMMENT ON COLUMN review_record.review_score IS '复查评分（0-100）';"
+        },
+        {
+          "line": 278,
+          "table": "review_record",
+          "kind": "READ",
+          "snippet": "COMMENT ON COLUMN review_record.review_note IS '复查备注';"
+        },
+        {
+          "line": 279,
+          "table": "review_record",
+          "kind": "READ",
+          "snippet": "COMMENT ON COLUMN review_record.recurrence_hazard_id IS '复发隐患ID';"
+        },
+        {
+          "line": 280,
+          "table": "review_record",
+          "kind": "READ",
+          "snippet": "COMMENT ON COLUMN review_record.is_final IS '是否最终复查';"
+        },
+        {
+          "line": 281,
+          "table": "review_record",
+          "kind": "READ",
+          "snippet": "COMMENT ON COLUMN review_record.created_by IS '创建人ID（关联employee.id）';"
+        },
+        {
+          "line": 282,
+          "table": "review_record",
+          "kind": "READ",
+          "snippet": "COMMENT ON COLUMN review_record.is_deleted IS '软删除标识';"
+        },
+        {
+          "line": 293,
+          "table": "rectification_task",
+          "kind": "READ",
+          "snippet": "WHERE table_name IN ('rectification_task', 'rectification_action', 'review_record');"
+        },
+        {
+          "line": 293,
+          "table": "rectification_action",
+          "kind": "READ",
+          "snippet": "WHERE table_name IN ('rectification_task', 'rectification_action', 'review_record');"
+        },
+        {
+          "line": 293,
+          "table": "review_record",
+          "kind": "READ",
+          "snippet": "WHERE table_name IN ('rectification_task', 'rectification_action', 'review_record');"
+        },
+        {
+          "line": 297,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "WHERE table_name = 'hazard_record' AND column_name IN ('ai_suggestions', 'ai_risk_hint', 'report_date', 'reported_by', 'hazard_level', 'hazard_type', 'location', 'hazard_title', 'hazard_description', "
+        },
+        {
+          "line": 298,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "RAISE NOTICE 'v66迁移验证：hazard_record新增字段 % 个', v_count;"
+        }
+      ]
+    },
+    {
+      "file": "sql/pending-approval/20261204_hazard_inspection_link.sql",
+      "refs": [
+        {
+          "line": 2,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "-- W4 迁移：检查隐患（hazard_record）与统一隐患（hazards）稳定关联"
+        },
+        {
+          "line": 19,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "COMMENT ON COLUMN public.hazards.hazard_record_id IS 'W4：来源检查隐患 hazard_record.id（正式隐患溯源）';"
+        }
+      ]
+    },
+    {
+      "file": "sql/sprint61_risk_profile_migration.sql",
+      "refs": [
+        {
+          "line": 151,
+          "table": "hazard_record",
+          "kind": "READ",
+          "snippet": "FROM hazard_record hr"
+        }
+      ]
+    }
+  ]
+}
