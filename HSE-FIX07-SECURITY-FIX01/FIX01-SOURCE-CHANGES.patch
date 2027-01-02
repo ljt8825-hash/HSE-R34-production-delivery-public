@@ -1,0 +1,1507 @@
+diff --git a/deploy/fix07/deploy-production.sh b/deploy/fix07/deploy-production.sh
+index 32cb04dc..d8e626e0 100755
+--- a/deploy/fix07/deploy-production.sh
++++ b/deploy/fix07/deploy-production.sh
+@@ -9,6 +9,7 @@
+ # 安全边界：默认只打印计划；仅显式 HSE_APPLY=YES 才执行。不修改/不重启旧 h5-mobile；不改 Nginx/TLS/数据库。
+ # =====================================================================
+ set -euo pipefail
++umask 077
+ 
+ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ # shellcheck source=lib/release-permissions.sh
+@@ -24,7 +25,12 @@ PORT="${HSE_PORT:-8791}"
+ BIND_HOST="${HSE_BIND_HOST:-127.0.0.1}"
+ RUN_USER="${HSE_RUN_USER:-ubuntu}"
+ RUN_GROUP="${HSE_RUN_GROUP:-ubuntu}"
+-RELEASE_ID="${HSE_RELEASE_ID:-$(git rev-parse HEAD 2>/dev/null || date +%Y%m%d%H%M%S)}"
++# FIX01: 仅未设置 HSE_RELEASE_ID 时才自动生成；显式空值属于非法输入，必须拒绝。
++if [[ -z "${HSE_RELEASE_ID+x}" ]]; then
++  RELEASE_ID="$(git rev-parse HEAD 2>/dev/null || date +%Y%m%d%H%M%S)"
++else
++  RELEASE_ID="${HSE_RELEASE_ID}"
++fi
+ RELEASE_SRC="${HSE_RELEASE_SRC:-}"
+ TOKEN_FILE="${HSE_READINESS_TOKEN_FILE:-}"
+ APPLY="${HSE_APPLY:-NO}"
+@@ -32,6 +38,9 @@ APPLY="${HSE_APPLY:-NO}"
+ log() { printf '[fix07-deploy] %s\n' "$*"; }
+ fail() { printf '[fix07-deploy][FAIL] %s\n' "$*" >&2; exit 1; }
+ 
++# FIX01: 在拼接/创建任何路径之前严格校验 RELEASE_ID；空值、路径分隔符、..、绝对路径、控制字符一律拒绝。
++validate_release_id "$RELEASE_ID" || fail "非法 HSE_RELEASE_ID（仅允许 1..128 位字母数字/下划线/连字符，禁止 / \\\\ .. 空值 绝对路径 控制字符）"
++
+ log "mode=$([[ "$APPLY" == "YES" ]] && echo APPLY || echo PLAN_ONLY) release=$RELEASE_ID node=$NODE_VERSION bind=$BIND_HOST:$PORT"
+ log "targets: node=$NODE_ROOT release=$DEPLOY_ROOT/releases/$RELEASE_ID data=$DATA_ROOT env=$ENV_FILE service=$SERVICE_NAME run_user=$RUN_USER"
+ 
+@@ -59,11 +68,11 @@ fi
+ [[ -f "$RELEASE_SRC/server/package.json" ]] || fail "HSE_RELEASE_SRC/server/package.json 缺失"
+ [[ -f "$RELEASE_SRC/server/package-lock.json" ]] || fail "server/package-lock.json 缺失，拒绝不确定依赖安装"
+ [[ -f "$RELEASE_SRC/web/index.html" ]] || fail "HSE_RELEASE_SRC/web/index.html 缺失（需先完成 Vben 构建）"
+-[[ -f "$ENV_FILE" ]] || fail "环境文件不存在：$ENV_FILE（必须由审批安全通道提前注入，不使用旧 h5-mobile.env）"
+-[[ -n "$TOKEN_FILE" && -f "$TOKEN_FILE" ]] || fail "缺少 HSE_READINESS_TOKEN_FILE（管理员 JWT，用于 DB 就绪校验）"
++# FIX01(P1): 环境文件与就绪 token 必须由 root 受控：非软链接、真实路径无跳转、root:root、精确 0600（token 允许 0400）。
++# 不再通过 chmod/chown 静默放宽不合规文件；不合规直接 fail-closed。
++verify_controlled_secret_file "$ENV_FILE" "ENV_FILE" "600" || fail "环境文件不合规（必须非软链接、真实路径 root:root 0600）：$ENV_FILE"
++verify_readiness_token_file "$TOKEN_FILE" || fail "缺少或不合规的 HSE_READINESS_TOKEN_FILE（须非软链接、root:root 0600/0400、非空）"
+ id -u "$RUN_USER" >/dev/null 2>&1 || fail "运行账号不存在：$RUN_USER"
+-chmod 600 "$ENV_FILE"
+-chown root:root "$ENV_FILE"
+ 
+ H5_BEFORE="$(systemctl is-active h5-mobile.service 2>/dev/null || true)"
+ log "h5-mobile before: ${H5_BEFORE:-unknown}"
+@@ -101,13 +110,25 @@ verify_release_sensitive_files "$RELEASE_SRC" "$NODE_BIN" || fail "FIX07 发布
+ verify_release_symlinks_safe "$RELEASE_SRC" "$NODE_BIN" || fail "FIX07 发布源软链接逃逸检查未通过，拒绝发布"
+ log "FIX07 发布源敏感文件/软链接预检通过"
+ 
+-install -d -o root -g root -m 0755 "$DEPLOY_ROOT" "$DEPLOY_ROOT/releases"
++# FIX01(P0): 发布根/release 目标路径穿越防护（创建前先拒绝软链接根，创建后 canonical 校验目标严格位于 releases/ 下）。
++[[ "$DEPLOY_ROOT" == /* ]] || fail "DEPLOY_ROOT 必须为绝对路径：$DEPLOY_ROOT"
++[[ ! -L "$DEPLOY_ROOT" ]] || fail "DEPLOY_ROOT 不允许是软链接：$DEPLOY_ROOT"
++if [[ -e "$DEPLOY_ROOT" && ! -d "$DEPLOY_ROOT" ]]; then fail "DEPLOY_ROOT 不是目录：$DEPLOY_ROOT"; fi
++install -d -o root -g root -m 0755 "$DEPLOY_ROOT"
++[[ ! -L "$DEPLOY_ROOT" && -d "$DEPLOY_ROOT" ]] || fail "DEPLOY_ROOT 创建后校验失败（软链接/非目录）"
++[[ ! -L "$DEPLOY_ROOT/releases" ]] || fail "releases 目录不允许是软链接：$DEPLOY_ROOT/releases"
++if [[ -e "$DEPLOY_ROOT/releases" && ! -d "$DEPLOY_ROOT/releases" ]]; then fail "releases 不是目录：$DEPLOY_ROOT/releases"; fi
++install -d -o root -g root -m 0755 "$DEPLOY_ROOT/releases"
+ verify_deploy_root_control "$DEPLOY_ROOT" || fail "部署根目录权限不符合 root 控制要求"
+-TARGET="$DEPLOY_ROOT/releases/$RELEASE_ID"
++TARGET="$(resolve_safe_release_target "$DEPLOY_ROOT" "$RELEASE_ID")" || fail "FIX01 发布目标路径校验失败（拒绝路径穿越/外部软链接/非法 release ID）：$DEPLOY_ROOT/releases/$RELEASE_ID"
++log "FIX01 发布目标路径校验通过：$TARGET"
+ if [[ -e "$TARGET" ]]; then
+   log "复用已存在 release 目录 $TARGET"
+ else
+   install -d -o root -g root -m 0755 "$TARGET"
++  # 创建后再次解析最终 target，确保无软链接/穿越（防御竞态与父目录异常）。
++  TARGET_CHECK="$(resolve_safe_release_target "$DEPLOY_ROOT" "$RELEASE_ID")" || fail "FIX01 创建后的发布目标路径校验失败：$TARGET"
++  [[ "$TARGET_CHECK" == "$TARGET" ]] || fail "FIX01 发布目标 canonical 路径不一致：$TARGET != $TARGET_CHECK"
+   cp -a "$RELEASE_SRC/." "$TARGET/"
+ fi
+ log "安装服务端生产依赖（npm ci --omit=dev，以 root 构建，随后收敛只读权限）"
+@@ -129,13 +150,13 @@ log "release 权限校验通过：root:root 只读，$RUN_USER 无法修改/删
+ verify_release_tree_security "$TARGET" "$NODE_BIN" "${HSE_SECURITY_REPORT_DIR:-}" || fail "FIX07 release 树安全门禁未通过，拒绝发布"
+ log "FIX07 release 树安全门禁通过：软链接全部在 release 根内且 root 只读；未发现敏感文件/密钥/凭据"
+ 
+-if [[ -L "$DEPLOY_ROOT/current" ]]; then
+-  PREV="$(readlink -f "$DEPLOY_ROOT/current" || true)"
+-  if [[ -n "$PREV" ]]; then
+-    printf '%s\n' "$PREV" > "$DEPLOY_ROOT/previous_release"
+-    chown root:root "$DEPLOY_ROOT/previous_release"
+-    chmod 0644 "$DEPLOY_ROOT/previous_release"
+-  fi
++if [[ -L "$DEPLOY_ROOT/current" || -e "$DEPLOY_ROOT/current" ]]; then
++  PREV_RAW="$(readlink -f "$DEPLOY_ROOT/current" || true)"
++  [[ -n "$PREV_RAW" ]] || fail "现有 current 无法解析，拒绝发布切换：$DEPLOY_ROOT/current"
++  PREV="$(verify_rollback_target "$DEPLOY_ROOT" "$PREV_RAW")" || fail "现有 current 指向不在 releases/ 内的不安全目标，拒绝记录 previous_release：$PREV_RAW"
++  printf '%s\n' "$PREV" > "$DEPLOY_ROOT/previous_release"
++  chown root:root "$DEPLOY_ROOT/previous_release"
++  chmod 0644 "$DEPLOY_ROOT/previous_release"
+ fi
+ ln -sfn "$TARGET" "$DEPLOY_ROOT/current"
+ chown -h root:root "$DEPLOY_ROOT/current"
+@@ -150,9 +171,13 @@ systemctl enable "$SERVICE_NAME"
+ systemctl restart "$SERVICE_NAME"
+ 
+ # 就绪检查：匿名健康仅证明进程存活；DB 就绪必须管理员 JWT 调 /api/postgres/status
++HEALTH_JSON="$(umask 077; mktemp /tmp/hse-production-health.XXXXXX)"
++READY_JSON="$(umask 077; mktemp /tmp/hse-production-ready.XXXXXX)"
++CURL_CFG=""
++trap 'rm -f "${CURL_CFG:-}" "${HEALTH_JSON:-}" "${READY_JSON:-}"' EXIT
+ HEALTH_OK=0
+ for i in $(seq 1 20); do
+-  if curl -fsS --max-time 3 "http://${BIND_HOST}:${PORT}/api/health" > "/tmp/hse-production-health.json" 2>/dev/null; then
++  if curl -fsS --max-time 3 "http://${BIND_HOST}:${PORT}/api/health" > "$HEALTH_JSON" 2>/dev/null; then
+     HEALTH_OK=1
+     break
+   fi
+@@ -162,15 +187,13 @@ if [[ "$HEALTH_OK" != "1" ]]; then
+   journalctl -u "$SERVICE_NAME" -n 80 --no-pager || true
+   fail "匿名 /api/health 未返回 200；候选服务未就绪（未切流、未改旧 H5）"
+ fi
+-if grep -q '"database"' "/tmp/hse-production-health.json"; then
++if grep -q '"database"' "$HEALTH_JSON"; then
+   fail "匿名 /api/health 不应包含 database 详情（最小化响应被破坏）"
+ fi
+-CURL_CFG="$(mktemp)"
+-trap 'rm -f "$CURL_CFG" /tmp/hse-production-health.json /tmp/hse-production-ready.json' EXIT
+-chmod 600 "$CURL_CFG"
+-printf 'header = "Authorization: Bearer %s"\n' "$(tr -d '\r\n' < "$TOKEN_FILE")" > "$CURL_CFG"
+-READY_CODE="$(curl -sS --max-time 8 -o /tmp/hse-production-ready.json -w '%{http_code}' --config "$CURL_CFG" "http://${BIND_HOST}:${PORT}/api/postgres/status" || true)"
+-if [[ "$READY_CODE" != "200" ]] || ! grep -q '"online":true' /tmp/hse-production-ready.json; then
++# FIX01(P1): 临时 curl 配置由受控 helper 生成，校验 token 文件最小权限并保持 0600；stdout 不输出 token。
++CURL_CFG="$(create_curl_auth_config "$TOKEN_FILE")" || fail "创建就绪认证临时配置失败（HSE_READINESS_TOKEN_FILE 权限/内容不合规）"
++READY_CODE="$(curl -sS --max-time 8 -o "$READY_JSON" -w '%{http_code}' --config "$CURL_CFG" "http://${BIND_HOST}:${PORT}/api/postgres/status" || true)"
++if [[ "$READY_CODE" != "200" ]] || ! grep -q '"online":true' "$READY_JSON"; then
+   journalctl -u "$SERVICE_NAME" -n 80 --no-pager || true
+   fail "DB 就绪探针失败（/api/postgres/status HTTP=$READY_CODE，未确认 online=true）；可人工执行 rollback-production.sh"
+ fi
+diff --git a/deploy/fix07/lib/release-permissions.sh b/deploy/fix07/lib/release-permissions.sh
+index 22557627..1de882fd 100755
+--- a/deploy/fix07/lib/release-permissions.sh
++++ b/deploy/fix07/lib/release-permissions.sh
+@@ -137,4 +137,176 @@ verify_release_tree_security() {
+   fi
+   verify_release_symlinks_safe "$target" "$node_bin" "${s_args[1]:-}" || return 1
+   verify_release_sensitive_files "$target" "$node_bin" || return 1
++}
++
++# ===================== FIX07-SECURITY-FIX01 路径与凭据防护 =====================
++
++# 严格 release ID：仅允许字母数字开头、字母数字/下划线/连字符，1..128 字符；
++# 不允许点（从而拒绝 ..）、斜杠/反斜杠、空白、控制字符、绝对路径。
++validate_release_id() {
++  local id="${1-}"
++  [[ -n "$id" ]] || return 1
++  [[ "${#id}" -le 128 ]] || return 1
++  [[ "$id" =~ ^[A-Za-z0-9][A-Za-z0-9_-]*$ ]] || return 1
++  case "$id" in
++    *..*|*/*|*\\*|.*|*[[:cntrl:]]*) return 1 ;;
++  esac
++  return 0
++}
++
++# 严格子路径判断：candidate 必须在 root 下（不含 root 本身）。
++path_is_strictly_within() {
++  local root="$1" candidate="$2"
++  [[ -n "$root" && -n "$candidate" && "$root" == /* && "$candidate" == /* ]] || return 1
++  [[ "$candidate" == "$root"/* && "$candidate" != "$root" ]] || return 1
++}
++
++# 校验单一路径对象本身 root:root 所有且无组/其他写、无 setuid/setgid。
++verify_root_owned_object() {
++  local p="$1" kind="${2:-对象}" allow_exec="${3:-NO}"
++  [[ -e "$p" && ! -L "$p" ]] || { hse_perm_fail "${kind}不存在或是软链接: $p"; return 1; }
++  if [[ "$kind" == "目录" ]]; then [[ -d "$p" ]] || { hse_perm_fail "${kind}不是目录: $p"; return 1; }; else [[ -f "$p" ]] || { hse_perm_fail "${kind}不是普通文件: $p"; return 1; }; fi
++  local uid gid mode
++  read -r uid gid mode < <(stat -c '%u %g %a' "$p")
++  [[ "$uid" == "0" && "$gid" == "0" ]] || { hse_perm_fail "${kind}非 root:root 所有: $p uid=$uid gid=$gid"; return 1; }
++  [[ "$mode" =~ ^[0-7]+$ ]] || { hse_perm_fail "${kind}权限无法解析: $p"; return 1; }
++  (( (8#$mode & 8#022) == 0 )) || { hse_perm_fail "${kind}组/其他用户可写: $p mode=$mode"; return 1; }
++  (( (8#$mode & 8#6000) == 0 )) || { hse_perm_fail "${kind}存在 setuid/setgid: $p mode=$mode"; return 1; }
++  if [[ "$kind" != "目录" && "$allow_exec" != "YES" ]]; then
++    (( (8#$mode & 8#111) == 0 )) || { hse_perm_fail "${kind}不允许可执行位: $p mode=$mode"; return 1; }
++  fi
++}
++
++# 解析并校验发布目标：DEPLOY_ROOT/releases/<RELEASE_ID>。
++# 成功时 stdout 输出 canonical TARGET 绝对路径；任何异常返回非 0（fail-closed）。
++resolve_safe_release_target() {
++  local deploy_root="$1" release_id="$2"
++  validate_release_id "$release_id" || return 1
++  [[ "$(id -u)" -eq 0 ]] || return 1
++  [[ "$deploy_root" == /* && -d "$deploy_root" && ! -L "$deploy_root" ]] || return 1
++  local deploy_real deploy_norm
++  deploy_real="$(realpath -e "$deploy_root")" || return 1
++  deploy_norm="$(realpath -m "$deploy_root")" || return 1
++  [[ "$deploy_real" == "$deploy_norm" ]] || return 1
++  local releases_abs="$deploy_real/releases"
++  [[ -d "$releases_abs" && ! -L "$releases_abs" ]] || return 1
++  local releases_real
++  releases_real="$(realpath -e "$releases_abs")" || return 1
++  [[ "$releases_real" == "$releases_abs" ]] || return 1
++  verify_root_owned_object "$releases_real" "目录" >/dev/null 2>&1 || return 1
++
++  local target="$releases_real/$release_id"
++  if [[ -L "$target" ]]; then
++    return 1
++  fi
++  if [[ -e "$target" ]]; then
++    [[ -d "$target" ]] || return 1
++    local target_real
++    target_real="$(realpath -e "$target")" || return 1
++    [[ "$target_real" == "$releases_real/$release_id" && "$target_real" == "$target" ]] || return 1
++    path_is_strictly_within "$releases_real" "$target_real" || return 1
++    verify_root_owned_object "$target_real" "目录" >/dev/null 2>&1 || return 1
++    printf '%s\n' "$target_real"
++    return 0
++  fi
++  # 目标不存在：解析 canonical parent（必须就是 releases 真实目录），再拼接白名单 ID。
++  local parent_real
++  parent_real="$(realpath -e "$(dirname "$target")")" || return 1
++  [[ "$parent_real" == "$releases_real" ]] || return 1
++  local candidate="$parent_real/$release_id"
++  path_is_strictly_within "$releases_real" "$candidate" || return 1
++  case "$release_id" in *..*|*/*|*\\*|'') return 1 ;; esac
++  printf '%s\n' "$candidate"
++}
++
++# 校验并解析 previous_release 目标：严格位于 releases/ 下的直接真实子目录，拒绝外部/软链跳转。
++# 成功时 stdout 输出 canonical PREV 绝对路径；任何异常返回非 0（fail-closed）。
++verify_rollback_target() {
++  local deploy_root="$1" raw_prev="${2-}"
++  [[ "$(id -u)" -eq 0 ]] || return 1
++  [[ "$raw_prev" == /* ]] || return 1
++  [[ "$raw_prev" != *$'\n'* && "$raw_prev" != *$'\r'* ]] || return 1
++  case "$raw_prev" in *[[:cntrl:]]*) return 1 ;; esac
++  [[ "$deploy_root" == /* && -d "$deploy_root" && ! -L "$deploy_root" ]] || return 1
++  local deploy_real deploy_norm
++  deploy_real="$(realpath -e "$deploy_root")" || return 1
++  deploy_norm="$(realpath -m "$deploy_root")" || return 1
++  [[ "$deploy_real" == "$deploy_norm" ]] || return 1
++  local releases_abs="$deploy_real/releases"
++  [[ -d "$releases_abs" && ! -L "$releases_abs" ]] || return 1
++  local releases_real
++  releases_real="$(realpath -e "$releases_abs")" || return 1
++  [[ "$releases_real" == "$releases_abs" ]] || return 1
++  verify_root_owned_object "$releases_real" "目录" >/dev/null 2>&1 || return 1
++
++  # raw_prev 必须是 releases_real 的直接子路径（规范化后一致），且目录本身及任何组件不得是软链接。
++  local base="${raw_prev##*/}"
++  validate_release_id "$base" || return 1
++  [[ "$raw_prev" == "$releases_real/$base" ]] || return 1
++  [[ ! -L "$raw_prev" && -d "$raw_prev" ]] || return 1
++  local prev_real
++  prev_real="$(realpath -e "$raw_prev")" || return 1
++  [[ "$prev_real" == "$releases_real/$base" && "$prev_real" == "$raw_prev" ]] || return 1
++  path_is_strictly_within "$releases_real" "$prev_real" || return 1
++  verify_root_owned_object "$prev_real" "目录" >/dev/null 2>&1 || return 1
++
++  local d
++  for d in server web; do
++    [[ -d "$prev_real/$d" && ! -L "$prev_real/$d" ]] || return 1
++    verify_root_owned_object "$prev_real/$d" "目录" >/dev/null 2>&1 || return 1
++  done
++  local f fr
++  for f in server/app.js web/index.html; do
++    [[ -f "$prev_real/$f" && ! -L "$prev_real/$f" ]] || return 1
++    fr="$(realpath -e "$prev_real/$f")" || return 1
++    [[ "$fr" == "$prev_real/$f" ]] || return 1
++    path_is_strictly_within "$prev_real" "$fr" || return 1
++    verify_root_owned_object "$fr" "文件" >/dev/null 2>&1 || return 1
++  done
++  printf '%s\n' "$prev_real"
++}
++
++# 校验受控秘密文件（环境文件 / 就绪 token 文件）：绝对路径、非软链接、realpath 与规范路径一致、
++# root:root 所有、精确 0600（或允许 0400）、父目录 root 所有且组/其他不可写。
++verify_controlled_secret_file() {
++  local p="${1-}" label="${2:-SECRET_FILE}" allowed_modes="${3:-600}"
++  [[ "$p" == /* ]] || { hse_perm_fail "${label} 必须为绝对路径: $p"; return 1; }
++  [[ "$p" != *$'\n'* && "$p" != *$'\r'* ]] || { hse_perm_fail "${label} 路径含非法换行"; return 1; }
++  case "$p" in *[[:cntrl:]]*) hse_perm_fail "${label} 路径含控制字符"; return 1 ;; esac
++  [[ -f "$p" && ! -L "$p" ]] || { hse_perm_fail "${label} 不存在或为软链接（拒绝）: $p"; return 1; }
++  local real norm
++  real="$(realpath -e "$p")" || { hse_perm_fail "${label} realpath 解析失败: $p"; return 1; }
++  norm="$(realpath -m "$p")" || return 1
++  [[ "$real" == "$p" && "$norm" == "$p" && "$real" == "$norm" ]] || { hse_perm_fail "${label} 真实路径经过软链接或不受控跳转: $p -> $real"; return 1; }
++  local uid gid mode
++  read -r uid gid mode < <(stat -c '%u %g %a' "$real")
++  [[ "$uid" == "0" && "$gid" == "0" ]] || { hse_perm_fail "${label} 非 root:root 所有: uid=$uid gid=$gid"; return 1; }
++  local ok_mode=NO m
++  for m in ${allowed_modes//,/ }; do [[ "$mode" == "$m" ]] && ok_mode=YES; done
++  [[ "$ok_mode" == "YES" ]] || { hse_perm_fail "${label} 权限必须为 ${allowed_modes}（当前 $mode）: $real"; return 1; }
++  local parent; parent="$(dirname "$real")"
++  local puid pgid pmode
++  read -r puid pgid pmode < <(stat -c '%u %g %a' "$parent")
++  [[ "$puid" == "0" && "$pgid" == "0" ]] || { hse_perm_fail "${label} 父目录非 root:root 所有: $parent"; return 1; }
++  (( (8#$pmode & 8#022) == 0 )) || { hse_perm_fail "${label} 父目录组/其他用户可写: $parent mode=$pmode"; return 1; }
++  return 0
++}
++
++# 就绪 token 文件：最小权限 0600/0400、root 持有、非软链、非空、无换行/控制字符。
++verify_readiness_token_file() {
++  local p="${1-}"
++  verify_controlled_secret_file "$p" "HSE_READINESS_TOKEN_FILE" "600,400" || return 1
++  local token
++  token="$(tr -d '\r\n' < "$p")"
++  [[ -n "$token" && "$token" =~ ^[A-Za-z0-9._~+/=-]+$ ]] || { hse_perm_fail "HSE_READINESS_TOKEN_FILE 为空或包含非法字符"; return 1; }
++}
++
++# 生成 0600 的临时 curl 认证配置；stdout 只输出临时文件路径，绝不输出 token 内容。
++create_curl_auth_config() {
++  local token_file="${1-}"
++  verify_readiness_token_file "$token_file" || return 1
++  local token
++  token="$(tr -d '\r\n' < "$token_file")"
++  local f
++  ( umask 077; f="$(mktemp /tmp/hse-readiness-curl.XXXXXX)" || exit 1; chmod 0600 "$f" || { rm -f "$f"; exit 1; }; printf 'header = "Authorization: Bearer %s"\n' "$token" > "$f" || { rm -f "$f"; exit 1; }; chmod 0600 "$f" || { rm -f "$f"; exit 1; }; printf '%s\n' "$f" )
+ }
+\ No newline at end of file
+diff --git a/deploy/fix07/release-tree-security.cjs b/deploy/fix07/release-tree-security.cjs
+index c73d4af1..99d5804c 100644
+--- a/deploy/fix07/release-tree-security.cjs
++++ b/deploy/fix07/release-tree-security.cjs
+@@ -2,20 +2,24 @@
+ 'use strict';
+ /**
+  * FIX07 发布树安全验证器（只读、不修改 release 内容）
++ * FIX07-SECURITY-FIX01 补强：分块扫描 + 跨块重叠、禁止静默跳过 .git / 超大文件、
++ * 敏感赋值使用严格表达式分析（不再因括号/|| 放行字面量秘密）。
+  *
+  * 子命令：
+  *   symlinks --root <releaseRoot> [--json <report>]
+- *     完整递归枚举软链接，逐条解析链接链与最终 canonical realpath：
+- *       - 拒绝断链、循环、非 root 持有、链接或其路径组件组/其他可写；
+- *       - 拒绝最终目标或任何中间跳转目标位于 release 根之外（外部链接一律拒绝，不依赖目标权限）；
+- *       - 仅允许最终目标为 release 根内的普通文件或目录。
+  *   secrets --root <releaseRoot> [--json <report>]
+- *     文件名 + 权限 + 内容三重敏感信息扫描；明确模板白名单，白名单文件仍做内容扫描。
+  *   all --root <releaseRoot> [--json-dir <dir>]
+  */
+ const fs = require('fs');
+ const path = require('path');
+ 
++// 扫描策略：所有普通文件都按字节块扫描（包括未知格式/二进制），超过上限 fail-closed 拒绝。
++const CHUNK_SIZE = 1024 * 1024;
++const CHUNK_OVERLAP = 128 * 1024;
++const MAX_SCAN_FILE_BYTES = 32 * 1024 * 1024;
++const MAX_SCAN_TOTAL_BYTES = 1024 * 1024 * 1024; // 单次发布扫描总预算（1GiB），超限拒绝而非静默跳过
++const MAX_RHS_CHARS = 4096; // 单条赋值右侧表达式分析上限，避免压缩单行大文件上 O(n^2) 回溯
++
+ const PRIVATE_KEY_RE = /-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----/;
+ const OPENSSH_KEY_RE = /-----BEGIN OPENSSH PRIVATE KEY-----/;
+ const SECRET_CONTENT_RULES = [
+@@ -30,14 +34,19 @@ const SECRET_CONTENT_RULES = [
+   { id: 'BEARER_TOKEN_LITERAL', re: /\bBearer\s+[A-Za-z0-9._~+/=-]{20,}/, detail: '字面量 Bearer Token' },
+   { id: 'DB_URL_WITH_PASSWORD', re: /\b(?:postgres(?:ql)?|mysql|mariadb|redis|mongodb(?:\+srv)?):\/\/[^:\s/@]+:[^@\s/]{4,}@/, detail: '含口令的数据库/缓存连接串' },
+ ];
+-// 允许 JS/TS 的 const/let/var 声明前缀；否则 `const API_TOKEN = '...'` 会漏检。
+-const JS_DECL_PREFIX = '(?:(?:export[ \\t]+)?(?:const|let|var)[ \\t]+)?';
+-const DB_PASSWORD_ASSIGN_RE = new RegExp('^[ \\t]*' + JS_DECL_PREFIX + '(DB_PASSWORD|PGPASSWORD|POSTGRES_PASSWORD|DATABASE_PASSWORD|MYSQL_PASSWORD|REDIS_PASSWORD|DB_PASS)[ \\t]*=[ \\t]*(.*?)[ \\t]*$', 'gim');
+-const GENERIC_SECRET_ASSIGN_RE = new RegExp('^[ \\t]*' + JS_DECL_PREFIX + '["\\\']?(API_TOKEN|API_KEY|APP_SECRET|APPSECRET|CLIENT_SECRET|SECRET_KEY|ACCESS_KEY_SECRET|ACCESS_KEY_ID|JWT_SECRET|JWT_REFRESH_SECRET|ENCRYPTION_KEY|WPS_APP_SECRET|FEISHU_APP_SECRET|COS_SECRET_KEY|COS_SECRET_ID|TENCENT_SECRET_KEY)["\\\']?[ \\t]*[:=][ \\t]*["\\\']?([^"\\\'\\s#]+)', 'gim');
+-const PLACEHOLDER_RE = /^(?:$|<[^>]*>|\$\{[^}]*\}|\$[A-Z_][A-Z0-9_]*|\*{3,}|x{3,}|\.{3,}|your[-_].*|changeme|change[-_]?me|example.*|placeholder.*|dummy.*|test[-_]?only|replace[-_]?me|todo|none|null|undefined|__[A-Z0-9_]+__)$/i;
++const SECRET_KEYS = [
++  'DB_PASSWORD', 'PGPASSWORD', 'POSTGRES_PASSWORD', 'DATABASE_PASSWORD', 'MYSQL_PASSWORD', 'REDIS_PASSWORD', 'DB_PASS',
++  'API_TOKEN', 'API_KEY', 'APP_SECRET', 'APPSECRET', 'CLIENT_SECRET', 'SECRET_KEY', 'ACCESS_KEY_SECRET', 'ACCESS_KEY_ID',
++  'JWT_SECRET', 'JWT_REFRESH_SECRET', 'ENCRYPTION_KEY', 'WPS_APP_SECRET', 'FEISHU_APP_SECRET', 'COS_SECRET_KEY', 'COS_SECRET_ID', 'TENCENT_SECRET_KEY',
++];
++const SECRET_ASSIGN_RE = new RegExp('(?<![A-Za-z0-9_$.])["\\\']?(' + SECRET_KEYS.join('|') + ')["\\\']?(?![A-Za-z0-9_$])[ \\t]*[:=][ \\t]*', 'gi');
++const PLACEHOLDER_RE = /^(?:$|<[^>]*>|\$\{[^}]*\}|\$[A-Za-z_][A-Za-z0-9_]*|\*{3,}|x{3,}|\.{3,}|your[-_].*|changeme|change[-_]?me|example.*|placeholder.*|dummy.*|test[-_]?only|replace[-_]?me|todo|none|null|undefined|__[A-Z0-9_]+__)$/i;
++const STRING_LITERAL_PATTERN = "'(?:\\\\.|[^'\\\\])*'|\"(?:\\\\.|[^\"\\\\])*\"|`(?:\\\\.|[^`\\\\])*`";
++function newStringLiteralRegex() { return new RegExp(STRING_LITERAL_PATTERN, 'g'); }
+ 
+ function isPlaceholder(value) {
+-  const v = String(value || '').trim().replace(/^["']|["']$/g, '');
++  let v = String(value == null ? '' : value).trim();
++  v = v.replace(/^["'`]|["'`]$/g, '').trim();
+   if (!v) return true;
+   if (PLACEHOLDER_RE.test(v)) return true;
+   if (/[<>]/.test(v) && /(?:your|example|placeholder|change|<.*>)/i.test(v)) return true;
+@@ -46,9 +55,8 @@ function isPlaceholder(value) {
+ 
+ const TEMPLATE_WHITELIST = new Set(['.env.example', '.env.sample', '.env.template', 'env.production.example']);
+ const PRIVATE_KEY_FILENAME_RE = /^(?:id_(?:rsa|dsa|ecdsa|ed25519)|.*\.(?:key|pem|p12|pfx|jks|keystore|ppk))$/i;
+-const CREDENTIAL_FILENAME_RE = /^(?:credentials(?:\.json)?|.*service[-_]?account.*\.json|secrets?\.(?:json|ya?ml|txt)|auth\.json|htpasswd|\.htpasswd|shadow)$/i;
++const CREDENTIAL_FILENAME_RE = /^(?:credentials(?:\.json)?|.*service[-_]?account.*\.json|secrets?\.(?:json|ya?ml|txt)|auth\.json|htpasswd|\.htpasswd|shadow|\.git-credentials|\.gitconfig)$/i;
+ const PASSWORD_FILE_RE = /^(?:accounts?\.(?:txt|csv|json|ini)|.*password.*\.(?:txt|csv|json|ini))$/i;
+-const BINARY_EXT = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.ico', '.woff', '.woff2', '.ttf', '.eot', '.pdf', '.zip', '.gz', '.tar', '.xz', '.map', '.mp4', '.mp3', '.wasm']);
+ const POSIX = process.platform !== 'win32';
+ 
+ function fail(msg) { console.error('[fix07-security][FAIL] ' + msg); process.exit(2); }
+@@ -60,7 +68,7 @@ function walk(root, rel = '', out = []) {
+   const abs = rel ? path.join(root, rel) : root;
+   const ents = fs.readdirSync(abs, { withFileTypes: true });
+   for (const ent of ents) {
+-    if (ent.name === '.git') continue;
++    // FIX01: 不再静默跳过 .git；由 secrets 扫描明确拒绝发布包中的 .git 目录/文件。
+     const r = rel ? path.join(rel, ent.name) : ent.name;
+     const st = fs.lstatSync(path.join(root, r));
+     out.push({ rel: r.replace(/\\/g, '/'), abs: path.join(root, r), st });
+@@ -172,6 +180,236 @@ function cmdSymlinks(rootArg, jsonOut) {
+   process.exit(result.passed ? 0 : 1);
+ }
+ 
++// ---------- FIX01 敏感赋值表达式分析 ----------
++
++// 从 text[start] 提取赋值右侧表达式：处理引号、括号层级，遇到顶层换行/逗号/分号/右花括号停止。
++function extractRhs(text, start) {
++  let i = start;
++  let quote = null;
++  let depth = 0;
++  let out = '';
++  let truncated = false;
++  for (; i < text.length; i++) {
++    if (out.length >= MAX_RHS_CHARS) { truncated = true; break; }
++    const ch = text[i];
++    if (quote) {
++      out += ch;
++      if (ch === '\\') { if (i + 1 < text.length) { out += text[++i]; } continue; }
++      if (ch === quote) quote = null;
++      continue;
++    }
++    if (ch === '\'' || ch === '"' || ch === '`') { quote = ch; out += ch; continue; }
++    if (ch === '(' || ch === '[' || ch === '{') { depth++; out += ch; continue; }
++    if (ch === ')' || ch === ']') { if (depth > 0) depth--; out += ch; continue; }
++    if (ch === '}') { if (depth === 0) break; depth--; out += ch; continue; }
++    if (ch === '\r' || ch === '\n') break;
++    if (depth === 0 && (ch === ',' || ch === ';')) break;
++    if (depth === 0 && ch === '#') {
++      const prev = i > start ? text[i - 1] : '';
++      if (!prev || /\s/.test(prev)) break;
++    }
++    if (depth === 0 && ch === '/' && text[i + 1] === '/') {
++      const prev = i > start ? text[i - 1] : '';
++      if (!prev || /\s/.test(prev)) break;
++    }
++    out += ch;
++  }
++  return truncated ? (out.trim() + ' /*__TRUNCATED_COMPLEX_EXPRESSION__*/') : out.trim();
++}
++
++function unquoteLiteral(raw) {
++  const q = raw[0];
++  let body = raw.slice(1, -1);
++  body = body.replace(/\\(.)/g, '$1');
++  if (q === '`') body = body.replace(/\$\{[^}]*\}/g, '');
++  return body;
++}
++
++// 单次线性扫描生成词法掩码：字符串/模板字面量、行注释、块注释中的位置标记为 1。
++// 用于 O(1) 判断赋值正则命中是否处于注释或字符串内部（避免大文件上逐命中重复扫描导致 O(n^2)）。
++function buildLexicalMask(text) {
++  const mask = new Uint8Array(text.length);
++  let quote = null;
++  let lineComment = false;
++  let blockComment = false;
++  for (let i = 0; i < text.length; i++) {
++    const ch = text[i];
++    const next = text[i + 1];
++    if (lineComment) {
++      mask[i] = 1;
++      if (ch === '\n') lineComment = false;
++      continue;
++    }
++    if (blockComment) {
++      mask[i] = 1;
++      if (ch === '*' && next === '/') { mask[i + 1] = 1; i++; blockComment = false; }
++      continue;
++    }
++    if (quote) {
++      mask[i] = 1;
++      if (ch === '\\') { if (i + 1 < text.length) { mask[i + 1] = 1; i++; } continue; }
++      if (ch === quote) quote = null;
++      continue;
++    }
++    if (ch === '\'' || ch === '"' || ch === '`') { quote = ch; mask[i] = 1; continue; }
++    if (ch === '/' && next === '/') { lineComment = true; mask[i] = 1; mask[i + 1] = 1; i++; continue; }
++    if (ch === '/' && next === '*') { blockComment = true; mask[i] = 1; mask[i + 1] = 1; i++; continue; }
++    if (ch === '#' && (i === 0 || text[i - 1] === '\n' || /\s/.test(text[i - 1]))) { lineComment = true; mask[i] = 1; continue; }
++  }
++  return mask;
++}
++
++function isSafeTemplateLiteral(raw) {
++  const inner = raw.slice(1, -1);
++  if (!inner.includes('${')) return isPlaceholder(inner);
++  const interpRe = /\$\{([^}]*)\}/g;
++  let last = 0; let m; let sawInterp = false;
++  while ((m = interpRe.exec(inner)) !== null) {
++    sawInterp = true;
++    const staticPart = inner.slice(last, m.index);
++    // 动态模板中只允许空/极短分隔静态片段（如 `-${secretKey}-x`），较长或占位符之外静态文本按潜在硬编码秘密拒绝。
++    if (!isPlaceholder(staticPart) && staticPart.trim() !== '' && staticPart.length > 2) return false;
++    if (!isSafeExpression(m[1])) return false;
++    last = m.index + m[0].length;
++  }
++  const tail = inner.slice(last);
++  if (!isPlaceholder(tail) && tail.trim() !== '' && tail.length > 2) return false;
++  return sawInterp;
++}
++
++function isSafeRuntimeGenerationExpression(rhs) {
++  // 纯运行时随机生成表达式（如 crypto.randomBytes(48).toString('hex')），不包含硬编码秘密。
++  if (/^(?:(?:require\(['"](?:node:)?crypto['"]\)\.)|(?:crypto\.))?randomBytes\(\s*\d+\s*\)(?:\.toString\(\s*['"](?:hex|base64|base64url|utf8)['"]\s*\))?$/.test(rhs)) return true;
++  if (/^(?:(?:require\(['"](?:node:)?crypto['"]\)\.)|(?:crypto\.))?randomUUID\(\)$/.test(rhs)) return true;
++  return false;
++}
++
++function hasNonPlaceholderLiteral(rhs) {
++  const literalRe = newStringLiteralRegex();
++  let m;
++  while ((m = literalRe.exec(rhs)) !== null) {
++    if (m[0].startsWith('`')) {
++      if (isSafeTemplateLiteral(m[0])) continue;
++      const content = unquoteLiteral(m[0]);
++      if (!isPlaceholder(content)) return true;
++      continue;
++    }
++    const content = unquoteLiteral(m[0]);
++    if (!isPlaceholder(content)) return true;
++  }
++  return false;
++}
++
++// 仅按顶层（引号/括号外）拆分操作符；无法安全解析时返回 null。
++function splitTopLevel(expr, ops) {
++  const parts = [];
++  let start = 0;
++  let quote = null;
++  let depth = 0;
++  for (let i = 0; i < expr.length; i++) {
++    const ch = expr[i];
++    if (quote) {
++      if (ch === '\\') { i++; continue; }
++      if (ch === quote) quote = null;
++      continue;
++    }
++    if (ch === '\'' || ch === '"' || ch === '`') { quote = ch; continue; }
++    if (ch === '(' || ch === '[' || ch === '{') { depth++; continue; }
++    if (ch === ')' || ch === ']' || ch === '}') { if (depth > 0) depth--; continue; }
++    if (depth !== 0) continue;
++    for (const op of ops) {
++      if (expr.startsWith(op, i)) {
++        parts.push(expr.slice(start, i).trim());
++        start = i + op.length;
++        i += op.length - 1;
++        break;
++      }
++    }
++  }
++  if (quote || depth !== 0) return null;
++  parts.push(expr.slice(start).trim());
++  return parts;
++}
++
++function isBalancedOuterParens(expr) {
++  if (!(expr.startsWith('(') && expr.endsWith(')'))) return false;
++  let depth = 0; let quote = null;
++  for (let i = 0; i < expr.length; i++) {
++    const ch = expr[i];
++    if (quote) { if (ch === '\\') { i++; continue; } if (ch === quote) quote = null; continue; }
++    if (ch === '\'' || ch === '"' || ch === '`') { quote = ch; continue; }
++    if (ch === '(') depth++;
++    else if (ch === ')') { depth--; if (depth === 0 && i < expr.length - 1) return false; }
++  }
++  return depth === 0;
++}
++
++function looksLikeHardcodedBareToken(token) {
++  // 裸标识符可能是变量引用；对明显像硬编码密钥的长混合串/超长纯字母串 fail-closed 拒绝。
++  if (token.length >= 16 && /[A-Za-z]/.test(token) && /\d/.test(token)) return true;
++  if (token.length >= 28 && /^[A-Za-z]+$/.test(token)) return true;
++  return false;
++}
++
++function isSafeExpression(expr, depth = 0) {
++  if (depth > 12) return false;
++  let e = String(expr || '').trim();
++  if (!e) return true;
++  if (isBalancedOuterParens(e)) return isSafeExpression(e.slice(1, -1), depth + 1);
++  // 去掉常见的纯读取/转换成员调用
++  let m = e.match(/^([\s\S]+)\.(?:trim|toString|valueOf)\(\)$/);
++  if (m) return isSafeExpression(m[1], depth + 1);
++  // 顶层逻辑/拼接操作符：每一段都必须是安全操作数（任意非占位符字面量已提前拒绝）。
++  for (const opGroup of [['??'], ['||'], ['&&'], ['===', '!==', '==', '!='], ['+']]) {
++    const parts = splitTopLevel(e, opGroup);
++    if (parts === null) return false;
++    if (parts.length > 1) return parts.every((p) => isSafeExpression(p, depth + 1));
++  }
++  // 字符串字面量：前面已保证仅占位符/空串，可安全视为占位。
++  const literalRe = newStringLiteralRegex();
++  const litMatches = [];
++  let lm;
++  while ((lm = literalRe.exec(e)) !== null) litMatches.push(lm[0]);
++  if (litMatches.length > 0) {
++    // 表达式整体是占位字面量（或由 +/|| 拆出的占位字面量）才允许
++    const stripped = e.replace(literalRe, '').replace(/[\s()+|&?:]/g, '');
++    if (stripped === '') return true;
++    // 允许 String(...) 等内部包含占位符/空串；其余混合内容交给下方严格解析
++  }
++  // 环境变量/配置对象引用
++  const ENV_REF_RE = /^(?:process\.env|import\.meta\.env|os\.environ|env|ENV|CONF|CONFIG|config|cfg|options|secrets)(?:\.[A-Za-z_$][\w$]*|\[['"][^'"]+['"]\])+$/;
++  if (ENV_REF_RE.test(e)) return true;
++  // 安全包装/转换函数：仅允许 String/Number/Boolean，参数递归分析
++  m = e.match(/^(?:String|Number|Boolean)\(([\s\S]*)\)$/);
++  if (m) return isSafeExpression(m[1], depth + 1);
++  // 函数调用（如 resolveSecret()、crypto.randomBytes(32)），参数必须可安全解析；裸数字仅作为调用参数允许
++  m = e.match(/^([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)\(([\s\S]*)\)$/);
++  if (m) {
++    const args = splitTopLevel(m[2], [',']);
++    if (args === null) return false;
++    return args.every((arg) => /^\d+$/.test(arg.trim()) || /^(?:true|false)$/i.test(arg.trim()) || isSafeExpression(arg, depth + 1));
++  }
++  // 裸变量/属性引用（如 appSecretOption、CONF.appSecret）
++  if (/^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$/.test(e)) {
++    // 点号成员一般是变量/配置路径，不做长串密钥误判；裸标识符按启发式拒绝硬编码长密钥。
++    if (!e.includes('.') && looksLikeHardcodedBareToken(e)) return false;
++    return true;
++  }
++  // 无法准确解析的复杂表达式不得默认为安全。
++  return false;
++}
++
++function analyzeSecretAssignment(rhs) {
++  const v = String(rhs || '').trim();
++  if (!v || isPlaceholder(v)) return { safe: true };
++  if (isSafeRuntimeGenerationExpression(v)) return { safe: true };
++  if (hasNonPlaceholderLiteral(v)) return { safe: false, reason: '含非占位符字面量（含拼接/模板/对象属性）' };
++  if (!isSafeExpression(v)) return { safe: false, reason: '无法证明为纯运行时环境变量/变量/函数引用' };
++  return { safe: true };
++}
++
++function findingKey(f) { return f.path + '|' + f.rule; }
++
+ function scanSecrets(rootArg, jsonOut) {
+   const root = path.resolve(rootArg);
+   if (!fs.existsSync(root)) fail('release 根不存在: ' + root);
+@@ -180,101 +418,174 @@ function scanSecrets(rootArg, jsonOut) {
+   const findings = [];
+   const whitelistUsed = [];
+   const filesScanned = [];
++  const unscannedFiles = [];
++  let filesTotalCount = 0;
++  let filesScannedCount = 0;
++  let totalBytesScanned = 0;
++  let totalScanBudgetExceeded = false;
++
++  const addFinding = (f) => { findings.push(f); };
++  const reportReadFailure = (rel, size, reason, rule = 'READ_ERROR') => {
++    unscannedFiles.push({ path: rel, size, reason });
++    addFinding({ path: rel, rule, severity: 'REJECT', detail: reason });
++  };
++
+   for (const e of entries) {
+     const st = e.st;
+-    if (st.isSymbolicLink()) continue; // 由 symlink 校验负责
+-    if (!st.isFile()) continue;
+     const base = path.basename(e.rel);
++    const parts = e.rel.split('/');
+     const ext = path.extname(base).toLowerCase();
+     const mode = st.mode & 0o7777;
+     const isTemplate = TEMPLATE_WHITELIST.has(base);
++
++    // FIX01: release 包严禁包含 .git 目录/文件与 Git 凭据文件，发现即拒绝（不静默跳过）。
++    if (parts.includes('.git') || base === '.git-credentials' || base === '.gitconfig') {
++      addFinding({ path: e.rel, rule: 'FORBIDDEN_GIT_METADATA', severity: 'REJECT', detail: '正式 release 包禁止包含 .git 目录/文件或 Git 凭据文件' });
++    }
++    if (st.isSymbolicLink()) continue; // 由 symlink 校验负责
++    if (!st.isFile()) continue;
++
++    filesTotalCount += 1;
+     filesScanned.push(e.rel);
+     // 权限检查（所有文件，仅 POSIX 有效）：组/其他可写、setuid/setgid 拒绝；模板不得可执行。
+-    if (POSIX && (mode & 0o022) !== 0) findings.push({ path: e.rel, rule: 'PERMISSION_GROUP_OR_WORLD_WRITABLE', severity: 'REJECT', detail: `mode=${mode.toString(8)} 组或其他用户可写`, mode: mode.toString(8) });
+-    if (POSIX && (mode & 0o6000) !== 0) findings.push({ path: e.rel, rule: 'PERMISSION_SETUID_OR_SETGID', severity: 'REJECT', detail: `mode=${mode.toString(8)} 含 setuid/setgid`, mode: mode.toString(8) });
+-    if (POSIX && isTemplate && (mode & 0o111) !== 0) findings.push({ path: e.rel, rule: 'PERMISSION_TEMPLATE_EXECUTABLE', severity: 'REJECT', detail: `模板文件不得可执行 mode=${mode.toString(8)}`, mode: mode.toString(8) });
++    if (POSIX && (mode & 0o022) !== 0) addFinding({ path: e.rel, rule: 'PERMISSION_GROUP_OR_WORLD_WRITABLE', severity: 'REJECT', detail: `mode=${mode.toString(8)} 组或其他用户可写`, mode: mode.toString(8) });
++    if (POSIX && (mode & 0o6000) !== 0) addFinding({ path: e.rel, rule: 'PERMISSION_SETUID_OR_SETGID', severity: 'REJECT', detail: `mode=${mode.toString(8)} 含 setuid/setgid`, mode: mode.toString(8) });
++    if (POSIX && isTemplate && (mode & 0o111) !== 0) addFinding({ path: e.rel, rule: 'PERMISSION_TEMPLATE_EXECUTABLE', severity: 'REJECT', detail: `模板文件不得可执行 mode=${mode.toString(8)}`, mode: mode.toString(8) });
+     // 文件名检查
+     if (base === '.env' || (base.startsWith('.env.') && !isTemplate)) {
+-      findings.push({ path: e.rel, rule: 'FILENAME_ENV_FILE', severity: 'REJECT', detail: '禁止发布 .env / .env.*（仅精确白名单模板例外）' });
++      addFinding({ path: e.rel, rule: 'FILENAME_ENV_FILE', severity: 'REJECT', detail: '禁止发布 .env / .env.*（仅精确白名单模板例外）' });
+     }
+     if (PRIVATE_KEY_FILENAME_RE.test(base)) {
+-      // 公钥文件 *.pub 不在上述正则中；此处为私钥/密钥库文件。
+-      findings.push({ path: e.rel, rule: 'FILENAME_PRIVATE_KEY_MATERIAL', severity: 'REJECT', detail: '私钥/密钥库文件名禁止进入发布包' });
++      addFinding({ path: e.rel, rule: 'FILENAME_PRIVATE_KEY_MATERIAL', severity: 'REJECT', detail: '私钥/密钥库文件名禁止进入发布包' });
+     }
+     if (CREDENTIAL_FILENAME_RE.test(base)) {
+-      findings.push({ path: e.rel, rule: 'FILENAME_CREDENTIALS_FILE', severity: 'REJECT', detail: '凭据/账号文件禁止进入发布包' });
++      addFinding({ path: e.rel, rule: 'FILENAME_CREDENTIALS_FILE', severity: 'REJECT', detail: '凭据/账号/Git 凭据文件禁止进入发布包' });
+     }
+     if (PASSWORD_FILE_RE.test(base)) {
+-      findings.push({ path: e.rel, rule: 'FILENAME_PASSWORD_FILE', severity: 'REJECT', detail: '疑似账号口令文件禁止进入发布包' });
++      addFinding({ path: e.rel, rule: 'FILENAME_PASSWORD_FILE', severity: 'REJECT', detail: '疑似账号口令文件禁止进入发布包' });
+     }
+     if (isTemplate) whitelistUsed.push({ path: e.rel, whitelist: 'TEMPLATE_BASENAME_EXACT', contentStillScanned: true });
+-    // 内容检查（含白名单模板）
+-    if (BINARY_EXT.has(ext) && st.size > 2 * 1024 * 1024) continue;
+-    let text = '';
++
++    // FIX01: 不再依据 BINARY_EXT 或 2MB 直接跳过；所有普通文件按块扫描至 EOF，超过资源上限则拒绝（不是 PASS）。
++    if (st.size > MAX_SCAN_FILE_BYTES) {
++      reportReadFailure(e.rel, st.size, `文件大小 ${st.size} 超过安全扫描上限 ${MAX_SCAN_FILE_BYTES}，拒绝发布（未扫描，fail-closed）`, 'SCAN_LIMIT_EXCEEDED');
++      continue;
++    }
++    if (totalBytesScanned + st.size > MAX_SCAN_TOTAL_BYTES) {
++      totalScanBudgetExceeded = true;
++      reportReadFailure(e.rel, st.size, `扫描总预算超过 ${MAX_SCAN_TOTAL_BYTES} 字节，拒绝继续（未扫描，fail-closed）`, 'SCAN_TOTAL_LIMIT_EXCEEDED');
++      continue;
++    }
++
++    let fd;
++    if (process.env.HSE_SCAN_DEBUG) console.error('[scan-debug] start ' + e.rel + ' size=' + st.size);
+     try {
+-      const fd = fs.openSync(e.abs, 'r');
+-      const max = Math.min(st.size, 2 * 1024 * 1024);
+-      const buf = Buffer.alloc(max);
+-      fs.readSync(fd, buf, 0, max, 0);
+-      fs.closeSync(fd);
+-      text = buf.toString('utf8');
+-    } catch (err) { findings.push({ path: e.rel, rule: 'READ_ERROR', severity: 'REJECT', detail: String(err.code || err.message) }); continue; }
+-    for (const rule of SECRET_CONTENT_RULES) {
+-      const m = text.match(rule.re);
+-      if (!m) continue;
+-      // DB 连接串口令占位符不判定为真实口令。
+-      if (rule.id === 'DB_URL_WITH_PASSWORD') {
+-        const pw = (m[0].match(/:\/\/([^:]+):([^@]+)@/) || [])[2] || '';
+-        if (isPlaceholder(pw)) continue;
+-      }
+-      if (rule.id === 'BEARER_TOKEN_LITERAL') {
+-        const tok = m[0].replace(/^Bearer\s+/i, '');
+-        if (isPlaceholder(tok) || /^(?:your|example|placeholder|test)/i.test(tok)) continue;
+-      }
+-      findings.push({ path: e.rel, rule: rule.id, severity: 'REJECT', detail: rule.detail, matchPreview: String(m[0]).slice(0, 24).replace(/\s+/g, ' ') + '…' });
++      fd = fs.openSync(e.abs, 'r');
++    } catch (err) {
++      reportReadFailure(e.rel, st.size, `无法打开文件: ${err.code || err.message}`);
++      continue;
+     }
+-    for (const re of [DB_PASSWORD_ASSIGN_RE, GENERIC_SECRET_ASSIGN_RE]) {
+-      re.lastIndex = 0;
+-      let m;
+-      while ((m = re.exec(text)) !== null) {
+-        const key = m[1];
+-        const val = m[2];
+-        if (isPlaceholder(val)) continue;
+-        if (/^(?:process\.env|os\.environ|env\.|import\.meta\.env)/i.test(val)) continue;
+-        // 误报处理（FIX07 真实候选扫描校准）：仅排除明确的运行时代码引用形态，
+-        // 例如 String(appSecretOption || env.FEISHU_APP_SECRET || '')、CONF.appSecret；真实字面量仍拒绝。
+-        if (val.includes('(')) continue; // 函数调用/构造表达式（String(...)、crypto.randomBytes(...)、require(...)）不是字面量
++    let offset = 0;
++    let tail = Buffer.alloc(0);
++    let bytesReadForFile = 0;
++    let fileScanError = null;
++    try {
++      while (offset < st.size) {
++        const toRead = Math.min(CHUNK_SIZE, st.size - offset);
++        const chunk = Buffer.allocUnsafe(toRead);
++        const n = fs.readSync(fd, chunk, 0, toRead, offset);
++        if (n <= 0) break;
++        const data = chunk.subarray(0, n);
++        bytesReadForFile += n;
++        const combined = tail.length ? Buffer.concat([tail, data]) : data;
++        if (process.env.HSE_SCAN_DEBUG) console.error('  chunk offset=' + offset + ' read=' + n);
++        // 二进制/未知格式统一按 latin1 逐字节映射扫描 ASCII 秘密模式，避免因解码/扩展名被静默跳过。
++        const text = combined.toString('latin1');
++        const lexicalMask = buildLexicalMask(text);
++
++        for (const rule of SECRET_CONTENT_RULES) {
++          rule.re.lastIndex = 0;
++          const m = rule.re.exec(text);
++          if (!m) continue;
++          if (rule.id === 'DB_URL_WITH_PASSWORD') {
++            const pw = (m[0].match(/:\/\/([^:]+):([^@]+)@/) || [])[2] || '';
++            if (isPlaceholder(pw)) continue;
++          }
++          if (rule.id === 'BEARER_TOKEN_LITERAL') {
++            const tok = m[0].replace(/^Bearer\s+/i, '');
++            if (isPlaceholder(tok) || /^(?:your|example|placeholder|test)/i.test(tok)) continue;
++          }
++          addFinding({ path: e.rel, rule: rule.id, severity: 'REJECT', detail: rule.detail, matchPreview: String(m[0]).slice(0, 24).replace(/\s+/g, ' ') + '…' });
++        }
+ 
+-        if (/^(?:String|Number|Boolean|JSON\.parse)\(/.test(val)) continue;
+-        if (val.includes('||') || val.includes('??')) continue;
+-        if (/^(?:CONF|CONFIG|config|cfg|options|secrets)\./.test(val)) continue;
+-        // JS 对象/变量引用（如 appSecret: appSecretOption,）不是字面量；仅当值后紧跟逗号/分号/右括号时排除。
+-        if (/^[A-Za-z_$][\w$]*[,;)]$/.test(val)) continue;
+-        findings.push({ path: e.rel, rule: 'SECRET_LITERAL_ASSIGNMENT', severity: 'REJECT', detail: `${key} 被赋值为非占位符字面量`, matchPreview: `${key}=${String(val).slice(0, 3)}***` });
++        SECRET_ASSIGN_RE.lastIndex = 0;
++        let am;
++        while ((am = SECRET_ASSIGN_RE.exec(text)) !== null) {
++          if (process.env.HSE_SCAN_DEBUG) console.error('  assign match key=' + am[1] + ' idx=' + am.index);
++          if (lexicalMask[am.index] === 1) continue;
++          const key = am[1];
++          const rhs = extractRhs(text, am.index + am[0].length);
++          if (!rhs || isPlaceholder(rhs)) continue;
++          const verdict = analyzeSecretAssignment(rhs);
++          if (process.env.HSE_SCAN_DEBUG) console.error('  assign analyzed key=' + key + ' safe=' + verdict.safe);
++          if (!verdict.safe) {
++            addFinding({ path: e.rel, rule: 'SECRET_LITERAL_ASSIGNMENT', severity: 'REJECT', detail: `${key} 被赋值为非占位符秘密或无法证明安全的表达式（${verdict.reason}）`, matchPreview: `${key}=${String(rhs).slice(0, 3)}***` });
++          }
++        }
++
++        offset += n;
++        const keep = Math.min(CHUNK_OVERLAP, combined.length);
++        tail = combined.subarray(combined.length - keep);
+       }
++      filesScannedCount += 1;
++      totalBytesScanned += bytesReadForFile;
++    } catch (err) {
++      fileScanError = err;
++      reportReadFailure(e.rel, st.size, `读取扫描失败: ${err.code || err.message}`);
++    } finally {
++      try { fs.closeSync(fd); } catch (_) {}
++    }
++    if (totalScanBudgetExceeded) {
++      reportReadFailure(e.rel, st.size, `扫描总预算已达到上限 ${MAX_SCAN_TOTAL_BYTES}，剩余文件未扫描（fail-closed）`, 'SCAN_TOTAL_LIMIT_EXCEEDED');
++      break;
+     }
+   }
++
+   // 去重（同一文件同一规则多次命中只保留一条）
+   const dedup = []; const seen = new Set();
+-  for (const f of findings) { const k = f.path + '|' + f.rule; if (seen.has(k)) continue; seen.add(k); dedup.push(f); }
++  for (const f of findings) { const k = findingKey(f); if (seen.has(k)) continue; seen.add(k); dedup.push(f); }
+   const result = {
+     schema: 'hse.fix07.release-sensitive-scan.v1',
++    scannerVersion: 'fix01-chunked-strict-expr.v1',
+     generatedAt: new Date().toISOString(),
+     root: rootReal,
+-    passed: dedup.length === 0,
+-    filesScannedCount: filesScanned.length,
++    passed: dedup.length === 0 && unscannedFiles.length === 0,
++    filesTotalCount,
++    filesScannedCount,
++    unscannedFilesCount: unscannedFiles.length,
++    totalBytesScanned,
+     findingCount: dedup.length,
++    scanPolicy: {
++      chunkSizeBytes: CHUNK_SIZE,
++      chunkOverlapBytes: CHUNK_OVERLAP,
++      maxFileBytes: MAX_SCAN_FILE_BYTES,
++      maxTotalBytes: MAX_SCAN_TOTAL_BYTES,
++      allRegularFilesScanned: unscannedFiles.length === 0,
++      binaryPolicy: '所有普通文件按字节块扫描（未知格式/二进制不按扩展名跳过）；超过上限或无权限读取一律 REJECT，不视为 PASS。',
++    },
++    unscannedFiles,
++    rejectionReasons: Array.from(new Set(dedup.map((f) => f.rule))),
+     whitelist: {
+       exactBasenames: Array.from(TEMPLATE_WHITELIST),
+       rule: '仅精确文件名白名单（.env.example/.env.sample/.env.template/env.production.example）；不按前缀或相似名称放行；白名单文件仍执行权限与内容扫描，真实密钥仍拒绝。',
+       used: whitelistUsed,
+     },
+     rules: {
+-      filename: ['FILENAME_ENV_FILE', 'FILENAME_PRIVATE_KEY_MATERIAL', 'FILENAME_CREDENTIALS_FILE', 'FILENAME_PASSWORD_FILE'],
++      filename: ['FORBIDDEN_GIT_METADATA', 'FILENAME_ENV_FILE', 'FILENAME_PRIVATE_KEY_MATERIAL', 'FILENAME_CREDENTIALS_FILE', 'FILENAME_PASSWORD_FILE'],
+       permission: ['PERMISSION_GROUP_OR_WORLD_WRITABLE', 'PERMISSION_SETUID_OR_SETGID', 'PERMISSION_TEMPLATE_EXECUTABLE'],
+-      content: [...SECRET_CONTENT_RULES.map((r) => r.id), 'SECRET_LITERAL_ASSIGNMENT'],
++      content: [...SECRET_CONTENT_RULES.map((r) => r.id), 'SECRET_LITERAL_ASSIGNMENT', 'SCAN_LIMIT_EXCEEDED', 'SCAN_TOTAL_LIMIT_EXCEEDED', 'READ_ERROR'],
+     },
+-    falsePositiveHandling: '仅允许精确模板文件名白名单，且模板内容中的空值/尖括号/反引号占位/your-*/example*/changeme/*{...} 视为占位符；真实形态私钥、云密钥、Token、含口令连接串及非占位字面量赋值一律拒绝。禁止通过 chmod 放宽敏感文件权限规避。',
++    falsePositiveHandling: '仅允许精确模板文件名白名单；占位符/空串/环境变量引用/安全转换函数/纯变量或函数引用不误报；含非占位符字面量（拼接/模板/对象属性）及无法准确解析的复杂表达式一律拒绝，不再因括号或 || 跳过。',
+     findings: dedup,
+   };
+   if (jsonOut) { fs.mkdirSync(path.dirname(path.resolve(jsonOut)), { recursive: true }); fs.writeFileSync(jsonOut, JSON.stringify(result, null, 2) + '\n'); }
+@@ -289,7 +600,6 @@ function cmdAll(rootArg, jsonDir) {
+   const root = path.resolve(rootArg);
+   const dir = jsonDir || path.join(root, '..');
+   fs.mkdirSync(dir, { recursive: true });
+-  // 内部调用子逻辑，不使用子进程，避免报告 stdout 混杂。
+   const rootReal = fs.realpathSync(root);
+   const entries = walk(rootReal);
+   const symlinkRes = [];
+@@ -300,7 +610,7 @@ function cmdAll(rootArg, jsonDir) {
+   const symReport = { schema: 'hse.fix07.release-symlink-security.v1', generatedAt: new Date().toISOString(), root: rootReal, symlinkCount: symlinkRes.length, rejectedCount: symlinkRes.filter((x) => x.status !== 'PASS').length, passed: symlinkRes.every((x) => x.status === 'PASS'), symlinks: symlinkRes };
+   const secReport = scanSecrets(root, path.join(dir, 'fix07-release-sensitive-scan.json'));
+   fs.writeFileSync(path.join(dir, 'fix07-release-symlink-security.json'), JSON.stringify(symReport, null, 2) + '\n');
+-  const out = { schema: 'hse.fix07.release-tree-security.v1', generatedAt: new Date().toISOString(), root: rootReal, symlinksPassed: symReport.passed, symlinkCount: symReport.symlinkCount, symlinkRejectedCount: symReport.rejectedCount, secretsPassed: secReport.passed, secretFindingCount: secReport.findingCount, passed: symReport.passed && secReport.passed };
++  const out = { schema: 'hse.fix07.release-tree-security.v1', generatedAt: new Date().toISOString(), root: rootReal, symlinksPassed: symReport.passed, symlinkCount: symReport.symlinkCount, symlinkRejectedCount: symReport.rejectedCount, secretsPassed: secReport.passed, secretFindingCount: secReport.findingCount, unscannedFilesCount: secReport.unscannedFilesCount, totalBytesScanned: secReport.totalBytesScanned, passed: symReport.passed && secReport.passed };
+   console.log(JSON.stringify(out, null, 2));
+   process.exit(out.passed ? 0 : 1);
+ }
+diff --git a/deploy/fix07/rollback-production.sh b/deploy/fix07/rollback-production.sh
+index 13c1b059..91aa52c1 100755
+--- a/deploy/fix07/rollback-production.sh
++++ b/deploy/fix07/rollback-production.sh
+@@ -5,6 +5,7 @@
+ #        不修改/不重启旧 h5-mobile，不改 Nginx/TLS/数据库/环境文件，不 chown 应用代码。
+ # =====================================================================
+ set -euo pipefail
++umask 077
+ 
+ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ # shellcheck source=lib/release-permissions.sh
+@@ -47,24 +48,38 @@ fi
+ 
+ verify_deploy_root_control "$DEPLOY_ROOT" || fail "部署根目录权限不符合 root 控制要求"
+ PREV_FILE="$DEPLOY_ROOT/previous_release"
+-[[ -f "$PREV_FILE" ]] || fail "缺少 $PREV_FILE，无法确定回滚目标；如需停服务请显式 HSE_STOP_SERVICE=YES"
+-PREV="$(tr -d '\r\n' < "$PREV_FILE")"
++[[ -f "$PREV_FILE" && ! -L "$PREV_FILE" ]] || fail "缺少 $PREV_FILE 或其为软链接，无法确定回滚目标；如需停服务请显式 HSE_STOP_SERVICE=YES"
++verify_root_owned_object "$PREV_FILE" "previous_release 文件" || fail "previous_release 文件所有权/权限不安全：$PREV_FILE"
++# FIX01(P0): previous_release 必须为单行绝对路径，且 canonical 真实目标严格位于 $DEPLOY_ROOT/releases/ 的直接真实子目录；
++# 拒绝 /tmp、/etc、/var/lib、../ 穿越、经过中间软链接跳转外部以及目标本身软链接。
++if LC_ALL=C grep -q '[[:cntrl:]]' "$PREV_FILE"; then fail "previous_release 含控制字符/非法换行，拒绝回滚"; fi
++PREV_RAW="$(tr -d '\r\n' < "$PREV_FILE")"
++[[ -n "$PREV_RAW" ]] || fail "previous_release 为空，拒绝回滚"
++PREV="$(verify_rollback_target "$DEPLOY_ROOT" "$PREV_RAW")" || fail "FIX01 previous_release 目标路径校验失败（外部路径/路径穿越/软链接跳转/文件权限不安全）：$PREV_RAW"
+ [[ -n "$PREV" && -f "$PREV/server/app.js" && -f "$PREV/web/index.html" ]] || fail "previous_release 目标不完整：$PREV"
+ verify_release_tree_root_owned "$PREV" || fail "previous_release 权限不安全（非 root 所有或组/其他可写）：$PREV"
+ # FIX07：回滚目标同样必须通过软链接逃逸/敏感文件门禁；外部链接或敏感文件残留一律拒绝回滚。
+ verify_release_symlinks_safe "$PREV" "$NODE_BIN" || fail "previous_release 软链接逃逸校验未通过：$PREV"
+ verify_release_sensitive_files "$PREV" "$NODE_BIN" || fail "previous_release 敏感文件扫描未通过：$PREV"
++# FIX01(P1): 若提供就绪 token，必须在切换 current 之前完成最小权限/非软链校验；不得静默跳过不合规 token。
++if [[ -n "$TOKEN_FILE" ]]; then
++  verify_readiness_token_file "$TOKEN_FILE" || fail "HSE_READINESS_TOKEN_FILE 不合规（须非软链接、root:root 0600/0400、非空）"
++fi
+ CURRENT="$(readlink -f "$DEPLOY_ROOT/current" || true)"
+-if [[ "$(readlink -f "$PREV")" == "$CURRENT" ]]; then
++if [[ "$PREV" == "$CURRENT" ]]; then
+   log "current 已指向 previous_release（$CURRENT），仍按计划重启服务以恢复进程"
+ fi
+ ln -sfn "$PREV" "$DEPLOY_ROOT/current"
+ chown -h root:root "$DEPLOY_ROOT/current"
+ systemctl restart "$SERVICE_NAME"
+ 
++HEALTH_JSON="$(umask 077; mktemp /tmp/hse-production-rollback-health.XXXXXX)"
++READY_JSON=""
++CURL_CFG=""
++trap 'rm -f "${CURL_CFG:-}" "${HEALTH_JSON:-}" "${READY_JSON:-}"' EXIT
+ OK=0
+ for i in $(seq 1 20); do
+-  if curl -fsS --max-time 3 "http://${BIND_HOST}:${PORT}/api/health" > /tmp/hse-production-rollback-health.json 2>/dev/null; then
++  if curl -fsS --max-time 3 "http://${BIND_HOST}:${PORT}/api/health" > "$HEALTH_JSON" 2>/dev/null; then
+     OK=1
+     break
+   fi
+@@ -74,16 +89,14 @@ if [[ "$OK" != "1" ]]; then
+   journalctl -u "$SERVICE_NAME" -n 80 --no-pager || true
+   fail "回滚后匿名 /api/health 未返回 200；请人工检查，必要时显式 HSE_STOP_SERVICE=YES 停候选服务"
+ fi
+-if grep -q '"database"' /tmp/hse-production-rollback-health.json; then
++if grep -q '"database"' "$HEALTH_JSON"; then
+   fail "回滚后匿名 /api/health 包含 database 详情（最小化响应被破坏）"
+ fi
+-if [[ -n "$TOKEN_FILE" && -f "$TOKEN_FILE" ]]; then
+-  CURL_CFG="$(mktemp)"
+-  trap 'rm -f "$CURL_CFG" /tmp/hse-production-rollback-health.json /tmp/hse-production-rollback-ready.json' EXIT
+-  chmod 600 "$CURL_CFG"
+-  printf 'header = "Authorization: Bearer %s"\n' "$(tr -d '\r\n' < "$TOKEN_FILE")" > "$CURL_CFG"
+-  READY_CODE="$(curl -sS --max-time 8 -o /tmp/hse-production-rollback-ready.json -w '%{http_code}' --config "$CURL_CFG" "http://${BIND_HOST}:${PORT}/api/postgres/status" || true)"
+-  if [[ "$READY_CODE" != "200" ]] || ! grep -q '"online":true' /tmp/hse-production-rollback-ready.json; then
++if [[ -n "$TOKEN_FILE" ]]; then
++  CURL_CFG="$(create_curl_auth_config "$TOKEN_FILE")" || fail "创建回滚就绪认证临时配置失败（HSE_READINESS_TOKEN_FILE 不合规）"
++  READY_JSON="$(umask 077; mktemp /tmp/hse-production-rollback-ready.XXXXXX)"
++  READY_CODE="$(curl -sS --max-time 8 -o "$READY_JSON" -w '%{http_code}' --config "$CURL_CFG" "http://${BIND_HOST}:${PORT}/api/postgres/status" || true)"
++  if [[ "$READY_CODE" != "200" ]] || ! grep -q '"online":true' "$READY_JSON"; then
+     journalctl -u "$SERVICE_NAME" -n 80 --no-pager || true
+     fail "回滚后 DB 就绪探针失败（/api/postgres/status HTTP=$READY_CODE）"
+   fi
+diff --git a/deploy/fix07/run-fix01-regression.sh b/deploy/fix07/run-fix01-regression.sh
+new file mode 100644
+index 00000000..dd19a2c9
+--- /dev/null
++++ b/deploy/fix07/run-fix01-regression.sh
+@@ -0,0 +1,21 @@
++#!/usr/bin/env bash
++# FIX07-SECURITY-FIX01 最终回归运行器（在隔离 WSL2 内、基于已复制到 ext4 的 root 受控工具副本执行）
++set -uo pipefail
++TOOLS="${HSE_FIX01_TOOLS:-/opt/hse-fix07-security-fix01-tools/deploy/fix07}"
++LOG_DIR="${HSE_FIX01_REPORT_DIR:-/root/fix01-evidence}"
++NODE_BIN="${HSE_NODE_BIN:-/opt/hse-node22/current/bin/node}"
++export PATH="/opt/hse-node22/current/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
++mkdir -p "$LOG_DIR"
++run_step() {
++  local name="$1"; shift
++  local log="$LOG_DIR/${name}.log"
++  local rc=0
++  ( cd "$TOOLS" && "$@" ) >"$log" 2>&1 || rc=$?
++  printf '%s\n' "$rc" > "$LOG_DIR/${name}.exitcode"
++  echo "[$name] exit=$rc log=$log"
++}
++run_step "fix01-validate44" "$NODE_BIN" validate-deploy-templates.cjs
++run_step "fix01-old40-security" bash test-release-security.sh
++run_step "fix01-permission-matrix" bash test-release-permissions.sh
++run_step "fix01-path-security" env HSE_FIX01_REPORT_DIR="$LOG_DIR/reports" bash test-release-path-security.sh
++run_step "fix01-scanner-security" env HSE_FIX01_REPORT_DIR="$LOG_DIR/reports" bash test-release-scanner-fix01.sh
+diff --git a/deploy/fix07/test-release-path-security.sh b/deploy/fix07/test-release-path-security.sh
+new file mode 100644
+index 00000000..3a66894f
+--- /dev/null
++++ b/deploy/fix07/test-release-path-security.sh
+@@ -0,0 +1,292 @@
++#!/usr/bin/env bash
++# FIX07-SECURITY-FIX01 路径穿越 / 回滚目标 / 环境与就绪凭据安全定向测试（root，WSL2 隔离环境）
++set -uo pipefail
++umask 077
++
++SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
++# shellcheck source=lib/release-permissions.sh
++source "$SCRIPT_DIR/lib/release-permissions.sh"
++
++NODE_BIN="${HSE_NODE_BIN:-/opt/hse-node22/current/bin/node}"
++[[ -x "$NODE_BIN" ]] || NODE_BIN="$(command -v node || true)"
++[[ "$(id -u)" -eq 0 ]] || { echo "[FAIL] 必须以 root 运行"; exit 1; }
++[[ -n "$NODE_BIN" && -x "$NODE_BIN" ]] || { echo "[FAIL] 缺少 Node"; exit 1; }
++
++REPORT_DIR="${HSE_FIX01_REPORT_DIR:-/tmp/hse-fix07-security-fix01-reports}"
++mkdir -p "$REPORT_DIR/raw-logs" "$REPORT_DIR/security-scan-reports"
++chmod 0700 "$REPORT_DIR"
++WORK="$(mktemp -d /tmp/hse-fix01-path-XXXXXX)"
++OUTSIDE="$(mktemp -d /tmp/hse-fix01-outside-XXXXXX)"
++CASES="$WORK/cases.tsv"
++: > "$CASES"
++PASS=0; FAIL=0; LOG_INDEX=0
++
++cleanup() { rm -rf "$WORK" "$OUTSIDE"; }
++trap cleanup EXIT
++
++record() {
++  local suite="$1" name="$2" status="$3" detail="${4:-}"
++  printf '%s\t%s\t%s\t%s\n' "$suite" "$name" "$status" "$detail" >> "$CASES"
++  if [[ "$status" == "PASS" ]]; then PASS=$((PASS+1)); echo "[PASS] $suite :: $name :: $detail"; else FAIL=$((FAIL+1)); echo "[FAIL] $suite :: $name :: $detail"; fi
++}
++check_pass() { local suite="$1" name="$2"; shift 2; if "$@" >/dev/null 2>&1; then record "$suite" "$name" PASS "$*"; else record "$suite" "$name" FAIL "expected success: $*"; fi; }
++check_fail() { local suite="$1" name="$2"; shift 2; if "$@" >/dev/null 2>&1; then record "$suite" "$name" FAIL "expected failure: $*"; else record "$suite" "$name" PASS "rejected as expected: $*"; fi; }
++run_case_log() {
++  LOG_INDEX=$((LOG_INDEX+1))
++  echo "$REPORT_DIR/raw-logs/$1.log"
++}
++snapshot_outside() {
++  { find "$OUTSIDE" -xdev -printf '%P|%y|%s|%m|%u|%g\n' 2>/dev/null | sort; sha256sum "$OUTSIDE/sentinel" 2>/dev/null || true; } | sha256sum | awk '{print $1}'
++}
++
++# 受控部署根与隔离外部目录
++mkdir -p "$WORK/deploy/releases" "$WORK/src/server" "$WORK/src/web" "$WORK/src/deploy/fix07"
++chown -R root:root "$WORK/deploy" "$WORK/src"
++chmod 0755 "$WORK/deploy" "$WORK/deploy/releases" "$WORK/src" "$WORK/src/server" "$WORK/src/web" "$WORK/src/deploy" "$WORK/src/deploy/fix07"
++printf '{"name":"fix01-min-src","version":"1.0.0"}\n' > "$WORK/src/server/package.json"
++printf '{"name":"fix01-min-src","version":"1.0.0","lockfileVersion":3,"requires":true,"packages":{"":{"name":"fix01-min-src","version":"1.0.0"}}}\n' > "$WORK/src/server/package-lock.json"
++printf '<!doctype html><html><body>ok</body></html>\n' > "$WORK/src/web/index.html"
++printf '[Unit]\nDescription=dummy\n' > "$WORK/src/deploy/fix07/hse-production.service.template"
++chmod 0644 "$WORK/src/server/package.json" "$WORK/src/server/package-lock.json" "$WORK/src/web/index.html" "$WORK/src/deploy/fix07/hse-production.service.template"
++printf 'controlled-env-fixture\n' > "$WORK/env"
++printf 'test-readiness-token_123-ABC.xyz\n' > "$WORK/token"
++chmod 0600 "$WORK/env" "$WORK/token"
++chown root:root "$WORK/env" "$WORK/token"
++printf 'OUTSIDE_SENTINEL_IMMUTABLE\n' > "$OUTSIDE/sentinel"
++chown root:root "$OUTSIDE/sentinel"; chmod 0600 "$OUTSIDE/sentinel"
++OUTSIDE_BEFORE="$(snapshot_outside)"
++
++# ======================= 1. RELEASE_ID 校验 =======================
++for id in '../../etc' '../outside' '/tmp/evil' 'a/../../etc' 'foo/bar' 'foo\\bar' 'a..b' '.hidden' 'bad id' 'bad:id' $'bad\tid' 'bad*id'; do
++  if validate_release_id "$id"; then record "release-id" "reject:$id" FAIL "unexpected accept"; else record "release-id" "reject:$id" PASS "rejected"; fi
++done
++if validate_release_id ""; then record "release-id" "reject:empty" FAIL "unexpected accept"; else record "release-id" "reject:empty" PASS "rejected"; fi
++LONG_ID="$(printf 'a%.0s' $(seq 1 129))"
++if validate_release_id "$LONG_ID"; then record "release-id" "reject:overlong-129" FAIL "unexpected accept"; else record "release-id" "reject:overlong-129" PASS "rejected"; fi
++SHA_ID="0123456789abcdef0123456789abcdef01234567"
++TS_ID="20270102160530"
++check_pass "release-id" "accept:commit-sha" validate_release_id "$SHA_ID"
++check_pass "release-id" "accept:timestamp" validate_release_id "$TS_ID"
++check_pass "release-id" "accept:ordinary-name" validate_release_id "fix07sec01-smoke-20270102"
++
++# 正常 SHA/时间戳经 canonical 目标解析返回 releases/ 内路径
++check_pass "release-id" "resolve:commit-sha-target" resolve_safe_release_target "$WORK/deploy" "$SHA_ID"
++check_pass "release-id" "resolve:timestamp-target" resolve_safe_release_target "$WORK/deploy" "$TS_ID"
++R_SHA="$(resolve_safe_release_target "$WORK/deploy" "$SHA_ID" 2>/dev/null || true)"
++if [[ "$R_SHA" == "$WORK/deploy/releases/$SHA_ID" ]]; then record "release-id" "resolve:sha-path-exact" PASS "$R_SHA"; else record "release-id" "resolve:sha-path-exact" FAIL "got=$R_SHA"; fi
++R_TS="$(resolve_safe_release_target "$WORK/deploy" "$TS_ID" 2>/dev/null || true)"
++if [[ "$R_TS" == "$WORK/deploy/releases/$TS_ID" ]]; then record "release-id" "resolve:timestamp-path-exact" PASS "$R_TS"; else record "release-id" "resolve:timestamp-path-exact" FAIL "got=$R_TS"; fi
++
++# 真实 deploy-production.sh：非法 RELEASE_ID 攻击全部在写路径前 fail-closed，且外部目录零变化
++deploy_attack() {
++  local name="$1" id="$2" expect="$3"
++  local log; log="$(run_case_log "deploy-attack-$name")"
++  local rc=0
++  env HSE_APPLY=YES HSE_RELEASE_ID="$id" HSE_DEPLOY_ROOT="$WORK/deploy" \
++      HSE_RELEASE_SRC="$WORK/src" HSE_ENV_FILE="$WORK/env" HSE_READINESS_TOKEN_FILE="$WORK/token" \
++      HSE_RUNTIME_DATA_ROOT="$WORK/data" HSE_NODE_BIN="$NODE_BIN" HSE_NODE_ROOT="/opt/hse-node22" \
++      HSE_SECURITY_REPORT_DIR="$REPORT_DIR/security-scan-reports" \
++      bash "$SCRIPT_DIR/deploy-production.sh" >"$log" 2>&1 || rc=$?
++  local after; after="$(snapshot_outside)"
++  local ok=YES
++  if [[ "$rc" -eq 0 ]]; then ok=NO; fi
++  if ! grep -q "$expect" "$log"; then ok=NO; fi
++  if [[ "$after" != "$OUTSIDE_BEFORE" ]]; then ok=NO; fi
++  if grep -q 'test-readiness-token_123' "$log"; then ok=NO; fi
++  if [[ "$ok" == "YES" ]]; then record "path-traversal" "deploy-attack:$name" PASS "rc=$rc log=$log outside=unchanged"; else record "path-traversal" "deploy-attack:$name" FAIL "rc=$rc expected=$expect log=$log outside_same=$([[ "$after" == "$OUTSIDE_BEFORE" ]] && echo yes || echo no)"; fi
++}
++deploy_attack "dotdot-etc" '../etc' '非法 HSE_RELEASE_ID'
++deploy_attack "dotdot-outside" '../outside' '非法 HSE_RELEASE_ID'
++deploy_attack "absolute-tmp-evil" '/tmp/evil' '非法 HSE_RELEASE_ID'
++deploy_attack "nested-dotdot-etc" 'a/../../etc' '非法 HSE_RELEASE_ID'
++# 额外按任务原文使用 ../../etc（相对层级更深）验证
++deploy_attack "dotdotdot-etc" '../../etc' '非法 HSE_RELEASE_ID'
++
++# 已存在外部软链接作为目标：deploy-production.sh 必须拒绝且不触碰外部
++ln -s "$OUTSIDE" "$WORK/deploy/releases/evilsym"
++chown -h root:root "$WORK/deploy/releases/evilsym"
++deploy_attack "existing-external-symlink-target" 'evilsym' 'FIX01 发布目标路径校验失败'
++if [[ -L "$WORK/deploy/releases/evilsym" && ! -e "$WORK/deploy/releases/evilsym/created-marker" ]]; then record "path-traversal" "existing-symlink-not-followed" PASS "symlink preserved, no file created in external target"; else record "path-traversal" "existing-symlink-not-followed" FAIL "external symlink target was modified"; fi
++rm -f "$WORK/deploy/releases/evilsym"
++
++# ======================= 2. 回滚目标路径校验 =======================
++make_release() {
++  local rel="$1"
++  mkdir -p "$WORK/deploy/releases/$rel/server" "$WORK/deploy/releases/$rel/web"
++  printf 'console.log("ok");\n' > "$WORK/deploy/releases/$rel/server/app.js"
++  printf '<!doctype html><html></html>\n' > "$WORK/deploy/releases/$rel/web/index.html"
++  chown -R root:root "$WORK/deploy/releases/$rel"
++  find "$WORK/deploy/releases/$rel" -type d -exec chmod 0755 {} +
++  find "$WORK/deploy/releases/$rel" -type f -exec chmod 0644 {} +
++  chmod 0755 "$WORK/deploy/releases/$rel"
++}
++make_release "goodrel"
++ln -sfn "$WORK/deploy/releases/goodrel" "$WORK/deploy/current"
++chown -h root:root "$WORK/deploy/current"
++CURRENT_BEFORE="$(readlink "$WORK/deploy/current")"
++PF="$WORK/deploy/previous_release"
++
++# 正常历史 release 路径必须被允许
++if NORM="$(verify_rollback_target "$WORK/deploy" "$WORK/deploy/releases/goodrel" 2>/dev/null)" && [[ "$NORM" == "$WORK/deploy/releases/goodrel" ]]; then
++  record "rollback-path" "allow:normal-historical-release" PASS "$NORM"
++else
++  record "rollback-path" "allow:normal-historical-release" FAIL "guard rejected normal release"
++fi
++
++# 外部目标即使包含看似完整的 server/app.js、web/index.html 也必须拒绝
++mkdir -p "$OUTSIDE/valid-release/server" "$OUTSIDE/valid-release/web"
++printf 'x\n' > "$OUTSIDE/valid-release/server/app.js"; printf '<html></html>\n' > "$OUTSIDE/valid-release/web/index.html"
++chown -R root:root "$OUTSIDE/valid-release"; chmod 0755 "$OUTSIDE/valid-release" "$OUTSIDE/valid-release/server" "$OUTSIDE/valid-release/web"; chmod 0644 "$OUTSIDE/valid-release/server/app.js" "$OUTSIDE/valid-release/web/index.html"
++ln -s "$OUTSIDE/valid-release" "$WORK/deploy/releases/link-to-outside"
++chown -h root:root "$WORK/deploy/releases/link-to-outside"
++OUTSIDE_BEFORE="$(snapshot_outside)"
++
++rollback_attack() {
++  local name="$1" value="$2"
++  printf '%s\n' "$value" > "$PF"
++  chown root:root "$PF"; chmod 0644 "$PF"
++  local log; log="$(run_case_log "rollback-attack-$name")"
++  local rc=0
++  env HSE_DEPLOY_ROOT="$WORK/deploy" HSE_APPLY_ROLLBACK=YES HSE_READINESS_TOKEN_FILE="" HSE_NODE_BIN="$NODE_BIN" \
++      bash "$SCRIPT_DIR/rollback-production.sh" >"$log" 2>&1 || rc=$?
++  local cur_now; cur_now="$(readlink "$WORK/deploy/current" 2>/dev/null || true)"
++  local after; after="$(snapshot_outside)"
++  local ok=YES
++  [[ "$rc" -ne 0 ]] || ok=NO
++  grep -q 'FIX01 previous_release 目标路径校验失败' "$log" || ok=NO
++  [[ "$cur_now" == "$CURRENT_BEFORE" ]] || ok=NO
++  [[ "$after" == "$OUTSIDE_BEFORE" ]] || ok=NO
++  if [[ "$ok" == "YES" ]]; then record "rollback-path" "reject:$name" PASS "rc=$rc previous_release=$value current_unchanged=yes log=$log"; else record "rollback-path" "reject:$name" FAIL "rc=$rc current_before=$CURRENT_BEFORE current_now=$cur_now value=$value log=$log"; fi
++}
++rollback_attack "tmp-fake-release" "/tmp/fake-release"
++rollback_attack "etc-fake-release" "/etc/fake-release"
++rollback_attack "releases-dotdot-tmp" "$WORK/deploy/releases/../../tmp/fake-release"
++rollback_attack "symlink-to-external-dir" "$WORK/deploy/releases/link-to-outside"
++
++# previous_release 文件自身为软链接也必须拒绝
++printf '%s\n' "$WORK/deploy/releases/goodrel" > "$WORK/prev-target"
++chown root:root "$WORK/prev-target"; chmod 0644 "$WORK/prev-target"
++rm -f "$PF"; ln -s "$WORK/prev-target" "$PF"
++log="$(run_case_log "rollback-attack-prevfile-symlink")"
++rc=0
++env HSE_DEPLOY_ROOT="$WORK/deploy" HSE_APPLY_ROLLBACK=YES HSE_READINESS_TOKEN_FILE="" HSE_NODE_BIN="$NODE_BIN" bash "$SCRIPT_DIR/rollback-production.sh" >"$log" 2>&1 || rc=$?
++if [[ "$rc" -ne 0 ]] && grep -q 'previous_release' "$log" && grep -q '软链接' "$log" && [[ "$(readlink "$WORK/deploy/current")" == "$CURRENT_BEFORE" ]]; then record "rollback-path" "reject:previous_release-symlink" PASS "rc=$rc log=$log"; else record "rollback-path" "reject:previous_release-symlink" FAIL "rc=$rc log=$log"; fi
++rm -f "$PF"
++
++# 目录/文件所有权与权限校验（目标通过路径校验后仍必须 root:root 且不可组/其他写）
++make_release "permrel"
++chmod 0666 "$WORK/deploy/releases/permrel/server/app.js"
++check_fail "rollback-path" "reject:app.js-world-writable" verify_rollback_target "$WORK/deploy" "$WORK/deploy/releases/permrel"
++chmod 0644 "$WORK/deploy/releases/permrel/server/app.js"
++chown ubuntu:ubuntu "$WORK/deploy/releases/permrel/server/app.js"
++check_fail "rollback-path" "reject:app.js-non-root-owner" verify_rollback_target "$WORK/deploy" "$WORK/deploy/releases/permrel"
++chown root:root "$WORK/deploy/releases/permrel/server/app.js"
++chmod 0777 "$WORK/deploy/releases/permrel/web"
++check_fail "rollback-path" "reject:target-dir-world-writable" verify_rollback_target "$WORK/deploy" "$WORK/deploy/releases/permrel"
++chmod 0755 "$WORK/deploy/releases/permrel/web"
++rm -f "$WORK/deploy/releases/permrel/web/index.html"; ln -s "$OUTSIDE/valid-release/web/index.html" "$WORK/deploy/releases/permrel/web/index.html"; chown -h root:root "$WORK/deploy/releases/permrel/web/index.html"
++check_fail "rollback-path" "reject:required-file-symlink" verify_rollback_target "$WORK/deploy" "$WORK/deploy/releases/permrel"
++rm -f "$WORK/deploy/releases/permrel/web/index.html"; printf '<html></html>\n' > "$WORK/deploy/releases/permrel/web/index.html"; chown root:root "$WORK/deploy/releases/permrel/web/index.html"; chmod 0644 "$WORK/deploy/releases/permrel/web/index.html"
++check_fail "rollback-path" "reject:unclean-target-after-other-tests" verify_rollback_target "$WORK/deploy" "$WORK/deploy/releases/permrel/server/app.js"
++
++# ======================= 3. P1 环境文件 / token / 临时 curl 配置 =======================
++check_pass "p1-secret-path" "env:valid-0600-root" verify_controlled_secret_file "$WORK/env" "ENV_FILE" "600"
++ln -s "$WORK/env" "$WORK/env-link"
++check_fail "p1-secret-path" "env:reject-symlink" verify_controlled_secret_file "$WORK/env-link" "ENV_FILE" "600"
++cp -a "$WORK/env" "$WORK/env-0644"; chmod 0644 "$WORK/env-0644"; chown root:root "$WORK/env-0644"
++check_fail "p1-secret-path" "env:reject-0644" verify_controlled_secret_file "$WORK/env-0644" "ENV_FILE" "600"
++cp -a "$WORK/env" "$WORK/env-ubuntu"; chown ubuntu:ubuntu "$WORK/env-ubuntu"; chmod 0600 "$WORK/env-ubuntu"
++check_fail "p1-secret-path" "env:reject-non-root-owner" verify_controlled_secret_file "$WORK/env-ubuntu" "ENV_FILE" "600"
++mkdir -p "$WORK/envdir-open"; cp -a "$WORK/env" "$WORK/envdir-open/env"; chmod 0777 "$WORK/envdir-open"; chown root:root "$WORK/envdir-open" "$WORK/envdir-open/env"
++check_fail "p1-secret-path" "env:reject-parent-world-writable" verify_controlled_secret_file "$WORK/envdir-open/env" "ENV_FILE" "600"
++check_fail "p1-secret-path" "env:reject-relative-path" verify_controlled_secret_file "env" "ENV_FILE" "600"
++check_fail "p1-secret-path" "env:reject-missing" verify_controlled_secret_file "$WORK/no-such-env" "ENV_FILE" "600"
++
++check_pass "p1-secret-path" "token:valid-0600-root" verify_readiness_token_file "$WORK/token"
++cp -a "$WORK/token" "$WORK/token-0400"; chmod 0400 "$WORK/token-0400"; chown root:root "$WORK/token-0400"
++check_pass "p1-secret-path" "token:valid-0400-root" verify_readiness_token_file "$WORK/token-0400"
++ln -s "$WORK/token" "$WORK/token-link"
++check_fail "p1-secret-path" "token:reject-symlink" verify_readiness_token_file "$WORK/token-link"
++cp -a "$WORK/token" "$WORK/token-0644"; chmod 0644 "$WORK/token-0644"; chown root:root "$WORK/token-0644"
++check_fail "p1-secret-path" "token:reject-0644" verify_readiness_token_file "$WORK/token-0644"
++cp -a "$WORK/token" "$WORK/token-0600-ubuntu"; chown ubuntu:ubuntu "$WORK/token-0600-ubuntu"; chmod 0600 "$WORK/token-0600-ubuntu"
++check_fail "p1-secret-path" "token:reject-ubuntu-owned" verify_readiness_token_file "$WORK/token-0600-ubuntu"
++cp -a "$WORK/token" "$WORK/token-0660"; chmod 0660 "$WORK/token-0660"; chown root:root "$WORK/token-0660"
++check_fail "p1-secret-path" "token:reject-group-writable-0660" verify_readiness_token_file "$WORK/token-0660"
++: > "$WORK/token-empty"; chmod 0600 "$WORK/token-empty"; chown root:root "$WORK/token-empty"
++check_fail "p1-secret-path" "token:reject-empty" verify_readiness_token_file "$WORK/token-empty"
++printf 'bad token with space\n' > "$WORK/token-badchars"; chmod 0600 "$WORK/token-badchars"; chown root:root "$WORK/token-badchars"
++check_fail "p1-secret-path" "token:reject-illegal-chars" verify_readiness_token_file "$WORK/token-badchars"
++mkdir -p "$WORK/tokendir-open"; cp -a "$WORK/token" "$WORK/tokendir-open/token"; chmod 0777 "$WORK/tokendir-open"; chown root:root "$WORK/tokendir-open" "$WORK/tokendir-open/token"
++check_fail "p1-secret-path" "token:reject-parent-world-writable" verify_readiness_token_file "$WORK/tokendir-open/token"
++
++TOKEN_VALUE="$(tr -d '\r\n' < "$WORK/token")"
++CFG_OUT="$(create_curl_auth_config "$WORK/token" 2>"$REPORT_DIR/raw-logs/curl-config.err")"
++CFG_PATH="$CFG_OUT"
++CFG_MODE="$(stat -c '%a' "$CFG_PATH" 2>/dev/null || true)"
++CFG_OWNER="$(stat -c '%u:%g' "$CFG_PATH" 2>/dev/null || true)"
++if [[ -n "$CFG_PATH" && -f "$CFG_PATH" && "$CFG_MODE" == "600" && "$CFG_OWNER" == "0:0" ]] && ! printf '%s' "$CFG_OUT" | grep -q "$TOKEN_VALUE" && grep -q 'Authorization: Bearer' "$CFG_PATH"; then
++  record "p1-secret-path" "curl-config:0600-root-and-no-token-on-stdout" PASS "mode=$CFG_MODE owner=$CFG_OWNER path=$CFG_PATH"
++else
++  record "p1-secret-path" "curl-config:0600-root-and-no-token-on-stdout" FAIL "mode=$CFG_MODE owner=$CFG_OWNER out_has_token=$(printf '%s' "$CFG_OUT" | grep -q "$TOKEN_VALUE" && echo yes || echo no)"
++fi
++rm -f "$CFG_PATH"
++
++# 部署脚本对不合规 token 必须在切换/重启前拒绝，且日志不得出现 token 明文
++cp -a "$WORK/token" "$WORK/token-leaky"; chmod 0644 "$WORK/token-leaky"; chown root:root "$WORK/token-leaky"
++log="$(run_case_log "deploy-reject-bad-token")"; rc=0
++env HSE_APPLY=YES HSE_RELEASE_ID="20270102160530" HSE_DEPLOY_ROOT="$WORK/deploy" HSE_RELEASE_SRC="$WORK/src" HSE_ENV_FILE="$WORK/env" HSE_READINESS_TOKEN_FILE="$WORK/token-leaky" HSE_RUNTIME_DATA_ROOT="$WORK/data" HSE_NODE_BIN="$NODE_BIN" HSE_NODE_ROOT="/opt/hse-node22" bash "$SCRIPT_DIR/deploy-production.sh" >"$log" 2>&1 || rc=$?
++if [[ "$rc" -ne 0 ]] && grep -q 'HSE_READINESS_TOKEN_FILE' "$log" && grep -q '不合规' "$log" && ! grep -q "$TOKEN_VALUE" "$log" && [[ ! -L "$WORK/deploy/current" || "$(readlink "$WORK/deploy/current")" == "$CURRENT_BEFORE" ]]; then
++  record "p1-secret-path" "deploy:reject-bad-token-before-switch" PASS "rc=$rc log=$log"
++else
++  record "p1-secret-path" "deploy:reject-bad-token-before-switch" FAIL "rc=$rc log=$log"
++fi
++
++# 生成 JSON 报告
++export REPORT_DIR CASES
++"$NODE_BIN" - <<'NODE'
++const fs = require('fs');
++const path = require('path');
++const dir = process.env.REPORT_DIR;
++const rows = fs.readFileSync(process.env.CASES, 'utf8').trim().split(/\r?\n/).filter(Boolean).map(l => {
++  const [suite, name, status, detail] = l.split('\t');
++  return { suite, name, status, detail: detail || '' };
++});
++const suites = {
++  'path-traversal': 'fix07-security-fix01-path-traversal-report.json',
++  'rollback-path': 'fix07-security-fix01-rollback-path-report.json',
++  'p1-secret-path': 'fix07-security-fix01-p1-secret-path-report.json',
++};
++const summary = [];
++for (const [suite, file] of Object.entries(suites)) {
++  const cases = rows.filter(r => r.suite === suite);
++  const passed = cases.filter(r => r.status === 'PASS').length;
++  const failed = cases.filter(r => r.status === 'FAIL').length;
++  const report = {
++    schema: 'hse.fix07.security-fix01.path-security-report.v1',
++    suite,
++    generatedAt: new Date().toISOString(),
++    passed: failed === 0 && cases.length > 0,
++    total: cases.length,
++    passedCount: passed,
++    failedCount: failed,
++    cases,
++    rawLogDirectory: path.join(dir, 'raw-logs'),
++  };
++  fs.writeFileSync(path.join(dir, file), JSON.stringify(report, null, 2) + '\n');
++  summary.push({ suite, total: cases.length, passed, failed, passedBool: report.passed, file });
++}
++const overall = summary.every(s => s.passedBool);
++fs.writeFileSync(path.join(dir, 'path-security-summary.json'), JSON.stringify({
++  schema: 'hse.fix07.security-fix01.path-security-summary.v1',
++  generatedAt: new Date().toISOString(),
++  passed: overall,
++  totalCases: summary.reduce((a, s) => a + s.total, 0),
++  passedCases: summary.reduce((a, s) => a + s.passed, 0),
++  failedCases: summary.reduce((a, s) => a + s.failed, 0),
++  suites: summary,
++}, null, 2) + '\n');
++NODE
++echo "PATH_SECURITY_TEST_SUMMARY pass=$PASS fail=$FAIL"
++if [[ "$FAIL" -ne 0 ]]; then echo "PATH_SECURITY_TEST_FAIL"; exit 1; fi
++echo "PATH_SECURITY_TEST_PASS"
+diff --git a/deploy/fix07/test-release-scanner-fix01.sh b/deploy/fix07/test-release-scanner-fix01.sh
+new file mode 100644
+index 00000000..f7f9dc23
+--- /dev/null
++++ b/deploy/fix07/test-release-scanner-fix01.sh
+@@ -0,0 +1,214 @@
++#!/usr/bin/env bash
++# FIX07-SECURITY-FIX01 敏感信息扫描器补强测试（大文件/跨块/函数调用绕过/.git/报告字段）
++set -uo pipefail
++umask 077
++
++SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
++SCANNER="$SCRIPT_DIR/release-tree-security.cjs"
++NODE_BIN="${HSE_NODE_BIN:-/opt/hse-node22/current/bin/node}"
++[[ -x "$NODE_BIN" ]] || NODE_BIN="$(command -v node || true)"
++[[ "$(id -u)" -eq 0 ]] || { echo "[FAIL] 必须以 root 运行"; exit 1; }
++[[ -n "$NODE_BIN" && -x "$NODE_BIN" ]] || { echo "[FAIL] 缺少 Node"; exit 1; }
++
++REPORT_DIR="${HSE_FIX01_REPORT_DIR:-/root/fix01-evidence/reports}"
++mkdir -p "$REPORT_DIR/security-scan-reports/cases" "$REPORT_DIR/raw-logs"
++chmod 0700 "$REPORT_DIR"
++WORK="$(mktemp -d /tmp/hse-fix01-scan-XXXXXX)"
++CASES="$WORK/cases.tsv"
++: > "$CASES"
++PASS=0; FAIL=0
++
++cleanup() { rm -rf "$WORK"; }
++trap cleanup EXIT
++
++record() {
++  local suite="$1" name="$2" status="$3" detail="${4:-}"
++  printf '%s\t%s\t%s\t%s\n' "$suite" "$name" "$status" "$detail" >> "$CASES"
++  if [[ "$status" == "PASS" ]]; then PASS=$((PASS+1)); echo "[PASS] $suite :: $name :: $detail"; else FAIL=$((FAIL+1)); echo "[FAIL] $suite :: $name :: $detail"; fi
++}
++new_case_dir() {
++  local name="$1"; local d="$WORK/cases/$name"
++  mkdir -p "$d"; chmod 0755 "$WORK" "$WORK/cases" "$d"
++  printf '%s\n' "$d"
++}
++make_file() {
++  local d="$1" rel="$2" content="$3"
++  mkdir -p "$(dirname "$d/$rel")"
++  printf '%s' "$content" > "$d/$rel"
++  chmod 0644 "$d/$rel"
++}
++run_scanner() {
++  local mode="$1" dir="$2" json="$3" log="$4"
++  "$NODE_BIN" "$SCANNER" "$mode" --root "$dir" --json "$json" >"$log" 2>&1 || return $?
++}
++scan_expect() {
++  local suite="$1" name="$2" expect="$3" rule="$4" dir="$5"
++  local json="$REPORT_DIR/security-scan-reports/cases/$name.json"
++  local log="$REPORT_DIR/raw-logs/scan-$name.log"
++  local rc=0
++  run_scanner secrets "$dir" "$json" "$log" || rc=$?
++  local ok=YES
++  if [[ "$expect" == "reject" ]]; then
++    [[ "$rc" -ne 0 ]] || ok=NO
++    grep -q '"passed": false' "$json" 2>/dev/null || ok=NO
++    if [[ -n "$rule" ]]; then grep -q "\"rule\": \"$rule\"" "$json" 2>/dev/null || ok=NO; fi
++  else
++    [[ "$rc" -eq 0 ]] || ok=NO
++    grep -q '"passed": true' "$json" 2>/dev/null || ok=NO
++  fi
++  if [[ "$ok" == "YES" ]]; then record "$suite" "$name" PASS "expect=$expect rc=$rc rule=${rule:-any} report=$json"; else record "$suite" "$name" FAIL "expect=$expect rc=$rc rule=${rule:-any} report=$json log=$log"; fi
++}
++
++# ---------- 1. 长度盲区 / 分块 / 跨块 ----------
++d="$(new_case_dir key-start)"; { printf '%s\n' '-----BEGIN RSA PRIVATE KEY-----'; printf 'MIIEowIBAAKCAQEA\n'; } > "$d/start.pem"; chmod 0644 "$d/start.pem"; scan_expect "length-blindspot" "private-key-at-start" reject "PRIVATE_KEY_BLOCK" "$d"
++
++d="$(new_case_dir key-middle)"
++head -c 2621440 /dev/zero | tr '\0' 'A' > "$d/mid.txt"
++printf '\n-----BEGIN EC PRIVATE KEY-----\nMIIB\n' >> "$d/mid.txt"; chmod 0644 "$d/mid.txt"
++scan_expect "length-blindspot" "private-key-in-middle-after-2.5MiB" reject "PRIVATE_KEY_BLOCK" "$d"
++
++d="$(new_case_dir key-end)"
++head -c 3145728 /dev/zero | tr '\0' 'A' > "$d/end.txt"
++printf '\n-----BEGIN OPENSSH PRIVATE KEY-----\nMIIB\n' >> "$d/end.txt"; chmod 0644 "$d/end.txt"
++scan_expect "length-blindspot" "private-key-at-end-after-3MiB" reject "PRIVATE_KEY_BLOCK" "$d"
++
++d="$(new_case_dir token-after-2mb)"
++head -c 2097152 /dev/zero | tr '\0' 'A' > "$d/token.txt"
++printf '\nAPI_TOKEN=RealLongTokenAfter2MB_1234567890abcdef\n' >> "$d/token.txt"; chmod 0644 "$d/token.txt"
++scan_expect "length-blindspot" "api-token-after-2MiB" reject "SECRET_LITERAL_ASSIGNMENT" "$d"
++
++d="$(new_case_dir db-password-huge-tail)"
++head -c 3145728 /dev/zero | tr '\0' 'B' > "$d/dbpass.txt"
++printf '\nDB_PASSWORD=SuperLargeTailPassword987654321\n' >> "$d/dbpass.txt"; chmod 0644 "$d/dbpass.txt"
++scan_expect "length-blindspot" "db-password-at-end-of-3MiB-text" reject "SECRET_LITERAL_ASSIGNMENT" "$d"
++
++d="$(new_case_dir cross-chunk-key)"
++head -c 1048560 /dev/zero | tr '\0' 'C' > "$d/cross.txt"
++printf '%s' '-----BEGIN RSA PRIV' >> "$d/cross.txt"
++printf '%s\n' 'ATE KEY-----' >> "$d/cross.txt"; chmod 0644 "$d/cross.txt"
++scan_expect "length-blindspot" "private-key-cross-chunk-boundary" reject "PRIVATE_KEY_BLOCK" "$d"
++
++d="$(new_case_dir cross-chunk-assign)"
++head -c 1048571 /dev/zero | tr '\0' 'D' > "$d/cross-assign.txt"
++printf '\n%s\n' 'API_TOKEN=CrossBoundarySecretValue_1234567890abcdef' >> "$d/cross-assign.txt"; chmod 0644 "$d/cross-assign.txt"
++scan_expect "length-blindspot" "secret-assignment-key-cross-chunk-boundary" reject "SECRET_LITERAL_ASSIGNMENT" "$d"
++
++# 超大二进制/未知格式：必须明确拒绝且报告 unscanned，不允许静默 PASS
++d="$(new_case_dir big-binary)"; truncate -s 34603008 "$d/big.bin"; chmod 0644 "$d/big.bin"
++scan_expect "oversize-policy" "oversized-binary-rejected-unscanned" reject "SCAN_LIMIT_EXCEEDED" "$d"
++"$NODE_BIN" - "$REPORT_DIR/security-scan-reports/cases/oversized-binary-rejected-unscanned.json" <<'NODE'
++const fs = require('fs');
++const r = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
++const ok = r.passed === false && r.filesTotalCount === 1 && r.filesScannedCount === 0 && r.unscannedFilesCount === 1 && r.totalBytesScanned === 0 && Array.isArray(r.unscannedFiles) && r.unscannedFiles.length === 1 && r.unscannedFiles[0].path === 'big.bin' && typeof r.unscannedFiles[0].reason === 'string' && r.rejectionReasons.includes('SCAN_LIMIT_EXCEEDED');
++console.log(ok ? 'REPORT_FIELDS_OK' : 'REPORT_FIELDS_BAD ' + JSON.stringify({passed:r.passed,total:r.filesTotalCount,scanned:r.filesScannedCount,unscanned:r.unscannedFilesCount,bytes:r.totalBytesScanned,reasons:r.rejectionReasons}));
++if (!ok) process.exit(1);
++NODE
++if [[ $? -eq 0 ]]; then record "oversize-policy" "oversized-binary-report-unscanned-fields" PASS "unscannedFilesCount=1 reason=SCAN_LIMIT_EXCEEDED"; else record "oversize-policy" "oversized-binary-report-unscanned-fields" FAIL "JSON fields mismatch"; fi
++
++d="$(new_case_dir big-unknown)"; truncate -s 34603008 "$d/big.dat"; chmod 0644 "$d/big.dat"
++scan_expect "oversize-policy" "oversized-unknown-format-rejected-unscanned" reject "SCAN_LIMIT_EXCEEDED" "$d"
++
++d="$(new_case_dir unknown-small-clean)"; printf 'benign unknown bytes\n' > "$d/data.unknownext"; chmod 0644 "$d/data.unknownext"
++scan_expect "oversize-policy" "unknown-small-format-scanned-not-skipped" pass "" "$d"
++"$NODE_BIN" - "$REPORT_DIR/security-scan-reports/cases/unknown-small-format-scanned-not-skipped.json" <<'NODE'
++const fs = require('fs'); const r = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
++if (!(r.passed && r.filesTotalCount === 1 && r.filesScannedCount === 1 && r.unscannedFilesCount === 0 && r.totalBytesScanned > 0 && r.scanPolicy && r.scanPolicy.chunkOverlapBytes > 0)) process.exit(1);
++NODE
++if [[ $? -eq 0 ]]; then record "oversize-policy" "report-counts-and-bytes-fields" PASS "filesTotal=1 filesScanned=1 bytes>0 unscanned=0"; else record "oversize-policy" "report-counts-and-bytes-fields" FAIL "fields mismatch"; fi
++
++d="$(new_case_dir unknown-small-secret)"; printf '%s\n' '-----BEGIN PRIVATE KEY-----' > "$d/hidden.dat"; chmod 0644 "$d/hidden.dat"
++scan_expect "oversize-policy" "unknown-small-format-with-secret-rejected" reject "PRIVATE_KEY_BLOCK" "$d"
++
++# clean report with two known-size files: exact byte count fields
++d="$(new_case_dir report-fields-clean)"; printf 'hello' > "$d/a.txt"; printf '0123456789' > "$d/b.log"; chmod 0644 "$d/a.txt" "$d/b.log"
++"$NODE_BIN" "$SCANNER" secrets --root "$d" --json "$REPORT_DIR/security-scan-reports/cases/clean-two-files.json" >"$REPORT_DIR/raw-logs/scan-clean-two-files.log" 2>&1
++rc=$?
++"$NODE_BIN" - "$REPORT_DIR/security-scan-reports/cases/clean-two-files.json" <<'NODE'
++const fs = require('fs'); const r = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
++const ok = r.passed === true && r.filesTotalCount === 2 && r.filesScannedCount === 2 && r.unscannedFilesCount === 0 && r.totalBytesScanned === 15 && r.unscannedFiles.length === 0 && r.rejectionReasons.length === 0 && r.scanPolicy.maxFileBytes === 32*1024*1024 && r.scanPolicy.chunkSizeBytes === 1024*1024 && r.scanPolicy.chunkOverlapBytes === 128*1024;
++if (!ok) { console.error(JSON.stringify(r)); process.exit(1); }
++NODE
++if [[ $rc -eq 0 && $? -eq 0 ]]; then record "reporting" "clean-two-files-exact-counts-and-bytes" PASS "filesTotal=2 filesScanned=2 totalBytesScanned=15 unscanned=0"; else record "reporting" "clean-two-files-exact-counts-and-bytes" FAIL "rc=$rc"; fi
++
++# ---------- 2. 函数调用/字面量绕过 ----------
++reject_line() {
++  local name="$1" filename="$2" content="$3"
++  local d; d="$(new_case_dir "fn-$name")"
++  make_file "$d" "$filename" "$content"
++  scan_expect "function-call-bypass" "reject:$name" reject "SECRET_LITERAL_ASSIGNMENT" "$d"
++}
++accept_line() {
++  local name="$1" filename="$2" content="$3"
++  local d; d="$(new_case_dir "fn-$name")"
++  make_file "$d" "$filename" "$content"
++  scan_expect "function-call-bypass" "allow:$name" pass "" "$d"
++}
++reject_line "api-token-plain" "case.env" $'API_TOKEN=RealLongSecretToken1234567890abcdef\n'
++reject_line "api-token-plus-String-call" "case.env" $'API_TOKEN=RealLongSecretToken1234567890abcdef+String()\n'
++reject_line "const-api-token-quoted" "case.js" $'const API_TOKEN=\'RealLongSecretToken1234567890abcdef\';\n'
++reject_line "const-api-token-concat-getSuffix" "case.js" $'const API_TOKEN=\'RealLongSecretToken1234567890abcdef\'+getSuffix();\n'
++reject_line "jwt-secret-literal-plus-process-env" "case.env" $'JWT_SECRET=\'RealLongSecretToken1234567890abcdef\' + process.env.EXTRA\n'
++reject_line "client-secret-object-literal" "case.js" $'const cfg = { client_secret: \'RealLongSecretToken1234567890abcdef\' };\n'
++reject_line "template-literal-hardcoded" "case.js" $'const API_TOKEN = `RealLongSecretToken1234567890abcdef`;\n'
++reject_line "object-property-line-literal" "case.js" $'JWT_SECRET: \'RealLongSecretToken1234567890abcdef\',\n'
++accept_line "client-secret-process-env" "case.js" $'client_secret: process.env.CLIENT_SECRET,\n'
++accept_line "client-secret-resolveSecret-call" "case.js" $'client_secret: resolveSecret(),\n'
++accept_line "String-process-env-or-empty" "case.js" $'const ok = String(process.env.FEISHU_APP_SECRET || \'\');\n'
++accept_line "String-mixed-env-refs" "case.js" $'const appSecret = String(appSecretOption || env.FEISHU_APP_SECRET || \'\').trim();\n'
++accept_line "randomBytes-toString-hex" "case.js" $'const JWT_SECRET = crypto.randomBytes(48).toString(\'hex\');\n'
++accept_line "dynamic-template-short-suffix" "case.js" $'const cfg = { COS_SECRET_KEY: `${secretKey}-x` };\n'
++accept_line "placeholder-template-env-example" ".env.example" $'DB_PASSWORD=<your-db-password>\nJWT_SECRET=replace-me\n'
++
++# ---------- 3. .git 目录/文件拒绝 ----------
++git_reject_case() {
++  local name="$1" rel="$2" content="$3"
++  local d; d="$(new_case_dir "git-$name")"
++  make_file "$d" "$rel" "$content"
++  scan_expect "git-metadata" "reject:$name" reject "FORBIDDEN_GIT_METADATA" "$d"
++}
++git_reject_case "git-config" ".git/config" $'[core]\nrepositoryformatversion=0\n'
++git_reject_case "git-credentials" ".git-credentials" $'https://user:pass@example.invalid\n'
++git_reject_case "git-hooks" ".git/hooks/pre-commit" $'#!/bin/sh\nexit 0\n'
++# 空的 .git 目录也必须拒绝，不允许静默跳过
++d="$(new_case_dir "git-empty-dir")"; mkdir -p "$d/.git"; chmod 0755 "$d/.git"
++scan_expect "git-metadata" "reject:empty-git-dir" reject "FORBIDDEN_GIT_METADATA" "$d"
++# all 子命令同样应拒绝 .git
++d="$(new_case_dir "git-all-mode")"; make_file "$d" ".git/config" $'[core]\n'; chmod 0755 "$d/.git" 2>/dev/null || true
++json="$REPORT_DIR/security-scan-reports/cases/all-mode-git-case.json"; log="$REPORT_DIR/raw-logs/scan-all-mode-git.log"; rc=0
++"$NODE_BIN" "$SCANNER" all --root "$d" --json-dir "$(dirname "$json")" >"$log" 2>&1 || rc=$?
++if [[ "$rc" -ne 0 ]] && grep -q 'FORBIDDEN_GIT_METADATA' "$REPORT_DIR/security-scan-reports/cases/fix07-release-sensitive-scan.json" 2>/dev/null; then record "git-metadata" "all-mode-reject-git" PASS "rc=$rc log=$log"; else record "git-metadata" "all-mode-reject-git" FAIL "rc=$rc log=$log"; fi
++
++# ---------- 4. 生成测试总报告 ----------
++export REPORT_DIR CASES
++"$NODE_BIN" - <<'NODE'
++const fs = require('fs'); const path = require('path');
++const dir = process.env.REPORT_DIR;
++const rows = fs.readFileSync(process.env.CASES, 'utf8').trim().split(/\r?\n/).filter(Boolean).map(l => {
++  const [suite, name, status, detail] = l.split('\t');
++  return { suite, name, status, detail: detail || '' };
++});
++const passed = rows.filter(r => r.status === 'PASS').length;
++const failed = rows.filter(r => r.status === 'FAIL').length;
++const suites = {};
++for (const r of rows) {
++  suites[r.suite] = suites[r.suite] || { total: 0, passed: 0, failed: 0 };
++  suites[r.suite].total++;
++  suites[r.suite][r.status === 'PASS' ? 'passed' : 'failed']++;
++}
++const report = {
++  schema: 'hse.fix07.security-fix01.release-sensitive-scan-test-report.v1',
++  generatedAt: new Date().toISOString(),
++  passed: failed === 0 && rows.length > 0,
++  total: rows.length,
++  passedCount: passed,
++  failedCount: failed,
++  suites,
++  cases: rows,
++  rawLogDirectory: path.join(dir, 'raw-logs'),
++  caseReportsDirectory: path.join(dir, 'security-scan-reports', 'cases'),
++};
++fs.writeFileSync(path.join(dir, 'scanner-test-report.json'), JSON.stringify(report, null, 2) + '\n');
++NODE
++echo "SCANNER_TEST_SUMMARY pass=$PASS fail=$FAIL"
++if [[ "$FAIL" -ne 0 ]]; then echo "SCANNER_TEST_FAIL"; exit 1; fi
++echo "SCANNER_TEST_PASS"

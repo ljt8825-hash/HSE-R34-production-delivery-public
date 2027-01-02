@@ -1,0 +1,94 @@
+[fix07-deploy] mode=APPLY release=fix07sec01-smoke-20270102 node=22.23.2 bind=127.0.0.1:8791
+[fix07-deploy] targets: node=/opt/hse-node22 release=/opt/hse-production/releases/fix07sec01-smoke-20270102 data=/var/lib/hse-production env=/etc/hse-production.env service=hse-production.service run_user=ubuntu
+[fix07-deploy] h5-mobile before: inactive
+[fix07-deploy] Node22=v22.23.2 path=/opt/hse-node22/current/bin/node
+[fix07-deploy] FIX07 发布源敏感文件/软链接预检通过
+[fix07-deploy] FIX01 发布目标路径校验通过：/opt/hse-production/releases/fix07sec01-smoke-20270102
+[fix07-deploy] 安装服务端生产依赖（npm ci --omit=dev，以 root 构建，随后收敛只读权限）
+npm warn deprecated multer@1.4.5-lts.2: Multer 1.x is impacted by a number of vulnerabilities, which have been patched in 2.x. You should upgrade to the latest 2.x version.
+
+added 191 packages in 1m
+[fix07-deploy] release 权限校验通过：root:root 只读，ubuntu 无法修改/删除/创建代码
+[fix07-deploy] FIX07 release 树安全门禁通过：软链接全部在 release 根内且 root 只读；未发现敏感文件/密钥/凭据
+Jan 02 16:05:54 DESKTOP-FOO62V3 hse-production[96]: [QueryLogger] 查询日志已启用 (慢查询阈值: 500ms)
+Jan 02 16:05:54 DESKTOP-FOO62V3 hse-production[96]: {"env":"production","host":"127.0.0.1","level":"info","message":"HSE 后端服务启动成功","port":"8791","service":"safety-dashboard-server","timestamp":"2027-01-02T16:05:51.022+08:00","version":"4.1"}
+Jan 02 16:05:54 DESKTOP-FOO62V3 hse-production[96]: {"env":"production","level":"info","message":"服务端口: http://127.0.0.1:8791","service":"safety-dashboard-server","timestamp":"2027-01-02T16:05:51.022+08:00","version":"4.1"}
+Jan 02 16:05:54 DESKTOP-FOO62V3 hse-production[96]: {"env":"production","level":"info","message":"API文档: http://127.0.0.1:8791/api/health","service":"safety-dashboard-server","timestamp":"2027-01-02T16:05:51.023+08:00","version":"4.1"}
+Jan 02 16:05:54 DESKTOP-FOO62V3 hse-production[96]: {"env":"production","level":"info","message":"静态文件: http://127.0.0.1:8791/","service":"safety-dashboard-server","timestamp":"2027-01-02T16:05:51.023+08:00","version":"4.1"}
+Jan 02 16:05:54 DESKTOP-FOO62V3 hse-production[96]: [WebSocket] 服务已启动，路径: /ws
+Jan 02 16:05:54 DESKTOP-FOO62V3 hse-production[96]: {"env":"production","level":"info","message":"WebSocket 服务: ws://localhost:8791/ws","service":"safety-dashboard-server","timestamp":"2027-01-02T16:05:51.023+08:00","version":"4.1"}
+Jan 02 16:05:54 DESKTOP-FOO62V3 hse-production[96]: [health-check] 巡检调度已配置但未启用 (HEALTH_CHECK_ENABLED=false)
+Jan 02 16:05:54 DESKTOP-FOO62V3 hse-production[96]: [health-check] ⏳ 等 Sprint B 数据迁移完成后将 ENABLED 改为 true
+Jan 02 16:05:54 DESKTOP-FOO62V3 hse-production[96]: [health-check] 计划调度: 0 2 * * * (Asia/Shanghai)
+Jan 02 16:05:54 DESKTOP-FOO62V3 hse-production[96]: [assessment-scheduler] 定时调度已配置但未启用 (SCHEDULER_ENABLED=false)
+Jan 02 16:05:54 DESKTOP-FOO62V3 hse-production[96]: [wps-pull] SCHEDULER_ENABLED 未显式设为 true，调度器未启动（显式双闸，fail-closed）
+Jan 02 16:05:54 DESKTOP-FOO62V3 hse-production[96]: [monthly-ledger-import] 定时调度已配置但未启用 (SCHEDULER_ENABLED=false)
+Jan 02 16:05:54 DESKTOP-FOO62V3 hse-production[96]: [training-ledger-auto] 定时调度已配置但未启用 (SCHEDULER_ENABLED=false)
+Jan 02 16:07:29 DESKTOP-FOO62V3 systemd[1]: Stopping HSE Unified Express API (Production Candidate, FIX07 hardened)...
+Jan 02 16:07:29 DESKTOP-FOO62V3 hse-production[96]: {"env":"production","level":"info","message":"收到 SIGTERM，开始优雅停机","service":"safety-dashboard-server","timestamp":"2027-01-02T16:07:29.303+08:00","version":"4.1"}
+Jan 02 16:07:29 DESKTOP-FOO62V3 systemd[1]: hse-production.service: Deactivated successfully.
+Jan 02 16:07:29 DESKTOP-FOO62V3 systemd[1]: Stopped HSE Unified Express API (Production Candidate, FIX07 hardened).
+Jan 02 16:07:29 DESKTOP-FOO62V3 systemd[1]: hse-production.service: Consumed 1.084s CPU time.
+Jan 02 16:08:42 DESKTOP-FOO62V3 systemd[1]: Started HSE Unified Express API (Production Candidate, FIX07 hardened).
+Jan 02 16:09:11 DESKTOP-FOO62V3 hse-production[129]: [FATAL] import.js: PYTHON_PATH 环境变量未设置，智能导入功能不可用
+Jan 02 16:09:24 DESKTOP-FOO62V3 systemd[1]: Stopping HSE Unified Express API (Production Candidate, FIX07 hardened)...
+Jan 02 16:09:25 DESKTOP-FOO62V3 systemd[1]: hse-production.service: Deactivated successfully.
+Jan 02 16:09:25 DESKTOP-FOO62V3 systemd[1]: Stopped HSE Unified Express API (Production Candidate, FIX07 hardened).
+Jan 02 16:09:25 DESKTOP-FOO62V3 systemd[1]: hse-production.service: Consumed 1.304s CPU time.
+-- Boot f4dc0c5497404861b9fbc67db4de1709 --
+Jan 02 16:10:20 DESKTOP-FOO62V3 systemd[1]: Started HSE Unified Express API (Production Candidate, FIX07 hardened).
+Jan 02 16:11:08 DESKTOP-FOO62V3 hse-production[266]: [FATAL] import.js: PYTHON_PATH 环境变量未设置，智能导入功能不可用
+Jan 02 16:11:16 DESKTOP-FOO62V3 systemd[1]: Stopping HSE Unified Express API (Production Candidate, FIX07 hardened)...
+Jan 02 16:11:16 DESKTOP-FOO62V3 systemd[1]: hse-production.service: Deactivated successfully.
+Jan 02 16:11:16 DESKTOP-FOO62V3 systemd[1]: Stopped HSE Unified Express API (Production Candidate, FIX07 hardened).
+Jan 02 16:11:16 DESKTOP-FOO62V3 systemd[1]: hse-production.service: Consumed 1.057s CPU time.
+Jan 02 16:12:15 DESKTOP-FOO62V3 systemd[1]: Started HSE Unified Express API (Production Candidate, FIX07 hardened).
+Jan 02 16:13:49 DESKTOP-FOO62V3 hse-production[210]: [FATAL] import.js: PYTHON_PATH 环境变量未设置，智能导入功能不可用
+Jan 02 16:14:44 DESKTOP-FOO62V3 hse-production[210]: {"env":"production","level":"info","message":"[frontend] 同源托管前端 dist: /opt/hse-production/current/web","service":"safety-dashboard-server","timestamp":"2027-01-02T16:14:44.691+08:00","version":"4.1"}
+Jan 02 16:14:53 DESKTOP-FOO62V3 hse-production[210]: [warning-center] 定时任务已启动: 每日2点预警扫描, 每小时升级检查
+Jan 02 16:14:54 DESKTOP-FOO62V3 hse-production[210]: [MaterialPrice] 数据库表初始化失败: Connection terminated due to connection timeout
+Jan 02 16:14:54 DESKTOP-FOO62V3 hse-production[210]: [file-records] 表初始化跳过: Connection terminated due to connection timeout
+Jan 02 16:14:54 DESKTOP-FOO62V3 hse-production[210]: [DB] PostgreSQL 连接池初始化成功
+Jan 02 16:14:54 DESKTOP-FOO62V3 hse-production[210]: [QueryLogger] 查询日志已启用 (慢查询阈值: 500ms)
+Jan 02 16:14:54 DESKTOP-FOO62V3 hse-production[210]: {"env":"production","host":"127.0.0.1","level":"info","message":"HSE 后端服务启动成功","port":"8791","service":"safety-dashboard-server","timestamp":"2027-01-02T16:14:54.389+08:00","version":"4.1"}
+Jan 02 16:14:54 DESKTOP-FOO62V3 hse-production[210]: {"env":"production","level":"info","message":"服务端口: http://127.0.0.1:8791","service":"safety-dashboard-server","timestamp":"2027-01-02T16:14:54.390+08:00","version":"4.1"}
+Jan 02 16:14:54 DESKTOP-FOO62V3 hse-production[210]: {"env":"production","level":"info","message":"API文档: http://127.0.0.1:8791/api/health","service":"safety-dashboard-server","timestamp":"2027-01-02T16:14:54.390+08:00","version":"4.1"}
+Jan 02 16:14:54 DESKTOP-FOO62V3 hse-production[210]: {"env":"production","level":"info","message":"静态文件: http://127.0.0.1:8791/","service":"safety-dashboard-server","timestamp":"2027-01-02T16:14:54.390+08:00","version":"4.1"}
+Jan 02 16:14:54 DESKTOP-FOO62V3 hse-production[210]: [WebSocket] 服务已启动，路径: /ws
+Jan 02 16:14:54 DESKTOP-FOO62V3 hse-production[210]: {"env":"production","level":"info","message":"WebSocket 服务: ws://localhost:8791/ws","service":"safety-dashboard-server","timestamp":"2027-01-02T16:14:54.391+08:00","version":"4.1"}
+Jan 02 16:14:54 DESKTOP-FOO62V3 hse-production[210]: [health-check] 巡检调度已配置但未启用 (HEALTH_CHECK_ENABLED=false)
+Jan 02 16:14:54 DESKTOP-FOO62V3 hse-production[210]: [health-check] ⏳ 等 Sprint B 数据迁移完成后将 ENABLED 改为 true
+Jan 02 16:14:54 DESKTOP-FOO62V3 hse-production[210]: [health-check] 计划调度: 0 2 * * * (Asia/Shanghai)
+Jan 02 16:14:54 DESKTOP-FOO62V3 hse-production[210]: [assessment-scheduler] 定时调度已配置但未启用 (SCHEDULER_ENABLED=false)
+Jan 02 16:14:54 DESKTOP-FOO62V3 hse-production[210]: [wps-pull] SCHEDULER_ENABLED 未显式设为 true，调度器未启动（显式双闸，fail-closed）
+Jan 02 16:14:54 DESKTOP-FOO62V3 hse-production[210]: [monthly-ledger-import] 定时调度已配置但未启用 (SCHEDULER_ENABLED=false)
+Jan 02 16:14:54 DESKTOP-FOO62V3 hse-production[210]: [training-ledger-auto] 定时调度已配置但未启用 (SCHEDULER_ENABLED=false)
+Jan 02 16:14:56 DESKTOP-FOO62V3 hse-production[210]: [DynamicCapability] 数据库表已就绪（Sprint11-3-B 修订基线）
+Jan 02 16:17:09 DESKTOP-FOO62V3 systemd[1]: Stopping HSE Unified Express API (Production Candidate, FIX07 hardened)...
+Jan 02 16:17:09 DESKTOP-FOO62V3 hse-production[210]: {"env":"production","level":"info","message":"收到 SIGTERM，开始优雅停机","service":"safety-dashboard-server","timestamp":"2027-01-02T16:17:09.151+08:00","version":"4.1"}
+Jan 02 16:17:09 DESKTOP-FOO62V3 systemd[1]: hse-production.service: Deactivated successfully.
+Jan 02 16:17:09 DESKTOP-FOO62V3 systemd[1]: Stopped HSE Unified Express API (Production Candidate, FIX07 hardened).
+Jan 02 16:17:09 DESKTOP-FOO62V3 systemd[1]: hse-production.service: Consumed 2.104s CPU time.
+Jan 02 16:17:09 DESKTOP-FOO62V3 systemd[1]: Started HSE Unified Express API (Production Candidate, FIX07 hardened).
+Jan 02 16:17:09 DESKTOP-FOO62V3 hse-production[1637]: [FATAL] import.js: PYTHON_PATH 环境变量未设置，智能导入功能不可用
+Jan 02 16:17:11 DESKTOP-FOO62V3 hse-production[1637]: {"env":"production","level":"info","message":"[frontend] 同源托管前端 dist: /opt/hse-production/current/web","service":"safety-dashboard-server","timestamp":"2027-01-02T16:17:10.329+08:00","version":"4.1"}
+Jan 02 16:17:11 DESKTOP-FOO62V3 hse-production[1637]: [warning-center] 定时任务已启动: 每日2点预警扫描, 每小时升级检查
+Jan 02 16:17:11 DESKTOP-FOO62V3 hse-production[1637]: [DB] PostgreSQL 连接池初始化成功
+Jan 02 16:17:11 DESKTOP-FOO62V3 hse-production[1637]: [QueryLogger] 查询日志已启用 (慢查询阈值: 500ms)
+Jan 02 16:17:11 DESKTOP-FOO62V3 hse-production[1637]: {"env":"production","host":"127.0.0.1","level":"info","message":"HSE 后端服务启动成功","port":"8791","service":"safety-dashboard-server","timestamp":"2027-01-02T16:17:10.400+08:00","version":"4.1"}
+Jan 02 16:17:11 DESKTOP-FOO62V3 hse-production[1637]: {"env":"production","level":"info","message":"服务端口: http://127.0.0.1:8791","service":"safety-dashboard-server","timestamp":"2027-01-02T16:17:10.401+08:00","version":"4.1"}
+Jan 02 16:17:11 DESKTOP-FOO62V3 hse-production[1637]: {"env":"production","level":"info","message":"API文档: http://127.0.0.1:8791/api/health","service":"safety-dashboard-server","timestamp":"2027-01-02T16:17:10.401+08:00","version":"4.1"}
+Jan 02 16:17:11 DESKTOP-FOO62V3 hse-production[1637]: {"env":"production","level":"info","message":"静态文件: http://127.0.0.1:8791/","service":"safety-dashboard-server","timestamp":"2027-01-02T16:17:10.401+08:00","version":"4.1"}
+Jan 02 16:17:11 DESKTOP-FOO62V3 hse-production[1637]: [WebSocket] 服务已启动，路径: /ws
+Jan 02 16:17:11 DESKTOP-FOO62V3 hse-production[1637]: {"env":"production","level":"info","message":"WebSocket 服务: ws://localhost:8791/ws","service":"safety-dashboard-server","timestamp":"2027-01-02T16:17:10.402+08:00","version":"4.1"}
+Jan 02 16:17:11 DESKTOP-FOO62V3 hse-production[1637]: [health-check] 巡检调度已配置但未启用 (HEALTH_CHECK_ENABLED=false)
+Jan 02 16:17:11 DESKTOP-FOO62V3 hse-production[1637]: [health-check] ⏳ 等 Sprint B 数据迁移完成后将 ENABLED 改为 true
+Jan 02 16:17:11 DESKTOP-FOO62V3 hse-production[1637]: [health-check] 计划调度: 0 2 * * * (Asia/Shanghai)
+Jan 02 16:17:11 DESKTOP-FOO62V3 hse-production[1637]: [assessment-scheduler] 定时调度已配置但未启用 (SCHEDULER_ENABLED=false)
+Jan 02 16:17:11 DESKTOP-FOO62V3 hse-production[1637]: [wps-pull] SCHEDULER_ENABLED 未显式设为 true，调度器未启动（显式双闸，fail-closed）
+Jan 02 16:17:11 DESKTOP-FOO62V3 hse-production[1637]: [monthly-ledger-import] 定时调度已配置但未启用 (SCHEDULER_ENABLED=false)
+Jan 02 16:17:11 DESKTOP-FOO62V3 hse-production[1637]: [training-ledger-auto] 定时调度已配置但未启用 (SCHEDULER_ENABLED=false)
+Jan 02 16:17:11 DESKTOP-FOO62V3 hse-production[1637]: [DynamicCapability] 数据库表已就绪（Sprint11-3-B 修订基线）
+Jan 02 16:17:11 DESKTOP-FOO62V3 hse-production[1637]: {"contentLength":"56","env":"production","ip":"127.0.0.1","level":"warn","message":"请求异常","method":"GET","requestId":"f1f3b2739069484c","responseTimeMs":2,"service":"safety-dashboard-server","statusCode":401,"timestamp":"2027-01-02T16:17:11.748+08:00","url":"/api/postgres/status","userAgent":"curl/7.81.0","version":"4.1"}
+Jan 02 16:17:12 DESKTOP-FOO62V3 hse-production[1637]: [MaterialPrice] 数据库表 hse_material_price 已就绪
+[fix07-deploy][FAIL] DB 就绪探针失败（/api/postgres/status HTTP=401，未确认 online=true）；可人工执行 rollback-production.sh

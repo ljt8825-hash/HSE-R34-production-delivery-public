@@ -1,0 +1,243 @@
+{
+  "schema": "hse.fix07.security-fix01.release-sensitive-scan-test-report.v1",
+  "generatedAt": "2027-01-02T08:12:54.268Z",
+  "passed": true,
+  "total": 34,
+  "passedCount": 34,
+  "failedCount": 0,
+  "suites": {
+    "length-blindspot": {
+      "total": 7,
+      "passed": 7,
+      "failed": 0
+    },
+    "oversize-policy": {
+      "total": 6,
+      "passed": 6,
+      "failed": 0
+    },
+    "reporting": {
+      "total": 1,
+      "passed": 1,
+      "failed": 0
+    },
+    "function-call-bypass": {
+      "total": 15,
+      "passed": 15,
+      "failed": 0
+    },
+    "git-metadata": {
+      "total": 5,
+      "passed": 5,
+      "failed": 0
+    }
+  },
+  "cases": [
+    {
+      "suite": "length-blindspot",
+      "name": "private-key-at-start",
+      "status": "PASS",
+      "detail": "expect=reject rc=1 rule=PRIVATE_KEY_BLOCK report=/root/fix01-evidence/reports/security-scan-reports/cases/private-key-at-start.json"
+    },
+    {
+      "suite": "length-blindspot",
+      "name": "private-key-in-middle-after-2.5MiB",
+      "status": "PASS",
+      "detail": "expect=reject rc=1 rule=PRIVATE_KEY_BLOCK report=/root/fix01-evidence/reports/security-scan-reports/cases/private-key-in-middle-after-2.5MiB.json"
+    },
+    {
+      "suite": "length-blindspot",
+      "name": "private-key-at-end-after-3MiB",
+      "status": "PASS",
+      "detail": "expect=reject rc=1 rule=PRIVATE_KEY_BLOCK report=/root/fix01-evidence/reports/security-scan-reports/cases/private-key-at-end-after-3MiB.json"
+    },
+    {
+      "suite": "length-blindspot",
+      "name": "api-token-after-2MiB",
+      "status": "PASS",
+      "detail": "expect=reject rc=1 rule=SECRET_LITERAL_ASSIGNMENT report=/root/fix01-evidence/reports/security-scan-reports/cases/api-token-after-2MiB.json"
+    },
+    {
+      "suite": "length-blindspot",
+      "name": "db-password-at-end-of-3MiB-text",
+      "status": "PASS",
+      "detail": "expect=reject rc=1 rule=SECRET_LITERAL_ASSIGNMENT report=/root/fix01-evidence/reports/security-scan-reports/cases/db-password-at-end-of-3MiB-text.json"
+    },
+    {
+      "suite": "length-blindspot",
+      "name": "private-key-cross-chunk-boundary",
+      "status": "PASS",
+      "detail": "expect=reject rc=1 rule=PRIVATE_KEY_BLOCK report=/root/fix01-evidence/reports/security-scan-reports/cases/private-key-cross-chunk-boundary.json"
+    },
+    {
+      "suite": "length-blindspot",
+      "name": "secret-assignment-key-cross-chunk-boundary",
+      "status": "PASS",
+      "detail": "expect=reject rc=1 rule=SECRET_LITERAL_ASSIGNMENT report=/root/fix01-evidence/reports/security-scan-reports/cases/secret-assignment-key-cross-chunk-boundary.json"
+    },
+    {
+      "suite": "oversize-policy",
+      "name": "oversized-binary-rejected-unscanned",
+      "status": "PASS",
+      "detail": "expect=reject rc=1 rule=SCAN_LIMIT_EXCEEDED report=/root/fix01-evidence/reports/security-scan-reports/cases/oversized-binary-rejected-unscanned.json"
+    },
+    {
+      "suite": "oversize-policy",
+      "name": "oversized-binary-report-unscanned-fields",
+      "status": "PASS",
+      "detail": "unscannedFilesCount=1 reason=SCAN_LIMIT_EXCEEDED"
+    },
+    {
+      "suite": "oversize-policy",
+      "name": "oversized-unknown-format-rejected-unscanned",
+      "status": "PASS",
+      "detail": "expect=reject rc=1 rule=SCAN_LIMIT_EXCEEDED report=/root/fix01-evidence/reports/security-scan-reports/cases/oversized-unknown-format-rejected-unscanned.json"
+    },
+    {
+      "suite": "oversize-policy",
+      "name": "unknown-small-format-scanned-not-skipped",
+      "status": "PASS",
+      "detail": "expect=pass rc=0 rule=any report=/root/fix01-evidence/reports/security-scan-reports/cases/unknown-small-format-scanned-not-skipped.json"
+    },
+    {
+      "suite": "oversize-policy",
+      "name": "report-counts-and-bytes-fields",
+      "status": "PASS",
+      "detail": "filesTotal=1 filesScanned=1 bytes>0 unscanned=0"
+    },
+    {
+      "suite": "oversize-policy",
+      "name": "unknown-small-format-with-secret-rejected",
+      "status": "PASS",
+      "detail": "expect=reject rc=1 rule=PRIVATE_KEY_BLOCK report=/root/fix01-evidence/reports/security-scan-reports/cases/unknown-small-format-with-secret-rejected.json"
+    },
+    {
+      "suite": "reporting",
+      "name": "clean-two-files-exact-counts-and-bytes",
+      "status": "PASS",
+      "detail": "filesTotal=2 filesScanned=2 totalBytesScanned=15 unscanned=0"
+    },
+    {
+      "suite": "function-call-bypass",
+      "name": "reject:api-token-plain",
+      "status": "PASS",
+      "detail": "expect=reject rc=1 rule=SECRET_LITERAL_ASSIGNMENT report=/root/fix01-evidence/reports/security-scan-reports/cases/reject:api-token-plain.json"
+    },
+    {
+      "suite": "function-call-bypass",
+      "name": "reject:api-token-plus-String-call",
+      "status": "PASS",
+      "detail": "expect=reject rc=1 rule=SECRET_LITERAL_ASSIGNMENT report=/root/fix01-evidence/reports/security-scan-reports/cases/reject:api-token-plus-String-call.json"
+    },
+    {
+      "suite": "function-call-bypass",
+      "name": "reject:const-api-token-quoted",
+      "status": "PASS",
+      "detail": "expect=reject rc=1 rule=SECRET_LITERAL_ASSIGNMENT report=/root/fix01-evidence/reports/security-scan-reports/cases/reject:const-api-token-quoted.json"
+    },
+    {
+      "suite": "function-call-bypass",
+      "name": "reject:const-api-token-concat-getSuffix",
+      "status": "PASS",
+      "detail": "expect=reject rc=1 rule=SECRET_LITERAL_ASSIGNMENT report=/root/fix01-evidence/reports/security-scan-reports/cases/reject:const-api-token-concat-getSuffix.json"
+    },
+    {
+      "suite": "function-call-bypass",
+      "name": "reject:jwt-secret-literal-plus-process-env",
+      "status": "PASS",
+      "detail": "expect=reject rc=1 rule=SECRET_LITERAL_ASSIGNMENT report=/root/fix01-evidence/reports/security-scan-reports/cases/reject:jwt-secret-literal-plus-process-env.json"
+    },
+    {
+      "suite": "function-call-bypass",
+      "name": "reject:client-secret-object-literal",
+      "status": "PASS",
+      "detail": "expect=reject rc=1 rule=SECRET_LITERAL_ASSIGNMENT report=/root/fix01-evidence/reports/security-scan-reports/cases/reject:client-secret-object-literal.json"
+    },
+    {
+      "suite": "function-call-bypass",
+      "name": "reject:template-literal-hardcoded",
+      "status": "PASS",
+      "detail": "expect=reject rc=1 rule=SECRET_LITERAL_ASSIGNMENT report=/root/fix01-evidence/reports/security-scan-reports/cases/reject:template-literal-hardcoded.json"
+    },
+    {
+      "suite": "function-call-bypass",
+      "name": "reject:object-property-line-literal",
+      "status": "PASS",
+      "detail": "expect=reject rc=1 rule=SECRET_LITERAL_ASSIGNMENT report=/root/fix01-evidence/reports/security-scan-reports/cases/reject:object-property-line-literal.json"
+    },
+    {
+      "suite": "function-call-bypass",
+      "name": "allow:client-secret-process-env",
+      "status": "PASS",
+      "detail": "expect=pass rc=0 rule=any report=/root/fix01-evidence/reports/security-scan-reports/cases/allow:client-secret-process-env.json"
+    },
+    {
+      "suite": "function-call-bypass",
+      "name": "allow:client-secret-resolveSecret-call",
+      "status": "PASS",
+      "detail": "expect=pass rc=0 rule=any report=/root/fix01-evidence/reports/security-scan-reports/cases/allow:client-secret-resolveSecret-call.json"
+    },
+    {
+      "suite": "function-call-bypass",
+      "name": "allow:String-process-env-or-empty",
+      "status": "PASS",
+      "detail": "expect=pass rc=0 rule=any report=/root/fix01-evidence/reports/security-scan-reports/cases/allow:String-process-env-or-empty.json"
+    },
+    {
+      "suite": "function-call-bypass",
+      "name": "allow:String-mixed-env-refs",
+      "status": "PASS",
+      "detail": "expect=pass rc=0 rule=any report=/root/fix01-evidence/reports/security-scan-reports/cases/allow:String-mixed-env-refs.json"
+    },
+    {
+      "suite": "function-call-bypass",
+      "name": "allow:randomBytes-toString-hex",
+      "status": "PASS",
+      "detail": "expect=pass rc=0 rule=any report=/root/fix01-evidence/reports/security-scan-reports/cases/allow:randomBytes-toString-hex.json"
+    },
+    {
+      "suite": "function-call-bypass",
+      "name": "allow:dynamic-template-short-suffix",
+      "status": "PASS",
+      "detail": "expect=pass rc=0 rule=any report=/root/fix01-evidence/reports/security-scan-reports/cases/allow:dynamic-template-short-suffix.json"
+    },
+    {
+      "suite": "function-call-bypass",
+      "name": "allow:placeholder-template-env-example",
+      "status": "PASS",
+      "detail": "expect=pass rc=0 rule=any report=/root/fix01-evidence/reports/security-scan-reports/cases/allow:placeholder-template-env-example.json"
+    },
+    {
+      "suite": "git-metadata",
+      "name": "reject:git-config",
+      "status": "PASS",
+      "detail": "expect=reject rc=1 rule=FORBIDDEN_GIT_METADATA report=/root/fix01-evidence/reports/security-scan-reports/cases/reject:git-config.json"
+    },
+    {
+      "suite": "git-metadata",
+      "name": "reject:git-credentials",
+      "status": "PASS",
+      "detail": "expect=reject rc=1 rule=FORBIDDEN_GIT_METADATA report=/root/fix01-evidence/reports/security-scan-reports/cases/reject:git-credentials.json"
+    },
+    {
+      "suite": "git-metadata",
+      "name": "reject:git-hooks",
+      "status": "PASS",
+      "detail": "expect=reject rc=1 rule=FORBIDDEN_GIT_METADATA report=/root/fix01-evidence/reports/security-scan-reports/cases/reject:git-hooks.json"
+    },
+    {
+      "suite": "git-metadata",
+      "name": "reject:empty-git-dir",
+      "status": "PASS",
+      "detail": "expect=reject rc=1 rule=FORBIDDEN_GIT_METADATA report=/root/fix01-evidence/reports/security-scan-reports/cases/reject:empty-git-dir.json"
+    },
+    {
+      "suite": "git-metadata",
+      "name": "all-mode-reject-git",
+      "status": "PASS",
+      "detail": "rc=1 log=/root/fix01-evidence/reports/raw-logs/scan-all-mode-git.log"
+    }
+  ],
+  "rawLogDirectory": "/root/fix01-evidence/reports/raw-logs",
+  "caseReportsDirectory": "/root/fix01-evidence/reports/security-scan-reports/cases"
+}
