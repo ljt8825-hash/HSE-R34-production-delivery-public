@@ -1,0 +1,15 @@
+[fix06-deploy] mode=PLAN_ONLY release=20270102105658 node=22.23.2 bind=127.0.0.1:8791
+[fix06-deploy] targets: node=/opt/hse-node22 release=/opt/hse-production/releases/20270102105658 data=/var/lib/hse-production env=/etc/hse-production.env service=hse-production.service run_user=user
+PLAN ONLY（未修改服务器）。审批后设置 HSE_APPLY=YES 并提供：
+  - HSE_RELEASE_SRC：已构建候选包（含 server/、web/、deploy/fix06/）
+  - /etc/hse-production.env：已由安全通道注入，权限 600，LOG_DIR=/var/lib/hse-production/logs
+  - HSE_READINESS_TOKEN_FILE：管理员 JWT 文件（仅本机就绪探针使用）
+权限模型（FIX06）：
+  - release 目录 root:root 所有；目录 0755、文件 0644（保留已有可执行位为 0755）；运行账号 ubuntu 只读不可写；
+  - /opt/hse-production 与 releases 目录 root:root 0755；current/previous_release 由 root 创建；
+  - /var/lib/hse-production root:root 0755；uploads/attachments/logs 归 ubuntu，权限 0750；
+  - 部署后以 ubuntu 实测不能写/创建/删除 release 内代码。
+步骤：1) 检查旧 h5-mobile 与端口；2) 并行校验/安装 Node22；3) 复制 release + npm ci --omit=dev + node --check；
+4) 收敛 root 所有权与只读权限并实测；5) 准备数据目录与 current/previous_release 软链；
+6) 安装 deploy/fix06 systemd 单元（ProtectSystem=strict）；7) 健康存活 + 管理员 JWT DB 就绪；8) 失败可回滚。
+不执行：生产数据库迁移、Nginx/TLS 修改、旧 H5 修改、飞书/微信/COS 生产写、DNS 切换。

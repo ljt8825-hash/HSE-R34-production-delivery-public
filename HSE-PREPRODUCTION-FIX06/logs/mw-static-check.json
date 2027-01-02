@@ -1,0 +1,39 @@
+{
+  "mode": "static-only",
+  "passed": false,
+  "distScanned": false,
+  "distScanPassed": null,
+  "note": "仅静态检查源码路由配置与生产剔除逻辑，未扫描 dist，绝不代表 dist 产物检查已通过（distScanPassed=null）。",
+  "staticChecks": [
+    {
+      "id": "mw-source-file-preserved",
+      "ok": true,
+      "detail": "mw.ts 源文件保留且仍声明 /mw 根路由（本地 dev 可用）"
+    },
+    {
+      "id": "vite-config-mw-exclusion-plugin",
+      "ok": true,
+      "detail": "vite.config.ts 包含针对 mw.ts 的 load 拦截插件并返回空路由模块 export default []"
+    },
+    {
+      "id": "vite-config-unconditional-production-gate",
+      "ok": true,
+      "detail": "生产剔除由 command === build 或 mode === production 或 import.meta.env.PROD 无条件触发，不受 MW 环境变量开关左右"
+    },
+    {
+      "id": "access-ts-production-view-glob-gate",
+      "ok": true,
+      "detail": "src/router/access.ts 仅在非前端模式且非 PROD 时执行 views 全量 import.meta.glob，生产构建 pageMap 为空"
+    },
+    {
+      "id": "route-index-prod-filter",
+      "ok": false,
+      "detail": "routes/index.ts 在 import.meta.env.PROD 下过滤 modules/mw.ts 与 /mw 路径"
+    },
+    {
+      "id": "mobile-module-untouched",
+      "ok": true,
+      "detail": "modules/mobile.ts 保留且仍声明 /mobile 正式路由（未与 /mw 混淆）"
+    }
+  ]
+}

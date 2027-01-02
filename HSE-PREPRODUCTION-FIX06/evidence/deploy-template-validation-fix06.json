@@ -1,0 +1,203 @@
+{
+  "schema": "hse.fix06.deploy-template-validation.v1",
+  "passed": true,
+  "total": 39,
+  "failed": 0,
+  "checks": [
+    {
+      "id": "ENV_HOST_LOOPBACK",
+      "ok": true,
+      "detail": "HOST=127.0.0.1"
+    },
+    {
+      "id": "ENV_NODE_PRODUCTION",
+      "ok": true,
+      "detail": "NODE_ENV=production"
+    },
+    {
+      "id": "ENV_LOG_DIR_DATA",
+      "ok": true,
+      "detail": "LOG_DIR 指向独立可写数据目录"
+    },
+    {
+      "id": "ENV_UPLOAD_DATA",
+      "ok": true,
+      "detail": "上传/附件目录位于可写数据目录"
+    },
+    {
+      "id": "ENV_DB_SSL_OPTION",
+      "ok": true,
+      "detail": "DB_SSL / DB_SSL_CA_PATH 模板存在"
+    },
+    {
+      "id": "ENV_SCHEDULERS_DEFAULT_OFF",
+      "ok": true,
+      "detail": "调度器/WPS 默认关闭"
+    },
+    {
+      "id": "ENV_EXTERNAL_SYNC_DEFAULT_OFF",
+      "ok": true,
+      "detail": "飞书/Outbox 默认关闭"
+    },
+    {
+      "id": "ENV_SECRETS_EMPTY",
+      "ok": true,
+      "detail": "密钥占位均无真实值"
+    },
+    {
+      "id": "ENV_LEGACY_H5_NOT_REFERENCED",
+      "ok": true,
+      "detail": "不读取旧 h5-mobile.env"
+    },
+    {
+      "id": "SVC_UNIT_NAME",
+      "ok": true,
+      "detail": "候选服务名独立"
+    },
+    {
+      "id": "SVC_USER_UBUNTU",
+      "ok": true,
+      "detail": "运行用户 ubuntu"
+    },
+    {
+      "id": "SVC_ENV_FILE",
+      "ok": true,
+      "detail": "独立 EnvironmentFile"
+    },
+    {
+      "id": "SVC_EXEC_ENTRY",
+      "ok": true,
+      "detail": "固定 Node22 + server/app.js"
+    },
+    {
+      "id": "SVC_RESTART",
+      "ok": true,
+      "detail": "进程崩溃/重启恢复"
+    },
+    {
+      "id": "SVC_STRICT_PROTECT_SYSTEM",
+      "ok": true,
+      "detail": "ProtectSystem=strict（代码树只读）"
+    },
+    {
+      "id": "SVC_READWRITE_DATA_ONLY",
+      "ok": true,
+      "detail": "仅数据目录可写，不授权 /opt release"
+    },
+    {
+      "id": "SVC_HARDENING",
+      "ok": true,
+      "detail": "systemd 额外加固"
+    },
+    {
+      "id": "SVC_NOT_H5",
+      "ok": true,
+      "detail": "不启动/不替换旧 H5"
+    },
+    {
+      "id": "WORKER_STANDALONE",
+      "ok": true,
+      "detail": "Worker 独立 systemd 单元"
+    },
+    {
+      "id": "WORKER_NO_INPROCESS",
+      "ok": true,
+      "detail": "Worker 不与 HTTP 内嵌混用"
+    },
+    {
+      "id": "WORKER_STRICT_READONLY",
+      "ok": true,
+      "detail": "Worker 同样 strict + 仅数据可写"
+    },
+    {
+      "id": "NGINX_ROUTE_ORDER",
+      "ok": true,
+      "detail": "v1/auth/wechat/legacy/api 顺序正确且 legacy 默认注释"
+    },
+    {
+      "id": "NGINX_PLACEHOLDERS_ONLY",
+      "ok": true,
+      "detail": "无真实域名/证书路径硬编码"
+    },
+    {
+      "id": "NGINX_NO_OLD_DOMAIN_HARDCODE",
+      "ok": true,
+      "detail": "不直接覆盖旧域名 server 块"
+    },
+    {
+      "id": "NGINX_BODY_LIMIT",
+      "ok": true,
+      "detail": "上传体限制显式 12m"
+    },
+    {
+      "id": "DEPLOY_PLAN_ONLY_DEFAULT",
+      "ok": true,
+      "detail": "部署脚本默认 PLAN_ONLY"
+    },
+    {
+      "id": "DEPLOY_NO_MIGRATION",
+      "ok": true,
+      "detail": "部署脚本不执行数据库迁移"
+    },
+    {
+      "id": "DEPLOY_NO_NGINX_CHANGE",
+      "ok": true,
+      "detail": "部署脚本不修改 Nginx/不重启旧 H5"
+    },
+    {
+      "id": "DEPLOY_NO_RECURSIVE_UBUNTU_CHOWN",
+      "ok": true,
+      "detail": "禁止递归 chown ubuntu 应用目录"
+    },
+    {
+      "id": "DEPLOY_CALLS_HARDEN_AND_VERIFY",
+      "ok": true,
+      "detail": "部署调用 root 只读收敛+运行账号写入实测"
+    },
+    {
+      "id": "LIB_ROOT_OWNED_READONLY",
+      "ok": true,
+      "detail": "release 树 root:root 且移除组/其他写"
+    },
+    {
+      "id": "LIB_RUNTIME_WRITE_DENIED_TEST",
+      "ok": true,
+      "detail": "运行账号写/创建/删除失败实测"
+    },
+    {
+      "id": "LIB_DATA_DIRS_SEPARATE",
+      "ok": true,
+      "detail": "数据子目录单独授权"
+    },
+    {
+      "id": "DEPLOY_READINESS_REQUIRES_TOKEN",
+      "ok": true,
+      "detail": "DB 就绪探针要求管理员 JWT 且检查 online=true"
+    },
+    {
+      "id": "DEPLOY_HEALTH_ANON_MINIMAL",
+      "ok": true,
+      "detail": "匿名健康响应不得含 database 字段"
+    },
+    {
+      "id": "ROLLBACK_PLAN_ONLY_DEFAULT",
+      "ok": true,
+      "detail": "回滚脚本默认 PLAN_ONLY"
+    },
+    {
+      "id": "ROLLBACK_NO_DB_OR_H5",
+      "ok": true,
+      "detail": "回滚不触碰 DB/旧 H5"
+    },
+    {
+      "id": "ROLLBACK_VERIFIES_ROOT_ONLY",
+      "ok": true,
+      "detail": "回滚校验 previous_release 与部署根权限"
+    },
+    {
+      "id": "SHELL_LF_ONLY",
+      "ok": true,
+      "detail": "脚本使用 LF 换行"
+    }
+  ]
+}
