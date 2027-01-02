@@ -1,0 +1,214 @@
+HEAD=f1517b8996484d9effd83282116a7981562f5d5e
+COMMAND=node final-verify-overview.cjs --db test_ac01_e_fresh (final code)
+
+[OK] current_database()=test_ac01_e_fresh
+=== SCHEMA CHECK ===
+{
+  "hazards": {
+    "exists": true,
+    "missingCols": []
+  },
+  "hazard_record": {
+    "exists": true,
+    "missingCols": []
+  },
+  "rectification_task": {
+    "exists": true,
+    "missingCols": []
+  },
+  "review_record": {
+    "exists": true,
+    "missingCols": []
+  },
+  "grid_inspection_records": {
+    "exists": true,
+    "missingCols": []
+  },
+  "violation_records": {
+    "exists": true,
+    "missingCols": []
+  },
+  "training_plans": {
+    "exists": true,
+    "missingCols": []
+  },
+  "training_records": {
+    "exists": true,
+    "missingCols": []
+  },
+  "accidents": {
+    "exists": true,
+    "missingCols": []
+  },
+  "hse_org_unit": {
+    "exists": true,
+    "missingCols": []
+  },
+  "hse_target_contracts": {
+    "exists": true,
+    "missingCols": []
+  },
+  "hse_target_contract_indicators": {
+    "exists": true,
+    "missingCols": []
+  }
+}
+=== SUMMARY REPORT ===
+{
+  "db": "test_ac01_e_fresh",
+  "seed": false,
+  "meta": {
+    "period": {
+      "year": 2026,
+      "month": null,
+      "label": "2026年",
+      "rangeStart": "2026-01-01",
+      "rangeEnd": "2026-12-31"
+    },
+    "generatedAt": "2027-01-02T06:16:51.393Z",
+    "scope": "company",
+    "scopeNote": "项目公司级统计（宁津项目公司组织树），不含集团/区域口径",
+    "dbStatus": {
+      "status": "available",
+      "probeLatencyMs": 1,
+      "judgedBy": "request-probe"
+    }
+  },
+  "domains": {
+    "hazard": {
+      "status": "ok",
+      "reason": null,
+      "cumulative": {
+        "total": 0,
+        "open": 0,
+        "closed": 0,
+        "overdue": 0,
+        "orgAttributed": 0,
+        "orgUnattributed": 0
+      },
+      "period": {
+        "count": 0
+      }
+    },
+    "hazardRecord": {
+      "status": "ok",
+      "reason": null,
+      "cumulative": {
+        "total": 0,
+        "open": 0,
+        "processing": 0,
+        "reviewPending": 0,
+        "reviewRejected": 0,
+        "closed": 0
+      },
+      "period": {
+        "count": 0
+      }
+    },
+    "rectification": {
+      "status": "ok",
+      "reason": null,
+      "cumulative": {
+        "total": 0,
+        "overdue": 0,
+        "completed": 0,
+        "reviewRecords": 0
+      },
+      "period": {
+        "count": 0
+      }
+    },
+    "inspection": {
+      "status": "ok",
+      "reason": null,
+      "cumulative": {
+        "total": 0,
+        "needRectification": 0,
+        "noRectification": 0
+      },
+      "period": {
+        "count": 0
+      }
+    },
+    "violation": {
+      "status": "ok",
+      "reason": null,
+      "cumulative": {
+        "total": 0
+      },
+      "period": {
+        "count": 0
+      }
+    },
+    "training": {
+      "status": "ok",
+      "reason": null,
+      "cumulative": {
+        "planTotal": 0,
+        "recordTotal": 0,
+        "totalHours": 0,
+        "coveredEmployees": 0
+      },
+      "period": {
+        "count": 0
+      }
+    },
+    "accident": {
+      "status": "ok",
+      "reason": null,
+      "cumulative": {
+        "total": 0
+      },
+      "period": {
+        "count": 0
+      }
+    },
+    "targets": {
+      "status": "ok",
+      "reason": null,
+      "cumulative": null,
+      "period": null
+    },
+    "org": {
+      "status": "ok",
+      "reason": null,
+      "cumulative": null,
+      "period": null
+    }
+  },
+  "integrity": {
+    "domainsOk": 9,
+    "domainsSchemaMissing": 0,
+    "domainsError": 0
+  }
+}
+=== ASSERTIONS ===
+PASS: 全部域语义符合预期（零数据/schema_missing/error 已区分）
+=== MIDDLEWARE FAIL-CLOSED ===
+{
+  "noUser": {
+    "nextCalled": false,
+    "status": 401,
+    "body": {
+      "success": false,
+      "code": 401,
+      "message": "请先登录"
+    }
+  },
+  "unknownRole": {
+    "nextCalled": false,
+    "status": 403,
+    "body": {
+      "success": false,
+      "code": 403,
+      "message": "权限不足，缺少权限: hse:overview:view"
+    }
+  },
+  "admin": {
+    "nextCalled": true,
+    "status": null,
+    "body": null
+  }
+}
+PASS: 路由鉴权 fail-closed（无用户 401 / 未知角色 403 / 授权角色放行）
+EXIT_CODE=0

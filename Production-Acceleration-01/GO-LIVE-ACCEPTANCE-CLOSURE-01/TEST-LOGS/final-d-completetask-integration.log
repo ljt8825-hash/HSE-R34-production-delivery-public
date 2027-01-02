@@ -1,0 +1,19 @@
+HEAD=f1517b8996484d9effd83282116a7981562f5d5e
+COMMAND=ALLOW_INTEGRATION_TESTS=true NODE_ENV=test DB_HOST=127.0.0.1 DB_PORT=55437 DB_USER=postgres DB_NAME=test_ac01_d_01 jest.integration.config.js __tests__/gl-closure01-completetask.integration.test.js
+
+[integration-gate] OK: 数据库门控通过
+PASS __tests__/gl-closure01-completetask.integration.test.js
+  任务 D：completeTask 成功路径与幂等
+    √ 正常完成：任务/巡查记录置 done，产生一条 complete_task 审计；重复请求幂等且不重复写审计 (110 ms)
+  任务 D：completeTask 越权与跨组织拒绝
+    √ 非接收人（跨组织陌生人）完成 → 403 TASK_FORBIDDEN，不写状态/审计 (30 ms)
+    √ 接收人但跨组织（任务归属外部门）完成 → 403 ORG_FORBIDDEN (32 ms)
+  任务 D：completeTask 同任务并发完成
+    √ 8 个并发请求仅一次非幂等成功，其余确定性幂等；任务 done，审计仅一条 (248 ms)
+
+Test Suites: 1 passed, 1 total
+Tests:       4 passed, 4 total
+Snapshots:   0 total
+Time:        1.818 s
+Ran all test suites within paths "__tests__/gl-closure01-completetask.integration.test.js".
+EXIT_CODE=0

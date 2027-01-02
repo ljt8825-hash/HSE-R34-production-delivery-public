@@ -1,0 +1,21 @@
+HEAD=f1517b8996484d9effd83282116a7981562f5d5e
+COMMAND=ALLOW_INTEGRATION_TESTS=true NODE_ENV=test DB_NAME=test_gl_accel02_ab jest.integration.config.js __tests__/gl-accel02-mobile-write.idempotency.integration.test.js
+
+[integration-gate] OK: 数据库门控通过
+PASS __tests__/gl-accel02-mobile-write.idempotency.integration.test.js
+  P1-1 隐患写入口默认关闭（fail-closed）
+    √ 未登录访问隐患写入口返回 401，不触碰业务表 (365 ms)
+    √ 默认关闭：四个隐患写入口返回稳定的 MOBILE_HAZARD_WRITE_DISABLED，且业务表零变化 (563 ms)
+    √ 列表/详情等只读入口不受关闭开关影响，仍可正常访问 (18 ms)
+  P1-2 隐患上报幂等竞态与跨用户隔离（直调底层服务，submitHazardForTest）
+    √ 同 clientRequestId 重试返回同一条记录，不重复建档 (91 ms)
+    √ 不同用户复用他人 clientRequestId 被 409 隔离，无法读取他人隐患 (10 ms)
+    √ 并发同键提交：仅落一条记录，所有结果指向同一隐患 (188 ms)
+    √ 底层隐患建档只写 discovered，未产生 hazard_versions 履历与 sys_operation_log 审计（残留缺口，记录在案） (39 ms)
+
+Test Suites: 1 passed, 1 total
+Tests:       7 passed, 7 total
+Snapshots:   0 total
+Time:        3.702 s
+Ran all test suites within paths "__tests__/gl-accel02-mobile-write.idempotency.integration.test.js".
+EXIT_CODE=0

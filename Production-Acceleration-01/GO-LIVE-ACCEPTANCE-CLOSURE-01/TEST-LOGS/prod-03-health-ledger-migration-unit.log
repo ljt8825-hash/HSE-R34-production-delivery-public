@@ -1,0 +1,238 @@
+PASS __tests__/w2-b-sql-migration-guard.unit.test.js
+  W2-B21 迁移 SQL 姓名批量回填停用（静态守卫）
+    √ v68：4 个 DO 块 8 条 L3/L4 姓名回填 UPDATE 已改为只读 SELECT COUNT INTO 统计 (10 ms)
+    √ v68：任何 UPDATE 块中不存在 SET *_id = ... 与姓名谓词 e.name = 的组合 (5 ms)
+    √ sprint_ledger：UPDATE training_records / SET trainer_id 已移除，索引与视图原样保留 (2 ms)
+    √ 两文件均无安全伪默认库或写回语句残留（注释剥离后） (5 ms)
+
+PASS __tests__/targetVersion.unit.test.js
+  DDL 守卫（fail-closed）
+    √ 非 dev 库禁止建表/加列 (45 ms)
+    √ ddlAuthorized 仅在 DB_NAME=safety_dashboard_dev 时为真 (4 ms)
+  versionCreate（新建草稿）
+    √ 缺 periodYear 返回 -3 (1 ms)
+    √ 部门级缺适用组织返回 -3 (1 ms)
+    √ 公司级创建：状态强制 draft 并播种指标目录 (2 ms)
+  versionSaveIndicators（指标维护规则）
+    √ confirmed 无目标值 → -3（禁默认0/空=已确认） (1 ms)
+    √ 显式目标值 0 + confirmed 合法（事故零目标是真实业务目标） (2 ms)
+    √ 未知指标 key → -3 (1 ms)
+  版本状态机与历史保护
+    √ activate：存在未确认指标 → -3 且 ROLLBACK、无状态更新 (4 ms)
+    √ activate：全部确认 → 同一事务内归档旧 signed 并生效（历史保留不删除） (5 ms)
+    √ activate：并发保护 — 同 scope 事务级咨询锁被调用且键含年度/层级/组织范围 (3 ms)
+    √ activate：并发复检 — FOR UPDATE 读到已生效版本（同版本并发第二请求）→ -3 并 ROLLBACK (1 ms)
+    √ activate：生效 UPDATE 失败 → 事务回滚（旧版本保持 signed，无半完成状态） (2 ms)
+    √ activate：部门级（org_unit_id 非空）scope 参数与归档条件正确（不同 scope 不误归档） (3 ms)
+    √ activate：connect 失败 → 显式错误（不伪装成业务成功） (1 ms)
+    √ signed 版本禁止编辑指标（历史保护） (1 ms)
+    √ signed/归档版本禁止删除（历史版本保护）
+    √ 非组织级（员工签订）契约不纳入版本管理
+  getConfirmedTargetsForYear（考核分析目标来源 + 旧生产库兼容）
+    √ 当年无生效版本 → null (1 ms)
+    √ 有生效版本：仅返回 confirmed 且 target_value 非空的指标 (1 ms)
+    √ WP-01：旧生产库缺 period_year 列（42703 + 列名）→ 降级 null（无已确认目标）
+    √ WP-01：非 period_year 的缺列（42703 其他列）→ 显式抛出，不吞错 (3 ms)
+    √ WP-01：hse_target_contract_indicators 缺表（42P01）→ version 正常返回 + indicators 空（未配置语义） (1 ms)
+    √ WP-01：指标表缺列（42703）→ indicators 空（未配置语义），不伪造已确认目标
+    √ WP-01：指标表非预期 SQL 异常（语法错误 42601）→ 显式抛出 (3 ms)
+    √ WP-01：数据库连接失败 → 显式抛出，不伪装成「未配置」 (5 ms)
+    √ WP-01：hse_target_contracts 表缺失（42P01）→ 降级 null (1 ms)
+
+PASS __tests__/build-prod-script-contract.unit.test.js
+  W2-A03 build-prod 脚本契约（静态 + AST）
+    √ 两脚本默认目标均为 apps/web-naive，默认构建路径绝不指向 apps/web-antd (9 ms)
+    √ 两脚本强制 NODE_ENV=production 并保留构建前清理 hook 变量 (2 ms)
+    √ ps1 保留 RepoRoot 定位、Push-Location $AppDir 与 vite build --mode production (1 ms)
+    √ 两脚本对真实 dist 调用 check-prod-mw-exclusion.mjs --dist，且不包含控制/静态开关 (2 ms)
+    √ 两脚本校验 dist/index.html 存在且失败分支非零退出（构建退出码透传） (2 ms)
+    √ 两脚本保留 dist 备份为 move 语义（dist.bak.{timestamp}） (1 ms)
+    √ PowerShell AST 解析 build-prod.ps1：Errors.Count === 0 (715 ms)
+    √ Git Bash bash -n 解析 build-prod.sh：退出码 0 且无 stderr (138 ms)
+
+  console.warn
+    [CONFIG] 以下推荐变量未设置，将使用默认值: CORS_ORIGINS
+
+    [0m [90m 89 |[39m   [36mconst[39m missingRecommended [33m=[39m [33mRECOMMENDED_ENV_VARS[39m[33m.[39mfilter(key [33m=>[39m [33m![39mprocess[33m.[39menv[key])[33m;[39m
+     [90m 90 |[39m   [36mif[39m (missingRecommended[33m.[39mlength [33m>[39m [35m0[39m) {
+    [31m[1m>[22m[39m[90m 91 |[39m     console[33m.[39mwarn([32m`[CONFIG] 以下推荐变量未设置，将使用默认值: ${missingRecommended.join(', ')}`[39m)[33m;[39m
+     [90m    |[39m             [31m[1m^[22m[39m
+     [90m 92 |[39m   }
+     [90m 93 |[39m
+     [90m 94 |[39m   [90m// 4. 校验密钥强度[39m[0m
+
+      at warn (utils/validateEnv.js:91:13)
+      at Object.validateEnv (routes/auth.js:19:1)
+      at Object.require (app.js:40:20)
+      at Object.require (__tests__/goLive02Health.unit.test.js:22:13)
+
+  console.warn
+    [WARNING] JWT_SECRET 长度 (30) 小于建议的最小长度 (32)
+
+    [0m [90m 114 |[39m
+     [90m 115 |[39m   [36mif[39m (value[33m.[39mlength [33m<[39m minLength) {
+    [31m[1m>[22m[39m[90m 116 |[39m     console[33m.[39mwarn([32m`[WARNING] ${envName} 长度 (${value.length}) 小于建议的最小长度 (${minLength})`[39m)[33m;[39m
+     [90m     |[39m             [31m[1m^[22m[39m
+     [90m 117 |[39m   }
+     [90m 118 |[39m }
+     [90m 119 |[39m[0m
+
+      at warn (utils/validateEnv.js:116:13)
+      at validateSecretStrength (utils/validateEnv.js:95:3)
+      at Object.validateEnv (routes/auth.js:19:1)
+      at Object.require (app.js:40:20)
+      at Object.require (__tests__/goLive02Health.unit.test.js:22:13)
+
+  console.error
+    [FATAL] import.js: PYTHON_PATH 环境变量未设置，智能导入功能不可用
+
+    [0m [90m 17 |[39m [36mconst[39m [33mPYTHON_PATH[39m [33m=[39m process[33m.[39menv[33m.[39m[33mPYTHON_PATH[39m[33m;[39m
+     [90m 18 |[39m [36mif[39m ([33m![39m[33mPYTHON_PATH[39m) {
+    [31m[1m>[22m[39m[90m 19 |[39m   console[33m.[39merror([32m'[FATAL] import.js: PYTHON_PATH 环境变量未设置，智能导入功能不可用'[39m)[33m;[39m
+     [90m    |[39m           [31m[1m^[22m[39m
+     [90m 20 |[39m }
+     [90m 21 |[39m [90m// 解析脚本路径[39m
+     [90m 22 |[39m [36mconst[39m [33mPARSER_SCRIPT[39m [33m=[39m path[33m.[39mjoin(__dirname[33m,[39m [32m'..'[39m[33m,[39m [32m'..'[39m[33m,[39m [32m'scripts'[39m[33m,[39m [32m'import_parser.py'[39m)[33m;[39m[0m
+
+      at Object.error (services/importShared.js:19:11)
+      at Object.require (services/importExcelService.js:18:16)
+      at Object.require (controllers/import.js:11:28)
+      at Object.require (routes/import/main.js:22:5)
+      at Object.require (routes/import.js:31:17)
+      at Object.require (app.js:46:22)
+      at Object.require (__tests__/goLive02Health.unit.test.js:22:13)
+
+2027-01-02 13:15:04.501 [32minfo[39m: [frontend] 未托管 dist，根路径回退重定向至 http://localhost:5173 {"service":"safety-dashboard-server","version":"4.1","env":"test"}
+  console.log
+    [MaterialPrice] 数据库表 hse_material_price 已就绪
+
+      at log (routes/hse-material-price.js:47:13)
+
+2027-01-02 13:15:06.423 [32mhttp[39m [c7e37926b75d409d]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/health","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":11,"contentLength":"230"}
+2027-01-02 13:15:06.435 [32mhttp[39m [3a492bf6d2004cee]: 请求完成 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/health/ready","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":200,"responseTimeMs":2,"contentLength":"351"}
+2027-01-02 13:15:06.444 [31merror[39m [b74bac01889c4c85]: 请求处理失败 {"service":"safety-dashboard-server","version":"4.1","env":"test","method":"GET","url":"/api/health/ready","ip":"::ffff:127.0.0.1","userAgent":"-","statusCode":503,"responseTimeMs":1,"contentLength":"204"}
+PASS __tests__/goLive02Health.unit.test.js (17.727 s)
+  E 线：应用版本解析（可追溯）
+    √ 默认读取 server/package.json 版本，source 标注包来源 (6 ms)
+    √ APP_VERSION 环境变量覆盖包版本，source 标注 env (1 ms)
+    √ GIT_COMMIT 截断到 40 字符 (1 ms)
+  E 线：迁移版本比较与账本兼容判定
+    √ 三位数字版本按数值比较 (1 ms)
+    √ 账本正常：返回最新版本与应用计数
+    √ 账本缺表（42P01）→ missing
+    √ 其他查询错误 → unavailable
+    √ 满足最低要求 → compatible (1 ms)
+    √ 低于最低要求 → incompatible (1 ms)
+    √ 账本缺失/不可读 → unknown
+  E 线：fail-closed 状态决策
+    √ 生产 strict：账本 unknown → unhealthy / 503 (1 ms)
+    √ 生产 strict：版本过低 → unhealthy / 503
+    √ 非生产：账本 unknown 不单独降级已连库服务（本机无 DB 兼容） (1 ms)
+    √ strict 判定：production 为 true，test 为 false；HEALTH_STRICT_LEDGER 覆盖
+  E 线：健康/就绪端点（mock 池）
+    √ 匿名 GET /api/health 返回 200，含应用版本，不含 database/memory/ai (44 ms)
+    √ GET /api/health/ready：DB 可达且账本满足要求 → 200 ready，含账本版本 (9 ms)
+    √ GET /api/health/ready：DB 不可达 → 503 not_ready (7 ms)
+
+PASS __tests__/r04-t3-schema-compat-audit.unit.test.js (17.889 s)
+  T3 静态审计 JSON 确定性再生成与结构
+    √ committed JSON 与 buildAudit()/generateAudit() 实时生成结果 deepStrictEqual，且无时间戳 (10769 ms)
+    √ CLI 默认 stdout 精确输出 JSON.stringify(result, null, 2)，--out 文件字节一致 (2959 ms)
+    √ occurrences 结构、refType/codeCategory 枚举与排序规则正确，含 runtime-static 与 test-only (1528 ms)
+  attachmentService.js / activityService.js 的 employee/users SQL 引用与精确行号
+    √ server/services/attachmentService.js 不再直接引用 employee.department，统一经 employee_assignment→hse_org_unit 取部门别名（users.department 行号精确） (3 ms)
+    √ server/services/activityService.js 不再直接引用 employee.department，统一经 employee_assignment→hse_org_unit 取部门别名（users.department 行号精确） (2 ms)
+    √ 两个重点服务中所有涉及 employee/users 的直接 SQL 查询及其列均被完整列出 (1 ms)
+  migrationGuarantees 与入职日期候选列结论
+    √ migrationGuarantees 字段结构完整，productionVerified/inferredFromLocalTestDb 恒 false (23 ms)
+    √ R03 001 与 005 迁移文件不创建/不修改四张目标表（四表标记全 false） (1 ms)
+    √ employee.department 迁移保证结论与真实扫描结果一致（当前扫描为无 CREATE/ADD 保证） (1 ms)
+    √ 入职日期候选列区分 employee 物理列与 training_activity_records 快照列 (1 ms)
+  静态扫描器合成用例：别名归属、动态 SQL、test-only 与注释排除
+    √ 带别名多行模板 SQL：explicit-qualified 行号精确，单表动态列位为 runtime-dynamic (2 ms)
+    √ 多表语句未限定裸列名不做归属，注释中的 SQL 不捕获，测试路径为 test-only (1 ms)
+  check-t3-schema-status --status 连接前拒绝与只读约束（spy clientFactory，零真实连接）
+    √ 非合规库名 safety_dashboard 在连接前拒绝：exitCode=2 且 clientFactory 0 调用 (2 ms)
+    √ 非合规库名 hse_prod 在连接前拒绝：exitCode=2 且 clientFactory 0 调用 (1 ms)
+    √ 非合规库名 prod_db 在连接前拒绝：exitCode=2 且 clientFactory 0 调用
+    √ 非合规库名 test-bad-char 在连接前拒绝：exitCode=2 且 clientFactory 0 调用 (1 ms)
+    √ 非合规库名 test_bad-dash 在连接前拒绝：exitCode=2 且 clientFactory 0 调用
+    √ 未传 --db 时即使设置 process.env.DB_NAME 也不兜底，clientFactory 0 调用 (1 ms)
+    √ --expect-db 与 --db 不一致在连接前拒绝（含 main 输出纯 JSON）
+    √ 子进程运行 --db safety_dashboard：exit 2 且 stdout JSON.parse 成功 (222 ms)
+    √ 合法 test_ 库名使用 mock client 全流程：仅 SELECT（外加 BEGIN/ROLLBACK）、ROLLBACK 与 end，且不传 password (16 ms)
+  生产只读 SQL 草案纯 SELECT 安全校验
+    √ 文件头含醒目未授权禁执行声明，去注释后每条语句仅 BEGIN/ROLLBACK/SELECT 且无写操作关键字 (4 ms)
+
+PASS __tests__/test-governance-config.unit.test.js (54.841 s)
+  P1-05 manifest、用例数与 Jest 收集治理
+    √ G1–G9 manifest 13 文件、9 个独立 test_* 库、用例数总和 98 且 Lane A=58 / Lane B=40 (18 ms)
+    √ 13 文件静态 test/it 用例数严格为 14,15,11,4,2,3,7,8,13,7,6,3,5（合计 98）且目录恰好 13 个文件 (11 ms)
+    √ run-r03-pg-suite.cjs --collect-only 子进程 exit 0、输出 98 用例与精确序列、0 次 PG 连接 (1680 ms)
+    √ runner 库名白名单与 --groups / --jobs 参数 fail-closed (308 ms)
+    √ runGroupsScheduled 在 jobs=2 时按 Lane A/B 顺序且不并发同库，jobs=1 时严格 G1..G9 串行 (150 ms)
+    √ evaluateCollectionResults 纯函数对重叠、unit 混入 integration、r03-pg 混入、漏套件均判 FAIL (89 ms)
+    √ 真实 --listTests 收集门禁：unit/integration/r03-pg 三者精确集合、交集为 0、exit 0 (6642 ms)
+    √ jest.integration.config.js 保留 globalSetup 门控且不挂载 setupFilesAfterEnv/忽略 unit/r03-pg/standalone (32 ms)
+    √ jest.integration.config.js 非覆写缺省值：干净 env 子进程加载 config + middleware/auth 不退出且不改写 DB_NAME (343 ms)
+  P1-05 13 文件与 r03PgSetup 参数化默认值、自定义 test_* 生效及连接前 fail-closed
+    √ __tests__/r03-pg/r03Closure.integration.test.js 未传 env 时默认库名与改造前逐字一致并在 Pool/config/db 前同步 (13565 ms)
+    √ __tests__/r03-pg/r03Core.integration.test.js 未传 env 时默认库名与改造前逐字一致并在 Pool/config/db 前同步 (1900 ms)
+    √ __tests__/r03-pg/r03Fix01.integration.test.js 未传 env 时默认库名与改造前逐字一致并在 Pool/config/db 前同步 (2045 ms)
+    √ __tests__/r03-pg/r03Fix02.integration.test.js 未传 env 时默认库名与改造前逐字一致并在 Pool/config/db 前同步 (1930 ms)
+    √ __tests__/r03-pg/r04-t0a-logout-revoke.integration.test.js 未传 env 时默认库名与改造前逐字一致并在 Pool/config/db 前同步 (652 ms)
+    √ __tests__/r03-pg/r04-t0b-gap1-failclosed-pg.integration.test.js 未传 env 时默认库名与改造前逐字一致并在 Pool/config/db 前同步 (103 ms)
+    √ __tests__/r03-pg/r04-t0b-int-fix01-e2e.test.js 未传 env 时默认库名与改造前逐字一致并在 Pool/config/db 前同步 (96 ms)
+    √ __tests__/r03-pg/r04-t0b-pkg1-pg-write.test.js 未传 env 时默认库名与改造前逐字一致并在 Pool/config/db 前同步 (166 ms)
+    √ __tests__/r03-pg/r04-t0b-pkg2-outbox-runtime.test.js 未传 env 时默认库名与改造前逐字一致并在 Pool/config/db 前同步 (444 ms)
+    √ __tests__/r03-pg/r04-t0b-pkg3-pg.integration.test.js 未传 env 时默认库名与改造前逐字一致并在 Pool/config/db 前同步 (96 ms)
+    √ __tests__/r03-pg/r04-t0b-pkg4-attachment-gc.test.js 未传 env 时默认库名与改造前逐字一致并在 Pool/config/db 前同步 (550 ms)
+    √ __tests__/r03-pg/r04-t3-schema-status.integration.test.js 未传 env 时默认库名与改造前逐字一致并在 Pool/config/db 前同步 (88 ms)
+    √ __tests__/r03-pg/r04-t5-reconcile-cli.integration.test.js 未传 env 时默认库名与改造前逐字一致并在 Pool/config/db 前同步 (96 ms)
+    √ __tests__/r03-pg/r03Closure.integration.test.js 显式传合法 test_*（test_p105_custom_1 单独传入）时解析并全量同步为该库 (1814 ms)
+    √ __tests__/r03-pg/r03Core.integration.test.js 显式传合法 test_*（test_p105_custom_2 单独传入）时解析并全量同步为该库 (1693 ms)
+    √ __tests__/r03-pg/r03Fix01.integration.test.js 显式传合法 test_*（test_p105_custom_3 单独传入）时解析并全量同步为该库 (1797 ms)
+    √ __tests__/r03-pg/r03Fix02.integration.test.js 显式传合法 test_*（test_p105_custom_4 单独传入）时解析并全量同步为该库 (1769 ms)
+    √ __tests__/r03-pg/r04-t0a-logout-revoke.integration.test.js 显式传合法 test_*（test_p105_custom_5 单独传入）时解析并全量同步为该库 (602 ms)
+    √ __tests__/r03-pg/r04-t0b-gap1-failclosed-pg.integration.test.js 显式传合法 test_*（test_p105_custom_6 单独传入）时解析并全量同步为该库 (99 ms)
+    √ __tests__/r03-pg/r04-t0b-int-fix01-e2e.test.js 显式传合法 test_*（test_p105_custom_7 单独传入）时解析并全量同步为该库 (102 ms)
+    √ __tests__/r03-pg/r04-t0b-pkg1-pg-write.test.js 显式传合法 test_*（test_p105_custom_8 单独传入）时解析并全量同步为该库 (183 ms)
+    √ __tests__/r03-pg/r04-t0b-pkg2-outbox-runtime.test.js 显式传合法 test_*（test_p105_custom_9 单独传入）时解析并全量同步为该库 (442 ms)
+    √ __tests__/r03-pg/r04-t0b-pkg3-pg.integration.test.js 显式传合法 test_*（test_p105_custom_10 单独传入）时解析并全量同步为该库 (101 ms)
+    √ __tests__/r03-pg/r04-t0b-pkg4-attachment-gc.test.js 显式传合法 test_*（test_p105_custom_11 单独传入）时解析并全量同步为该库 (541 ms)
+    √ __tests__/r03-pg/r04-t3-schema-status.integration.test.js 显式传合法 test_*（test_p105_custom_12 单独传入）时解析并全量同步为该库 (91 ms)
+    √ __tests__/r03-pg/r04-t5-reconcile-cli.integration.test.js 显式传合法 test_*（test_p105_custom_13 单独传入）时解析并全量同步为该库 (93 ms)
+    √ 13 文件对全部非法库名（含大小写 safety_dashboard、空串、注入字符、非 test_）均在 Pool/Client/config/db 前抛错 (6012 ms)
+    √ 13 文件 R03_TEST_PG_DBNAME 与 DB_NAME 同时传入且不一致时 fail-closed 且不建 Pool/Client (638 ms)
+    √ r03PgSetup.js 默认库为 test_hse_r03_impl_01、同步三键并拒绝非法库名/非回环主机 (824 ms)
+    √ 13 文件 SQL 行号与 HEAD 逐行一致且未改业务断言（t3-schema-compat 审计对 r03-pg 零新增 occurrence） (891 ms)
+  integration-gate 允许/拒绝矩阵与 CLI 兼容
+    √ 导出函数向后兼容 checkIntegrationGate / assertIntegrationGate (1 ms)
+    √ 允许矩阵：合法 test_* 库 + 显式授权 + test env + 回环主机通过
+    √ 拒绝矩阵：未授权/非 test env/非 test_ 库名/safety_dashboard 大小写/空串/非回环/变量冲突一律拒绝 (3 ms)
+    √ 两个门控 CLI 子进程对允许环境 exit 0、对非 test_ / safety_dashboard exit 1（且无需真实连接） (896 ms)
+  unit 基线多重集指纹门禁（11 项基线样例）
+    √ 基线 JSON 含 11 项合法 sha256 指纹且每项 sha256(file\0fullName\0norm) 自洽 (2 ms)
+    √ 11 项基线样例判 PASS：baselineGateExitCode=0、expectedPassed = numTotalTests - 11、raw 与 gate 退出码分开 (119 ms)
+    √ 第 12 个新失败（含同计数不同指纹）判 FAIL 且 CLI exit 1 (266 ms)
+    √ 基线失败原因文案变化（同 fullName 同计数）也判 FAIL (125 ms)
+    √ 旧基线意外转绿/减少失败（多重集 unmatchedBaseline）判 FAIL 且 CLI exit 1 (251 ms)
+    √ 出现 1 个 skipped 即判 FAIL 且 CLI exit 1 (115 ms)
+    √ 出现 1 个 pending 即判 FAIL 且 CLI exit 1 (128 ms)
+    √ 出现 1 个 todo 即判 FAIL 且 CLI exit 1 (121 ms)
+    √ 出现 1 个 disabled 即判 FAIL 且 CLI exit 1 (183 ms)
+    √ numPendingTests 或 numTodoTests 非 0、numRuntimeErrorTestSuites 非 0、套件无失败断言却 failed 均 FAIL (632 ms)
+    √ 漏执行基线套件或非 unit/失败的新套件判 FAIL；合法全过的新增 unit 套件允许 (259 ms)
+    √ 空基线与篡改指纹文件均判 FAIL（防改指纹白名单绕过） (145 ms)
+    √ 本机 b40 真实全量 baseline JSON 经 --json-file 评估 exit 0 且 rawJestExitCode=1 如实保留（若文件可读）
+    √ check-unit-baseline 干净 env 强制剥离 DB/连接变量并禁用集成测试授权 (5 ms)
+    √ normalizeNonStack 与 computeFingerprint 忽略堆栈行、路径、行列号与 ANSI 颜色
+  package.json 与非授权保护文件边界
+    √ package.json 保留默认 test 行为与依赖不新增，新增脚本指向存在文件 (70 ms)
+    √ 非 augFiles 保护文件（jest.config.js、test/setup.js、两个门控 .cjs、externalRecordMapService）未被修改；config/db.js 仅按 P0 TLS 授权变更 (379 ms)
+
+Test Suites: 6 passed, 6 total
+Tests:       138 passed, 138 total
+Snapshots:   0 total
+Time:        56.32 s
+Ran all test suites within paths "__tests__/goLive02Health.unit.test.js", "__tests__/r04-t3-schema-compat-audit.unit.test.js", "__tests__/w2-b-sql-migration-guard.unit.test.js", "__tests__/build-prod-script-contract.unit.test.js", "__tests__/targetVersion.unit.test.js", "__tests__/test-governance-config.unit.test.js".

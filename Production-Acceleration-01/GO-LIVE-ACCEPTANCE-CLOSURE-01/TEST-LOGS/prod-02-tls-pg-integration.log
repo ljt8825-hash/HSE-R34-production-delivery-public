@@ -1,0 +1,18 @@
+[integration-gate] OK: 数据库门控通过
+PASS __tests__/goLive03DbTls.pg.integration.test.js
+  goLive03 PostgreSQL TLS 真实连接（隔离本地 TLS 集群）
+    √ verify-full + 正确 CA + IP SAN 匹配：经 config/db.js 池真实建立 TLS 连接 (439 ms)
+    √ verify-ca + 正确 CA：经 config/db.js 池真实建立 TLS 连接（校验证书链） (207 ms)
+    √ require：加密但不校验证书，无 CA 也能连接成功（仍为 TLS 而非明文） (212 ms)
+    √ verify-ca + 错误 CA：TLS 证书链校验失败，连接失败而非回退明文 (210 ms)
+    √ verify-full + 正确 CA 但服务器证书主机名不匹配：拒绝连接 (214 ms)
+    √ verify-ca + 正确 CA 对 SAN 不含该 IP 的服务器：只校验证书链因此成功（体现 verify-ca 与 verify-full 差异） (228 ms)
+    √ TLS-only 集群上非生产明文 disable 被 pg_hba 拒绝：不会回退或成功明文连接 (420 ms)
+    √ 生产 disable 在加载连接池前被拒绝（DB_SSL_PLAINTEXT_FORBIDDEN_IN_PRODUCTION） (144 ms)
+    √ verify-full 连接成功后 pg_stat_ssl 记录 TLS 版本为 TLSv1.2 或 TLSv1.3（服务端实测） (221 ms)
+
+Test Suites: 1 passed, 1 total
+Tests:       9 passed, 9 total
+Snapshots:   0 total
+Time:        2.572 s
+Ran all test suites within paths "__tests__/goLive03DbTls.pg.integration.test.js".

@@ -1,0 +1,34 @@
+HEAD=f1517b8996484d9effd83282116a7981562f5d5e
+COMMAND=ALLOW_INTEGRATION_TESTS=true NODE_ENV=test DB_HOST=127.0.0.1 DB_PORT=55437 DB_USER=postgres DB_NAME=test_ac01_c_01 jest.integration.config.js __tests__/ac01-c-legacy-write-closure.integration.test.js
+
+[integration-gate] OK: 数据库门控通过
+PASS __tests__/ac01-c-legacy-write-closure.integration.test.js
+  任务C 旧写入口收口（真实 PG，业务表零变化）
+    √ post /api/hse/hazard-rectification/confirm → 410 LEGACY_HAZARD_WRITE_DISABLED (31 ms)
+    √ post /api/hse/hazard-rectification/tasks → 410 LEGACY_HAZARD_WRITE_DISABLED (6 ms)
+    √ put /api/hse/hazard-rectification/tasks/1 → 410 LEGACY_HAZARD_WRITE_DISABLED (6 ms)
+    √ delete /api/hse/hazard-rectification/tasks/1 → 410 LEGACY_HAZARD_WRITE_DISABLED (6 ms)
+    √ post /api/hse/hazard-rectification/tasks/1/actions → 410 LEGACY_HAZARD_WRITE_DISABLED (6 ms)
+    √ put /api/hse/hazard-rectification/actions/1 → 410 LEGACY_HAZARD_WRITE_DISABLED (7 ms)
+    √ delete /api/hse/hazard-rectification/actions/1 → 410 LEGACY_HAZARD_WRITE_DISABLED (6 ms)
+    √ post /api/hse/hazard-rectification/reviews → 410 LEGACY_HAZARD_WRITE_DISABLED (6 ms)
+    √ delete /api/hse/hazard-rectification/reviews/1 → 410 LEGACY_HAZARD_WRITE_DISABLED (6 ms)
+    √ post /api/hse/employee/inspection-center/hazard-records → 410 LEGACY_HAZARD_WRITE_DISABLED (7 ms)
+    √ put /api/hse/employee/inspection-center/hazard-records/1 → 410 LEGACY_HAZARD_WRITE_DISABLED (6 ms)
+    √ put /api/hse/employee/inspection-center/hazard-records/1/assign → 410 LEGACY_HAZARD_WRITE_DISABLED (5 ms)
+    √ put /api/hse/employee/inspection-center/hazard-records/1/complete → 410 LEGACY_HAZARD_WRITE_DISABLED (6 ms)
+    √ put /api/hse/employee/inspection-center/hazard-records/1/review → 410 LEGACY_HAZARD_WRITE_DISABLED (5 ms)
+    √ put /api/hse/employee/inspection-center/hazard-records/1/close → 410 LEGACY_HAZARD_WRITE_DISABLED (4 ms)
+    √ delete /api/hse/employee/inspection-center/hazard-records/1 → 410 LEGACY_HAZARD_WRITE_DISABLED (5 ms)
+    √ put /api/hse/employee/inspection-center/hazard-records/1/confirm → 410 LEGACY_HAZARD_WRITE_DISABLED (4 ms)
+    √ post /api/risk-control/R0001/generate-hazard → 410 LEGACY_HAZARD_WRITE_DISABLED (6 ms)
+    √ 调用前后权威表与全部旧台账行数快照一致 (49 ms)
+  任务C 权威台账身份绑定（真实 PG，若 hazards 表存在则复核闭环）
+    √ hazards 表在本隔离库是否存在（NOT_RUN 记录用）
+
+Test Suites: 1 passed, 1 total
+Tests:       20 passed, 20 total
+Snapshots:   0 total
+Time:        1.706 s
+Ran all test suites within paths "__tests__/ac01-c-legacy-write-closure.integration.test.js".
+EXIT_CODE=0

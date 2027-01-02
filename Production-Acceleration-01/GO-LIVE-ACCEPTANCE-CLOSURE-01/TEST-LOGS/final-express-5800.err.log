@@ -1,0 +1,31 @@
+[FATAL] import.js: PYTHON_PATH 环境变量未设置，智能导入功能不可用
+[慢查询] 555ms | SELECT COUNT(*) AS total FROM accidents WHERE is_deleted = false
+[慢查询] 777ms | SELECT COUNT(*) AS total FROM violation_records WHERE is_deleted = false
+[慢查询] 860ms | SELECT COALESCE(status, '未定') AS k, COUNT(*) AS v FROM training_plans
+     WHERE is_deleted = false GROUP BY 1
+[慢查询] 1002ms | SELECT id, contract_no, title, version, status, contract_type, period_year,
+              org_unit_id, department, township, effective_date, created_at
+       FROM hse_target_contracts
+       WHERE is_deleted=false AND status='signed'
+         AND period_year=$1 AND contract_type = ANY($2::varchar[])
+       ORDER BY (contract_type='company_level') DESC, effective_date DESC NULLS LAST, created_at DESC
+       LIMIT 1 | 参数: [2027,["company_level","department_level","township_level","team_level"]]
+[慢查询] 1894ms | SELECT employee_id, employee_code, name, NULL::text AS id_card, org_name AS department, position_name AS position
+       FROM v_employee_current WHERE employee_deleted=false AND assignment_status='active' AND ((employee_code ILIKE $1 OR name ILIKE $1)) ORDER BY org_name, employee_code LIMIT 50 | 参数: ["%本地测试责任人乙%"]
+[慢查询] 1172ms | 
+    SELECT rs.id, rs.name, rs.level, rs.type, rs.location, rs.area, rs.status,
+           rs.measures, rs.assessment_date, rs.review_cycle,
+           rs.last_hazard_check_date, rs.hazard_count
+    FROM hazards h
+    JOIN risk_sources rs ON rs.id = h.related_risk_id AND rs.is_deleted = FALSE
+    WHERE h.id = $1 AND h.is_deleted = FALSE
+   | 参数: ["9"]
+[慢查询] 575ms | SELECT * FROM hazard_versions WHERE hazard_id = $1 ORDER BY created_at DESC | 参数: ["9"]
+[慢查询] 1031ms | 
+    SELECT rs.id, rs.name, rs.level, rs.type, rs.location, rs.area, rs.status,
+           rs.measures, rs.assessment_date, rs.review_cycle,
+           rs.last_hazard_check_date, rs.hazard_count
+    FROM hazards h
+    JOIN risk_sources rs ON rs.id = h.related_risk_id AND rs.is_deleted = FALSE
+    WHERE h.id = $1 AND h.is_deleted = FALSE
+   | 参数: ["9"]

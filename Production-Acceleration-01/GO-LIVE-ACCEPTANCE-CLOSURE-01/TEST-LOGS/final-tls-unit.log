@@ -1,0 +1,43 @@
+HEAD=f1517b8996484d9effd83282116a7981562f5d5e
+COMMAND=NODE_ENV=test jest --ci --runTestsByPath __tests__/goLive03DbTls.unit.test.js
+
+PASS __tests__/goLive03DbTls.unit.test.js
+  goLive03 DB_SSLMODE 配置语义（非生产开发模式）
+    √ 非生产未设置或空 DB_SSLMODE 默认 disable，不传 ssl 给 pg (3 ms)
+    √ 非生产显式 disable 仍保留本机明文开发模式
+    √ isProductionEnv 对 NODE_ENV 大小写与空白做归一化
+  goLive03 生产环境 fail-closed（禁止明文/缺配置/非法值）
+    √ 生产未设置 DB_SSLMODE -> DB_SSL_MODE_REQUIRED (1 ms)
+    √ 生产 DB_SSLMODE=disable -> DB_SSL_PLAINTEXT_FORBIDDEN_IN_PRODUCTION (1 ms)
+    √ 非法 DB_SSLMODE -> DB_SSL_MODE_INVALID (2 ms)
+    √ 生产 require 不要求 CA：rejectUnauthorized=false，最低 TLS1.2，不提供 CA 对象 (1 ms)
+    √ 生产 verify-full 缺 CA 时先报 CA 缺失而不是降级 (1 ms)
+  goLive03 CA 证书加载与校验（verify-ca/verify-full）
+    √ CA 文件路径读取成功：verify-ca 启用 rejectUnauthorized=true、CA 规范化、仅校验证书链不校验主机名 (3 ms)
+    √ DB_SSL_CA_PATH 与 DB_SSL_CA 可作为 CA 文件变量别名 (2 ms)
+    √ 内联 PEM（DB_SSL_CA）可解析；同值文件路径别名不冲突 (3 ms)
+    √ 多个 CA 环境变量值不一致 -> DB_SSL_CA_CONFLICT（不猜测使用哪一个）
+    √ CA 路径不存在 -> DB_SSL_CA_READ_FAILED（含系统码 ENOENT，不泄露内容） (1 ms)
+    √ 空 CA 文件 -> DB_SSL_CA_EMPTY
+    √ 非 PEM 文本 -> DB_SSL_CA_INVALID (1 ms)
+    √ 畸形 PEM 证书块 -> DB_SSL_CA_INVALID（逐证书 X509 解析拦截） (2 ms)
+    √ 相对 CA 路径按 options.cwd 解析（不依赖进程当前目录） (4 ms)
+    √ loadCaCertificate 直接调用：缺变量 -> DB_SSL_CA_MISSING；错误对象含 code/reason/details 且不包含 CA 内容 (1 ms)
+  goLive03 verify-full 主机名校验（使用真实测试证书 SAN）
+    √ server-good（SAN DNS:localhost, IP:127.0.0.1）：DB_HOST=127.0.0.1 通过，DB_HOST=wrong-host.example.test 拒绝 (9 ms)
+    √ server-wronghost（SAN DNS:wrong-host.example.test）：DB_HOST=127.0.0.1 拒绝，DB_HOST=wrong-host.example.test 通过 (5 ms)
+  goLive03 config/db.js 真实连接池配置接线（child 进程拦截 pg.Pool）
+    √ 非生产默认 disable：new Pool(pgConfig) 不携带 ssl 属性 (95 ms)
+    √ 生产 require：Pool 实际收到 { rejectUnauthorized:false, minVersion:TLSv1.2 } (87 ms)
+    √ 生产 verify-ca：Pool 实际收到 CA PEM、rejectUnauthorized:true 与 checkServerIdentity 函数 (90 ms)
+    √ 生产 verify-full：Pool 实际收到 CA PEM 与主机名校验函数，summary 记录期望主机 (102 ms)
+    √ 生产缺失 DB_SSLMODE 时 require(config/db) 直接失败（exit 1），不创建连接池、不泄露密码 (138 ms)
+    √ 生产非法 CA 文件时 require(config/db) 直接失败（exit 1），错误含原因不含证书文本/密码 (136 ms)
+    √ 生产非法 DB_SSLMODE 时 require(config/db) 直接失败（exit 1），错误含 DB_SSL_MODE_INVALID (145 ms)
+
+Test Suites: 1 passed, 1 total
+Tests:       27 passed, 27 total
+Snapshots:   0 total
+Time:        1.271 s
+Ran all test suites within paths "__tests__/goLive03DbTls.unit.test.js".
+EXIT_CODE=0

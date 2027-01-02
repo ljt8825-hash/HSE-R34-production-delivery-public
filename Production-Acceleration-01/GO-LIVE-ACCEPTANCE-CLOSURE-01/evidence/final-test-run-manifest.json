@@ -1,0 +1,205 @@
+{
+  "report": "HSE-GO-LIVE-ACCEPTANCE-CLOSURE-01",
+  "generatedAt": "2027-01-02T06:45:00.000Z",
+  "timezone": "Asia/Shanghai",
+  "finalHead": "f1517b8996484d9effd83282116a7981562f5d5e",
+  "finalTree": "69b27da1382cf8d293670369d9e6658b9858dd98",
+  "finalParent": "a622f43a5c79b543365ce56ffa913827f7ab2fd4",
+  "baselineHead": "a622f43a5c79b543365ce56ffa913827f7ab2fd4",
+  "newCommits": 1,
+  "changedFiles": 20,
+  "insertions": 1776,
+  "deletions": 416,
+  "worktreeClean": true,
+  "allTestsBoundToFinalHead": true,
+  "tests": [
+    {
+      "id": "full-jest",
+      "command": "NODE_ENV=test node node_modules/jest/bin/jest.js --runInBand --ci",
+      "cwd": "server",
+      "exitCode": 0,
+      "suitesPassed": 180,
+      "suitesTotal": 180,
+      "testsPassed": 2995,
+      "testsTotal": 2995,
+      "failed": 0,
+      "skipped": 0,
+      "log": "TEST-LOGS/final-jest-full.log",
+      "head": "f1517b8996484d9effd83282116a7981562f5d5e"
+    },
+    {
+      "id": "new-suites-unit",
+      "command": "NODE_ENV=test jest --ci --runInBand --runTestsByPath __tests__/demo-data-security.unit.test.js __tests__/ac01-c-legacy-write-closure.unit.test.js __tests__/gl-closure01-completetask.unit.test.js __tests__/safetyOverview.unit.test.js",
+      "exitCode": 0,
+      "suitesPassed": 4,
+      "testsPassed": 78,
+      "failed": 0,
+      "log": "TEST-LOGS/final-new-suites-unit.log"
+    },
+    {
+      "id": "api-e2e-hazard-loop",
+      "command": "ALLOW_INTEGRATION_TESTS=true NODE_ENV=test DB_NAME=test_bif_02_browser_e2e jest --config jest.integration.config.js --runInBand --ci --runTestsByPath __tests__/e2e/hazardBusinessLoop.e2e.test.js",
+      "exitCode": 0,
+      "suitesPassed": 1,
+      "testsPassed": 3,
+      "failed": 0,
+      "log": "TEST-LOGS/final-api-e2e.log"
+    },
+    {
+      "id": "browser-e2e-hazard-loop",
+      "command": "node node_modules/playwright/cli.js test -c playwright.hazards.config.ts (Vite VITE_GLOB_API_URL=/api VITE_PROXY_TARGET=http://127.0.0.1:5800; Express 5800 -> test_bif_02_browser_e2e)",
+      "exitCode": 0,
+      "testsPassed": 4,
+      "failed": 0,
+      "duration": "2.2m",
+      "screenshots": 20,
+      "log": "TEST-LOGS/final-browser-e2e.log",
+      "screenshotsDir": "SCREENSHOTS/browser-e2e"
+    },
+    {
+      "id": "role-scope-integration",
+      "command": "ALLOW_INTEGRATION_TESTS=true NODE_ENV=test DB_NAME=test_gl_accel02_c jest --config jest.integration.config.js --runInBand --ci --runTestsByPath __tests__/goLive02RoleScope.integration.test.js",
+      "exitCode": 0,
+      "testsPassed": 30,
+      "failed": 0,
+      "log": "TEST-LOGS/final-role-scope-integration.log"
+    },
+    {
+      "id": "mobile-write-closure-idempotency-integration",
+      "command": "ALLOW_INTEGRATION_TESTS=true NODE_ENV=test DB_NAME=test_gl_accel02_ab jest --config jest.integration.config.js --runInBand --ci --runTestsByPath __tests__/gl-accel02-mobile-write.idempotency.integration.test.js",
+      "exitCode": 0,
+      "testsPassed": 7,
+      "failed": 0,
+      "log": "TEST-LOGS/final-mobile-idempotency-integration.log"
+    },
+    {
+      "id": "dual-ledger-integration",
+      "command": "ALLOW_INTEGRATION_TESTS=true NODE_ENV=test DB_NAME=test_ac01_c_01 jest --config jest.integration.config.js --runInBand --ci --runTestsByPath __tests__/ac01-c-legacy-write-closure.integration.test.js",
+      "exitCode": 0,
+      "testsPassed": 20,
+      "failed": 0,
+      "log": "TEST-LOGS/final-c-dual-ledger-integration.log"
+    },
+    {
+      "id": "complete-task-integration",
+      "command": "ALLOW_INTEGRATION_TESTS=true NODE_ENV=test DB_NAME=test_ac01_d_01 jest --config jest.integration.config.js --runInBand --ci --runTestsByPath __tests__/gl-closure01-completetask.integration.test.js",
+      "exitCode": 0,
+      "testsPassed": 4,
+      "failed": 0,
+      "log": "TEST-LOGS/final-d-completetask-integration.log"
+    },
+    {
+      "id": "tls-unit",
+      "command": "NODE_ENV=test jest --ci --runInBand --runTestsByPath __tests__/goLive03DbTls.unit.test.js",
+      "exitCode": 0,
+      "testsPassed": 27,
+      "failed": 0,
+      "log": "TEST-LOGS/final-tls-unit.log"
+    },
+    {
+      "id": "tls-pg-integration",
+      "command": "GO_LIVE03_TLS_PG=1 NODE_ENV=test ALLOW_INTEGRATION_TESTS=true DB_HOST=127.0.0.1 DB_PORT=55437 DB_USER=postgres DB_NAME=test_gl_accel02_c jest --config jest.integration.config.js --runInBand --ci --runTestsByPath __tests__/goLive03DbTls.pg.integration.test.js",
+      "exitCode": 0,
+      "testsPassed": 9,
+      "failed": 0,
+      "log": "TEST-LOGS/final-tls-pg-integration.log"
+    },
+    {
+      "id": "health-ledger-migration-governance-unit",
+      "command": "NODE_ENV=test jest --ci --runInBand --runTestsByPath __tests__/build-prod-script-contract.unit.test.js __tests__/goLive02Health.unit.test.js __tests__/r04-t3-schema-compat-audit.unit.test.js __tests__/targetVersion.unit.test.js __tests__/test-governance-config.unit.test.js __tests__/w2-b-sql-migration-guard.unit.test.js",
+      "exitCode": 0,
+      "suitesPassed": 6,
+      "testsPassed": 138,
+      "failed": 0,
+      "log": "TEST-LOGS/final-health-ledger-migration-unit.log"
+    },
+    {
+      "id": "migration-fresh",
+      "command": "node final-d-verify.cjs fresh (test_ac01_final_d1; stage1 baseline + formal chain)",
+      "exitCode": 0,
+      "applied": ["001", "005", "006", "007", "008", "009", "010", "011", "012", "013", "014"],
+      "ledgerCount": 11,
+      "shaAllMatch": true,
+      "counts": {"tables": 204, "views": 12, "indexes": 950, "foreignKeys": 57, "checkConstraints": 1390, "triggers": 21, "sequences": 187},
+      "log": "TEST-LOGS/final-d-verify.log"
+    },
+    {
+      "id": "migration-idempotent-second-run",
+      "command": "node final-d-idempotent-2.cjs (test_ac01_final_d2 second full formal chain)",
+      "exitCode": 0,
+      "appliedCount": 0,
+      "appliedVersions": [],
+      "ledgerCount": 11,
+      "log": "TEST-LOGS/final-d-idempotent-2.log"
+    },
+    {
+      "id": "migration-failure-rollback",
+      "command": "node final-d-verify.cjs fail (test_ac01_final_d3)",
+      "exitCode": 0,
+      "rolledBack": true,
+      "dirtyTablePersisted": false,
+      "ledgerCount": 0,
+      "log": "TEST-LOGS/final-d-verify.log"
+    },
+    {
+      "id": "migration-down-reapply",
+      "command": "node final-d-verify.cjs rollback (test_ac01_final_d4 down 006 then reapply)",
+      "exitCode": 0,
+      "downResult": {"version": "006", "status": "rolled_back"},
+      "ledgerCountAfterDown": 10,
+      "auditTableKept": true,
+      "ledgerCountAfterReapply": 11,
+      "log": "TEST-LOGS/final-d-verify.log"
+    },
+    {
+      "id": "overview-fresh",
+      "command": "node final-verify-overview.cjs --db test_ac01_e_fresh",
+      "exitCode": 0,
+      "log": "TEST-LOGS/final-overview-fresh.log"
+    },
+    {
+      "id": "overview-migrated-seed",
+      "command": "node final-verify-overview.cjs --db test_ac01_e_mig",
+      "exitCode": 0,
+      "log": "TEST-LOGS/final-overview-mig-seed.log"
+    },
+    {
+      "id": "overview-db-unavailable",
+      "command": "node final-verify-unavailable.cjs",
+      "exitCode": 0,
+      "log": "TEST-LOGS/final-overview-unavailable.log"
+    },
+    {
+      "id": "typescript-baseline-compare",
+      "command": "vue-tsc --noEmit --skipLibCheck (cwd apps/web-naive)",
+      "exitCode": 2,
+      "note": "exit 2 仅因既有 229 项 TS 错误；非零退出不代表新增错误",
+      "baselineErrors": 229,
+      "currentErrors": 229,
+      "rawLineSignatureNew": 3,
+      "rawLineSignatureRemoved": 3,
+      "substantiveNewErrors": 0,
+      "substantivelyEqual": true,
+      "lineShiftFile": "src/views/inspection/tasks/detail.vue",
+      "log": "TEST-LOGS/final-ts-typecheck.log",
+      "evidence": ["evidence/ts-baseline-comparison.json", "evidence/ts-line-shift-analysis.json"]
+    },
+    {
+      "id": "syntax-checks",
+      "command": "node --check 9 changed runtime JS files; Git Bash bash -n 13 deploy/rollback/backup/health shell scripts",
+      "exitCode": 0,
+      "nodeCheckPassed": 9,
+      "bashNPassed": 13,
+      "log": "TEST-LOGS/final-syntax-checks.log"
+    }
+  ],
+  "productionNotRun": [
+    "production PostgreSQL read-only schema/ledger/SSL/roles/archive audit",
+    "production TLS real certificate chain/hostname verify-full connection",
+    "production backup/WAL/PITR/offsite/encryption verification",
+    "isolated restore drill and RPO/RTO measurement",
+    "production migration and rollback execution",
+    "Linux host/systemd/Nginx/TLS/health runtime checks",
+    "production deployment/cutover/change execution"
+  ]
+}
