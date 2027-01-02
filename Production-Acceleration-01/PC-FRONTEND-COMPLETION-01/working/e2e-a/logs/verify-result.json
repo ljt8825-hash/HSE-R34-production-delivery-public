@@ -1,0 +1,45 @@
+{
+  "runId": "PCFEA_20270102",
+  "steps": [
+    "POST /api/inspection-records => 404",
+    "POST /api/hazard-records/from-inspection => 404",
+    "POST /api/hse/employee/inspection-records => 410",
+    "POST /api/hse/employee/hazard-records/from-inspection => 410",
+    "unauthenticated -> http://127.0.0.1:5299/auth/login?redirect=%252Fhazards%252Flist (login=true)",
+    "candidates rows: 0"
+  ],
+  "bypass": {
+    "/api/inspection-records": {
+      "method": "POST",
+      "status": 404,
+      "body": "{\"code\":-100,\"success\":false,\"message\":\"API路径不存在: /api/inspection-records\",\"data\":null}"
+    },
+    "/api/hazard-records/from-inspection": {
+      "method": "POST",
+      "status": 404,
+      "body": "{\"code\":-100,\"success\":false,\"message\":\"API路径不存在: /api/hazard-records/from-inspection\",\"data\":null}"
+    },
+    "/api/hse/employee/inspection-records": {
+      "method": "POST",
+      "status": 410,
+      "body": "{\"code\":\"LEGACY_HAZARD_WRITE_DISABLED\",\"success\":false,\"message\":\"检查发现转旧台账隐患已收口：请在 /api/hazards 上报正式隐患或经受控 formal-hazard 桥接；旧 hazard_record 台账仅作只读历史数据。\",\"data\":null}"
+    },
+    "/api/hse/employee/hazard-records/from-inspection": {
+      "method": "POST",
+      "status": 410,
+      "body": "{\"code\":\"LEGACY_HAZARD_WRITE_DISABLED\",\"success\":false,\"message\":\"旧隐患台账写入口已下线：隐患上报、整改、提交复查、复查与关闭请走 /api/hazards 权威隐患台账（hazardService 状态机）；旧 hazard_record 台账仅作只读历史数据。 检查中心 hazard_record 状态流转已并入权威隐患台账。\",\"data\":null}"
+    }
+  },
+  "permission": {
+    "unauthenticatedUrl": "http://127.0.0.1:5299/auth/login?redirect=%252Fhazards%252Flist",
+    "redirectedToLogin": true
+  },
+  "candidates": {
+    "url": "http://127.0.0.1:5299/site/violation/candidates",
+    "tableRows": []
+  },
+  "shots": [
+    "F:/HSE-PC-FRONTEND-COMPLETION-01/working/e2e-a/screenshots/perm-unauthenticated.png",
+    "F:/HSE-PC-FRONTEND-COMPLETION-01/working/e2e-a/screenshots/candidates-list.png"
+  ]
+}

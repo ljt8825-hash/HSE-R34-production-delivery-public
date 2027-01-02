@@ -1,0 +1,5 @@
+const fs=require('fs');const m=JSON.parse(fs.readFileSync('F:/HSE-PC-FRONTEND-COMPLETION-01/working/static-backend/backend-mapping.json','utf8'));
+console.log('mapping len',m.mapping.length);
+console.log(JSON.stringify(m.mapping.find(x=>x.status==='wired'),null,2).slice(0,1800));
+const by={};for(const x of m.mapping){const mod=x.module||'Unknown';by[mod]=by[mod]||{n:0,status:{},mounts:{},services:{},tables:{},files:new Set()};by[mod].n++;by[mod].status[x.status]=(by[mod].status[x.status]||0)+1; for(const k of ['mounts','services','tables']){const v=x[k]||x[k.replace(/s$/,'')]||[]; for(const y of (Array.isArray(v)?v:[v])) if(y){const key=typeof y==='string'?y:JSON.stringify(y).slice(0,60); by[mod][k][key]=(by[mod][k][key]||0)+1;}}}
+for(const [mod,v] of Object.entries(by)){const top=o=>Object.entries(o).sort((a,b)=>b[1]-a[1]).slice(0,8).map(([k,n])=>k+'('+n+')').join(', ');console.log('\n##',mod,'n='+v.n,JSON.stringify(v.status));console.log(' mounts:',top(v.mounts));console.log(' services:',top(v.services));console.log(' tables:',top(v.tables));}

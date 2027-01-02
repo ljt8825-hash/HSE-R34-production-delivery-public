@@ -1,0 +1,170 @@
+{
+  "task": "HSE-PC-FRONTEND-COMPLETION-01 真实浏览器 E2E — 核心模块 A",
+  "runId": "PCFEA_20270102",
+  "env": {
+    "vite": "http://127.0.0.1:5299",
+    "express": "http://127.0.0.1:5800",
+    "pg": "127.0.0.1:55437 / test_pcfe_01 (隔离库，非生产)",
+    "account": "pcfe20270102a_admin (admin)",
+    "note": "未使用生产库；未重启/停止 5299/5800/Postgres；未改动 main/仓库源码"
+  },
+  "summary": {
+    "PASS": ["hazards", "accidents"],
+    "PARTIAL": ["inspection-plans", "inspection-tasks", "violations"],
+    "BLOCKED": [],
+    "NOT_RUN": []
+  },
+  "modules": [
+    {
+      "key": "hazards",
+      "title": "隐患管理",
+      "route": "/hazards/list",
+      "status": "PASS",
+      "api": { "create": "POST /api/hazards", "list": "GET /api/hazards" },
+      "pgTable": "public.hazards",
+      "beforeCount": 0,
+      "dbRowsAfterCreate": 1,
+      "afterCleanupCount": 0,
+      "evidence": {
+        "postStatus": 200,
+        "visibleAfterRefresh": true,
+        "uiCleanup": "UI 删除按钮定位未命中（选择器覆盖问题），已用 DB 兜底仅删除本前缀行",
+        "screenshots": [
+          "F:/HSE-PC-FRONTEND-COMPLETION-01/working/e2e-a/screenshots/hazards-list-initial.png",
+          "F:/HSE-PC-FRONTEND-COMPLETION-01/working/e2e-a/screenshots/hazards-form-filled.png",
+          "F:/HSE-PC-FRONTEND-COMPLETION-01/working/e2e-a/screenshots/hazards-after-create.png",
+          "F:/HSE-PC-FRONTEND-COMPLETION-01/working/e2e-a/screenshots/hazards-after-search.png",
+          "F:/HSE-PC-FRONTEND-COMPLETION-01/working/e2e-a/screenshots/hazards-after-cleanup.png"
+        ],
+        "result": "F:/HSE-PC-FRONTEND-COMPLETION-01/working/e2e-a/logs/hazards-result.json",
+        "script": "F:/HSE-PC-FRONTEND-COMPLETION-01/working/e2e-a/scripts/run-hazards.cjs"
+      },
+      "notes": "表单填写(类型/等级/位置/检查时间/描述/措施)→POST 200→PG 行→列表刷新可见；闭环语义未改动，仅验证。"
+    },
+    {
+      "key": "inspection-plans",
+      "title": "巡检管理-检查计划",
+      "route": "/inspection/plans",
+      "status": "PARTIAL",
+      "api": { "create": "POST /api/hse/employee/inspection-plans", "list": "GET /api/hse/employee/inspection-plans" },
+      "pgTable": "public.inspection_plan",
+      "beforeCount": 0,
+      "dbRowsAfterCreate": 0,
+      "afterCleanupCount": 0,
+      "evidence": {
+        "postStatus": null,
+        "visibleAfterRefresh": false,
+        "screenshots": [
+          "F:/HSE-PC-FRONTEND-COMPLETION-01/working/e2e-a/screenshots/plans-list-initial.png",
+          "F:/HSE-PC-FRONTEND-COMPLETION-01/working/e2e-a/screenshots/plans-form-open.png",
+          "F:/HSE-PC-FRONTEND-COMPLETION-01/working/e2e-a/screenshots/plans-form-filled.png"
+        ],
+        "result": "F:/HSE-PC-FRONTEND-COMPLETION-01/working/e2e-a/logs/plans-result.json",
+        "script": "F:/HSE-PC-FRONTEND-COMPLETION-01/working/e2e-a/scripts/run-plans.cjs"
+      },
+      "blocker": "页面打开/查询/刷新可用；新建表单必填「责任人」下拉无选项。GET /api/hse/employee/employees 返回 list=[] total=0（种子员工 employment_relation 为空，未命中默认在职过滤）；selector 端点 /employees/selector 正常返回 5 人。必填项无法在 UI 完成，未提交。"
+    },
+    {
+      "key": "inspection-tasks",
+      "title": "巡检管理-检查任务",
+      "route": "/inspection/tasks",
+      "status": "PARTIAL",
+      "api": { "create": "POST /api/hse/employee/inspection-tasks", "list": "GET /api/hse/employee/inspection-tasks" },
+      "pgTable": "public.inspection_task",
+      "beforeCount": 0,
+      "dbRowsAfterCreate": 0,
+      "afterCleanupCount": 0,
+      "evidence": {
+        "postStatus": null,
+        "visibleAfterRefresh": false,
+        "planOptions": ["本地合成检查计划（LOCAL-QA-PLAN-01）"],
+        "assigneeOptions": [],
+        "screenshots": [
+          "F:/HSE-PC-FRONTEND-COMPLETION-01/working/e2e-a/screenshots/tasks-list-initial.png",
+          "F:/HSE-PC-FRONTEND-COMPLETION-01/working/e2e-a/screenshots/tasks-form-open.png",
+          "F:/HSE-PC-FRONTEND-COMPLETION-01/working/e2e-a/screenshots/tasks-form-filled.png"
+        ],
+        "result": "F:/HSE-PC-FRONTEND-COMPLETION-01/working/e2e-a/logs/tasks-result.json",
+        "script": "F:/HSE-PC-FRONTEND-COMPLETION-01/working/e2e-a/scripts/run-tasks.cjs"
+      },
+      "blocker": "页面打开/查询可用；「所属计划」下拉有 1 条种子计划，必填「负责人」下拉无选项（同计划模块 /employees 列表为空）。未提交。"
+    },
+    {
+      "key": "accidents",
+      "title": "事故管理",
+      "route": "/accidents",
+      "status": "PASS",
+      "api": { "create": "POST /api/accidents", "list": "GET /api/accidents" },
+      "pgTable": "public.accidents",
+      "beforeCount": 0,
+      "dbRowsAfterCreate": 1,
+      "afterCleanupCount": 0,
+      "evidence": {
+        "postStatus": 200,
+        "visibleAfterRefresh": true,
+        "uiCleanup": "UI 删除按钮定位未命中，DB 兜底仅删除本前缀行",
+        "screenshots": [
+          "F:/HSE-PC-FRONTEND-COMPLETION-01/working/e2e-a/screenshots/accidents-list-initial.png",
+          "F:/HSE-PC-FRONTEND-COMPLETION-01/working/e2e-a/screenshots/accidents-form-filled.png",
+          "F:/HSE-PC-FRONTEND-COMPLETION-01/working/e2e-a/screenshots/accidents-after-create.png",
+          "F:/HSE-PC-FRONTEND-COMPLETION-01/working/e2e-a/screenshots/accidents-after-search.png"
+        ],
+        "result": "F:/HSE-PC-FRONTEND-COMPLETION-01/working/e2e-a/logs/accidents-result.json",
+        "script": "F:/HSE-PC-FRONTEND-COMPLETION-01/working/e2e-a/scripts/run-accidents.cjs"
+      },
+      "notes": "标题/发生时间/当事人/描述填写→POST 200→PG 行(description 存标题兜底)→列表刷新可见。"
+    },
+    {
+      "key": "violations",
+      "title": "三违管理-三违记录",
+      "route": "/site/violation/records",
+      "status": "PARTIAL",
+      "api": { "create": "POST /violation-records", "list": "GET /violation-records" },
+      "pgTable": "public.violation_records",
+      "beforeCount": 0,
+      "dbRowsAfterCreate": 1,
+      "afterCleanupCount": 0,
+      "evidence": {
+        "postStatus": null,
+        "visibleAfterRefresh": true,
+        "note": "UI 填写后写入到达 PG（public.violation_records 行 + 列表行 + 详情抽屉），但受并发 429 影响，等待器重试后未干净捕获 POST 200 响应状态；PG 行与列表可见作为写入佐证。",
+        "screenshots": [
+          "F:/HSE-PC-FRONTEND-COMPLETION-01/working/e2e-a/screenshots/violations-list-initial.png",
+          "F:/HSE-PC-FRONTEND-COMPLETION-01/working/e2e-a/screenshots/violations-form-filled.png",
+          "F:/HSE-PC-FRONTEND-COMPLETION-01/working/e2e-a/screenshots/violations-after-create.png",
+          "F:/HSE-PC-FRONTEND-COMPLETION-01/working/e2e-a/screenshots/violations-after-search.png"
+        ],
+        "result": "F:/HSE-PC-FRONTEND-COMPLETION-01/working/e2e-a/logs/violations-result.json",
+        "script": "F:/HSE-PC-FRONTEND-COMPLETION-01/working/e2e-a/scripts/run-violations.cjs"
+      },
+      "blocker": "并发限流 429 导致 POST 响应状态未干净落账；候选页 /site/violation/candidates 只读打开，种子为 0 行。"
+    }
+  ],
+  "permission": {
+    "unauthenticated": "未登录访问 /hazards/list 被重定向到 /auth/login?redirect=...（路由守卫生效）",
+    "admin": "admin 登录后可进入各模块列表",
+    "evidence": "F:/HSE-PC-FRONTEND-COMPLETION-01/working/e2e-a/logs/verify-result.json",
+    "screenshot": "F:/HSE-PC-FRONTEND-COMPLETION-01/working/e2e-a/screenshots/perm-unauthenticated.png"
+  },
+  "bypass": {
+    "note": "旧写旁路关闭验证（admin token）",
+    "cases": [
+      { "method": "POST", "path": "/api/inspection-records", "status": 404, "body": "API路径不存在: /api/inspection-records" },
+      { "method": "POST", "path": "/api/hazard-records/from-inspection", "status": 404, "body": "API路径不存在: /api/hazard-records/from-inspection" },
+      { "method": "POST", "path": "/api/hse/employee/inspection-records", "status": 410, "body": "LEGACY_HAZARD_WRITE_DISABLED（检查发现转旧台账隐患已收口）" },
+      { "method": "POST", "path": "/api/hse/employee/hazard-records/from-inspection", "status": 410, "body": "LEGACY_HAZARD_WRITE_DISABLED（旧隐患台账写入口已下线）" }
+    ],
+    "evidence": "F:/HSE-PC-FRONTEND-COMPLETION-01/working/e2e-a/logs/verify-result.json"
+  },
+  "cleanup": {
+    "rule": "仅删除/清理前缀 PCFEA_20270102 数据；未触碰非本前缀种子与既有记录",
+    "residualAfter": { "hazards": 0, "accidents": 0, "inspection_plan": 0, "inspection_task": 0, "violation_records": 0 },
+    "script": "F:/HSE-PC-FRONTEND-COMPLETION-01/working/e2e-a/scripts/cleanup-prefix.cjs"
+  },
+  "knownBlockers": [
+    "并发限流 429：/api 限流 500/15min（共享 IP），多 worker 并发下写接口被 429；已在脚本内 12–18s 重试最多 3 次。属测试并发前置，非产品缺陷。",
+    "种子员工缺 employment_relation='正式员工'：/employees 列表默认在职过滤返回空，导致计划/任务必填责任人下拉无选项；selector 端点正常。属测试种子数据前置，未在本轮修改种子。",
+    "列名口径：hazards 时间列为 hazard_date（非 check_date）；accidents 无 title 列，标题兜底存 description；violation_records 等级列为 violation_level（非 level）。",
+    "列表 UI 删除按钮选择器在自动化中未稳定命中（弹层/行结构），隐患/事故/三违清理采用 DB 兜底删除本前缀行；未改动既有闭环与业务规则。"
+  ]
+}

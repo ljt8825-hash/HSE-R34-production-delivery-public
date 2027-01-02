@@ -1,0 +1,1453 @@
+[FATAL] import.js: PYTHON_PATH 环境变量未设置，智能导入功能不可用
+[MaterialPrice] 数据库表初始化失败: Connection terminated due to connection timeout
+[file-records] 表初始化跳过: Connection terminated due to connection timeout
+[查询错误] 1ms | SELECT COUNT(*)::int AS total FROM emergency_drills WHERE is_deleted = false | 错误: relation "emergency_drills" does not exist
+[Emergency] 查询演练列表失败: relation "emergency_drills" does not exist
+[查询错误] 2ms | SELECT COUNT(*)::int AS total FROM emergency_drills WHERE is_deleted = false | 错误: relation "emergency_drills" does not exist
+[Emergency] 查询演练统计失败: relation "emergency_drills" does not exist
+[查询错误] 283ms | SELECT COUNT(*)::int AS total FROM emergency_drills WHERE is_deleted = false AND drill_date >= $1 | 错误: relation "emergency_drills" does not exist
+[查询错误] 284ms | SELECT COUNT(*)::int AS count FROM emergency_drills WHERE is_deleted = false AND drill_date >= $1 AND result IN ('pass', 'excellent') | 错误: relation "emergency_drills" does not exist
+[查询错误] 291ms | SELECT COUNT(*)::int AS count FROM emergency_drills WHERE is_deleted = false AND drill_date >= $1 AND result NOT IN ('pass', 'excellent') | 错误: relation "emergency_drills" does not exist
+[查询错误] 293ms | SELECT COALESCE(SUM(participants), 0)::int AS total FROM emergency_drills WHERE is_deleted = false | 错误: relation "emergency_drills" does not exist
+[查询错误] 1ms | 
+    SELECT
+      ev.name, ev.gender, ev.age, ev.employee_id,
+      COALESCE(emp.id_card, inj.id_card, ev.id_card) AS id_card,
+      ev.org_name AS department, ev.position_name AS position,
+      ev.start_date AS entry_date,
+      COALESCE(emp.personnel_id, inj.personnel_id) AS personnel_id,
+      emp.id AS emp_id, emp.policy_no AS emp_policy_no,
+      emp.start_date AS emp_start_date, emp.expire_date AS emp_expire_date,
+      emp.is_current AS emp_is_current,
+      emp.premium AS emp_premium, e... | 错误: column emp.id_card does not exist
+[慢查询] 686ms | SELECT COUNT(*)::int AS v FROM over_age_personnel WHERE is_deleted = false AND control_type LIKE '%高危%'
+[查询错误] 1ms | SELECT COUNT(*)::int AS v FROM vehicles WHERE is_deleted = false AND LEAST(COALESCE(commercial_end,'9999-12-31'), COALESCE(compulsory_end,'9999-12-31'), COALESCE(insurance_end,'9999-12-31')) >= $1::date | 错误: column "commercial_end" does not exist
+[查询错误] 332ms | 
+      CREATE TABLE IF NOT EXISTS other_insurance (
+        id              BIGSERIAL PRIMARY KEY,
+        insurance_type  VARCHAR(64) NOT NULL,
+        policy_no       VARCHAR(128),
+        insured_subject VARCHAR(255),
+        coverage_amount NUMERIC(15,2) DEFAULT 0,
+        premium         NUMERIC(15,2) DEFAULT 0,
+        start_date      DATE,
+        expire_date     DATE,
+        insurance_company VARCHAR(255),
+        department      VARCHAR(128),
+        contact_person  VARCHAR(64),
+      ... | 错误: duplicate key value violates unique constraint "pg_class_relname_nsp_index"
+[慢查询] 583ms | CREATE INDEX IF NOT EXISTS idx_other_insurance_type ON other_insurance(insurance_type)
+[查询错误] 1ms | SELECT * FROM hse_material_price
+       WHERE is_deleted = false
+       ORDER BY category, id | 错误: relation "hse_material_price" does not exist
+[MaterialPrice] 列表查询失败: relation "hse_material_price" does not exist
+[查询错误] 320ms | SELECT
+        COALESCE(NULLIF(MAX(annual_plan_total), 0), 0)::numeric AS apt,
+        COALESCE(SUM(plan_total), 0)::numeric AS pt,
+        COALESCE(SUM(actual_total), 0)::numeric AS at,
+        COALESCE(SUM(actual_expenditure_total), 0)::numeric AS aet,
+        COALESCE(SUM(CASE WHEN COALESCE(spent_amount, 0) > 0 THEN spent_amount / 10000.0 ELSE COALESCE(actual_quantity * actual_unit_price, 0) END), 0)::numeric AS st
+      FROM hse_safety_budget WHERE is_deleted=false AND budget_year=$1 | 错误: column "annual_plan_total" does not exist
+[慢查询] 925ms | SELECT budget_amount, spent_amount FROM hse_safety_budget WHERE is_deleted=false AND budget_year=$1 | 参数: [2027]
+[查询错误] 1ms | SELECT * FROM hse_material_price
+       WHERE is_deleted = false
+       ORDER BY category, id | 错误: relation "hse_material_price" does not exist
+[MaterialPrice] 列表查询失败: relation "hse_material_price" does not exist
+[查询错误] 1ms | SELECT * FROM hse_material_price
+       WHERE is_deleted = false
+       ORDER BY category, id | 错误: relation "hse_material_price" does not exist
+[MaterialPrice] 列表查询失败: relation "hse_material_price" does not exist
+[慢查询] 598ms | SELECT id, filename, original_name, size, mime_type, user_id, uploaded_by, created_at FROM file_records  ORDER BY id DESC LIMIT $1 OFFSET $2 | 参数: [20,0]
+[查询错误] 0ms | SELECT COUNT(*)::int AS c FROM hse_safety_culture_monthly WHERE is_deleted = FALSE | 错误: column "is_deleted" does not exist
+[safety-culture/list] column "is_deleted" does not exist
+[查询错误] 1ms | ALTER TABLE hse_assessment_category_limit
+       ADD COLUMN IF NOT EXISTS deduct_target VARCHAR(64) DEFAULT 'self' | 错误: relation "hse_assessment_category_limit" does not exist
+[查询错误] 46ms | SELECT c.id, c.category, c.max_deduct, c.remark, c.rule_count, c.rule_names, c.rule_items, c.sort_order, c.deduct_target, c.target_role,
+              (SELECT COUNT(*)::int FROM hse_assessment_rule r
+                WHERE r.category = c.category AND r.is_deleted = FALSE)::int AS rule_total,
+              (SELECT COUNT(*)::int FROM hse_assessment_rule r
+                WHERE r.category = c.category AND r.is_deleted = FALSE AND r.status = 'enabled')::int AS rule_enabled,
+              COALESCE((SE... | 错误: relation "hse_assessment_category_limit" does not exist
+[查询错误] 1ms | SELECT COUNT(*)::int AS c FROM hse_safety_culture_monthly WHERE is_deleted = FALSE | 错误: column "is_deleted" does not exist
+[safety-culture/list] column "is_deleted" does not exist
+[查询错误] 1ms | SELECT COUNT(*)::int AS c FROM hse_sanwei_score_monthly WHERE is_deleted = FALSE | 错误: column "is_deleted" does not exist
+[sanwei-analysis/list] column "is_deleted" does not exist
+[查询错误] 1ms | SELECT COUNT(*)::int AS total FROM driver_monthly WHERE is_deleted = false | 错误: relation "driver_monthly" does not exist
+[driverMonthlyList] relation "driver_monthly" does not exist
+[查询错误] 2ms | SELECT ev.employee_id AS id, ev.employee_code, ev.name,
+            e.gender,
+            CASE WHEN e.birth_date IS NOT NULL THEN EXTRACT(YEAR FROM AGE(e.birth_date))::int END AS age,
+            ea.org_unit_id,
+            ev.org_name, ev.org_type,
+            ev.org_code,
+            ev.operation_unit_id,
+            ev.unit_name,
+            ev.unit_type,
+            COALESCE(ea.dept_name, ev.org_name) AS dept_name,
+            ea.position_id,
+            ev.position_name,
+            ev.posi... | 错误: column e.roster_department does not exist
+[查询错误] 1ms | SELECT ev.employee_id AS id, ev.employee_code, ev.name,
+            e.gender,
+            CASE WHEN e.birth_date IS NOT NULL THEN EXTRACT(YEAR FROM AGE(e.birth_date))::int END AS age,
+            ea.org_unit_id,
+            ev.org_name, ev.org_type,
+            ev.org_code,
+            ev.operation_unit_id,
+            ev.unit_name,
+            ev.unit_type,
+            COALESCE(ea.dept_name, ev.org_name) AS dept_name,
+            ea.position_id,
+            ev.position_name,
+            ev.posi... | 错误: column e.roster_department does not exist
+[慢查询] 717ms | SELECT COUNT(*)::int AS total FROM training_records WHERE is_deleted = false
+[慢查询] 860ms | SELECT result, COUNT(*)::int AS count FROM training_records WHERE is_deleted = false GROUP BY result
+[慢查询] 926ms | SELECT training_type, COUNT(*)::int AS count FROM training_records WHERE is_deleted = false GROUP BY training_type
+[慢查询] 1094ms | SELECT to_char(training_date, 'YYYY-MM') AS month, COUNT(*)::int AS count FROM training_records WHERE is_deleted = false AND training_date IS NOT NULL GROUP BY 1 ORDER BY 1 DESC LIMIT 12
+[慢查询] 1098ms | SELECT dept, COUNT(*)::int AS count FROM training_records WHERE is_deleted = false AND dept IS NOT NULL AND dept <> '' GROUP BY dept ORDER BY count DESC
+[慢查询] 1334ms | SELECT COALESCE(SUM(duration_minutes), 0)::int AS total_minutes FROM training_records WHERE is_deleted = false
+[慢查询] 1374ms | 
+      SELECT COUNT(*)::int AS c FROM (
+        SELECT DISTINCT
+          COALESCE(training_plan_id, 0) AS plan_key,
+          employee_id,
+          CASE WHEN training_plan_id IS NULL THEN COALESCE(training_date::text, '') ELSE '' END AS day_key,
+          CASE WHEN training_plan_id IS NULL THEN COALESCE(training_type, '') ELSE '' END AS type_key
+        FROM training_records
+        WHERE is_deleted = false AND employee_id IS NOT NULL
+      ) t
+    
+[慢查询] 622ms | SELECT 1 FROM token_blacklist WHERE token_jti = $1 LIMIT 1 | 参数: ["ddd71413-b2b7-4b5c-910b-19d988574205"]
+[慢查询] 508ms | SELECT COUNT(*)::int AS count FROM emergency_plans WHERE is_deleted = false AND status IN ('active', 'published')
+[慢查询] 687ms | SELECT type, COUNT(*)::int AS count FROM emergency_plans WHERE is_deleted = false GROUP BY type
+[查询错误] 3ms | DELETE FROM hse_assessment_target t
+     WHERE t.cycle_id=$1 AND t.is_deleted=FALSE
+       AND NOT EXISTS (
+         SELECT 1 FROM v_employee_org_full v
+         WHERE v.employee_id=t.employee_id AND v.relation_status='active'
+           AND (
+             v.position_name='乡镇作业中心经理'
+             OR (v.position_name='管理员' AND v.org_type='town_center')
+             OR v.employee_id IN (SELECT ga.personnel_id FROM grid_areas ga WHERE ga.personnel_id IS NOT NULL AND COALESCE(ga.is_deleted, FALSE)=FA... | 错误: relation "system_settings" does not exist
+[查询错误] 0ms | ALTER TABLE hse_assessment_category_limit
+       ADD COLUMN IF NOT EXISTS deduct_target VARCHAR(64) DEFAULT 'self' | 错误: relation "hse_assessment_category_limit" does not exist
+[查询错误] 1ms | SELECT c.id, c.category, c.max_deduct, c.remark, c.rule_count, c.rule_names, c.rule_items, c.sort_order, c.deduct_target, c.target_role,
+              (SELECT COUNT(*)::int FROM hse_assessment_rule r
+                WHERE r.category = c.category AND r.is_deleted = FALSE)::int AS rule_total,
+              (SELECT COUNT(*)::int FROM hse_assessment_rule r
+                WHERE r.category = c.category AND r.is_deleted = FALSE AND r.status = 'enabled')::int AS rule_enabled,
+              COALESCE((SE... | 错误: relation "hse_assessment_category_limit" does not exist
+[查询错误] 1ms | SELECT DISTINCT town FROM hse_sanwei_score_monthly WHERE month = $1 AND is_deleted = FALSE | 错误: column "town" does not exist
+[violation-assessment/list] column "town" does not exist
+[查询错误] 1ms | SELECT ev.employee_id AS id, ev.employee_code, ev.name,
+            e.gender,
+            CASE WHEN e.birth_date IS NOT NULL THEN EXTRACT(YEAR FROM AGE(e.birth_date))::int END AS age,
+            ea.org_unit_id,
+            ev.org_name, ev.org_type,
+            ev.org_code,
+            ev.operation_unit_id,
+            ev.unit_name,
+            ev.unit_type,
+            COALESCE(ea.dept_name, ev.org_name) AS dept_name,
+            ea.position_id,
+            ev.position_name,
+            ev.posi... | 错误: column e.roster_department does not exist
+[慢查询] 600ms | ALTER TABLE violation_records ADD COLUMN IF NOT EXISTS report_status VARCHAR(32)
+[慢查询] 725ms | ALTER TABLE violation_records ADD COLUMN IF NOT EXISTS image_content TEXT
+[慢查询] 886ms | ALTER TABLE violation_records ADD COLUMN IF NOT EXISTS image_content TEXT
+[慢查询] 598ms | ALTER TABLE violation_records ADD COLUMN IF NOT EXISTS image_content TEXT
+[慢查询] 672ms | ALTER TABLE violation_records ADD COLUMN IF NOT EXISTS violation_behavior VARCHAR(255)
+[查询错误] 353ms | SELECT d.id, d.dept_code, d.name, d.short_name, d.parent_id, d.level, d.path, d.township,
+            d.manager_id, d.safety_manager_id, d.headcount, d.sort_order, d.status, d.description,
+            d.org_unit_id
+     FROM department d
+     WHERE d.is_deleted = false
+       AND d.name ~ '(一|二|三|四|五|六|七|八|九|十)班$|^车队$|^片区$|.*片区$'
+     ORDER BY d.sort_order ASC, d.id ASC | 错误: column d.org_unit_id does not exist
+[慢查询] 761ms | ALTER TABLE violation_records ADD COLUMN IF NOT EXISTS mark VARCHAR(64)
+[慢查询] 963ms | ALTER TABLE violation_records ADD COLUMN IF NOT EXISTS is_supplementary VARCHAR(16)
+[慢查询] 1063ms | ALTER TABLE violation_records ADD COLUMN IF NOT EXISTS is_supplementary VARCHAR(16)
+[慢查询] 626ms | SELECT 1 FROM token_blacklist WHERE token_jti = $1 LIMIT 1 | 参数: ["71115f7e-1eae-4387-9442-ffd5a2fa9a01"]
+[慢查询] 596ms | ALTER TABLE violation_records ADD COLUMN IF NOT EXISTS is_supplementary VARCHAR(16)
+[慢查询] 596ms | ALTER TABLE violation_records ADD COLUMN IF NOT EXISTS violator_id_card VARCHAR(32)
+[查询错误] 243ms | CREATE INDEX IF NOT EXISTS idx_violation_records_status ON violation_records(status) | 错误: duplicate key value violates unique constraint "pg_class_relname_nsp_index"
+[Violations] 数据库表初始化失败: duplicate key value violates unique constraint "pg_class_relname_nsp_index"
+[查询错误] 312ms | CREATE INDEX IF NOT EXISTS idx_violation_records_status ON violation_records(status) | 错误: duplicate key value violates unique constraint "pg_class_relname_nsp_index"
+[Violations] 数据库表初始化失败: duplicate key value violates unique constraint "pg_class_relname_nsp_index"
+[查询错误] 1ms | SELECT t.*, d.name AS department_name,
+            e.event_code, e.title AS event_title, e.severity, e.status AS event_status
+     FROM hse_tasks t
+     LEFT JOIN departments d ON t.department_id = d.id
+     LEFT JOIN hse_events e ON t.source_event_id = e.id
+     WHERE t.id = $1 AND t.is_deleted = FALSE | 错误: invalid input syntax for type bigint: "pending"
+[查询错误] 1ms | SELECT t.*, d.name AS department_name,
+            e.event_code, e.title AS event_title, e.severity, e.status AS event_status
+     FROM hse_tasks t
+     LEFT JOIN departments d ON t.department_id = d.id
+     LEFT JOIN hse_events e ON t.source_event_id = e.id
+     WHERE t.id = $1 AND t.is_deleted = FALSE | 错误: invalid input syntax for type bigint: "overdue"
+[查询错误] 90ms | SELECT t.*, d.name AS department_name,
+            e.event_code, e.title AS event_title, e.severity, e.status AS event_status
+     FROM hse_tasks t
+     LEFT JOIN departments d ON t.department_id = d.id
+     LEFT JOIN hse_events e ON t.source_event_id = e.id
+     WHERE t.id = $1 AND t.is_deleted = FALSE | 错误: invalid input syntax for type bigint: "inspection"
+[查询错误] 1ms | SELECT d.id, d.dept_code, d.name, d.short_name, d.parent_id, d.level, d.path, d.township,
+            d.manager_id, d.safety_manager_id, d.headcount, d.sort_order, d.status, d.description,
+            d.org_unit_id
+     FROM department d
+     WHERE d.is_deleted = false AND d.status = 'active'
+       AND d.name ~ '(一|二|三|四|五|六|七|八|九|十)班$|^车队$|^片区$|.*片区$'
+     ORDER BY d.sort_order ASC, d.id ASC | 错误: column d.org_unit_id does not exist
+[查询错误] 0ms | SELECT count(*)::int AS c 
+    FROM grid_violation_candidates c
+    JOIN grid_inspection_records g ON g.id = c.grid_record_id
+    JOIN sanwei_behavior_dict d    ON d.id = c.behavior_id WHERE c.candidate_status = $1 | 错误: relation "grid_violation_candidates" does not exist
+[grid-violation-candidates] 未捕获异常: relation "grid_violation_candidates" does not exist
+[查询错误] 1ms | ALTER TABLE hse_assessment_category_limit
+       ADD COLUMN IF NOT EXISTS deduct_target VARCHAR(64) DEFAULT 'self' | 错误: relation "hse_assessment_category_limit" does not exist
+[查询错误] 1ms | SELECT c.id, c.category, c.max_deduct, c.remark, c.rule_count, c.rule_names, c.rule_items, c.sort_order, c.deduct_target, c.target_role,
+              (SELECT COUNT(*)::int FROM hse_assessment_rule r
+                WHERE r.category = c.category AND r.is_deleted = FALSE)::int AS rule_total,
+              (SELECT COUNT(*)::int FROM hse_assessment_rule r
+                WHERE r.category = c.category AND r.is_deleted = FALSE AND r.status = 'enabled')::int AS rule_enabled,
+              COALESCE((SE... | 错误: relation "hse_assessment_category_limit" does not exist
+[查询错误] 1ms | SELECT d.id, d.dept_code, d.name, d.short_name, d.parent_id, d.level, d.path, d.township,
+            d.manager_id, d.safety_manager_id, d.headcount, d.sort_order, d.status, d.description,
+            d.org_unit_id
+     FROM department d
+     WHERE d.is_deleted = false
+       AND d.name ~ '(一|二|三|四|五|六|七|八|九|十)班$|^车队$|^片区$|.*片区$'
+     ORDER BY d.sort_order ASC, d.id ASC | 错误: column d.org_unit_id does not exist
+[查询错误] 1ms | SELECT d.id, d.dept_code, d.name, d.short_name, d.parent_id, d.level, d.path, d.township,
+            d.manager_id, d.safety_manager_id, d.headcount, d.sort_order, d.status, d.description,
+            d.org_unit_id
+     FROM department d
+     WHERE d.is_deleted = false AND d.status = 'active'
+       AND d.name ~ '(一|二|三|四|五|六|七|八|九|十)班$|^车队$|^片区$|.*片区$'
+     ORDER BY d.sort_order ASC, d.id ASC | 错误: column d.org_unit_id does not exist
+[查询错误] 0ms | SELECT ev.employee_id AS id, ev.employee_code, ev.name,
+            e.gender,
+            CASE WHEN e.birth_date IS NOT NULL THEN EXTRACT(YEAR FROM AGE(e.birth_date))::int END AS age,
+            ea.org_unit_id,
+            ev.org_name, ev.org_type,
+            ev.org_code,
+            ev.operation_unit_id,
+            ev.unit_name,
+            ev.unit_type,
+            COALESCE(ea.dept_name, ev.org_name) AS dept_name,
+            ea.position_id,
+            ev.position_name,
+            ev.posi... | 错误: column e.roster_department does not exist
+[查询错误] 0ms | SELECT count(*)::int AS c 
+    FROM grid_violation_candidates c
+    JOIN grid_inspection_records g ON g.id = c.grid_record_id
+    JOIN sanwei_behavior_dict d    ON d.id = c.behavior_id WHERE c.candidate_status = $1 | 错误: relation "grid_violation_candidates" does not exist
+[grid-violation-candidates] 未捕获异常: relation "grid_violation_candidates" does not exist
+[查询错误] 1ms | SELECT COUNT(*)::int AS c FROM hse_sanwei_score_monthly WHERE is_deleted = FALSE | 错误: column "is_deleted" does not exist
+[sanwei-analysis/list] column "is_deleted" does not exist
+[查询错误] 0ms | SELECT DISTINCT town FROM hse_sanwei_score_monthly WHERE month = $1 AND is_deleted = FALSE | 错误: column "town" does not exist
+[violation-assessment/list] column "town" does not exist
+[慢查询] 688ms | SELECT COUNT(*) AS total FROM accidents WHERE is_deleted = false
+[查询错误] 0ms | SELECT COUNT(*)::int AS total FROM fire_equipment | 错误: relation "fire_equipment" does not exist
+[fireEquipmentList] relation "fire_equipment" does not exist
+[查询错误] 1ms | SELECT d.id, d.dept_code, d.name, d.short_name, d.parent_id, d.level, d.path, d.township,
+            d.manager_id, d.safety_manager_id, d.headcount, d.sort_order, d.status, d.description,
+            d.org_unit_id
+     FROM department d
+     WHERE d.is_deleted = false AND d.status = 'active'
+       AND d.name ~ '(一|二|三|四|五|六|七|八|九|十)班$|^车队$|^片区$|.*片区$'
+     ORDER BY d.sort_order ASC, d.id ASC | 错误: column d.org_unit_id does not exist
+[慢查询] 638ms | SELECT COALESCE(SUM(casualties), 0)::int AS total_cas, COALESCE(SUM(injuries), 0)::int AS total_inj FROM accidents WHERE is_deleted = false
+[慢查询] 764ms | SELECT accident_type, COUNT(*)::int AS count FROM accidents WHERE is_deleted = false GROUP BY accident_type
+[慢查询] 948ms | SELECT COALESCE(SUM(loss_amount), 0)::float AS total_loss, COALESCE(SUM(compensation), 0)::float AS total_comp FROM accidents WHERE is_deleted = false
+[慢查询] 1045ms | 
+        SELECT r.status, COUNT(*)::int AS count
+        FROM accident_rectifications r
+        JOIN accidents a ON a.id = r.accident_id AND a.is_deleted = false
+        WHERE r.is_deleted = false
+        GROUP BY r.status
+      
+[慢查询] 506ms | SELECT ga.id AS grid_id,
+              COALESCE(
+                to_char((ea.start_date AT TIME ZONE 'Asia/Shanghai'), 'YYYY-MM-DD'),
+                to_char((e.created_at AT TIME ZONE 'Asia/Shanghai'), 'YYYY-MM-DD')
+              ) AS hire_date
+       FROM grid_areas ga
+       LEFT JOIN employee_assignment ea
+              ON ea.employee_id = ga.personnel_id
+             AND ea.is_current = true
+             AND COALESCE(ea.is_deleted, false) = false
+       LEFT JOIN employee e ON e.id = ga.per... | 参数: [["1","2"]]
+[查询错误] 1ms | SELECT ev.employee_id AS id, ev.employee_code, ev.name,
+            e.gender,
+            CASE WHEN e.birth_date IS NOT NULL THEN EXTRACT(YEAR FROM AGE(e.birth_date))::int END AS age,
+            ea.org_unit_id,
+            ev.org_name, ev.org_type,
+            ev.org_code,
+            ev.operation_unit_id,
+            ev.unit_name,
+            ev.unit_type,
+            COALESCE(ea.dept_name, ev.org_name) AS dept_name,
+            ea.position_id,
+            ev.position_name,
+            ev.posi... | 错误: column e.roster_department does not exist
+[查询错误] 0ms | SELECT ev.employee_id AS id, ev.employee_code, ev.name,
+            e.gender,
+            CASE WHEN e.birth_date IS NOT NULL THEN EXTRACT(YEAR FROM AGE(e.birth_date))::int END AS age,
+            ea.org_unit_id,
+            ev.org_name, ev.org_type,
+            ev.org_code,
+            ev.operation_unit_id,
+            ev.unit_name,
+            ev.unit_type,
+            COALESCE(ea.dept_name, ev.org_name) AS dept_name,
+            ea.position_id,
+            ev.position_name,
+            ev.posi... | 错误: column e.roster_department does not exist
+[查询错误] 1ms | SELECT COUNT(*)::int AS total FROM driver_violation WHERE is_deleted = false | 错误: relation "driver_violation" does not exist
+[driverViolationList] relation "driver_violation" does not exist
+[查询错误] 577ms | SELECT COUNT(*)::int AS total FROM driver_three_violation WHERE is_deleted = false | 错误: relation "driver_three_violation" does not exist
+[driverThreeViolationList] relation "driver_three_violation" does not exist
+[查询错误] 1ms | SELECT COUNT(*)::int AS total FROM driver_assessment WHERE is_deleted = false | 错误: relation "driver_assessment" does not exist
+[driverAssessmentList] relation "driver_assessment" does not exist
+[查询错误] 1ms | SELECT ev.employee_id AS id, ev.employee_code, ev.name,
+            e.gender,
+            CASE WHEN e.birth_date IS NOT NULL THEN EXTRACT(YEAR FROM AGE(e.birth_date))::int END AS age,
+            ea.org_unit_id,
+            ev.org_name, ev.org_type,
+            ev.org_code,
+            ev.operation_unit_id,
+            ev.unit_name,
+            ev.unit_type,
+            COALESCE(ea.dept_name, ev.org_name) AS dept_name,
+            ea.position_id,
+            ev.position_name,
+            ev.posi... | 错误: column e.roster_department does not exist
+[查询错误] 1ms | SELECT COUNT(*)::int AS total FROM driver_violation WHERE is_deleted = false | 错误: relation "driver_violation" does not exist
+[driverViolationList] relation "driver_violation" does not exist
+[查询错误] 0ms | SELECT COUNT(*)::int AS total FROM driver_monthly WHERE is_deleted = false | 错误: relation "driver_monthly" does not exist
+[driverMonthlyList] relation "driver_monthly" does not exist
+[查询错误] 1ms | SELECT ev.employee_id AS id, ev.employee_code, ev.name,
+            e.gender,
+            CASE WHEN e.birth_date IS NOT NULL THEN EXTRACT(YEAR FROM AGE(e.birth_date))::int END AS age,
+            ea.org_unit_id,
+            ev.org_name, ev.org_type,
+            ev.org_code,
+            ev.operation_unit_id,
+            ev.unit_name,
+            ev.unit_type,
+            COALESCE(ea.dept_name, ev.org_name) AS dept_name,
+            ea.position_id,
+            ev.position_name,
+            ev.posi... | 错误: column e.roster_department does not exist
+[查询错误] 1ms | SELECT ev.employee_id AS id, ev.employee_code, ev.name,
+            e.gender,
+            CASE WHEN e.birth_date IS NOT NULL THEN EXTRACT(YEAR FROM AGE(e.birth_date))::int END AS age,
+            ea.org_unit_id,
+            ev.org_name, ev.org_type,
+            ev.org_code,
+            ev.operation_unit_id,
+            ev.unit_name,
+            ev.unit_type,
+            COALESCE(ea.dept_name, ev.org_name) AS dept_name,
+            ea.position_id,
+            ev.position_name,
+            ev.posi... | 错误: column e.roster_department does not exist
+[查询错误] 10ms | SELECT id, area_team, patrol_person, check_date AS _d FROM transfer_station_check WHERE is_deleted = false AND check_date LIKE '2027-%' | 错误: operator does not exist: date ~~ unknown
+[bi] error: operator does not exist: date ~~ unknown
+[查询错误] 132ms | SELECT id, township, name FROM emergency_drills WHERE is_deleted = false AND drill_date >= '2027-01-01' AND drill_date <= '2027-12-31' | 错误: relation "emergency_drills" does not exist
+[bi] error: relation "emergency_drills" does not exist
+[查询错误] 356ms | SELECT id, township, name, result, drill_date AS _d FROM emergency_drills WHERE is_deleted = false AND drill_date >= '2027-01-01' AND drill_date <= '2027-12-31' | 错误: relation "emergency_drills" does not exist
+[bi] error: relation "emergency_drills" does not exist
+[查询错误] 446ms | SELECT v.id, v.employee_id, v.inspection_date AS _d, e.name AS employee_name
+                FROM vehicle_inspection_records v
+                LEFT JOIN v_employee_org_full e ON e.employee_id = v.employee_id
+                WHERE v.is_deleted = false AND v.inspection_date >= '2027-01-01' AND v.inspection_date <= '2027-12-31' | 错误: column v.employee_id does not exist
+[查询错误] 447ms | SELECT id, name, violation_type, violation_desc, violation_time AS _d FROM driver_violation WHERE is_deleted = false AND violation_time LIKE '2027-%' | 错误: relation "driver_violation" does not exist
+[查询错误] 448ms | SELECT id, name, violation_type, violation_desc, violation_time AS _d FROM driver_three_violation WHERE is_deleted = false AND violation_time LIKE '2027-%' | 错误: relation "driver_three_violation" does not exist
+[查询错误] 517ms | SELECT id, area_team, patrol_person, check_date AS _d FROM transfer_station_check WHERE is_deleted = false AND check_date LIKE '2027-%' | 错误: operator does not exist: date ~~ unknown
+[慢查询] 600ms | SELECT id, area_team, grid_level, inspector_employee_id, personnel_name, inspection_date AS _d FROM grid_inspection_records WHERE 1=1 AND inspection_date >= '2027-01-01' AND inspection_date <= '2027-12-31'
+[慢查询] 596ms | SELECT id, area_team, grid_level, inspector_employee_id, personnel_name, inspection_date AS _d FROM grid_inspection_records WHERE 1=1 AND inspection_date >= '2027-01-01' AND inspection_date <= '2027-12-31'
+[慢查询] 597ms | SELECT id, area_team, violation_level, violation_type, violator_id, violator_name, violation_date AS _d FROM violation_records WHERE is_deleted = false AND violation_date >= '2027-01-01' AND violation_date <= '2027-12-31'
+[慢查询] 624ms | SELECT id, name, area, responsible_person_id, responsible_person FROM risk_sources WHERE is_deleted = false
+[慢查询] 721ms | SELECT id, description, finder_id, responsible_id, hazard_date AS _d FROM hazards WHERE is_deleted = false AND hazard_date >= '2027-01-01' AND hazard_date <= '2027-12-31'
+[慢查询] 512ms | SELECT column_name
+           FROM information_schema.columns
+          WHERE table_schema = ANY (current_schemas(false))
+            AND table_name = $1 | 参数: ["grid_inspection_records"]
+[慢查询] 561ms | SELECT employee_id, employee_code, name, position_name, org_unit_id, org_name, org_type, supervisor_name
+     FROM v_employee_org_full
+     WHERE relation_status = 'active' AND is_deleted = false
+[慢查询] 1097ms | SELECT d.id, d.employee_id, d.inspection_date AS _d, e.name AS employee_name
+                FROM hse_driver_inspection_records d
+                LEFT JOIN v_employee_org_full e ON e.employee_id = d.employee_id
+                WHERE d.is_deleted = false AND d.inspection_date >= '2027-01-01' AND d.inspection_date <= '2027-12-31'
+[慢查询] 1213ms | SELECT t.id, t.employee_id, t.training_type, t.result, t.trainer, t.training_date AS _d, e.name AS employee_name
+                FROM training_records t
+                LEFT JOIN v_employee_org_full e ON e.employee_id = t.employee_id
+                WHERE t.is_deleted = false AND t.training_date >= '2027-01-01' AND t.training_date <= '2027-12-31'
+[慢查询] 1372ms | SELECT t.id, t.employee_id, t.training_type, t.result, t.trainer, t.training_date AS _d, e.name AS employee_name
+                FROM training_records t
+                LEFT JOIN v_employee_org_full e ON e.employee_id = t.employee_id
+                WHERE t.is_deleted = false AND t.training_date >= '2027-01-01' AND t.training_date <= '2027-12-31'
+[慢查询] 1510ms | SELECT t.id, t.employee_id, t.township, t.score_total, t.grade, t.rank_township, c.cycle_name,
+              c.assessment_year AS _ay, c.assessment_month AS _am, e.name AS employee_name
+       FROM hse_assessment_target t
+       JOIN hse_assessment_cycle c ON c.id = t.cycle_id AND c.is_deleted = false
+       LEFT JOIN v_employee_org_full e ON e.employee_id = t.employee_id
+       WHERE t.is_deleted = false AND c.assessment_year = 2027
+[慢查询] 1633ms | SELECT t.id, t.employee_id, t.township, t.score_total, t.grade, t.rank_township, c.cycle_name,
+              c.assessment_year AS _ay, c.assessment_month AS _am, e.name AS employee_name
+       FROM hse_assessment_target t
+       JOIN hse_assessment_cycle c ON c.id = t.cycle_id AND c.is_deleted = false
+       LEFT JOIN v_employee_org_full e ON e.employee_id = t.employee_id
+       WHERE t.is_deleted = false AND c.assessment_year = 2027
+[慢查询] 910ms | SELECT NULL::varchar AS violator_dept, violator_name FROM grid_inspection_records
+     WHERE btrim(regexp_replace(personnel_name, '[（(][^）)]*[）)]', '', 'g')) = ANY($1) AND inspection_date >= '2027-01-01' AND inspection_date <= '2027-12-31' | 参数: [["黄殿兴","刘金涛","张康","刘菲","韩晓亮","黄元同"]]
+[查询错误] 1903ms | SELECT id, township, name, result, drill_date AS _d FROM emergency_drills WHERE is_deleted = false AND drill_date >= '2027-01-01' AND drill_date <= '2027-12-31' | 错误: relation "emergency_drills" does not exist
+[慢查询] 2074ms | SELECT id, employee_id, employee_name, demerit_date AS _d FROM license_demerit_records WHERE is_deleted = false AND demerit_date >= '2027-01-01' AND demerit_date <= '2027-12-31'
+[查询错误] 2090ms | SELECT id, name, violation_type, violation_desc, violation_time AS _d FROM driver_violation WHERE is_deleted = false AND violation_time LIKE '2027-%' | 错误: relation "driver_violation" does not exist
+[查询错误] 2172ms | SELECT id, name, violation_type, violation_desc, violation_time AS _d FROM driver_three_violation WHERE is_deleted = false AND violation_time LIKE '2027-%' | 错误: relation "driver_three_violation" does not exist
+[查询错误] 2289ms | SELECT v.id, v.employee_id, v.inspection_date AS _d, e.name AS employee_name
+                FROM vehicle_inspection_records v
+                LEFT JOIN v_employee_org_full e ON e.employee_id = v.employee_id
+                WHERE v.is_deleted = false AND v.inspection_date >= '2027-01-01' AND v.inspection_date <= '2027-12-31' | 错误: column v.employee_id does not exist
+[慢查询] 2432ms | SELECT id, name, area, responsible_person_id, responsible_person FROM risk_sources WHERE is_deleted = false
+[慢查询] 2509ms | SELECT d.id, d.employee_id, d.inspection_date AS _d, e.name AS employee_name
+                FROM hse_driver_inspection_records d
+                LEFT JOIN v_employee_org_full e ON e.employee_id = d.employee_id
+                WHERE d.is_deleted = false AND d.inspection_date >= '2027-01-01' AND d.inspection_date <= '2027-12-31'
+[慢查询] 697ms | SELECT id, parent_id, org_name, org_type, org_code, level
+     FROM hse_org_unit
+     WHERE is_deleted = false AND org_type IN ('center', 'town_center', 'park')
+     ORDER BY level, sort_order, id
+[查询错误] 1ms | SELECT version, effective_date, description FROM hse_assessment_model_version WHERE status = 'active' AND is_deleted = false LIMIT 1 | 错误: relation "hse_assessment_model_version" does not exist
+[executive-cockpit] overview error: error: relation "hse_assessment_model_version" does not exist
+    at F:\hse-fix07-test\worktrees\fix07\server\node_modules\pg-pool\index.js:45:11
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at async Object.overview (F:\hse-production-acceleration-03\worktrees\go-live-acceleration-03\server\services\executiveCockpitService.js:146:25)
+    at async run (F:\hse-production-acceleration-03\worktrees\go-live-acceleration-03\server\controllers\executiveCockpitController.js:22:23) {
+  length: 127,
+  severity: 'ERROR',
+  code: '42P01',
+  detail: undefined,
+  hint: undefined,
+  position: '50',
+  internalPosition: undefined,
+  internalQuery: undefined,
+  where: undefined,
+  schema: undefined,
+  table: undefined,
+  column: undefined,
+  dataType: undefined,
+  constraint: undefined,
+  file: 'parse_relation.c',
+  line: '1452',
+  routine: 'parserOpenTable'
+}
+[查询错误] 1ms | SELECT id, name, version, effective_date, expiry_date, status
+         FROM objective_contract_version
+         WHERE is_deleted = false AND effective_date <= $1 AND expiry_date >= $2
+         ORDER BY effective_date DESC LIMIT 1 | 错误: relation "objective_contract_version" does not exist
+[查询错误] 1ms | SELECT rs.employee_id, e.name AS employee_name, e.employee_code,
+         p.name as position_name,
+         o.org_name as dept_name,
+         rs.total_score,
+         rs.risk_level,
+         rs.risk_level_code
+       FROM hse_employee_risk_snapshot rs
+       LEFT JOIN employee e ON e.id = rs.employee_id AND e.is_deleted = false
+       LEFT JOIN employee_assignment ea ON ea.employee_id = e.id AND ea.is_current = true AND ea.is_deleted = false
+       LEFT JOIN position p ON p.id = ea.position_id A... | 错误: column rs.risk_level_code does not exist
+[executive-cockpit] major-risk-warning error: error: column rs.risk_level_code does not exist
+    at F:\hse-fix07-test\worktrees\fix07\server\node_modules\pg-pool\index.js:45:11
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at async Object.majorRiskWarning (F:\hse-production-acceleration-03\worktrees\go-live-acceleration-03\server\services\executiveCockpitService.js:787:37)
+    at async run (F:\hse-production-acceleration-03\worktrees\go-live-acceleration-03\server\controllers\executiveCockpitController.js:22:23) {
+  length: 117,
+  severity: 'ERROR',
+  code: '42703',
+  detail: undefined,
+  hint: undefined,
+  position: '192',
+  internalPosition: undefined,
+  internalQuery: undefined,
+  where: undefined,
+  schema: undefined,
+  table: undefined,
+  column: undefined,
+  dataType: undefined,
+  constraint: undefined,
+  file: 'parse_relation.c',
+  line: '3721',
+  routine: 'errorMissingColumn'
+}
+[查询错误] 625ms | SELECT CASE
+           WHEN p.name ILIKE '%总网格长%' THEN '总网格长'
+           WHEN p.name ILIKE '%一级网格长%' THEN '一级网格长'
+           WHEN p.name ILIKE '%二级网格长%' THEN '二级网格长'
+           WHEN p.name ILIKE '%三级网格长%' THEN '三级网格长'
+           ELSE '其他'
+         END as grid_level,
+         COUNT(DISTINCT e.id) as chief_count,
+         COUNT(DISTINCT i.id) as inspection_count
+       FROM employee e
+       LEFT JOIN employee_assignment ea ON ea.employee_id = e.id AND ea.is_current = true AND ea.is_deleted = fals... | 错误: column i.inspector_id does not exist
+[executive-cockpit] management-performance error: error: column i.inspector_id does not exist
+    at F:\hse-fix07-test\worktrees\fix07\server\node_modules\pg-pool\index.js:45:11
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at async Object.managementPerformance (F:\hse-production-acceleration-03\worktrees\go-live-acceleration-03\server\services\executiveCockpitService.js:911:29)
+    at async run (F:\hse-production-acceleration-03\worktrees\go-live-acceleration-03\server\controllers\executiveCockpitController.js:22:23) {
+  length: 113,
+  severity: 'ERROR',
+  code: '42703',
+  detail: undefined,
+  hint: undefined,
+  position: '617',
+  internalPosition: undefined,
+  internalQuery: undefined,
+  where: undefined,
+  schema: undefined,
+  table: undefined,
+  column: undefined,
+  dataType: undefined,
+  constraint: undefined,
+  file: 'parse_relation.c',
+  line: '3721',
+  routine: 'errorMissingColumn'
+}
+[慢查询] 850ms | SELECT TO_CHAR(demerit_date, 'YYYY-MM') as month,
+         COUNT(*) as record_count,
+         COALESCE(SUM(demerit_points), 0) as total_points,
+         COUNT(DISTINCT employee_id) as driver_count
+       FROM license_demerit_records
+       WHERE is_deleted = false AND demerit_date >= $1
+       GROUP BY month
+       ORDER BY month | 参数: ["2022-01-02"]
+[慢查询] 851ms | SELECT o.id as org_id,
+         COUNT(v.id) as violation_count,
+         COUNT(v.id) FILTER (WHERE v.violation_level = '严重') as serious_count
+       FROM hse_org_unit o
+       LEFT JOIN employee_assignment ea ON ea.org_unit_id = o.id AND ea.is_current = true AND ea.is_deleted = false
+       LEFT JOIN employee e ON e.id = ea.employee_id AND e.is_deleted = false
+       LEFT JOIN violation_records v ON v.violator_id = e.id AND v.is_deleted = false
+         AND v.violation_date >= $1 AND v.violation... | 参数: ["2027-01-01","2027-12-31"]
+[慢查询] 853ms | SELECT COUNT(*) as total_count,
+         COUNT(*) FILTER (WHERE level IN ('重大', '特别重大')) as major_count,
+         COALESCE(SUM(CASE level WHEN '轻微' THEN 1 WHEN '一般' THEN 3 WHEN '较大' THEN 6 WHEN '重大' THEN 10 WHEN '特别重大' THEN 15 ELSE 1 END), 0) as weighted_index
+       FROM accidents WHERE is_deleted = false AND accident_date >= $1 AND accident_date <= $2 | 参数: ["2027-01-01","2027-12-31"]
+[查询错误] 165ms | SELECT EXTRACT(YEAR FROM accident_date)::int as year,
+         EXTRACT(QUARTER FROM accident_date)::int as quarter,
+         CONCAT(EXTRACT(YEAR FROM accident_date)::int, '-Q', EXTRACT(QUARTER FROM accident_date)::int) as period,
+         COUNT(*) as accident_count,
+         COUNT(*) FILTER (WHERE level IN ('重大', '特别重大')) as major_count,
+         COALESCE(SUM(CASE level WHEN '轻微' THEN 1 WHEN '一般' THEN 3 WHEN '较大' THEN 6 WHEN '重大' THEN 10 WHEN '特别重大' THEN 15 ELSE 1 END), 0) as weighted_index
+    ... | 错误: column "accidents.accident_date" must appear in the GROUP BY clause or be used in an aggregate function
+[executive-cockpit] risk-trend error: error: column "accidents.accident_date" must appear in the GROUP BY clause or be used in an aggregate function
+    at F:\hse-fix07-test\worktrees\fix07\server\node_modules\pg-pool\index.js:45:11
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at async Object.riskTrend (F:\hse-production-acceleration-03\worktrees\go-live-acceleration-03\server\services\executiveCockpitService.js:496:27)
+    at async run (F:\hse-production-acceleration-03\worktrees\go-live-acceleration-03\server\controllers\executiveCockpitController.js:22:23) {
+  length: 186,
+  severity: 'ERROR',
+  code: '42803',
+  detail: undefined,
+  hint: undefined,
+  position: '26',
+  internalPosition: undefined,
+  internalQuery: undefined,
+  where: undefined,
+  schema: undefined,
+  table: undefined,
+  column: undefined,
+  dataType: undefined,
+  constraint: undefined,
+  file: 'parse_agg.c',
+  line: '1498',
+  routine: 'check_ungrouped_columns_walker'
+}
+[慢查询] 504ms | SELECT o.id as org_id,
+         COUNT(DISTINCT e.id) as employee_count,
+         COUNT(DISTINCT rs.employee_id) FILTER (WHERE rs.risk_level = '重大') as major_risk,
+         COUNT(DISTINCT rs.employee_id) FILTER (WHERE rs.risk_level = '较高') as high_risk
+       FROM hse_org_unit o
+       LEFT JOIN employee_assignment ea ON ea.org_unit_id = o.id AND ea.is_current = true AND ea.is_deleted = false
+       LEFT JOIN employee e ON e.id = ea.employee_id AND e.is_deleted = false
+       LEFT JOIN hse_employ... | 参数: ["2027-01-01"]
+[慢查询] 527ms | SELECT COUNT(*) as total_count FROM violation_records
+       WHERE is_deleted = false AND violation_date >= $1 AND violation_date <= $2 | 参数: ["2027-01-01","2027-12-31"]
+[查询错误] 1ms | SELECT CASE
+           WHEN p.name ILIKE '%总网格长%' THEN '总网格长'
+           WHEN p.name ILIKE '%一级网格长%' THEN '一级网格长'
+           WHEN p.name ILIKE '%二级网格长%' THEN '二级网格长'
+           WHEN p.name ILIKE '%三级网格长%' THEN '三级网格长'
+           ELSE '其他'
+         END as grid_level,
+         COUNT(DISTINCT e.id) as chief_count,
+         COUNT(DISTINCT i.id) as inspection_count
+       FROM employee e
+       LEFT JOIN employee_assignment ea ON ea.employee_id = e.id AND ea.is_current = true AND ea.is_deleted = fals... | 错误: column i.inspector_id does not exist
+[executive-cockpit] indicator-completion error: error: column i.inspector_id does not exist
+    at F:\hse-fix07-test\worktrees\fix07\server\node_modules\pg-pool\index.js:45:11
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at async Object.indicatorCompletion (F:\hse-production-acceleration-03\worktrees\go-live-acceleration-03\server\services\executiveCockpitService.js:636:29)
+    at async run (F:\hse-production-acceleration-03\worktrees\go-live-acceleration-03\server\controllers\executiveCockpitController.js:22:23) {
+  length: 113,
+  severity: 'ERROR',
+  code: '42703',
+  detail: undefined,
+  hint: undefined,
+  position: '617',
+  internalPosition: undefined,
+  internalQuery: undefined,
+  where: undefined,
+  schema: undefined,
+  table: undefined,
+  column: undefined,
+  dataType: undefined,
+  constraint: undefined,
+  file: 'parse_relation.c',
+  line: '3721',
+  routine: 'errorMissingColumn'
+}
+[查询错误] 1ms | SELECT COUNT(*)::int AS c FROM hse_sanwei_score_monthly WHERE is_deleted = FALSE | 错误: column "is_deleted" does not exist
+[sanwei-analysis/list] column "is_deleted" does not exist
+[查询错误] 0ms | 
+    SELECT ev.name, ev.employee_code, ev.position_name, ev.org_name,
+           t.training_date, t.training_type, t.expiry_status
+    FROM v_employee_current ev
+    JOIN training_records t ON t.employee_id = ev.employee_id
+    WHERE ev.assignment_status = 'active' AND t.is_deleted = false AND t.expiry_status = 'expired'
+    ORDER BY t.training_date DESC
+   | 错误: column t.expiry_status does not exist
+[查询错误] 1ms | SELECT version, effective_date, description FROM hse_assessment_model_version WHERE status = 'active' AND is_deleted = false LIMIT 1 | 错误: relation "hse_assessment_model_version" does not exist
+[executive-cockpit] overview error: error: relation "hse_assessment_model_version" does not exist
+    at F:\hse-fix07-test\worktrees\fix07\server\node_modules\pg-pool\index.js:45:11
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at async Object.overview (F:\hse-production-acceleration-03\worktrees\go-live-acceleration-03\server\services\executiveCockpitService.js:146:25)
+    at async run (F:\hse-production-acceleration-03\worktrees\go-live-acceleration-03\server\controllers\executiveCockpitController.js:22:23) {
+  length: 127,
+  severity: 'ERROR',
+  code: '42P01',
+  detail: undefined,
+  hint: undefined,
+  position: '50',
+  internalPosition: undefined,
+  internalQuery: undefined,
+  where: undefined,
+  schema: undefined,
+  table: undefined,
+  column: undefined,
+  dataType: undefined,
+  constraint: undefined,
+  file: 'parse_relation.c',
+  line: '1452',
+  routine: 'parserOpenTable'
+}
+[查询错误] 235ms | SELECT CASE
+           WHEN p.name ILIKE '%总网格长%' THEN '总网格长'
+           WHEN p.name ILIKE '%一级网格长%' THEN '一级网格长'
+           WHEN p.name ILIKE '%二级网格长%' THEN '二级网格长'
+           WHEN p.name ILIKE '%三级网格长%' THEN '三级网格长'
+           ELSE '其他'
+         END as grid_level,
+         COUNT(DISTINCT e.id) as chief_count,
+         COUNT(DISTINCT i.id) as inspection_count
+       FROM employee e
+       LEFT JOIN employee_assignment ea ON ea.employee_id = e.id AND ea.is_current = true AND ea.is_deleted = fals... | 错误: column i.inspector_id does not exist
+[executive-cockpit] management-performance error: error: column i.inspector_id does not exist
+    at F:\hse-fix07-test\worktrees\fix07\server\node_modules\pg-pool\index.js:45:11
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at async Object.managementPerformance (F:\hse-production-acceleration-03\worktrees\go-live-acceleration-03\server\services\executiveCockpitService.js:911:29)
+    at async run (F:\hse-production-acceleration-03\worktrees\go-live-acceleration-03\server\controllers\executiveCockpitController.js:22:23) {
+  length: 113,
+  severity: 'ERROR',
+  code: '42703',
+  detail: undefined,
+  hint: undefined,
+  position: '617',
+  internalPosition: undefined,
+  internalQuery: undefined,
+  where: undefined,
+  schema: undefined,
+  table: undefined,
+  column: undefined,
+  dataType: undefined,
+  constraint: undefined,
+  file: 'parse_relation.c',
+  line: '3721',
+  routine: 'errorMissingColumn'
+}
+[慢查询] 573ms | SELECT 1 FROM token_blacklist WHERE token_jti = $1 LIMIT 1 | 参数: ["1875af1a-3f42-44f3-a95d-f13d401d0d17"]
+[慢查询] 620ms | SELECT id, org_name, org_type, parent_id FROM hse_org_unit 
+       WHERE is_deleted = false AND org_type IN ('department', 'operation_center', 'center') 
+       ORDER BY org_name
+[慢查询] 856ms | INSERT INTO login_attempts (username, ip_address, success) VALUES ($1, $2, $3) | 参数: ["pcfe20270102a_admin","::ffff:127.0.0.1",true]
+[慢查询] 1251ms | SELECT o.id, o.org_name, o.org_type,
+         COUNT(a.id) as accident_count,
+         COUNT(a.id) FILTER (WHERE a.level IN ('重大', '特别重大')) as major_count,
+         COALESCE(SUM(CASE a.level WHEN '轻微' THEN 1 WHEN '一般' THEN 3 WHEN '较大' THEN 6 WHEN '重大' THEN 10 WHEN '特别重大' THEN 15 ELSE 1 END), 0) as weighted_index,
+         COUNT(DISTINCT e.id) as employee_count,
+         COUNT(DISTINCT rs.employee_id) FILTER (WHERE rs.risk_level IN ('重大', '较高')) as high_risk_count
+       FROM hse_org_unit o
+      ... | 参数: ["2027-01-01","2027-12-31","2027-01-01"]
+[慢查询] 1082ms | SELECT TO_CHAR(demerit_date, 'YYYY-MM') as month,
+         COUNT(*) as record_count,
+         COALESCE(SUM(demerit_points), 0) as total_points,
+         COUNT(DISTINCT employee_id) as driver_count
+       FROM license_demerit_records
+       WHERE is_deleted = false AND demerit_date >= $1
+       GROUP BY month
+       ORDER BY month | 参数: ["2022-01-02"]
+[慢查询] 789ms | SELECT id, username, role, real_name, is_active FROM users WHERE id = $1 | 参数: [10]
+[慢查询] 676ms | SELECT o.id as org_id,
+         COUNT(a.id) as accident_count,
+         COUNT(a.id) FILTER (WHERE a.level IN ('重大', '特别重大')) as major_count,
+         COALESCE(SUM(CASE a.level WHEN '轻微' THEN 1 WHEN '一般' THEN 3 WHEN '较大' THEN 6 WHEN '重大' THEN 10 WHEN '特别重大' THEN 15 ELSE 1 END), 0) as weighted_index
+       FROM hse_org_unit o
+       LEFT JOIN employee_assignment ea ON ea.org_unit_id = o.id AND ea.is_current = true AND ea.is_deleted = false
+       LEFT JOIN employee e ON e.id = ea.employee_id AND e... | 参数: ["2027-01-01","2027-12-31"]
+[查询错误] 518ms | SELECT rs.employee_id, e.name AS employee_name, e.employee_code,
+         p.name as position_name,
+         o.org_name as dept_name,
+         rs.total_score,
+         rs.risk_level,
+         rs.risk_level_code
+       FROM hse_employee_risk_snapshot rs
+       LEFT JOIN employee e ON e.id = rs.employee_id AND e.is_deleted = false
+       LEFT JOIN employee_assignment ea ON ea.employee_id = e.id AND ea.is_current = true AND ea.is_deleted = false
+       LEFT JOIN position p ON p.id = ea.position_id A... | 错误: column rs.risk_level_code does not exist
+[executive-cockpit] major-risk-warning error: error: column rs.risk_level_code does not exist
+    at F:\hse-fix07-test\worktrees\fix07\server\node_modules\pg-pool\index.js:45:11
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at async Object.majorRiskWarning (F:\hse-production-acceleration-03\worktrees\go-live-acceleration-03\server\services\executiveCockpitService.js:787:37)
+    at async run (F:\hse-production-acceleration-03\worktrees\go-live-acceleration-03\server\controllers\executiveCockpitController.js:22:23) {
+  length: 117,
+  severity: 'ERROR',
+  code: '42703',
+  detail: undefined,
+  hint: undefined,
+  position: '192',
+  internalPosition: undefined,
+  internalQuery: undefined,
+  where: undefined,
+  schema: undefined,
+  table: undefined,
+  column: undefined,
+  dataType: undefined,
+  constraint: undefined,
+  file: 'parse_relation.c',
+  line: '3721',
+  routine: 'errorMissingColumn'
+}
+[查询错误] 908ms | SELECT EXTRACT(YEAR FROM accident_date)::int as year,
+         EXTRACT(QUARTER FROM accident_date)::int as quarter,
+         CONCAT(EXTRACT(YEAR FROM accident_date)::int, '-Q', EXTRACT(QUARTER FROM accident_date)::int) as period,
+         COUNT(*) as accident_count,
+         COUNT(*) FILTER (WHERE level IN ('重大', '特别重大')) as major_count,
+         COALESCE(SUM(CASE level WHEN '轻微' THEN 1 WHEN '一般' THEN 3 WHEN '较大' THEN 6 WHEN '重大' THEN 10 WHEN '特别重大' THEN 15 ELSE 1 END), 0) as weighted_index
+    ... | 错误: column "accidents.accident_date" must appear in the GROUP BY clause or be used in an aggregate function
+[executive-cockpit] risk-trend error: error: column "accidents.accident_date" must appear in the GROUP BY clause or be used in an aggregate function
+    at F:\hse-fix07-test\worktrees\fix07\server\node_modules\pg-pool\index.js:45:11
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at async Object.riskTrend (F:\hse-production-acceleration-03\worktrees\go-live-acceleration-03\server\services\executiveCockpitService.js:496:27)
+    at async run (F:\hse-production-acceleration-03\worktrees\go-live-acceleration-03\server\controllers\executiveCockpitController.js:22:23) {
+  length: 186,
+  severity: 'ERROR',
+  code: '42803',
+  detail: undefined,
+  hint: undefined,
+  position: '26',
+  internalPosition: undefined,
+  internalQuery: undefined,
+  where: undefined,
+  schema: undefined,
+  table: undefined,
+  column: undefined,
+  dataType: undefined,
+  constraint: undefined,
+  file: 'parse_agg.c',
+  line: '1498',
+  routine: 'check_ungrouped_columns_walker'
+}
+[慢查询] 1134ms | SELECT o.id as org_id,
+         COUNT(v.id) as violation_count,
+         COUNT(v.id) FILTER (WHERE v.violation_level = '严重') as serious_count
+       FROM hse_org_unit o
+       LEFT JOIN employee_assignment ea ON ea.org_unit_id = o.id AND ea.is_current = true AND ea.is_deleted = false
+       LEFT JOIN employee e ON e.id = ea.employee_id AND e.is_deleted = false
+       LEFT JOIN violation_records v ON v.violator_id = e.id AND v.is_deleted = false
+         AND v.violation_date >= $1 AND v.violation... | 参数: ["2027-01-01","2027-12-31"]
+[查询错误] 907ms | SELECT id, name, version, effective_date, expiry_date, status
+         FROM objective_contract_version
+         WHERE is_deleted = false AND effective_date <= $1 AND expiry_date >= $2
+         ORDER BY effective_date DESC LIMIT 1 | 错误: relation "objective_contract_version" does not exist
+[慢查询] 1040ms | UPDATE users SET last_login_at = NOW() WHERE id = $1 | 参数: [10]
+[慢查询] 503ms | SELECT o.id as org_id,
+         COUNT(DISTINCT e.id) as employee_count,
+         COUNT(DISTINCT rs.employee_id) FILTER (WHERE rs.risk_level = '重大') as major_risk,
+         COUNT(DISTINCT rs.employee_id) FILTER (WHERE rs.risk_level = '较高') as high_risk
+       FROM hse_org_unit o
+       LEFT JOIN employee_assignment ea ON ea.org_unit_id = o.id AND ea.is_current = true AND ea.is_deleted = false
+       LEFT JOIN employee e ON e.id = ea.employee_id AND e.is_deleted = false
+       LEFT JOIN hse_employ... | 参数: ["2027-01-01"]
+[查询错误] 2ms | SELECT CASE
+           WHEN p.name ILIKE '%总网格长%' THEN '总网格长'
+           WHEN p.name ILIKE '%一级网格长%' THEN '一级网格长'
+           WHEN p.name ILIKE '%二级网格长%' THEN '二级网格长'
+           WHEN p.name ILIKE '%三级网格长%' THEN '三级网格长'
+           ELSE '其他'
+         END as grid_level,
+         COUNT(DISTINCT e.id) as chief_count,
+         COUNT(DISTINCT i.id) as inspection_count
+       FROM employee e
+       LEFT JOIN employee_assignment ea ON ea.employee_id = e.id AND ea.is_current = true AND ea.is_deleted = fals... | 错误: column i.inspector_id does not exist
+[executive-cockpit] indicator-completion error: error: column i.inspector_id does not exist
+    at F:\hse-fix07-test\worktrees\fix07\server\node_modules\pg-pool\index.js:45:11
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at async Object.indicatorCompletion (F:\hse-production-acceleration-03\worktrees\go-live-acceleration-03\server\services\executiveCockpitService.js:636:29)
+    at async run (F:\hse-production-acceleration-03\worktrees\go-live-acceleration-03\server\controllers\executiveCockpitController.js:22:23) {
+  length: 113,
+  severity: 'ERROR',
+  code: '42703',
+  detail: undefined,
+  hint: undefined,
+  position: '617',
+  internalPosition: undefined,
+  internalQuery: undefined,
+  where: undefined,
+  schema: undefined,
+  table: undefined,
+  column: undefined,
+  dataType: undefined,
+  constraint: undefined,
+  file: 'parse_relation.c',
+  line: '3721',
+  routine: 'errorMissingColumn'
+}
+[慢查询] 682ms | SELECT id, contract_no, title, version, status, contract_type, period_year,
+              org_unit_id, department, township, effective_date, created_at
+       FROM hse_target_contracts
+       WHERE is_deleted=false AND status='signed'
+         AND period_year=$1 AND contract_type = ANY($2::varchar[])
+       ORDER BY (contract_type='company_level') DESC, effective_date DESC NULLS LAST, created_at DESC
+       LIMIT 1 | 参数: [2027,["company_level","department_level","township_level","team_level"]]
+[慢查询] 869ms | SELECT org_type, COUNT(*) AS n FROM hse_org_unit WHERE is_deleted = false GROUP BY 1 ORDER BY 1
+[慢查询] 684ms | SELECT id, username, password_hash, real_name, role, department, phone, email, avatar, is_active FROM users WHERE username = $1 | 参数: ["pcfe20270102a_admin"]
+[查询错误] 191ms | SELECT id, township, name, result, drill_date AS _d FROM emergency_drills WHERE is_deleted = false AND drill_date >= '2027-01-01' AND drill_date <= '2027-12-31' | 错误: relation "emergency_drills" does not exist
+[bi] error: relation "emergency_drills" does not exist
+[查询错误] 345ms | SELECT v.id, v.employee_id, v.inspection_date AS _d, e.name AS employee_name
+                FROM vehicle_inspection_records v
+                LEFT JOIN v_employee_org_full e ON e.employee_id = v.employee_id
+                WHERE v.is_deleted = false AND v.inspection_date >= '2027-01-01' AND v.inspection_date <= '2027-12-31' | 错误: column v.employee_id does not exist
+[慢查询] 528ms | SELECT d.id, d.employee_id, d.inspection_date AS _d, e.name AS employee_name
+                FROM hse_driver_inspection_records d
+                LEFT JOIN v_employee_org_full e ON e.employee_id = d.employee_id
+                WHERE d.is_deleted = false AND d.inspection_date >= '2027-01-01' AND d.inspection_date <= '2027-12-31'
+[慢查询] 694ms | SELECT t.id, t.employee_id, t.training_type, t.result, t.trainer, t.training_date AS _d, e.name AS employee_name
+                FROM training_records t
+                LEFT JOIN v_employee_org_full e ON e.employee_id = t.employee_id
+                WHERE t.is_deleted = false AND t.training_date >= '2027-01-01' AND t.training_date <= '2027-12-31'
+[查询错误] 890ms | SELECT id, name, violation_type, violation_desc, violation_time AS _d FROM driver_violation WHERE is_deleted = false AND violation_time LIKE '2027-%' | 错误: relation "driver_violation" does not exist
+[查询错误] 962ms | SELECT id, name, violation_type, violation_desc, violation_time AS _d FROM driver_three_violation WHERE is_deleted = false AND violation_time LIKE '2027-%' | 错误: relation "driver_three_violation" does not exist
+[查询错误] 1036ms | SELECT id, area_team, patrol_person, check_date AS _d FROM transfer_station_check WHERE is_deleted = false AND check_date LIKE '2027-%' | 错误: operator does not exist: date ~~ unknown
+[查询错误] 1013ms | SELECT id, township, name, result, drill_date AS _d FROM emergency_drills WHERE is_deleted = false AND drill_date >= '2027-01-01' AND drill_date <= '2027-12-31' | 错误: relation "emergency_drills" does not exist
+[bi] error: relation "emergency_drills" does not exist
+[查询错误] 1248ms | SELECT id, name, violation_type, violation_desc, violation_time AS _d FROM driver_violation WHERE is_deleted = false AND violation_time LIKE '2027-%' | 错误: relation "driver_violation" does not exist
+[查询错误] 1328ms | SELECT id, name, violation_type, violation_desc, violation_time AS _d FROM driver_three_violation WHERE is_deleted = false AND violation_time LIKE '2027-%' | 错误: relation "driver_three_violation" does not exist
+[查询错误] 1620ms | SELECT v.id, v.employee_id, v.inspection_date AS _d, e.name AS employee_name
+                FROM vehicle_inspection_records v
+                LEFT JOIN v_employee_org_full e ON e.employee_id = v.employee_id
+                WHERE v.is_deleted = false AND v.inspection_date >= '2027-01-01' AND v.inspection_date <= '2027-12-31' | 错误: column v.employee_id does not exist
+[慢查询] 1697ms | SELECT id, employee_id, employee_name, demerit_date AS _d FROM license_demerit_records WHERE is_deleted = false AND demerit_date >= '2027-01-01' AND demerit_date <= '2027-12-31'
+[慢查询] 1897ms | SELECT 1 FROM token_blacklist WHERE token_jti = $1 LIMIT 1 | 参数: ["1875af1a-3f42-44f3-a95d-f13d401d0d17"]
+[慢查询] 1903ms | SELECT id, name, area, responsible_person_id, responsible_person FROM risk_sources WHERE is_deleted = false
+[慢查询] 2002ms | SELECT id, description, finder_id, responsible_id, hazard_date AS _d FROM hazards WHERE is_deleted = false AND hazard_date >= '2027-01-01' AND hazard_date <= '2027-12-31'
+[慢查询] 2147ms | SELECT d.id, d.employee_id, d.inspection_date AS _d, e.name AS employee_name
+                FROM hse_driver_inspection_records d
+                LEFT JOIN v_employee_org_full e ON e.employee_id = d.employee_id
+                WHERE d.is_deleted = false AND d.inspection_date >= '2027-01-01' AND d.inspection_date <= '2027-12-31'
+[慢查询] 2411ms | SELECT t.id, t.employee_id, t.training_type, t.result, t.trainer, t.training_date AS _d, e.name AS employee_name
+                FROM training_records t
+                LEFT JOIN v_employee_org_full e ON e.employee_id = t.employee_id
+                WHERE t.is_deleted = false AND t.training_date >= '2027-01-01' AND t.training_date <= '2027-12-31'
+[查询错误] 2413ms | SELECT id, area_team, patrol_person, check_date AS _d FROM transfer_station_check WHERE is_deleted = false AND check_date LIKE '2027-%' | 错误: operator does not exist: date ~~ unknown
+[慢查询] 2586ms | SELECT id, name, area, responsible_person_id, responsible_person FROM risk_sources WHERE is_deleted = false
+[慢查询] 2711ms | SELECT id, description, finder_id, responsible_id, hazard_date AS _d FROM hazards WHERE is_deleted = false AND hazard_date >= '2027-01-01' AND hazard_date <= '2027-12-31'
+[慢查询] 836ms | SELECT id, username, role, real_name, is_active FROM users WHERE id = $1 | 参数: [10]
+[查询错误] 3ms | SELECT id, township, name FROM emergency_drills WHERE is_deleted = false AND drill_date >= '2027-01-01' AND drill_date <= '2027-12-31' | 错误: relation "emergency_drills" does not exist
+[bi] error: relation "emergency_drills" does not exist
+[查询错误] 1ms | SELECT rlc.level_code, rlc.level_name, rlc.color_code,
+              COUNT(DISTINCT s.employee_id) as count
+       FROM risk_level_config rlc
+       LEFT JOIN hse_employee_risk_snapshot s
+         ON s.risk_level = rlc.level_code AND s.is_deleted = false
+         AND s.snapshot_date = $1
+       LEFT JOIN employee_assignment ea
+         ON ea.employee_id = s.employee_id AND ea.is_current = true AND ea.is_deleted = false
+       LEFT JOIN position p ON p.id = ea.position_id AND p.is_deleted = false... | 错误: column rlc.color_code does not exist
+Driver risk overview error: error: column rlc.color_code does not exist
+    at F:\hse-fix07-test\worktrees\fix07\server\node_modules\pg-pool\index.js:45:11
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at async F:\hse-production-acceleration-03\worktrees\go-live-acceleration-03\server\routes\hse-driver-risk-center.js:44:37 {
+  length: 112,
+  severity: 'ERROR',
+  code: '42703',
+  detail: undefined,
+  hint: undefined,
+  position: '40',
+  internalPosition: undefined,
+  internalQuery: undefined,
+  where: undefined,
+  schema: undefined,
+  table: undefined,
+  column: undefined,
+  dataType: undefined,
+  constraint: undefined,
+  file: 'parse_relation.c',
+  line: '3721',
+  routine: 'errorMissingColumn'
+}
+[慢查询] 592ms | SELECT COUNT(DISTINCT e.id) as cnt
+       FROM employee e
+       JOIN employee_assignment ea ON ea.employee_id = e.id AND ea.is_current = true AND ea.is_deleted = false
+       LEFT JOIN position p ON p.id = ea.position_id AND p.is_deleted = false
+       LEFT JOIN hse_org_unit o ON o.id = ea.org_unit_id AND o.is_deleted = false
+       LEFT JOIN hse_operation_unit ou ON ou.id = ea.operation_unit_id AND ou.is_deleted = false
+       LEFT JOIN hse_employee_risk_snapshot snap
+         ON snap.employee...
+[慢查询] 692ms | SELECT COUNT(DISTINCT a.personnel_id) as accident_driver_count,
+              COUNT(*) as accident_total_count,
+              COUNT(*) FILTER (WHERE a.responsibility_level = '责任') as responsible_count,
+              COALESCE(SUM(CASE WHEN a.responsibility_level = '责任' THEN 1 ELSE 0 END), 0) as responsibility_ratio
+       FROM accidents a
+       WHERE a.is_deleted = false AND a.accident_type = '交通事故'
+         AND a.personnel_id IN (
+           SELECT e.id FROM employee e
+           JOIN employee_...
+[慢查询] 691ms | SELECT e.id as employee_id, e.name, e.employee_code, p.name as position_name,
+              COALESCE(SUM(lr.demerit_points), 0) as total_points,
+              COUNT(*) as demerit_count
+       FROM license_demerit_records lr
+       JOIN employee e ON e.id = lr.employee_id AND e.is_deleted = false
+       LEFT JOIN employee_assignment ea
+         ON ea.employee_id = e.id AND ea.is_current = true AND ea.is_deleted = false
+       LEFT JOIN position p ON p.id = ea.position_id AND p.is_deleted = false
+... | 参数: ["2022-01-02"]
+[查询错误] 2ms | SELECT DISTINCT
+         e.id as employee_id, e.employee_code, e.name, e.gender,
+         o.org_name, ou.unit_name, ou.unit_type,
+         p.name as position_name,
+         snap.total_score, snap.risk_level,
+         rlc.level_name as risk_level_name, rlc.color_code,
+         lr_d.total_demerit_points,
+         lr_d.demerit_count,
+         a_c.accident_count,
+         COALESCE(snap.total_score, 100) as sort_score
+       FROM employee e
+       JOIN employee_assignment ea ON ea.employee_id = e.id ... | 错误: column rlc.is_deleted does not exist
+Driver list error: error: column rlc.is_deleted does not exist
+    at F:\hse-fix07-test\worktrees\fix07\server\node_modules\pg-pool\index.js:45:11
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at async F:\hse-production-acceleration-03\worktrees\go-live-acceleration-03\server\routes\hse-driver-risk-center.js:214:24 {
+  length: 114,
+  severity: 'ERROR',
+  code: '42703',
+  detail: undefined,
+  hint: undefined,
+  position: '1120',
+  internalPosition: undefined,
+  internalQuery: undefined,
+  where: undefined,
+  schema: undefined,
+  table: undefined,
+  column: undefined,
+  dataType: undefined,
+  constraint: undefined,
+  file: 'parse_relation.c',
+  line: '3721',
+  routine: 'errorMissingColumn'
+}
+[查询错误] 1ms | 
+    SELECT
+      ev.name, ev.gender, ev.age, ev.employee_id,
+      COALESCE(emp.id_card, inj.id_card, ev.id_card) AS id_card,
+      ev.org_name AS department, ev.position_name AS position,
+      ev.start_date AS entry_date,
+      COALESCE(emp.personnel_id, inj.personnel_id) AS personnel_id,
+      emp.id AS emp_id, emp.policy_no AS emp_policy_no,
+      emp.start_date AS emp_start_date, emp.expire_date AS emp_expire_date,
+      emp.is_current AS emp_is_current,
+      emp.premium AS emp_premium, e... | 错误: column emp.id_card does not exist
+[查询错误] 1ms | SELECT COUNT(*)::int AS total FROM fire_equipment | 错误: relation "fire_equipment" does not exist
+[fireEquipmentList] relation "fire_equipment" does not exist
+[查询错误] 1ms | SELECT d.id, d.dept_code, d.name, d.short_name, d.parent_id, d.level, d.path, d.township,
+            d.manager_id, d.safety_manager_id, d.headcount, d.sort_order, d.status, d.description,
+            d.org_unit_id
+     FROM department d
+     WHERE d.is_deleted = false AND d.status = 'active'
+       AND d.name ~ '(一|二|三|四|五|六|七|八|九|十)班$|^车队$|^片区$|.*片区$'
+     ORDER BY d.sort_order ASC, d.id ASC | 错误: column d.org_unit_id does not exist
+[查询错误] 0ms | SELECT * FROM hse_material_price
+       WHERE is_deleted = false
+       ORDER BY category, id | 错误: relation "hse_material_price" does not exist
+[MaterialPrice] 列表查询失败: relation "hse_material_price" does not exist
+[查询错误] 1ms | SELECT
+        COALESCE(NULLIF(MAX(annual_plan_total), 0), 0)::numeric AS apt,
+        COALESCE(SUM(plan_total), 0)::numeric AS pt,
+        COALESCE(SUM(actual_total), 0)::numeric AS at,
+        COALESCE(SUM(actual_expenditure_total), 0)::numeric AS aet,
+        COALESCE(SUM(CASE WHEN COALESCE(spent_amount, 0) > 0 THEN spent_amount / 10000.0 ELSE COALESCE(actual_quantity * actual_unit_price, 0) END), 0)::numeric AS st
+      FROM hse_safety_budget WHERE is_deleted=false AND budget_year=$1 | 错误: column "annual_plan_total" does not exist
+[查询错误] 1ms | SELECT * FROM hse_material_price
+       WHERE is_deleted = false
+       ORDER BY category, id | 错误: relation "hse_material_price" does not exist
+[MaterialPrice] 列表查询失败: relation "hse_material_price" does not exist
+[查询错误] 1ms | SELECT * FROM hse_material_price
+       WHERE is_deleted = false
+       ORDER BY category, id | 错误: relation "hse_material_price" does not exist
+[MaterialPrice] 列表查询失败: relation "hse_material_price" does not exist
+[查询错误] 1ms | SELECT ev.employee_id AS id, ev.employee_code, ev.name,
+            e.gender,
+            CASE WHEN e.birth_date IS NOT NULL THEN EXTRACT(YEAR FROM AGE(e.birth_date))::int END AS age,
+            ea.org_unit_id,
+            ev.org_name, ev.org_type,
+            ev.org_code,
+            ev.operation_unit_id,
+            ev.unit_name,
+            ev.unit_type,
+            COALESCE(ea.dept_name, ev.org_name) AS dept_name,
+            ea.position_id,
+            ev.position_name,
+            ev.posi... | 错误: column e.roster_department does not exist
+[查询错误] 0ms | SELECT COUNT(*)::int AS total FROM driver_violation WHERE is_deleted = false | 错误: relation "driver_violation" does not exist
+[driverViolationList] relation "driver_violation" does not exist
+[查询错误] 0ms | SELECT COUNT(*)::int AS total FROM driver_monthly WHERE is_deleted = false | 错误: relation "driver_monthly" does not exist
+[driverMonthlyList] relation "driver_monthly" does not exist
+[查询错误] 1ms | SELECT ev.employee_id AS id, ev.employee_code, ev.name,
+            e.gender,
+            CASE WHEN e.birth_date IS NOT NULL THEN EXTRACT(YEAR FROM AGE(e.birth_date))::int END AS age,
+            ea.org_unit_id,
+            ev.org_name, ev.org_type,
+            ev.org_code,
+            ev.operation_unit_id,
+            ev.unit_name,
+            ev.unit_type,
+            COALESCE(ea.dept_name, ev.org_name) AS dept_name,
+            ea.position_id,
+            ev.position_name,
+            ev.posi... | 错误: column e.roster_department does not exist
+[查询错误] 2ms | SELECT ev.employee_id AS id, ev.employee_code, ev.name,
+            e.gender,
+            CASE WHEN e.birth_date IS NOT NULL THEN EXTRACT(YEAR FROM AGE(e.birth_date))::int END AS age,
+            ea.org_unit_id,
+            ev.org_name, ev.org_type,
+            ev.org_code,
+            ev.operation_unit_id,
+            ev.unit_name,
+            ev.unit_type,
+            COALESCE(ea.dept_name, ev.org_name) AS dept_name,
+            ea.position_id,
+            ev.position_name,
+            ev.posi... | 错误: column e.roster_department does not exist
+[查询错误] 1ms | SELECT COUNT(*)::int AS total FROM fire_equipment | 错误: relation "fire_equipment" does not exist
+[fireEquipmentList] relation "fire_equipment" does not exist
+[查询错误] 1ms | SELECT d.id, d.dept_code, d.name, d.short_name, d.parent_id, d.level, d.path, d.township,
+            d.manager_id, d.safety_manager_id, d.headcount, d.sort_order, d.status, d.description,
+            d.org_unit_id
+     FROM department d
+     WHERE d.is_deleted = false AND d.status = 'active'
+       AND d.name ~ '(一|二|三|四|五|六|七|八|九|十)班$|^车队$|^片区$|.*片区$'
+     ORDER BY d.sort_order ASC, d.id ASC | 错误: column d.org_unit_id does not exist
+[查询错误] 1ms | SELECT * FROM hse_material_price
+       WHERE is_deleted = false
+       ORDER BY category, id | 错误: relation "hse_material_price" does not exist
+[MaterialPrice] 列表查询失败: relation "hse_material_price" does not exist
+[查询错误] 1ms | SELECT
+        COALESCE(NULLIF(MAX(annual_plan_total), 0), 0)::numeric AS apt,
+        COALESCE(SUM(plan_total), 0)::numeric AS pt,
+        COALESCE(SUM(actual_total), 0)::numeric AS at,
+        COALESCE(SUM(actual_expenditure_total), 0)::numeric AS aet,
+        COALESCE(SUM(CASE WHEN COALESCE(spent_amount, 0) > 0 THEN spent_amount / 10000.0 ELSE COALESCE(actual_quantity * actual_unit_price, 0) END), 0)::numeric AS st
+      FROM hse_safety_budget WHERE is_deleted=false AND budget_year=$1 | 错误: column "annual_plan_total" does not exist
+[查询错误] 1ms | SELECT * FROM hse_material_price
+       WHERE is_deleted = false
+       ORDER BY category, id | 错误: relation "hse_material_price" does not exist
+[MaterialPrice] 列表查询失败: relation "hse_material_price" does not exist
+[查询错误] 1ms | SELECT * FROM hse_material_price
+       WHERE is_deleted = false
+       ORDER BY category, id | 错误: relation "hse_material_price" does not exist
+[MaterialPrice] 列表查询失败: relation "hse_material_price" does not exist
+[查询错误] 0ms | SELECT ev.employee_id AS id, ev.employee_code, ev.name,
+            e.gender,
+            CASE WHEN e.birth_date IS NOT NULL THEN EXTRACT(YEAR FROM AGE(e.birth_date))::int END AS age,
+            ea.org_unit_id,
+            ev.org_name, ev.org_type,
+            ev.org_code,
+            ev.operation_unit_id,
+            ev.unit_name,
+            ev.unit_type,
+            COALESCE(ea.dept_name, ev.org_name) AS dept_name,
+            ea.position_id,
+            ev.position_name,
+            ev.posi... | 错误: column e.roster_department does not exist
+[查询错误] 1ms | SELECT COUNT(*)::int AS total FROM driver_violation WHERE is_deleted = false | 错误: relation "driver_violation" does not exist
+[driverViolationList] relation "driver_violation" does not exist
+[查询错误] 0ms | SELECT COUNT(*)::int AS total FROM driver_monthly WHERE is_deleted = false | 错误: relation "driver_monthly" does not exist
+[driverMonthlyList] relation "driver_monthly" does not exist
+[查询错误] 1ms | SELECT ev.employee_id AS id, ev.employee_code, ev.name,
+            e.gender,
+            CASE WHEN e.birth_date IS NOT NULL THEN EXTRACT(YEAR FROM AGE(e.birth_date))::int END AS age,
+            ea.org_unit_id,
+            ev.org_name, ev.org_type,
+            ev.org_code,
+            ev.operation_unit_id,
+            ev.unit_name,
+            ev.unit_type,
+            COALESCE(ea.dept_name, ev.org_name) AS dept_name,
+            ea.position_id,
+            ev.position_name,
+            ev.posi... | 错误: column e.roster_department does not exist
+[查询错误] 1ms | SELECT ev.employee_id AS id, ev.employee_code, ev.name,
+            e.gender,
+            CASE WHEN e.birth_date IS NOT NULL THEN EXTRACT(YEAR FROM AGE(e.birth_date))::int END AS age,
+            ea.org_unit_id,
+            ev.org_name, ev.org_type,
+            ev.org_code,
+            ev.operation_unit_id,
+            ev.unit_name,
+            ev.unit_type,
+            COALESCE(ea.dept_name, ev.org_name) AS dept_name,
+            ea.position_id,
+            ev.position_name,
+            ev.posi... | 错误: column e.roster_department does not exist
+[查询错误] 1ms | SELECT COUNT(*)::int AS total FROM fire_equipment | 错误: relation "fire_equipment" does not exist
+[fireEquipmentList] relation "fire_equipment" does not exist
+[查询错误] 1ms | SELECT d.id, d.dept_code, d.name, d.short_name, d.parent_id, d.level, d.path, d.township,
+            d.manager_id, d.safety_manager_id, d.headcount, d.sort_order, d.status, d.description,
+            d.org_unit_id
+     FROM department d
+     WHERE d.is_deleted = false AND d.status = 'active'
+       AND d.name ~ '(一|二|三|四|五|六|七|八|九|十)班$|^车队$|^片区$|.*片区$'
+     ORDER BY d.sort_order ASC, d.id ASC | 错误: column d.org_unit_id does not exist
+[查询错误] 0ms | SELECT * FROM hse_material_price
+       WHERE is_deleted = false
+       ORDER BY category, id | 错误: relation "hse_material_price" does not exist
+[MaterialPrice] 列表查询失败: relation "hse_material_price" does not exist
+[查询错误] 2ms | SELECT
+        COALESCE(NULLIF(MAX(annual_plan_total), 0), 0)::numeric AS apt,
+        COALESCE(SUM(plan_total), 0)::numeric AS pt,
+        COALESCE(SUM(actual_total), 0)::numeric AS at,
+        COALESCE(SUM(actual_expenditure_total), 0)::numeric AS aet,
+        COALESCE(SUM(CASE WHEN COALESCE(spent_amount, 0) > 0 THEN spent_amount / 10000.0 ELSE COALESCE(actual_quantity * actual_unit_price, 0) END), 0)::numeric AS st
+      FROM hse_safety_budget WHERE is_deleted=false AND budget_year=$1 | 错误: column "annual_plan_total" does not exist
+[查询错误] 1ms | SELECT * FROM hse_material_price
+       WHERE is_deleted = false
+       ORDER BY category, id | 错误: relation "hse_material_price" does not exist
+[MaterialPrice] 列表查询失败: relation "hse_material_price" does not exist
+[慢查询] 509ms | SELECT dept, COUNT(*)::int AS count FROM training_records WHERE is_deleted = false AND dept IS NOT NULL AND dept <> '' GROUP BY dept ORDER BY count DESC
+[慢查询] 523ms | SELECT to_char(training_date, 'YYYY-MM') AS month, COUNT(*)::int AS count FROM training_records WHERE is_deleted = false AND training_date IS NOT NULL GROUP BY 1 ORDER BY 1 DESC LIMIT 12
+[慢查询] 554ms | SELECT COALESCE(SUM(duration_minutes), 0)::int AS total_minutes FROM training_records WHERE is_deleted = false
+[慢查询] 591ms | 
+      SELECT COUNT(*)::int AS c FROM (
+        SELECT DISTINCT
+          COALESCE(training_plan_id, 0) AS plan_key,
+          employee_id,
+          CASE WHEN training_plan_id IS NULL THEN COALESCE(training_date::text, '') ELSE '' END AS day_key,
+          CASE WHEN training_plan_id IS NULL THEN COALESCE(training_type, '') ELSE '' END AS type_key
+        FROM training_records
+        WHERE is_deleted = false AND employee_id IS NOT NULL
+      ) t
+    
+[查询错误] 2ms | SELECT COUNT(*)::int AS total FROM fire_equipment | 错误: relation "fire_equipment" does not exist
+[fireEquipmentList] relation "fire_equipment" does not exist
+[查询错误] 1ms | SELECT d.id, d.dept_code, d.name, d.short_name, d.parent_id, d.level, d.path, d.township,
+            d.manager_id, d.safety_manager_id, d.headcount, d.sort_order, d.status, d.description,
+            d.org_unit_id
+     FROM department d
+     WHERE d.is_deleted = false AND d.status = 'active'
+       AND d.name ~ '(一|二|三|四|五|六|七|八|九|十)班$|^车队$|^片区$|.*片区$'
+     ORDER BY d.sort_order ASC, d.id ASC | 错误: column d.org_unit_id does not exist
+[查询错误] 0ms | SELECT * FROM hse_material_price
+       WHERE is_deleted = false
+       ORDER BY category, id | 错误: relation "hse_material_price" does not exist
+[MaterialPrice] 列表查询失败: relation "hse_material_price" does not exist
+[查询错误] 1ms | SELECT
+        COALESCE(NULLIF(MAX(annual_plan_total), 0), 0)::numeric AS apt,
+        COALESCE(SUM(plan_total), 0)::numeric AS pt,
+        COALESCE(SUM(actual_total), 0)::numeric AS at,
+        COALESCE(SUM(actual_expenditure_total), 0)::numeric AS aet,
+        COALESCE(SUM(CASE WHEN COALESCE(spent_amount, 0) > 0 THEN spent_amount / 10000.0 ELSE COALESCE(actual_quantity * actual_unit_price, 0) END), 0)::numeric AS st
+      FROM hse_safety_budget WHERE is_deleted=false AND budget_year=$1 | 错误: column "annual_plan_total" does not exist
+[查询错误] 1ms | SELECT * FROM hse_material_price
+       WHERE is_deleted = false
+       ORDER BY category, id | 错误: relation "hse_material_price" does not exist
+[MaterialPrice] 列表查询失败: relation "hse_material_price" does not exist
+[查询错误] 2ms | SELECT * FROM hse_material_price
+       WHERE is_deleted = false
+       ORDER BY category, id | 错误: relation "hse_material_price" does not exist
+[MaterialPrice] 列表查询失败: relation "hse_material_price" does not exist
+[查询错误] 1ms | SELECT ev.employee_id AS id, ev.employee_code, ev.name,
+            e.gender,
+            CASE WHEN e.birth_date IS NOT NULL THEN EXTRACT(YEAR FROM AGE(e.birth_date))::int END AS age,
+            ea.org_unit_id,
+            ev.org_name, ev.org_type,
+            ev.org_code,
+            ev.operation_unit_id,
+            ev.unit_name,
+            ev.unit_type,
+            COALESCE(ea.dept_name, ev.org_name) AS dept_name,
+            ea.position_id,
+            ev.position_name,
+            ev.posi... | 错误: column e.roster_department does not exist
+[查询错误] 0ms | SELECT COUNT(*)::int AS total FROM driver_violation WHERE is_deleted = false | 错误: relation "driver_violation" does not exist
+[driverViolationList] relation "driver_violation" does not exist
+[查询错误] 1ms | SELECT COUNT(*)::int AS total FROM driver_monthly WHERE is_deleted = false | 错误: relation "driver_monthly" does not exist
+[driverMonthlyList] relation "driver_monthly" does not exist
+[查询错误] 0ms | SELECT ev.employee_id AS id, ev.employee_code, ev.name,
+            e.gender,
+            CASE WHEN e.birth_date IS NOT NULL THEN EXTRACT(YEAR FROM AGE(e.birth_date))::int END AS age,
+            ea.org_unit_id,
+            ev.org_name, ev.org_type,
+            ev.org_code,
+            ev.operation_unit_id,
+            ev.unit_name,
+            ev.unit_type,
+            COALESCE(ea.dept_name, ev.org_name) AS dept_name,
+            ea.position_id,
+            ev.position_name,
+            ev.posi... | 错误: column e.roster_department does not exist
+[查询错误] 1ms | SELECT ev.employee_id AS id, ev.employee_code, ev.name,
+            e.gender,
+            CASE WHEN e.birth_date IS NOT NULL THEN EXTRACT(YEAR FROM AGE(e.birth_date))::int END AS age,
+            ea.org_unit_id,
+            ev.org_name, ev.org_type,
+            ev.org_code,
+            ev.operation_unit_id,
+            ev.unit_name,
+            ev.unit_type,
+            COALESCE(ea.dept_name, ev.org_name) AS dept_name,
+            ea.position_id,
+            ev.position_name,
+            ev.posi... | 错误: column e.roster_department does not exist
+[查询错误] 1ms | SELECT ev.employee_id AS id, ev.employee_code, ev.name,
+            e.gender,
+            CASE WHEN e.birth_date IS NOT NULL THEN EXTRACT(YEAR FROM AGE(e.birth_date))::int END AS age,
+            ea.org_unit_id,
+            ev.org_name, ev.org_type,
+            ev.org_code,
+            ev.operation_unit_id,
+            ev.unit_name,
+            ev.unit_type,
+            COALESCE(ea.dept_name, ev.org_name) AS dept_name,
+            ea.position_id,
+            ev.position_name,
+            ev.posi... | 错误: column e.roster_department does not exist
+[查询错误] 0ms | SELECT d.id, d.dept_code, d.name, d.short_name, d.parent_id, d.level, d.path, d.township,
+            d.manager_id, d.safety_manager_id, d.headcount, d.sort_order, d.status, d.description,
+            d.org_unit_id
+     FROM department d
+     WHERE d.is_deleted = false
+       AND d.name ~ '(一|二|三|四|五|六|七|八|九|十)班$|^车队$|^片区$|.*片区$'
+     ORDER BY d.sort_order ASC, d.id ASC | 错误: column d.org_unit_id does not exist
+[查询错误] 1ms | SELECT d.id, d.dept_code, d.name, d.short_name, d.parent_id, d.level, d.path, d.township,
+            d.manager_id, d.safety_manager_id, d.headcount, d.sort_order, d.status, d.description,
+            d.org_unit_id
+     FROM department d
+     WHERE d.is_deleted = false AND d.status = 'active'
+       AND d.name ~ '(一|二|三|四|五|六|七|八|九|十)班$|^车队$|^片区$|.*片区$'
+     ORDER BY d.sort_order ASC, d.id ASC | 错误: column d.org_unit_id does not exist
+[查询错误] 0ms | SELECT d.id, d.dept_code, d.name, d.short_name, d.parent_id, d.level, d.path, d.township,
+            d.manager_id, d.safety_manager_id, d.headcount, d.sort_order, d.status, d.description,
+            d.org_unit_id
+     FROM department d
+     WHERE d.is_deleted = false
+       AND d.name ~ '(一|二|三|四|五|六|七|八|九|十)班$|^车队$|^片区$|.*片区$'
+     ORDER BY d.sort_order ASC, d.id ASC | 错误: column d.org_unit_id does not exist
+[查询错误] 1ms | SELECT d.id, d.dept_code, d.name, d.short_name, d.parent_id, d.level, d.path, d.township,
+            d.manager_id, d.safety_manager_id, d.headcount, d.sort_order, d.status, d.description,
+            d.org_unit_id
+     FROM department d
+     WHERE d.is_deleted = false AND d.status = 'active'
+       AND d.name ~ '(一|二|三|四|五|六|七|八|九|十)班$|^车队$|^片区$|.*片区$'
+     ORDER BY d.sort_order ASC, d.id ASC | 错误: column d.org_unit_id does not exist
+[查询错误] 1ms | SELECT d.id, d.dept_code, d.name, d.short_name, d.parent_id, d.level, d.path, d.township,
+            d.manager_id, d.safety_manager_id, d.headcount, d.sort_order, d.status, d.description,
+            d.org_unit_id
+     FROM department d
+     WHERE d.is_deleted = false
+       AND d.name ~ '(一|二|三|四|五|六|七|八|九|十)班$|^车队$|^片区$|.*片区$'
+     ORDER BY d.sort_order ASC, d.id ASC | 错误: column d.org_unit_id does not exist
+[查询错误] 1ms | SELECT d.id, d.dept_code, d.name, d.short_name, d.parent_id, d.level, d.path, d.township,
+            d.manager_id, d.safety_manager_id, d.headcount, d.sort_order, d.status, d.description,
+            d.org_unit_id
+     FROM department d
+     WHERE d.is_deleted = false AND d.status = 'active'
+       AND d.name ~ '(一|二|三|四|五|六|七|八|九|十)班$|^车队$|^片区$|.*片区$'
+     ORDER BY d.sort_order ASC, d.id ASC | 错误: column d.org_unit_id does not exist
+[查询错误] 1ms | SELECT d.id, d.dept_code, d.name, d.short_name, d.parent_id, d.level, d.path, d.township,
+            d.manager_id, d.safety_manager_id, d.headcount, d.sort_order, d.status, d.description,
+            d.org_unit_id
+     FROM department d
+     WHERE d.is_deleted = false AND d.status = 'active'
+       AND d.name ~ '(一|二|三|四|五|六|七|八|九|十)班$|^车队$|^片区$|.*片区$'
+     ORDER BY d.sort_order ASC, d.id ASC | 错误: column d.org_unit_id does not exist
+[查询错误] 1ms | SELECT ev.employee_id AS id, ev.employee_code, ev.name,
+            e.gender,
+            CASE WHEN e.birth_date IS NOT NULL THEN EXTRACT(YEAR FROM AGE(e.birth_date))::int END AS age,
+            ea.org_unit_id,
+            ev.org_name, ev.org_type,
+            ev.org_code,
+            ev.operation_unit_id,
+            ev.unit_name,
+            ev.unit_type,
+            COALESCE(ea.dept_name, ev.org_name) AS dept_name,
+            ea.position_id,
+            ev.position_name,
+            ev.posi... | 错误: column e.roster_department does not exist
+[查询错误] 1ms | SELECT d.id, d.dept_code, d.name, d.short_name, d.parent_id, d.level, d.path, d.township,
+            d.manager_id, d.safety_manager_id, d.headcount, d.sort_order, d.status, d.description,
+            d.org_unit_id
+     FROM department d
+     WHERE d.is_deleted = false
+       AND d.name ~ '(一|二|三|四|五|六|七|八|九|十)班$|^车队$|^片区$|.*片区$'
+     ORDER BY d.sort_order ASC, d.id ASC | 错误: column d.org_unit_id does not exist
+[查询错误] 1ms | SELECT d.id, d.dept_code, d.name, d.short_name, d.parent_id, d.level, d.path, d.township,
+            d.manager_id, d.safety_manager_id, d.headcount, d.sort_order, d.status, d.description,
+            d.org_unit_id
+     FROM department d
+     WHERE d.is_deleted = false AND d.status = 'active'
+       AND d.name ~ '(一|二|三|四|五|六|七|八|九|十)班$|^车队$|^片区$|.*片区$'
+     ORDER BY d.sort_order ASC, d.id ASC | 错误: column d.org_unit_id does not exist
+[查询错误] 1ms | SELECT d.id, d.dept_code, d.name, d.short_name, d.parent_id, d.level, d.path, d.township,
+            d.manager_id, d.safety_manager_id, d.headcount, d.sort_order, d.status, d.description,
+            d.org_unit_id
+     FROM department d
+     WHERE d.is_deleted = false
+       AND d.name ~ '(一|二|三|四|五|六|七|八|九|十)班$|^车队$|^片区$|.*片区$'
+     ORDER BY d.sort_order ASC, d.id ASC | 错误: column d.org_unit_id does not exist
+[查询错误] 1ms | SELECT d.id, d.dept_code, d.name, d.short_name, d.parent_id, d.level, d.path, d.township,
+            d.manager_id, d.safety_manager_id, d.headcount, d.sort_order, d.status, d.description,
+            d.org_unit_id
+     FROM department d
+     WHERE d.is_deleted = false AND d.status = 'active'
+       AND d.name ~ '(一|二|三|四|五|六|七|八|九|十)班$|^车队$|^片区$|.*片区$'
+     ORDER BY d.sort_order ASC, d.id ASC | 错误: column d.org_unit_id does not exist
+[查询错误] 0ms | SELECT d.id, d.dept_code, d.name, d.short_name, d.parent_id, d.level, d.path, d.township,
+            d.manager_id, d.safety_manager_id, d.headcount, d.sort_order, d.status, d.description,
+            d.org_unit_id
+     FROM department d
+     WHERE d.is_deleted = false
+       AND d.name ~ '(一|二|三|四|五|六|七|八|九|十)班$|^车队$|^片区$|.*片区$'
+     ORDER BY d.sort_order ASC, d.id ASC | 错误: column d.org_unit_id does not exist
+[查询错误] 0ms | SELECT d.id, d.dept_code, d.name, d.short_name, d.parent_id, d.level, d.path, d.township,
+            d.manager_id, d.safety_manager_id, d.headcount, d.sort_order, d.status, d.description,
+            d.org_unit_id
+     FROM department d
+     WHERE d.is_deleted = false AND d.status = 'active'
+       AND d.name ~ '(一|二|三|四|五|六|七|八|九|十)班$|^车队$|^片区$|.*片区$'
+     ORDER BY d.sort_order ASC, d.id ASC | 错误: column d.org_unit_id does not exist
+[查询错误] 1ms | SELECT d.id, d.dept_code, d.name, d.short_name, d.parent_id, d.level, d.path, d.township,
+            d.manager_id, d.safety_manager_id, d.headcount, d.sort_order, d.status, d.description,
+            d.org_unit_id
+     FROM department d
+     WHERE d.is_deleted = false AND d.status = 'active'
+       AND d.name ~ '(一|二|三|四|五|六|七|八|九|十)班$|^车队$|^片区$|.*片区$'
+     ORDER BY d.sort_order ASC, d.id ASC | 错误: column d.org_unit_id does not exist
+[Violation] hseEventSync.syncViolation 未实现，跳过事件同步（不影响三违记录本身）
+[Violation] hseEventSync.syncViolation 未实现，跳过事件同步（不影响三违记录本身）
+[查询错误] 1ms | SELECT ev.employee_id AS id, ev.employee_code, ev.name,
+            e.gender,
+            CASE WHEN e.birth_date IS NOT NULL THEN EXTRACT(YEAR FROM AGE(e.birth_date))::int END AS age,
+            ea.org_unit_id,
+            ev.org_name, ev.org_type,
+            ev.org_code,
+            ev.operation_unit_id,
+            ev.unit_name,
+            ev.unit_type,
+            COALESCE(ea.dept_name, ev.org_name) AS dept_name,
+            ea.position_id,
+            ev.position_name,
+            ev.posi... | 错误: column e.roster_department does not exist
+[查询错误] 1ms | SELECT d.id, d.dept_code, d.name, d.short_name, d.parent_id, d.level, d.path, d.township,
+            d.manager_id, d.safety_manager_id, d.headcount, d.sort_order, d.status, d.description,
+            d.org_unit_id
+     FROM department d
+     WHERE d.is_deleted = false
+       AND d.name ~ '(一|二|三|四|五|六|七|八|九|十)班$|^车队$|^片区$|.*片区$'
+     ORDER BY d.sort_order ASC, d.id ASC | 错误: column d.org_unit_id does not exist
+[查询错误] 1ms | SELECT d.id, d.dept_code, d.name, d.short_name, d.parent_id, d.level, d.path, d.township,
+            d.manager_id, d.safety_manager_id, d.headcount, d.sort_order, d.status, d.description,
+            d.org_unit_id
+     FROM department d
+     WHERE d.is_deleted = false AND d.status = 'active'
+       AND d.name ~ '(一|二|三|四|五|六|七|八|九|十)班$|^车队$|^片区$|.*片区$'
+     ORDER BY d.sort_order ASC, d.id ASC | 错误: column d.org_unit_id does not exist
+[查询错误] 0ms | SELECT d.id, d.dept_code, d.name, d.short_name, d.parent_id, d.level, d.path, d.township,
+            d.manager_id, d.safety_manager_id, d.headcount, d.sort_order, d.status, d.description,
+            d.org_unit_id
+     FROM department d
+     WHERE d.is_deleted = false
+       AND d.name ~ '(一|二|三|四|五|六|七|八|九|十)班$|^车队$|^片区$|.*片区$'
+     ORDER BY d.sort_order ASC, d.id ASC | 错误: column d.org_unit_id does not exist
+[查询错误] 1ms | SELECT d.id, d.dept_code, d.name, d.short_name, d.parent_id, d.level, d.path, d.township,
+            d.manager_id, d.safety_manager_id, d.headcount, d.sort_order, d.status, d.description,
+            d.org_unit_id
+     FROM department d
+     WHERE d.is_deleted = false
+       AND d.name ~ '(一|二|三|四|五|六|七|八|九|十)班$|^车队$|^片区$|.*片区$'
+     ORDER BY d.sort_order ASC, d.id ASC | 错误: column d.org_unit_id does not exist
+[查询错误] 1ms | SELECT d.id, d.dept_code, d.name, d.short_name, d.parent_id, d.level, d.path, d.township,
+            d.manager_id, d.safety_manager_id, d.headcount, d.sort_order, d.status, d.description,
+            d.org_unit_id
+     FROM department d
+     WHERE d.is_deleted = false
+       AND d.name ~ '(一|二|三|四|五|六|七|八|九|十)班$|^车队$|^片区$|.*片区$'
+     ORDER BY d.sort_order ASC, d.id ASC | 错误: column d.org_unit_id does not exist
+[查询错误] 1ms | SELECT d.id, d.dept_code, d.name, d.short_name, d.parent_id, d.level, d.path, d.township,
+            d.manager_id, d.safety_manager_id, d.headcount, d.sort_order, d.status, d.description,
+            d.org_unit_id
+     FROM department d
+     WHERE d.is_deleted = false AND d.status = 'active'
+       AND d.name ~ '(一|二|三|四|五|六|七|八|九|十)班$|^车队$|^片区$|.*片区$'
+     ORDER BY d.sort_order ASC, d.id ASC | 错误: column d.org_unit_id does not exist
+[慢查询] 537ms | SELECT p.id, p.position_code, p.name, p.dept_id, p.job_category, p.is_special_post,
+            p.is_safety_critical, p.safety_duties, p.sort_order, p.status,
+            d.name AS dept_name
+     FROM position p
+     LEFT JOIN department d ON p.dept_id = d.id AND d.is_deleted = false
+     WHERE p.is_deleted = false
+     ORDER BY p.sort_order ASC, p.id ASC LIMIT $1 OFFSET $2 | 参数: [20,0]
+[查询错误] 1ms | SELECT d.id, d.dept_code, d.name, d.short_name, d.parent_id, d.level, d.path, d.township,
+            d.manager_id, d.safety_manager_id, d.headcount, d.sort_order, d.status, d.description,
+            d.org_unit_id
+     FROM department d
+     WHERE d.is_deleted = false
+       AND d.name ~ '(一|二|三|四|五|六|七|八|九|十)班$|^车队$|^片区$|.*片区$'
+     ORDER BY d.sort_order ASC, d.id ASC | 错误: column d.org_unit_id does not exist
+[查询错误] 1ms | SELECT d.id, d.dept_code, d.name, d.short_name, d.parent_id, d.level, d.path, d.township,
+            d.manager_id, d.safety_manager_id, d.headcount, d.sort_order, d.status, d.description,
+            d.org_unit_id
+     FROM department d
+     WHERE d.is_deleted = false AND d.status = 'active'
+       AND d.name ~ '(一|二|三|四|五|六|七|八|九|十)班$|^车队$|^片区$|.*片区$'
+     ORDER BY d.sort_order ASC, d.id ASC | 错误: column d.org_unit_id does not exist
+[查询错误] 1ms | SELECT count(*)::int AS c 
+    FROM grid_violation_candidates c
+    JOIN grid_inspection_records g ON g.id = c.grid_record_id
+    JOIN sanwei_behavior_dict d    ON d.id = c.behavior_id WHERE c.candidate_status = $1 | 错误: relation "grid_violation_candidates" does not exist
+[grid-violation-candidates] 未捕获异常: relation "grid_violation_candidates" does not exist
+[Violation] hseEventSync.syncViolation 未实现，跳过事件同步（不影响三违记录本身）
+[查询错误] 1ms | SELECT * FROM hse_material_price
+       WHERE is_deleted = false
+       ORDER BY category, id | 错误: relation "hse_material_price" does not exist
+[MaterialPrice] 列表查询失败: relation "hse_material_price" does not exist
+[查询错误] 1ms | SELECT * FROM hse_material_price
+       WHERE is_deleted = false
+       ORDER BY category, id | 错误: relation "hse_material_price" does not exist
+[MaterialPrice] 列表查询失败: relation "hse_material_price" does not exist
+[查询错误] 0ms | SELECT * FROM hse_material_price
+       WHERE is_deleted = false
+       ORDER BY category, id | 错误: relation "hse_material_price" does not exist
+[MaterialPrice] 列表查询失败: relation "hse_material_price" does not exist

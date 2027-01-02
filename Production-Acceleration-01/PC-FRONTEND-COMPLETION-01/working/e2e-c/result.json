@@ -1,0 +1,924 @@
+{
+  "runId": "PCFEC_20270102",
+  "task": "HSE-PC-FRONTEND-COMPLETION-01 核心模块C 真实浏览器 E2E",
+  "environment": {
+    "vite": "http://127.0.0.1:5299",
+    "express": "http://127.0.0.1:5800",
+    "pg": "127.0.0.1:55437/test_pcfe_01",
+    "account": "pcfe20270102a_admin"
+  },
+  "generatedAt": "2027-01-02T13:01:40.866Z",
+  "caveats": [
+    "429 为多 worker 并发限流，本轮采集未将 429 计为产品缺陷；只读页面遇 429 已按等待重试口径处理。",
+    "隔离库业务表基本为空，多数列表为空数据；PASS 口径中只读模块要求 页面+真实 API+刷新一致；写入模块要求 浏览器操作+真实 API+PG 行+刷新可读+清理残留。",
+    "此前观测到的 /api/site-mgmt/grid-records 403 EMPLOYEE_NOT_BOUND 为测试账号未绑定员工的前置问题（已绑定种子员工 20001 后 200），不作为产品权限缺陷。"
+  ],
+  "writeFlows": {
+    "regulations": {
+      "status": "PASS",
+      "post": {
+        "method": "POST",
+        "status": 200,
+        "path": "/api/regulations",
+        "body": "{\"code\":0,\"success\":true,\"message\":\"创建成功\",\"data\":{\"id\":\"1\",\"name\":\"PCFEC_20270102-规章制度E2E\",\"category\":\"national\",\"version\":\"V1.0\",\"status\":\"active\",\"effectiveDate\":null,\"department\":\"PCFEC_20270102-归口部门\",\"remark\":\"\",\"createdAt\":\"2027-01-02T12:40:11.489Z\",\"updatedAt\":\"2027-01-02T12:40:11.489Z\",\"isDeleted\":false,\"issueDate\":\"2027-01-01T16:00:00.000Z\",\"validityPeriod\":null,\"issuer\":\"PCFEC_20270102-发布机构\",\"documentNo\":\"PCFEC_20270102-DOC-001\",\"summary\":\"PCFEC_20270102-摘要\",\"content\":\"PCFEC_20270102-正文内容\",\"title\":\"PCFEC_20270102-规章制度E2E\",\"type\":\"law\"}}"
+      },
+      "postPg": [
+        {
+          "id": "1",
+          "title": "PCFEC_20270102-规章制度E2E",
+          "document_no": "PCFEC_20270102-DOC-001",
+          "status": "active",
+          "is_deleted": false
+        }
+      ],
+      "refreshReadable": {
+        "text": true,
+        "excerpt": "Vben Admin\n安全总览\n目标职责\n制度标准\n规章制度\n风险管控\n事故管理\n隐患治理\n台账中心\n现场管理\n检查管理\n人员管理\n培训考核\n应急管理\n保险管理\n系统管理\n企业知识问答\nExcel 数据分析\n文档解析\n检查数据分析\n报告生成\n制度标准\n规章制度\n搜索\n安全总览\n规章制度\n规章制度\n\n法律法规与规章制度管理 · 服务端分页 / 导入 / 导出 / 附件 / 版本\n\n刷新\n下载模板\n导入\n导出\n新增\n制度总数\n1\n有效\n0\n修订中\n0\n草案\n0\n重置\n查询\n制度标题\n\t\n文号\n\t\n版本\n\t\n分类\n\t\n类型\n\t\n状态\n\t\n时效状态\n\t\n生效日期\n\t\nPCFEC_20270102-规章制度E2E\n\t\nPCFEC_20270102-DOC-001\n\t\nV1.0\n\t\n国家\n\t\n法律\n\t\n有效\n\t\n长期有效\n\t\n-\n\t\n操作\n查看\n编辑\n删除\n共 1 条记录\n1"
+      },
+      "cleanup": [
+        {
+          "id": "1",
+          "status": 200
+        }
+      ],
+      "residual": []
+    },
+    "risk": {
+      "status": "PASS",
+      "post": {
+        "status": 200,
+        "path": "/api/risk-control",
+        "body": "{\"code\":0,\"success\":true,\"message\":\"创建成功\",\"data\":{\"id\":\"1\",\"sourceId\":null,\"name\":\"PCFEC_20270102-风险点E2E\",\"type\":\"\",\"category\":\"\",\"location\":\"\",\"accidentType\":\"\",\"level\":\"一级\",\"measures\":\"PCFEC_20270102-管控措施\",\"emergency\":\"\",\"lat\":null,\"lng\":null,\"area\":\"PCFEC_20270102-区域\",\"sheet\":\"\",\"polygon\":[],\"status\":\"正常\",\"assessmentDate\":null,\"reviewCycle\":null,\"lastHazardCheckDate\":null,\"hazardCount\":0,\"responsibleDept\":\"\",\"responsibleDeptId\":null,\"responsiblePerson\":\"\",\"responsiblePersonId\":null,\"jobName\":\"\",\"jobType\":\"\",\"postName\":\"\",\"assessmentMethod\":\"\",\"assessmentScore\":null,\"controlMeasures\":{},\"dataPeriod\":null,\"sourceFileId\":null,\"importJobId\":null,\"rowHash\":null,\"expiryStatus\":\"permanent\",\"createdAt\":\"2027-01-02T12:58:17.535Z\",\"updatedAt\":\"2027-01-02T12:58:17.535Z\"}}"
+      },
+      "postPg": [
+        {
+          "id": "1",
+          "name": "PCFEC_20270102-风险点E2E",
+          "area": "PCFEC_20270102-区域",
+          "level": "一级",
+          "status": "正常",
+          "is_deleted": false
+        }
+      ],
+      "refreshReadable": {
+        "text": true,
+        "excerpt": "Vben Admin\n安全总览\n目标职责\n制度标准\n风险管控\n风险清单\n风险地图\n事故管理\n隐患治理\n台账中心\n现场管理\n检查管理\n人员管理\n培训考核\n应急管理\n保险管理\n系统管理\n企业知识问答\nExcel 数据分析\n文档解析\n检查数据分析\n报告生成\n风险管控\n风险清单\n搜索\n安全总览\n风险清单\n风险清单\n\n风险点清单 · 服务端分页 / 地图 / 评估 / 附件 / 导入 / 导出\n\n风险地图\n批量删除\n刷新\n下载模板\n导入\n导出\n新增\n风险总数\n1\n一级风险\n1\n临期\n0\n已过期\n0\n风险等级分布\n一级风险\n1\n二级风险\n0\n三级风险\n0\n四级风险\n0\n类型\n区域\n风险等级（多选）\n重置\n查询\n风险点名称\n\t\n类型\n\t\n类别\n\t\n等级\n\t\n责任单位\n\t\n责任对象\n\t\n区域\n\t\n坐标\n\t\n状态\n\t\n时效状态\n\t\n评估日期\n\t\nPCFEC_20270102-风险点E2E\n\t\n　\n\t\n　\n\t"
+      },
+      "cleanup": [
+        {
+          "id": "1",
+          "status": 200
+        }
+      ],
+      "residual": []
+    }
+  },
+  "interaction": {
+    "filter": {
+      "afterRequests": [
+        "GET 200 /api/regulations?page=1&pageSize=20",
+        "GET 200 /api/regulations?page=1&pageSize=20&keyword=PCFEC"
+      ],
+      "keywordParam": "/api/regulations?page=1&pageSize=20&keyword=PCFEC",
+      "rowCount": "共 0 条"
+    },
+    "export": {
+      "triggered": true,
+      "filename": "regulations_2027-01-02.csv",
+      "savedPath": "F:\\HSE-PC-FRONTEND-COMPLETION-01\\working\\e2e-c\\downloads\\regulations_2027-01-02.csv",
+      "sizeBytes": 130,
+      "ext": ".csv",
+      "nonEmpty": true
+    }
+  },
+  "finalResidual": {
+    "runId": "PCFEC_20270102",
+    "at": "2027-01-02T13:00:22.060Z",
+    "residuals": {
+      "regulations": 1,
+      "risk_sources": 1,
+      "hse_risk_objects": "ERR column \"name\" does not exist",
+      "hse_responsibility": "ERR column \"title\" does not exist",
+      "personnel_insurance": "ERR column \"insured_name\" does not exist",
+      "training_records": "ERR column \"training_name\" does not exist"
+    },
+    "totalActive": {
+      "regulations": 0,
+      "risk_sources": 0,
+      "hse_risk_objects": 0,
+      "hse_responsibility": 0,
+      "personnel_insurance": 0,
+      "training_records": 1
+    },
+    "hazardsActive": 0
+  },
+  "backendGap": {
+    "todos": [
+      {
+        "method": "GET",
+        "url": "/api/hse/todos?cadence=daily",
+        "status": 200,
+        "shape": {
+          "code": "number",
+          "success": "boolean",
+          "message": "string",
+          "data": {
+            "list": "array[4]:object",
+            "summary": "object"
+          }
+        },
+        "preview": "{\"code\":0,\"success\":true,\"message\":\"查询成功\",\"data\":{\"list\":[{\"sourceCode\":\"target_responsibility_unsigned\",\"module\":\"目标职责\",\"subBoard\":\"目标责任书管理\",\"title\":\"目标责任书未签订人员\",\"count\":5,\"link\":\"/objectives/responsibility\",\"updatedAt\":\"2027-01-02T12:27:13.148Z\",\"error\":null},{\"sourceCode\":\"insurance_uncovered\",\"module\":\"保险管理\",\"subBoard\":\"人员保险\",\"title\":\"未生成保险记录人员\",\"count\":5,\"link\":\"/insurance\",\"updatedAt\":\"2027-01-02T12:27:13.161Z\",\"error\":null},{\"sourceCode\":\"training_pending\",\"module\":\"培训管理\",\"subBoard\":\"培训档案\",\"title\":\"培训逾期未复训人员\",\"count\":5,\"link\":\"/training\",\"updatedAt\":\"2027-01-02T12:27:13.165Z\",\"error\":nu"
+      },
+      {
+        "method": "GET",
+        "url": "/api/hse/todos?cadence=weekly",
+        "status": 200,
+        "shape": {
+          "code": "number",
+          "success": "boolean",
+          "message": "string",
+          "data": {
+            "list": "array[4]:object",
+            "summary": "object"
+          }
+        },
+        "preview": "{\"code\":0,\"success\":true,\"message\":\"查询成功\",\"data\":{\"list\":[{\"sourceCode\":\"target_responsibility_unsigned\",\"module\":\"目标职责\",\"subBoard\":\"目标责任书管理\",\"title\":\"目标责任书未签订人员\",\"count\":5,\"link\":\"/objectives/responsibility\",\"updatedAt\":\"2027-01-02T12:27:13.148Z\",\"error\":null},{\"sourceCode\":\"insurance_uncovered\",\"module\":\"保险管理\",\"subBoard\":\"人员保险\",\"title\":\"未生成保险记录人员\",\"count\":5,\"link\":\"/insurance\",\"updatedAt\":\"2027-01-02T12:27:13.161Z\",\"error\":null},{\"sourceCode\":\"training_pending\",\"module\":\"培训管理\",\"subBoard\":\"培训档案\",\"title\":\"培训逾期未复训人员\",\"count\":5,\"link\":\"/training\",\"updatedAt\":\"2027-01-02T12:27:13.165Z\",\"error\":nu"
+      },
+      {
+        "method": "GET",
+        "url": "/api/hse/todos?cadence=monthly",
+        "status": 200,
+        "shape": {
+          "code": "number",
+          "success": "boolean",
+          "message": "string",
+          "data": {
+            "list": "array[4]:object",
+            "summary": "object"
+          }
+        },
+        "preview": "{\"code\":0,\"success\":true,\"message\":\"查询成功\",\"data\":{\"list\":[{\"sourceCode\":\"target_responsibility_unsigned\",\"module\":\"目标职责\",\"subBoard\":\"目标责任书管理\",\"title\":\"目标责任书未签订人员\",\"count\":5,\"link\":\"/objectives/responsibility\",\"updatedAt\":\"2027-01-02T12:27:13.148Z\",\"error\":null},{\"sourceCode\":\"insurance_uncovered\",\"module\":\"保险管理\",\"subBoard\":\"人员保险\",\"title\":\"未生成保险记录人员\",\"count\":5,\"link\":\"/insurance\",\"updatedAt\":\"2027-01-02T12:27:13.161Z\",\"error\":null},{\"sourceCode\":\"training_pending\",\"module\":\"培训管理\",\"subBoard\":\"培训档案\",\"title\":\"培训逾期未复训人员\",\"count\":5,\"link\":\"/training\",\"updatedAt\":\"2027-01-02T12:27:13.165Z\",\"error\":nu"
+      },
+      {
+        "method": "GET",
+        "url": "/api/hse/todos/plans",
+        "status": 200,
+        "shape": {
+          "code": "number",
+          "success": "boolean",
+          "message": "string",
+          "data": {
+            "list": "array[32]:object",
+            "meta": "object"
+          }
+        },
+        "preview": "{\"code\":0,\"success\":true,\"message\":\"查询成功\",\"data\":{\"list\":[{\"id\":\"10\",\"moduleCode\":\"emergency\",\"versionNo\":\"2026-09\",\"name\":\"2026-09方案\",\"periodStart\":\"2026-09-01\",\"periodEnd\":\"2026-09-30\",\"freqType\":\"month\",\"statDay\":\"月末\",\"status\":\"draft\",\"updatedAt\":\"2027-01-02 17:36:57\",\"items\":[{\"id\":\"53\",\"itemName\":\"完成率\",\"weight\":20},{\"id\":\"52\",\"itemName\":\"及时性\",\"weight\":20},{\"id\":\"51\",\"itemName\":\"整改闭环\",\"weight\":25},{\"id\":\"50\",\"itemName\":\"台账规范\",\"weight\":15},{\"id\":\"49\",\"itemName\":\"培训参与\",\"weight\":10},{\"id\":\"48\",\"itemName\":\"事故否决\",\"weight\":10}]},{\"id\":\"9\",\"moduleCode\":\"emergency\",\"versionNo\":\"2026-08\",\"name\":\"20"
+      },
+      {
+        "method": "GET",
+        "url": "/api/hse/todos/export",
+        "status": 200,
+        "shape": {
+          "code": "number",
+          "success": "boolean",
+          "message": "string",
+          "data": "null"
+        },
+        "preview": "{\"code\":-1,\"success\":false,\"message\":\"缺少 sourceCode\",\"data\":null}"
+      }
+    ],
+    "tasks": [
+      {
+        "method": "GET",
+        "url": "/api/hse/tasks",
+        "status": 200,
+        "shape": {
+          "code": "number",
+          "success": "boolean",
+          "message": "string",
+          "data": {
+            "list": "array[0]",
+            "total": "number",
+            "page": "number",
+            "size": "number"
+          }
+        },
+        "preview": "{\"code\":0,\"success\":true,\"message\":\"操作成功\",\"data\":{\"list\":[],\"total\":0,\"page\":1,\"size\":20}}"
+      },
+      {
+        "method": "GET",
+        "url": "/api/hse/tasks/pending",
+        "status": 500,
+        "shape": {
+          "code": "string",
+          "success": "boolean",
+          "message": "string",
+          "data": "null"
+        },
+        "preview": "{\"code\":\"invalid input syntax for type bigint: \\\"pending\\\"\",\"success\":false,\"message\":\"操作失败\",\"data\":null}"
+      },
+      {
+        "method": "GET",
+        "url": "/api/hse/tasks/overdue",
+        "status": 500,
+        "shape": {
+          "code": "string",
+          "success": "boolean",
+          "message": "string",
+          "data": "null"
+        },
+        "preview": "{\"code\":\"invalid input syntax for type bigint: \\\"overdue\\\"\",\"success\":false,\"message\":\"操作失败\",\"data\":null}"
+      },
+      {
+        "method": "GET",
+        "url": "/api/hse/tasks/stats/overview",
+        "status": 200,
+        "shape": {
+          "code": "number",
+          "success": "boolean",
+          "message": "string",
+          "data": {
+            "pending_count": "string",
+            "in_progress_count": "string",
+            "completed_count": "string",
+            "overdue_count": "string",
+            "rectification_count": "string",
+            "review_count": "string",
+            "training_count": "string",
+            "inspection_count": "string",
+            "total_count": "string",
+            "completion_rate": "number"
+          }
+        },
+        "preview": "{\"code\":0,\"success\":true,\"message\":\"操作成功\",\"data\":{\"pending_count\":\"0\",\"in_progress_count\":\"0\",\"completed_count\":\"0\",\"overdue_count\":\"0\",\"rectification_count\":\"0\",\"review_count\":\"0\",\"training_count\":\"0\",\"inspection_count\":\"0\",\"total_count\":\"0\",\"completion_rate\":0}}"
+      },
+      {
+        "method": "GET",
+        "url": "/api/hse/tasks/stats/ranking",
+        "status": 200,
+        "shape": {
+          "code": "number",
+          "success": "boolean",
+          "message": "string",
+          "data": "array[0]"
+        },
+        "preview": "{\"code\":0,\"success\":true,\"message\":\"操作成功\",\"data\":[]}"
+      },
+      {
+        "method": "GET",
+        "url": "/api/hse/tasks/inspection",
+        "status": 500,
+        "shape": {
+          "code": "string",
+          "success": "boolean",
+          "message": "string",
+          "data": "null"
+        },
+        "preview": "{\"code\":\"invalid input syntax for type bigint: \\\"inspection\\\"\",\"success\":false,\"message\":\"操作失败\",\"data\":null}"
+      }
+    ],
+    "reports": [
+      {
+        "method": "GET",
+        "url": "/api/hse/report/v2/list?page=1&pageSize=20",
+        "status": 200,
+        "shape": {
+          "code": "number",
+          "success": "boolean",
+          "message": "string",
+          "data": {
+            "list": "array[0]",
+            "total": "number",
+            "page": "number",
+            "pageSize": "number"
+          }
+        },
+        "preview": "{\"code\":0,\"success\":true,\"message\":\"操作成功\",\"data\":{\"list\":[],\"total\":0,\"page\":1,\"pageSize\":20}}"
+      },
+      {
+        "method": "GET",
+        "url": "/api/hse/report/v2/templates",
+        "status": 200,
+        "shape": {
+          "code": "number",
+          "success": "boolean",
+          "message": "string",
+          "data": "array[8]:object"
+        },
+        "preview": "{\"code\":0,\"success\":true,\"message\":\"操作成功\",\"data\":[{\"id\":\"1\",\"templateName\":\"安全日报模板\",\"reportType\":\"daily\",\"templateCategory\":\"statistical\",\"aiEnabled\":false,\"status\":\"active\",\"contentConfig\":{\"format\":{\"footer\":true,\"header\":true,\"watermark\":\"安全日报\"},\"sections\":[{\"name\":\"安全总体情况\",\"enabled\":true},{\"name\":\"事件情况\",\"enabled\":true},{\"name\":\"隐患情况\",\"enabled\":true},{\"name\":\"任务完成情况\",\"enabled\":true},{\"name\":\"风险情况\",\"enabled\":true},{\"name\":\"重点关注\",\"enabled\":true}]}},{\"id\":\"2\",\"templateName\":\"安全周报模板\",\"reportType\":\"weekly\",\"templateCategory\":\"statistical\",\"aiEnabled\":false,\"status\":\"active\",\"contentConfig\":{\"for"
+      },
+      {
+        "method": "GET",
+        "url": "/api/hse/report/history",
+        "status": 200,
+        "shape": {
+          "code": "number",
+          "success": "boolean",
+          "message": "string",
+          "data": {
+            "list": "array[0]",
+            "total": "number",
+            "page": "number",
+            "pageSize": "number"
+          }
+        },
+        "preview": "{\"code\":0,\"success\":true,\"message\":\"操作成功\",\"data\":{\"list\":[],\"total\":0,\"page\":1,\"pageSize\":20}}"
+      },
+      {
+        "method": "GET",
+        "url": "/api/hse/reports",
+        "status": 404,
+        "shape": {
+          "code": "number",
+          "success": "boolean",
+          "message": "string",
+          "data": "null"
+        },
+        "preview": "{\"code\":-100,\"success\":false,\"message\":\"API路径不存在: /api/hse/reports\",\"data\":null}"
+      },
+      {
+        "method": "GET",
+        "url": "/api/hse/report/v2/self-assessment/list",
+        "status": 200,
+        "shape": {
+          "code": "number",
+          "success": "boolean",
+          "message": "string",
+          "data": {
+            "list": "array[0]",
+            "total": "number",
+            "page": "number",
+            "pageSize": "number"
+          }
+        },
+        "preview": "{\"code\":0,\"success\":true,\"message\":\"操作成功\",\"data\":{\"list\":[],\"total\":0,\"page\":1,\"pageSize\":20}}"
+      }
+    ]
+  },
+  "frontendGap": {
+    "callsTodosOrTasks": "源码 grep：web-naive/src 无任何组件调用 /api/hse/todos 或 /api/hse/tasks",
+    "callsReport": "仅 views/hse/reports/index.vue + api/hse/reports.ts 调用 /hse/report/v2/*，该视图未注册路由",
+    "sidebarMenus": "侧边菜单无专属“待办/任务中心”“报表中心”；近似入口 /inspection/tasks、/inspection/plans、/company/report-generate"
+  },
+  "pages": [
+    {
+      "path": "/overview/safety-overview",
+      "label": "安全总览",
+      "status": "PASS",
+      "group": "安全总览",
+      "note": "只读；真实聚合 API 200，隐患累计 total=0 与隔离库 hazardsActive=0 一致；9 卡片渲染，无加载失败，刷新后一致。空库口径，对照快照采集时刻有效。",
+      "rows": 0,
+      "cards": 9,
+      "textLen": 1010,
+      "api": [
+        "GET 200 /api/user/info",
+        "GET 200 /api/hse/safety-overview/summary?year=2027"
+      ],
+      "apiFail": [],
+      "screenshot": "F:/HSE-PC-FRONTEND-COMPLETION-01/working/e2e-c/screenshots/overview_safety_overview.jpg"
+    },
+    {
+      "path": "/overview/bi",
+      "label": "BI数据看板",
+      "status": "PARTIAL",
+      "group": "统计分析",
+      "note": "ranking / accidents / hazards map 200；trend、map(emergencies)、overview 三个聚合 500（隔离库缺列/缺表，见 express err 日志）。页面渲染但部分聚合失败。",
+      "rows": 0,
+      "cards": 5,
+      "textLen": 381,
+      "api": [
+        "GET 200 /api/user/info",
+        "GET 500 /api/hse/bi/trend?year=2027",
+        "GET 500 /api/hse/bi/map?type=emergencies&year=2027",
+        "GET 500 /api/hse/bi/overview?year=2027",
+        "GET 200 /api/hse/bi/map?type=accidents&year=2027",
+        "GET 200 /api/hse/bi/map?type=hazards&year=2027",
+        "GET 200 /api/hse/bi/ranking?metricKey=companyChecks&top=10&year=2027"
+      ],
+      "apiFail": [
+        "GET 500 /api/hse/bi/trend?year=2027",
+        "GET 500 /api/hse/bi/map?type=emergencies&year=2027",
+        "GET 500 /api/hse/bi/overview?year=2027"
+      ],
+      "screenshot": "F:/HSE-PC-FRONTEND-COMPLETION-01/working/e2e-c/screenshots/overview_bi.jpg"
+    },
+    {
+      "path": "/overview/leader-dashboard",
+      "label": "领导视角看板",
+      "status": "PASS",
+      "group": "统计分析",
+      "note": "只读；centers 200，返回真实组织树（3 中心、12 乡镇），页面渲染。",
+      "rows": 0,
+      "cards": 3,
+      "textLen": 284,
+      "api": [
+        "GET 200 /api/user/info",
+        "GET 200 /api/hse/leader-dashboard/centers"
+      ],
+      "apiFail": [],
+      "screenshot": "F:/HSE-PC-FRONTEND-COMPLETION-01/working/e2e-c/screenshots/overview_leader_dashboard.jpg"
+    },
+    {
+      "path": "/overview/executive-cockpit",
+      "label": "领导驾驶舱(隐藏路由)",
+      "status": "PARTIAL",
+      "group": "统计分析",
+      "note": "org-ranking 200；overview / major-risk-warning / management-performance / risk-trend / indicator-completion 五个 500（隔离库缺列：i.inspector_id 等）。隐藏路由直接访问可达。",
+      "rows": 8,
+      "cards": 5,
+      "textLen": 1541,
+      "api": [
+        "GET 200 /api/user/info",
+        "GET 500 /api/hse/executive-cockpit/overview?year=2027",
+        "GET 500 /api/hse/executive-cockpit/major-risk-warning?year=2027",
+        "GET 500 /api/hse/executive-cockpit/management-performance?days=30",
+        "GET 500 /api/hse/executive-cockpit/risk-trend?year=2027",
+        "GET 200 /api/hse/executive-cockpit/org-ranking?level=department&year=2027",
+        "GET 500 /api/hse/executive-cockpit/indicator-completion?year=2027"
+      ],
+      "apiFail": [
+        "GET 500 /api/hse/executive-cockpit/overview?year=2027",
+        "GET 500 /api/hse/executive-cockpit/major-risk-warning?year=2027",
+        "GET 500 /api/hse/executive-cockpit/management-performance?days=30",
+        "GET 500 /api/hse/executive-cockpit/risk-trend?year=2027",
+        "GET 500 /api/hse/executive-cockpit/indicator-completion?year=2027"
+      ],
+      "screenshot": "F:/HSE-PC-FRONTEND-COMPLETION-01/working/e2e-c/screenshots/overview_executive_cockpit.jpg"
+    },
+    {
+      "path": "/overview/accident-analysis",
+      "label": "事故分析中心",
+      "status": "PASS",
+      "group": "统计分析",
+      "note": "只读；overview / responsible / trend / classification 四个 GET 200，空数据，页面渲染。",
+      "rows": 0,
+      "cards": 7,
+      "textLen": 614,
+      "api": [
+        "GET 200 /api/user/info",
+        "GET 200 /api/hse/accident-analysis/overview",
+        "GET 200 /api/hse/accident-analysis/responsible?page=1&pageSize=20",
+        "GET 200 /api/hse/accident-analysis/trend?period=year",
+        "GET 200 /api/hse/accident-analysis/classification"
+      ],
+      "apiFail": [],
+      "screenshot": "F:/HSE-PC-FRONTEND-COMPLETION-01/working/e2e-c/screenshots/overview_accident_analysis.jpg"
+    },
+    {
+      "path": "/overview/assessment-analysis",
+      "label": "考核分析中心",
+      "status": "PASS",
+      "group": "统计分析",
+      "note": "只读；township-ranking / goals / department-ranking / overview / deduction 五个 GET 200，目标配置与实际值真实返回。",
+      "rows": 0,
+      "cards": 7,
+      "textLen": 779,
+      "api": [
+        "GET 200 /api/user/info",
+        "GET 200 /api/hse/assessment-analysis/township-ranking",
+        "GET 200 /api/hse/assessment-analysis/goals",
+        "GET 200 /api/hse/assessment-analysis/department-ranking",
+        "GET 200 /api/hse/assessment-analysis/overview",
+        "GET 200 /api/hse/assessment-analysis/deduction"
+      ],
+      "apiFail": [],
+      "screenshot": "F:/HSE-PC-FRONTEND-COMPLETION-01/working/e2e-c/screenshots/overview_assessment_analysis.jpg"
+    },
+    {
+      "path": "/site/violation/analysis",
+      "label": "三违分析",
+      "status": "PARTIAL",
+      "group": "统计分析",
+      "note": "列表 GET /api/hse/sanwei-analysis/list 500（hse_sanwei_score_monthly 缺 is_deleted 列），列表无法加载；页面框架渲染。",
+      "rows": 0,
+      "cards": 1,
+      "textLen": 439,
+      "api": [
+        "GET 200 /api/user/info",
+        "GET 500 /api/hse/sanwei-analysis/list?page=1&page_size=500"
+      ],
+      "apiFail": [
+        "GET 500 /api/hse/sanwei-analysis/list?page=1&page_size=500"
+      ],
+      "screenshot": "F:/HSE-PC-FRONTEND-COMPLETION-01/working/e2e-c/screenshots/site_violation_analysis.jpg"
+    },
+    {
+      "path": "/risk/list",
+      "label": "风险清单",
+      "status": "PASS",
+      "group": "业务模块-风险管控",
+      "note": "完整写入链路：POST /api/risk-control 200 → risk_sources id=1 → 刷新/关键词搜索可读 → DELETE 200 → 活动残留 0；列表 GET 200。",
+      "rows": 0,
+      "cards": 9,
+      "textLen": 399,
+      "api": [
+        "GET 200 /api/user/info",
+        "GET 200 /api/risk-control?page=1&pageSize=20",
+        "GET 200 /api/risk-control/stats/all"
+      ],
+      "apiFail": [],
+      "screenshot": "F:/HSE-PC-FRONTEND-COMPLETION-01/working/e2e-c/screenshots/risk_list.jpg"
+    },
+    {
+      "path": "/standards/regulations",
+      "label": "规章制度",
+      "status": "PASS",
+      "group": "业务模块-制度标准",
+      "note": "完整写入链路：POST /api/regulations 200 → regulations id=1 → 刷新/搜索可读 → DELETE 200 → 活动残留 0；筛选 GET 带 keyword=PCFEC 捕获；导出真实浏览器下载 CSV 130B 非空。",
+      "rows": 0,
+      "cards": 5,
+      "textLen": 316,
+      "api": [
+        "GET 200 /api/user/info",
+        "GET 200 /api/regulations?page=1&pageSize=20",
+        "GET 200 /api/regulations/stats"
+      ],
+      "apiFail": [],
+      "screenshot": "F:/HSE-PC-FRONTEND-COMPLETION-01/working/e2e-c/screenshots/standards_regulations.jpg"
+    },
+    {
+      "path": "/site/transfer-stations",
+      "label": "转运站管理",
+      "status": "PARTIAL",
+      "group": "业务模块-现场管理",
+      "note": "列表 GET /api/transfer-stations 200 空数据；源码含新增/编辑/删除弹窗与 POST /api/transfer-stations，本轮未驱动表单写入。",
+      "rows": 0,
+      "cards": 1,
+      "textLen": 350,
+      "api": [
+        "GET 200 /api/user/info",
+        "GET 200 /api/transfer-stations?page=1&pageSize=200"
+      ],
+      "apiFail": [],
+      "screenshot": "F:/HSE-PC-FRONTEND-COMPLETION-01/working/e2e-c/screenshots/site_transfer_stations.jpg"
+    },
+    {
+      "path": "/objectives/responsibility",
+      "label": "目标责任书管理",
+      "status": "PARTIAL",
+      "group": "业务模块-目标职责",
+      "note": "roster-departments / employees/responsibility-status / stats 三个 GET 200，15 行员工花名册真实返回；批量签订/签署动作未驱动。",
+      "rows": 15,
+      "cards": 6,
+      "textLen": 901,
+      "api": [
+        "GET 200 /api/user/info",
+        "GET 200 /api/objectives/roster-departments",
+        "GET 200 /api/objectives/employees/responsibility-status?page=1&pageSize=10",
+        "GET 200 /api/objectives/employees/responsibility-stats",
+        "GET 200 /api/objectives/employees/responsibility-stats?department=%E6%9C%AC%E5%9C%B0%E6%B5%8B%E8%AF%95%E7%94%9F%E4%BA%A7%E4%BD%9C%E4%B8%9A%E4%B8%AD%E5%BF%83"
+      ],
+      "apiFail": [],
+      "screenshot": "F:/HSE-PC-FRONTEND-COMPLETION-01/working/e2e-c/screenshots/objectives_responsibility.jpg"
+    },
+    {
+      "path": "/insurance/personnel",
+      "label": "人员保险",
+      "status": "PARTIAL",
+      "group": "业务模块-保险管理",
+      "note": "departments / 列表 / stats 三个 GET 200 空数据；POST /insurance/personnel 存在但依赖员工绑定，本轮未驱动写入。",
+      "rows": 0,
+      "cards": 5,
+      "textLen": 359,
+      "api": [
+        "GET 200 /api/user/info",
+        "GET 200 /api/insurance/personnel/departments",
+        "GET 200 /api/insurance/personnel?page=1&pageSize=20",
+        "GET 200 /api/insurance/personnel/stats"
+      ],
+      "apiFail": [],
+      "screenshot": "F:/HSE-PC-FRONTEND-COMPLETION-01/working/e2e-c/screenshots/insurance_personnel.jpg"
+    },
+    {
+      "path": "/ledger/training",
+      "label": "培训记录台账",
+      "status": "PARTIAL",
+      "group": "业务模块-台账中心",
+      "note": "training-type-options / plan-content-options / months / personnel-summary 四个 GET 200 空数据；POST /training/ledger 存在但本轮未驱动写入。",
+      "rows": 0,
+      "cards": 0,
+      "textLen": 331,
+      "api": [
+        "GET 200 /api/user/info",
+        "GET 200 /api/training/ledger/training-type-options",
+        "GET 200 /api/training/ledger/plan-content-options",
+        "GET 200 /api/training/ledger/months",
+        "GET 200 /api/training/ledger/personnel-summary?month=2027-01"
+      ],
+      "apiFail": [],
+      "screenshot": "F:/HSE-PC-FRONTEND-COMPLETION-01/working/e2e-c/screenshots/ledger_training.jpg"
+    },
+    {
+      "path": "/hse/workflow",
+      "label": "工作流引擎(隐藏路由)",
+      "status": "API_ONLY",
+      "group": "业务模块-工作流",
+      "note": "GET /api/hse/workflow/tasks?status=pending 200；definitions/instances 未在本页加载；前端 API 无写入入口，只读工作流引擎。隐藏路由直接访问可达。",
+      "rows": 0,
+      "cards": 6,
+      "textLen": 296,
+      "api": [
+        "GET 200 /api/user/info",
+        "GET 200 /api/hse/workflow/tasks?page=1&pageSize=10&status=pending"
+      ],
+      "apiFail": [],
+      "screenshot": "F:/HSE-PC-FRONTEND-COMPLETION-01/working/e2e-c/screenshots/hse_workflow.jpg"
+    },
+    {
+      "path": "/risk/map",
+      "label": "风险地图",
+      "status": "PARTIAL",
+      "group": "关联页面",
+      "note": "GET /api/risk-control/map/points 200，空数据；地图页渲染。",
+      "rows": 0,
+      "cards": 6,
+      "textLen": 443,
+      "api": [
+        "GET 200 /api/user/info",
+        "GET 200 /api/risk-control/map/points?locationStatus=all&page=1&pageSize=500"
+      ],
+      "apiFail": [],
+      "screenshot": "F:/HSE-PC-FRONTEND-COMPLETION-01/working/e2e-c/screenshots/risk_map.jpg"
+    },
+    {
+      "path": "/site/fire-facility",
+      "label": "消防设施管理",
+      "status": "PARTIAL",
+      "group": "关联页面",
+      "note": "fire-equipment / departments tree / employees / stats 均 200，空列表；含新增/编辑后端接口，本轮未写入。",
+      "rows": 0,
+      "cards": 5,
+      "textLen": 381,
+      "api": [
+        "GET 200 /api/user/info",
+        "GET 200 /api/site-mgmt/fire-equipment?page=1&pageSize=20",
+        "GET 200 /api/hse/employee/departments/tree?includeInactive=false",
+        "GET 200 /api/hse/employee/employees?pageSize=9999&positionName=%E8%BD%AC%E8%BF%90%E7%AB%99%E6%93%8D%E4%BD%9C%E5%91%98",
+        "GET 200 /api/site-mgmt/stats"
+      ],
+      "apiFail": [],
+      "screenshot": "F:/HSE-PC-FRONTEND-COMPLETION-01/working/e2e-c/screenshots/site_fire_facility.jpg"
+    },
+    {
+      "path": "/site/grid/attribution",
+      "label": "通道B待归属管理",
+      "status": "PARTIAL",
+      "group": "关联页面",
+      "note": "GET /api/grid-attribution/pending 200，空数据。",
+      "rows": 0,
+      "cards": 0,
+      "textLen": 343,
+      "api": [
+        "GET 200 /api/user/info",
+        "GET 200 /api/grid-attribution/pending?limit=500&offset=0"
+      ],
+      "apiFail": [],
+      "screenshot": "F:/HSE-PC-FRONTEND-COMPLETION-01/working/e2e-c/screenshots/site_grid_attribution.jpg"
+    },
+    {
+      "path": "/objectives/budget/material-price",
+      "label": "物资价格库",
+      "status": "PARTIAL",
+      "group": "关联页面",
+      "note": "GET /api/hse/material-price 200。",
+      "rows": 0,
+      "cards": 0,
+      "textLen": 352,
+      "api": [
+        "GET 200 /api/user/info",
+        "GET 200 /api/hse/material-price"
+      ],
+      "apiFail": [],
+      "screenshot": "F:/HSE-PC-FRONTEND-COMPLETION-01/working/e2e-c/screenshots/objectives_budget_material_price.jpg"
+    },
+    {
+      "path": "/objectives/budget/expenditure",
+      "label": "安全费用支出",
+      "status": "PARTIAL",
+      "group": "关联页面",
+      "note": "GET /api/objectives/safety-budget/stats 与 list 200。",
+      "rows": 0,
+      "cards": 5,
+      "textLen": 553,
+      "api": [
+        "GET 200 /api/user/info",
+        "GET 200 /api/objectives/safety-budget/stats?year=2027",
+        "GET 200 /api/objectives/safety-budget?page=1&pageSize=10"
+      ],
+      "apiFail": [],
+      "screenshot": "F:/HSE-PC-FRONTEND-COMPLETION-01/working/e2e-c/screenshots/objectives_budget_expenditure.jpg"
+    },
+    {
+      "path": "/objectives/budget/annual",
+      "label": "年度预算",
+      "status": "PARTIAL",
+      "group": "关联页面",
+      "note": "仅观察到 /api/hse/material-price 请求；未命中年度预算自有统计/列表接口，页面部分渲染，需后续核验。",
+      "rows": 0,
+      "cards": 3,
+      "textLen": 396,
+      "api": [
+        "GET 200 /api/user/info",
+        "GET 200 /api/hse/material-price"
+      ],
+      "apiFail": [],
+      "screenshot": "F:/HSE-PC-FRONTEND-COMPLETION-01/working/e2e-c/screenshots/objectives_budget_annual.jpg"
+    },
+    {
+      "path": "/objectives/budget/monthly-plan",
+      "label": "月度购买计划",
+      "status": "PARTIAL",
+      "group": "关联页面",
+      "note": "material-price 与 file-records(module=monthly-plan) 200。",
+      "rows": 0,
+      "cards": 4,
+      "textLen": 503,
+      "api": [
+        "GET 200 /api/user/info",
+        "GET 200 /api/hse/material-price",
+        "GET 200 /api/hse/file-records?module=monthly-plan",
+        "GET 200 /api/hse/file-records?module=monthly-plan"
+      ],
+      "apiFail": [],
+      "screenshot": "F:/HSE-PC-FRONTEND-COMPLETION-01/working/e2e-c/screenshots/objectives_budget_monthly_plan.jpg"
+    },
+    {
+      "path": "/site/driver/violation",
+      "label": "驾驶员违章记录",
+      "status": "PARTIAL",
+      "group": "关联页面",
+      "note": "roster-version / profile/list / driver-violations 200。",
+      "rows": 0,
+      "cards": 1,
+      "textLen": 518,
+      "api": [
+        "GET 200 /api/user/info",
+        "GET 200 /api/hse/employee/employees/profile/roster-version?scope=driver",
+        "GET 200 /api/hse/employee/employees/profile/list?is_driver=true&pageSize=9999",
+        "GET 200 /api/site-mgmt/driver-violations?pageSize=9999"
+      ],
+      "apiFail": [],
+      "screenshot": "F:/HSE-PC-FRONTEND-COMPLETION-01/working/e2e-c/screenshots/site_driver_violation.jpg"
+    },
+    {
+      "path": "/site/driver/monthly",
+      "label": "驾驶员月度考核",
+      "status": "PARTIAL",
+      "group": "关联页面",
+      "note": "driver-monthly / roster-version / profile/list 200。",
+      "rows": 0,
+      "cards": 1,
+      "textLen": 410,
+      "api": [
+        "GET 200 /api/user/info",
+        "GET 200 /api/site-mgmt/driver-monthly?page=1&pageSize=200",
+        "GET 200 /api/hse/employee/employees/profile/roster-version?scope=driver",
+        "GET 200 /api/hse/employee/employees/profile/list?is_driver=true&pageSize=9999",
+        "GET 200 /api/hse/employee/employees/profile/list?is_driver=true&pageSize=9999"
+      ],
+      "apiFail": [],
+      "screenshot": "F:/HSE-PC-FRONTEND-COMPLETION-01/working/e2e-c/screenshots/site_driver_monthly.jpg"
+    },
+    {
+      "path": "/site/grid/mgmt",
+      "label": "网格长巡查管理",
+      "status": "PARTIAL",
+      "group": "关联页面",
+      "note": "grid-areas / filter-options / stats 200，6 行网格区域。",
+      "rows": 6,
+      "cards": 5,
+      "textLen": 672,
+      "api": [
+        "GET 200 /api/user/info",
+        "GET 200 /api/site-mgmt/grid-areas?page=1&pageSize=1000",
+        "GET 200 /api/site-mgmt/grid-areas/filter-options",
+        "GET 200 /api/site-mgmt/stats"
+      ],
+      "apiFail": [],
+      "screenshot": "F:/HSE-PC-FRONTEND-COMPLETION-01/working/e2e-c/screenshots/site_grid_mgmt.jpg"
+    },
+    {
+      "path": "/site/grid/attributed",
+      "label": "已归属记录",
+      "status": "PARTIAL",
+      "group": "关联页面",
+      "note": "GET /api/grid-attribution/attributed 200，空数据。",
+      "rows": 0,
+      "cards": 0,
+      "textLen": 418,
+      "api": [
+        "GET 200 /api/user/info",
+        "GET 200 /api/grid-attribution/attributed?page=1&pageSize=20"
+      ],
+      "apiFail": [],
+      "screenshot": "F:/HSE-PC-FRONTEND-COMPLETION-01/working/e2e-c/screenshots/site_grid_attributed.jpg"
+    },
+    {
+      "path": "/hse/reports",
+      "label": "报表中心(未注册路由校验)",
+      "status": "UI_ONLY",
+      "group": "缺口-报表中心",
+      "note": "已实现报表中心视图但未注册路由；浏览器访问 /hse/reports 渲染“页面不存在”，仅 user/info 请求，无业务 API。",
+      "rows": 0,
+      "cards": 0,
+      "textLen": 154,
+      "api": [
+        "GET 200 /api/user/info"
+      ],
+      "apiFail": [],
+      "screenshot": "F:/HSE-PC-FRONTEND-COMPLETION-01/working/e2e-c/screenshots/hse_reports.jpg"
+    },
+    {
+      "path": "/inspection/tasks",
+      "label": "检查任务(最接近待办)",
+      "status": "PARTIAL",
+      "group": "缺口-待办近似",
+      "note": "最接近“任务/待办”的可达 PC 页；inspection-records/stats、inspection-tasks/stats、inspection-tasks 三个 GET 200，空列表；非 /api/hse/tasks 口径。",
+      "rows": 1,
+      "cards": 2,
+      "textLen": 359,
+      "api": [
+        "GET 200 /api/user/info",
+        "GET 200 /api/hse/employee/inspection-records/stats",
+        "GET 200 /api/hse/employee/inspection-tasks/stats",
+        "GET 200 /api/hse/employee/inspection-tasks?page=1&pageSize=20"
+      ],
+      "apiFail": [],
+      "screenshot": "F:/HSE-PC-FRONTEND-COMPLETION-01/working/e2e-c/screenshots/inspection_tasks.jpg"
+    },
+    {
+      "path": "/inspection/plans",
+      "label": "检查计划",
+      "status": "PARTIAL",
+      "group": "缺口-待办近似",
+      "note": "inspection-plans / stats GET 200，2 行；非 /api/hse/todos 口径。",
+      "rows": 2,
+      "cards": 2,
+      "textLen": 413,
+      "api": [
+        "GET 200 /api/user/info",
+        "GET 200 /api/hse/employee/inspection-plans?page=1&pageSize=20",
+        "GET 200 /api/hse/employee/inspection-plans/stats"
+      ],
+      "apiFail": [],
+      "screenshot": "F:/HSE-PC-FRONTEND-COMPLETION-01/working/e2e-c/screenshots/inspection_plans.jpg"
+    },
+    {
+      "path": "/company/report-generate",
+      "label": "企业报告生成(AI)",
+      "status": "UI_ONLY",
+      "group": "缺口-报表生成",
+      "note": "AI 报告生成表单，初始仅 user/info；生成动作未触发，未观测到业务 API。",
+      "rows": 0,
+      "cards": 2,
+      "textLen": 781,
+      "api": [
+        "GET 200 /api/user/info"
+      ],
+      "apiFail": [],
+      "screenshot": "F:/HSE-PC-FRONTEND-COMPLETION-01/working/e2e-c/screenshots/company_report_generate.jpg"
+    },
+    {
+      "path": "/overview/notifications",
+      "label": "通知中心",
+      "status": "PASS",
+      "group": "通知",
+      "note": "只读；GET /api/hse/notifications 200，空数据。",
+      "rows": 0,
+      "cards": 1,
+      "textLen": 339,
+      "api": [
+        "GET 200 /api/user/info",
+        "GET 200 /api/hse/notifications?page=1&pageSize=10"
+      ],
+      "apiFail": [],
+      "screenshot": "F:/HSE-PC-FRONTEND-COMPLETION-01/working/e2e-c/screenshots/overview_notifications.jpg"
+    },
+    {
+      "path": "/hse/alerts",
+      "label": "告警中心(隐藏路由)",
+      "status": "PASS",
+      "group": "告警",
+      "note": "只读；alerts / stats 两个 GET 200，空数据；隐藏路由直接访问可达。",
+      "rows": 0,
+      "cards": 5,
+      "textLen": 298,
+      "api": [
+        "GET 200 /api/user/info",
+        "GET 200 /api/hse/alerts?page=1&pageSize=20",
+        "GET 200 /api/hse/alerts/stats"
+      ],
+      "apiFail": [],
+      "screenshot": "F:/HSE-PC-FRONTEND-COMPLETION-01/working/e2e-c/screenshots/hse_alerts.jpg"
+    }
+  ],
+  "summary": {
+    "total": 31,
+    "byStatus": {
+      "PASS": 8,
+      "PARTIAL": 20,
+      "API_ONLY": 1,
+      "UI_ONLY": 2
+    }
+  }
+}
